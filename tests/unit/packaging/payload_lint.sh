@@ -31,7 +31,7 @@
 #      stand-ins, finds the served mount points in a table of ps lines (among them the line of an
 #      installed worker recorded by I-PKG-03) and unmounts with a bounded retry, never forced
 #
-# The tool list of rule g has ps, mount and umount as well (T-M7-26).
+# The tool list of rule g has ps, mount and umount as well (T-M7-26), and ls and readlink (T-M7-50).
 #
 # Usage: payload_lint.sh ROOT
 # Exit: 0 all checks passed, 1 a check failed, 2 usage error.
@@ -165,7 +165,7 @@ for s in "$pre" "$post"; do
 	if grep -n -E '(^|[;&|[:space:]])(eval|source|exec)[[:space:]]|(^|[;&|[:space:]])\.[[:space:]]' "$tmp/code"; then
 		bad "$n has eval, source, exec or ."
 	fi
-	tools='launchctl|security|plutil|codesign|pkgutil|stat|sw_vers|uname|mkdir|rm|rmdir|mv|cp|chown|chmod|sed|awk|tr|mktemp|sleep|tail|cat|grep|printf|pwd|install|ditto|kill|killall|logger|id|find|xargs|ln|touch|head|dirname|basename|env|sudo|sh|bash|zsh|ps|mount|umount'
+	tools='launchctl|security|plutil|codesign|pkgutil|stat|sw_vers|uname|mkdir|rm|rmdir|mv|cp|chown|chmod|sed|awk|tr|mktemp|sleep|tail|cat|grep|printf|pwd|install|ditto|kill|killall|logger|id|find|xargs|ln|touch|head|dirname|basename|env|sudo|sh|bash|zsh|ps|mount|umount|ls|readlink'
 	if sed -e 's/"[^"]*"//g' -e "s/'[^']*'//g" "$tmp/code" | grep -n -E "(^|[;&|(\`[:space:]]|\\\$\\()($tools)([[:space:]]|\$)"; then
 		bad "$n runs a program without its absolute path (lines above)"
 	fi

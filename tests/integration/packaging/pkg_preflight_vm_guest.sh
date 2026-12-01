@@ -19,7 +19,11 @@
 #   /Library/Extensions; a foreign file at an installed path with no install of ours; a symbolic
 #   link at /usr/local/libexec/ntfs-macos; a user-owned /usr/local/libexec (above programs root runs);
 #   audit M6-F01: /usr/local/libexec a symbolic link to a root-only directory, with a root-owned and
-#   with a user-owned /usr/local (nothing is installed, and nothing appears in the link's target).
+#   with a user-owned /usr/local (nothing is installed, and nothing appears in the link's target;
+#   the user-owned /usr/local is refused already by the check of macFUSE's library, T-M7-50);
+#   T-M7-50: a user-owned /usr/local/lib, which holds macFUSE's libfuse.2.dylib that the worker
+#   loads (the refusal names "/usr/local/lib"; its owner and mode are put back, on an early exit
+#   too).
 # After each case the guest is put back. Then the real install works over an older package of ours
 # in the earlier layout (receipt 0.0.1: the CLI as the file /usr/local/bin/ntfsmac, documents and
 # LICENSES in /usr/local/share/doc/ntfs-macos, a file this package does not ship): it passes the
@@ -405,7 +409,8 @@ echo "/usr/local: $lorig; /usr/local/libexec -> $(readlink /usr/local/libexec) (
 refused "a root-owned /usr/local, /usr/local/libexec a link to a root-only directory" 'the directory "/usr/local/libexec" above "/usr/local/libexec/ntfs-macos" is a symbolic link'
 check "...and nothing appeared in the link's target" sh -c "[ -z \"\$(ls -A $TARGET)\" ]"
 sudo -n chown "$(id -un)" /usr/local
-refused "a user-owned /usr/local, /usr/local/libexec a link to a root-only directory (the case of the audit)" "the directory \"/usr/local\" above \"/usr/local/libexec/ntfs-macos\" is owned by $(id -un)"
+# step 2 of preinstall (the macFUSE library, T-M7-50) walks /usr/local before step 5 does
+refused "a user-owned /usr/local, /usr/local/libexec a link to a root-only directory (the case of the audit)" "is not root-only: \"/usr/local\" is owned by $(id -un)"
 check "...and nothing appeared in the link's target" sh -c "[ -z \"\$(ls -A $TARGET)\" ]"
 sudo -n chown "${lorig%%:*}" /usr/local
 sudo -n chmod "${lorig#* }" /usr/local
@@ -414,6 +419,27 @@ sudo -n mv /usr/local/libexec.pkgpre-aside /usr/local/libexec
 sudo -n rmdir "$TARGET"
 check "/usr/local and /usr/local/libexec are back ($lorig, a real directory)" sh -c "[ \"\$(stat -f '%Su:%Sg %Lp' /usr/local)\" = '$lorig' ] && [ -d /usr/local/libexec ] && [ ! -L /usr/local/libexec ]"
 [ "$had_lx" -eq 1 ] || sudo -n rmdir /usr/local/libexec
+
+echo "-- T-M7-50: a user-owned /usr/local/lib (it holds macFUSE's library, which the worker loads)"
+LIBDIR=/usr/local/lib
+liborig=$(stat -f '%Su:%Sg %Lp' "$LIBDIR")
+echo "$LIBDIR: $liborig; $(ls -l "$LIBDIR/libfuse.2.dylib")"
+# put the owner and mode back now, or on an early exit of this script
+restore_lib() {
+	[ -n "$liborig" ] || return 0
+	sudo -n chown "${liborig% *}" "$LIBDIR"
+	sudo -n chmod "${liborig#* }" "$LIBDIR"
+	liborig_was=$liborig
+	liborig=
+}
+trap restore_lib EXIT
+trap 'exit 130' INT TERM HUP
+sudo -n chown "$(id -un)" "$LIBDIR"
+refused "a user-owned $LIBDIR" "is not root-only: \"$LIBDIR\" is owned by $(id -un)"
+check "...the refusal names the library and suggests no command (audit M6-F06)" sh -c "grep -q -F 'the macFUSE library \"$LIBDIR/libfuse.2.dylib\"' '$work/pre.out' && ! grep -q -E 'sudo (chown|chmod)' '$work/pre.out' '$work/inst.log'"
+restore_lib
+trap - EXIT INT TERM HUP
+check "$LIBDIR is back ($liborig_was)" [ "$(stat -f '%Su:%Sg %Lp' "$LIBDIR")" = "$liborig_was" ]
 
 # =====================================================================================
 echo "== I-PKG-05: an upgrade of an older package of ours"

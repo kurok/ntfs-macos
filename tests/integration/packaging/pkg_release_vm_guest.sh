@@ -25,6 +25,8 @@
 #           their owner and mode; installing the package again (an upgrade of our own install,
 #           with the volume mounted) passes the preflight, gives the same state and mounts the
 #           volume again (preinstall unmounts the idle volume itself before it stops the daemon).
+#           T-M7-50: NOTE lines record the form of /usr/local/lib/libfuse.2.dylib (ls -l, and the
+#           link target if it is a link), and the root-only check of preinstall accepted it.
 # I-PKG-08: (T-M7-26) with a writer that keeps a file open on the volume, mounted rw by the daemon:
 #           `installer -pkg` again is refused, its log names the volume in use, and the daemon
 #           pid, the worker pid, the rw mount, the session journal entry and the installed set are
@@ -194,6 +196,19 @@ xattr -d com.apple.quarantine "$pkg" 2>/dev/null || true
 sudo -n tail -n "+$((logmark + 1))" /var/log/install.log | grep -E 'ntfs-macos (pre|post)install' | sed -E 's/^.*(ntfs-macos (pre|post)install:)/  \1/' >"$work/scripts1.log"
 cat "$work/scripts1.log"
 check "the preflight passed (install log)" grep -q 'preinstall: preflight passed$' "$work/scripts1.log"
+# T-M7-50: the form of macFUSE's library in a stock install (ARCHITECTURE section 10 records it);
+# preinstall refuses a library that is not root-only before it says "macFUSE ... found"
+LIBFUSE=/usr/local/lib/libfuse.2.dylib
+note "LIBFUSE: $(ls -ld /usr/local/lib)"
+note "LIBFUSE: $(ls -l "$LIBFUSE" 2>&1)"
+if [ -L "$LIBFUSE" ]; then
+	lt=$(readlink "$LIBFUSE")
+	case $lt in /*) ;; *) lt=/usr/local/lib/$lt ;; esac
+	note "LIBFUSE: a symbolic link to $(readlink "$LIBFUSE"): $(ls -l "$lt" 2>&1)"
+else
+	note "LIBFUSE: a regular file, not a link"
+fi
+check "the root-only check of macFUSE's library accepts the stock macFUSE install (T-M7-50; install log)" grep -q 'preinstall: macFUSE .* found$' "$work/scripts1.log"
 check "postinstall recorded the CLI requirement and started the daemon (install log)" sh -c "grep -q 'recorded the requirement' '$work/scripts1.log' && grep -q 'is running' '$work/scripts1.log'"
 [ "$rc" -eq 0 ] || { echo "-- install log"; sudo -n tail -n 60 /var/log/install.log; echo "result: $fail failure(s)"; exit 1; }
 pkgutil --pkg-info "$PKGID"

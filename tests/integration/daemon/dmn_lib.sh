@@ -27,6 +27,10 @@ PLIST=/Library/LaunchDaemons/$LABEL.plist
 LOG=/var/log/ntfsmacd.log
 CLOG=/var/log/ntfsmacd-children.log
 JDIR=/var/db/ntfs-macos/journal
+# I-DMN-28 b (dmn_classes_guest.sh) records here the owner, group and mode of /usr/local/lib
+# ("UID GID MODE") before it gives the directory to the guest user, and removes it after a
+# verified restore; prepare() restores from it after a run that died in between
+LIB_RECORD=/var/db/ntfsmac-test-usr-local-lib
 
 pass() { echo "PASS: $*"; }
 failf() { echo "FAIL: $*"; fail=$((fail + 1)); }
@@ -317,6 +321,18 @@ stop_daemon() { sudo -n launchctl bootout system/$LABEL >/dev/null 2>&1 || true;
 # prepare: the work directory, the tools, the installation
 prepare() {
 	cd "$d" || exit 2
+	# /usr/local/lib must be root-only, or every attach is refused (T-M7-50, I-DMN-28 b)
+	if sudo -n test -f "$LIB_RECORD"; then
+		# shellcheck disable=SC2046
+		set -- $(sudo -n cat "$LIB_RECORD")
+		note "a record of I-DMN-28 b is left: restoring /usr/local/lib to uid gid mode $*"
+		sudo -n chown "$1:$2" /usr/local/lib && sudo -n chmod "$3" /usr/local/lib && sudo -n rm -f "$LIB_RECORD"
+	fi
+	_ul=$(stat -f '%u %Lp' /usr/local/lib 2>/dev/null) || _ul=
+	if [ -n "$_ul" ] && { [ "${_ul% *}" != 0 ] || [ $((0${_ul#* } & 022)) -ne 0 ]; }; then
+		echo "FAIL: /usr/local/lib is not root-only (uid ${_ul% *}, mode ${_ul#* }): every attach would be refused; fix the guest"
+		exit 2
+	fi
 	work=$(cd -P "$(mktemp -d /tmp/dmnvm.XXXXXX)" && pwd)
 	chmod 755 "$work"
 	build_tools

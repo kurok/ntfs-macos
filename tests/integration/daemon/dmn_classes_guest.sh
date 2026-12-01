@@ -232,15 +232,18 @@ ext_restore() {
 	ext_changed=0
 	ext_wait "$ext_was"
 }
-# lib_restore: owner, group and mode of $LIBDIR as recorded in lib_was ("UID GID MODE")
+# lib_restore: owner, group and mode of $LIBDIR as recorded in lib_was ("UID GID MODE"); the
+# record file of the guest ($LIB_RECORD, which prepare() of dmn_lib.sh also reads after a run
+# that died here) is removed only after the restore is verified
 lib_restore() {
 	[ -n "${lib_was:-}" ] || return 0
 	# shellcheck disable=SC2086
 	set -- $lib_was
-	sudo -n chown "$1:$2" "$LIBDIR" && sudo -n chmod "$3" "$LIBDIR"
-	_r=$?
+	{ sudo -n chown "$1:$2" "$LIBDIR" && sudo -n chmod "$3" "$LIBDIR" &&
+		[ "$(stat -f '%u %g %Lp' "$LIBDIR")" = "$lib_was" ]; } || return 1
+	sudo -n rm -f "$LIB_RECORD"
 	lib_was=
-	return $_r
+	return 0
 }
 i28_restore() { ext_restore; lib_restore; }
 # i28_refused PART REASON LOGTEXT: one attach of a fresh clean-64m-4k that the pre-flight refuses
@@ -273,7 +276,7 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	ext_changed=0
 	lib_was=
 	trap 'i28_restore' EXIT
-	trap 'i28_restore; exit 2' INT TERM HUP
+	trap 'i28_restore; exit 2' INT TERM HUP PIPE
 
 	echo "== I-DMN-28 a: the macFUSE extension is not approved: no session, nothing written"
 	ext_was=$(ext_mark)
@@ -299,26 +302,41 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 
 	echo "== I-DMN-28 b: $LIBDIR owned by $(id -un): no session, nothing written (T-M7-50)"
 	lib_now=$(stat -f '%u %g %Lp' "$LIBDIR" 2>/dev/null)
-	if [ -z "$lib_now" ]; then
+	m=$(ext_mark)
+	if [ "$m" != + ]; then
+		note "I-DMN-28 b: the extension mark is '$m', not '+': an attach would be refused for macfuse first"
+		failf "I-DMN-28 b: the extension must be enabled for $(id -un) (mark '$m'); part b not run"
+	elif [ -z "$lib_now" ]; then
 		failf "I-DMN-28 b: $LIBDIR cannot be read; part b not run"
+	elif ! printf '%s\n' "$lib_now" | sudo -n tee "$LIB_RECORD" >/dev/null; then
+		failf "I-DMN-28 b: the record $LIB_RECORD could not be written; part b not run"
 	else
-		note "I-DMN-28 b: $LIBDIR before the case: uid gid mode $lib_now"
+		note "I-DMN-28 b: $LIBDIR before the case: uid gid mode $lib_now (recorded in $LIB_RECORD)"
 		lib_was=$lib_now
-		if sudo -n chown "$(id -u)" "$LIBDIR"; then
+		if ! sudo -n chown "$(id -u)" "$LIBDIR"; then
+			lib_was=
+			sudo -n rm -f "$LIB_RECORD"
+			failf "I-DMN-28 b: sudo chown of $LIBDIR failed"
+		else
+			eq "I-DMN-28 b: $LIBDIR is owned by the guest user now" "$(stat -f %u "$LIBDIR")" "$(id -u)"
 			"$CLI" doctor >"$work/i28b_doctor.out" 2>&1
 			check "I-DMN-28 b: doctor names the libfuse problem" grep -q '^problem: The macFUSE library /usr/local/lib/libfuse.2.dylib' "$work/i28b_doctor.out"
 			i28_refused b spawn "$LIBDIR is a directory that a user other than root can change"
-		else
-			failf "I-DMN-28 b: sudo chown of $LIBDIR failed"
+			check "I-DMN-28 b: $LIBDIR restored and verified" lib_restore
 		fi
-		check "I-DMN-28 b: $LIBDIR restored" lib_restore
 		eq "I-DMN-28 b: $LIBDIR has its owner, group and mode again" "$(stat -f '%u %g %Lp' "$LIBDIR")" "$lib_now"
+		# shellcheck disable=SC2016 # $1 is expanded by the inner shell
+		check "I-DMN-28 b: the record $LIB_RECORD is gone" sh -c '! sudo -n test -e "$1"' sh "$LIB_RECORD"
 	fi
-	trap - EXIT INT TERM HUP
+	trap - EXIT INT TERM HUP PIPE
 
 	echo "== I-DMN-28: everything restored: the next attach is rw"
 	"$CLI" doctor >"$work/i28_doctor_after.out" 2>&1
-	check "I-DMN-28: doctor is green again" sh -c "! grep -q '^problem:' $work/i28_doctor_after.out"
+	# shellcheck disable=SC2016 # $1 is expanded by the inner shell
+	check "I-DMN-28: doctor: the extension is enabled again" sh -c 'grep -q "^ok: The macFUSE file system extension is enabled" "$1" && ! grep -q "^problem: The macFUSE file system extension" "$1"' sh "$work/i28_doctor_after.out"
+	# shellcheck disable=SC2016 # $1 is expanded by the inner shell
+	check "I-DMN-28: doctor: only root can replace libfuse again" sh -c 'grep -q "^ok: Only root can replace the macFUSE library" "$1" && ! grep -q -e "^problem: The macFUSE library" -e "^problem: The path of the macFUSE library" "$1"' sh "$work/i28_doctor_after.out"
+	grep '^problem:' "$work/i28_doctor_after.out" | sed "s/^/NOTE: I-DMN-28: other doctor finding: /"
 	img=$(fresh_image clean-64m-4k)
 	bsd=$(attach_image "$img") || { failf "I-DMN-28: hdiutil attach (restored) failed"; bsd=; }
 	if [ -n "$bsd" ]; then

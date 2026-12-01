@@ -219,6 +219,24 @@ static void test_facts(void)
 	CHECK_EQ_INT(h.calls, 3);
 	ntfsmac_preflight_ext_forget();
 
+	/* the same millisecond: NOT_APPROVED and ENABLED both from 95 s; a call at 96 s asks again */
+	h.calls = 0;
+	h.answer = NTFSMAC_EXT_NOT_APPROVED;
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 95000), NTFSMAC_EXT_NOT_APPROVED);
+	h.answer = NTFSMAC_EXT_ENABLED;
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 95000), NTFSMAC_EXT_ENABLED);
+	h.answer = NTFSMAC_EXT_NOT_APPROVED;
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 96000), NTFSMAC_EXT_NOT_APPROVED);
+	CHECK_EQ_INT(h.calls, 3);
+	/* two ENABLED answers from the same millisecond: kept */
+	ntfsmac_preflight_ext_forget();
+	h.calls = 0;
+	h.answer = NTFSMAC_EXT_ENABLED;
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 95000), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 95000), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(h.calls, 1); /* the second was answered from the kept one */
+	ntfsmac_preflight_ext_forget();
+
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_dir); /* our own temporary directory */
 	if (system(cmd) != 0)
 		fprintf(stderr, "cleanup of %s failed\n", g_dir);

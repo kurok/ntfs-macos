@@ -835,13 +835,23 @@ ntfsmac_dmn_status ntfsmac_session_abort_unstarted(ntfsmac_session *s,
 		return NTFSMAC_DMN_OK;
 	}
 	/* No worker ran, so no channel can prove anything; only an entry as begin() left it settles. */
-	if (s->entry.state != NTFSMAC_JOURNAL_STATE_OPEN) {
+	if (s->entry.state != NTFSMAC_JOURNAL_STATE_OPEN ||
+	    (s->entry.marker != NTFSMAC_JOURNAL_MARKER_SET &&
+	     s->entry.marker != NTFSMAC_JOURNAL_MARKER_NONE)) {
 		res->report = NTFSMAC_SREPORT_UNCLEAN;
 		sess_close(s);
 		return NTFSMAC_DMN_OK;
 	}
 	return end_settle(s, false, res);
 }
+
+#if defined(NTFSMAC_TEST_SEAMS)
+void ntfsmac_session_test_set_marker(ntfsmac_session *s, ntfsmac_journal_marker m)
+{
+	if (s != NULL)
+		s->entry.marker = m;
+}
+#endif
 
 void ntfsmac_session_free(ntfsmac_session *s)
 {

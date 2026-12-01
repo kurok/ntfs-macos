@@ -1603,11 +1603,12 @@ static uint64_t ext_now_ms(void);
  * session; the caller closes descriptor A and leaves the disk to the system. The checks: macFUSE
  * (reason `macfuse`), then the libfuse root-only walk (reason `spawn`, T-M7-50).
  */
-static ntfsmac_vol_reason attach_preflight(const vol *v)
+static ntfsmac_vol_reason attach_preflight(const vol *v, uid_t cuid)
 {
 	ntfsmac_preflight_result r;
 
-	r = ntfsmac_preflight_macfuse(NULL, ext_state_cb, NULL, ext_now_ms());
+	/* the helper asks for `cuid`, the user the worker would run as, and the answer is kept for it */
+	r = ntfsmac_preflight_macfuse(NULL, ext_state_cb, &cuid, (long)cuid, ext_now_ms());
 	if (r != NTFSMAC_PREFLIGHT_GO) {
 		NTFSMAC_LOGW("%s: %s: no session, the disk is left to the system", v->bsd,
 			     ntfsmac_preflight_result_name(r));
@@ -1776,7 +1777,7 @@ static void attach_run(void *arg)
 	}
 
 	/* Pre-flight (T-M7-21): before the mount point, the journal entry and volmark exist. */
-	why = attach_preflight(v);
+	why = attach_preflight(v, cuid);
 	if (why != NTFSMAC_VREASON_NONE) {
 		g_real.sys.close_fd(g_real.sys.ctx, fd);
 		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
@@ -2787,7 +2788,9 @@ static uint64_t ext_now_ms(void)
  * `launchctl asuser UID sudo -n -u #UID pluginkit -m -v -i <id>`, as notify.c starts osascript.
  * Fixed paths and arguments, a fixed environment, no shell; the output is read through a pipe up
  * to NTFSMAC_EXT_OUT_MAX bytes and the child group is killed after EXT_QUERY_WAIT_MS. Nobody at
- * the console, a failed start, a timeout, a non-zero exit or too much output: unknown.
+ * the console, a failed start, a timeout, a non-zero exit or too much output: unknown. `ctx` NULL
+ * asks for the user at the console now; otherwise it points to the uid_t to ask for (the attach
+ * pre-flight passes the user its worker would run as).
  */
 static ntfsmac_doctor_ext_state ext_state_cb(void *ctx)
 {
@@ -2808,9 +2811,13 @@ static ntfsmac_doctor_ext_state ext_state_cb(void *ctx)
 			(char *)NTFSMAC_EXT_MODULE_ID, NULL};
 	uint64_t deadline;
 
-	(void)ctx;
-	if (!console_ids(&uid, &gid))
+	if (ctx != NULL) {
+		uid = *(const uid_t *)ctx;
+		if (uid == 0)
+			return NTFSMAC_EXT_UNKNOWN;
+	} else if (!console_ids(&uid, &gid)) {
 		return NTFSMAC_EXT_UNKNOWN;
+	}
 	snprintf(uidtxt, sizeof uidtxt, "%u", (unsigned)uid);
 	snprintf(who, sizeof who, "#%u", (unsigned)uid);
 	if (pipe(p) != 0)

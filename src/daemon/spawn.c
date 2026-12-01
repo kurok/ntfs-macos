@@ -1808,15 +1808,34 @@ ntfsmac_dmn_status ntfsmac_spawn_worker_check(const ntfsmac_worker_run *run)
 {
 	ntfsmac_spawn_config cfg;
 	ntfsmac_worker_argv av;
+	ntfsmac_dmn_status st;
+	sandbox_cmd *sb;
+	char *argv[NTFSMAC_WORKER_ARGC + 1];
 	const char *leaf = NULL;
 	bool drop = false;
+	size_t i;
 
 	if (!worker_run_ok(run, &leaf))
 		return NTFSMAC_DMN_E_INVAL;
 	config_get(&cfg);
 	if (!privileges_ok(run->console_uid, run->console_gid, &drop))
 		return NTFSMAC_DMN_E_DENIED;
-	return worker_vector(&cfg, run, leaf, false, &av);
+	cfg.usermapping = false;
+	st = worker_vector(&cfg, run, leaf, false, &av);
+	if (st != NTFSMAC_DMN_OK)
+		return st;
+	/* the program and its profile, as the spawn takes them; nothing starts */
+	if (access(cfg.worker_path, X_OK) != 0)
+		return NTFSMAC_DMN_E_IO;
+	for (i = 0; i < NTFSMAC_WORKER_ARGC; i++)
+		argv[i] = (char *)av.argv[i];
+	argv[NTFSMAC_WORKER_ARGC] = NULL;
+	sb = malloc(sizeof *sb);
+	if (sb == NULL)
+		return NTFSMAC_DMN_E_IO;
+	st = sandbox_wrap(&cfg, "worker", true, argv, sb);
+	free(sb);
+	return st == NTFSMAC_DMN_OK ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 }
 
 ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,

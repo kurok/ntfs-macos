@@ -42,27 +42,38 @@ const char *ntfsmac_preflight_result_name(ntfsmac_preflight_result r)
 	}
 }
 
-/* The kept ENABLED answer. g_ext_mu is never held while the helper runs. */
+/*
+ * The kept ENABLED answer and the console user it was given for (the election is per user: after
+ * a switch to another user the kept answer does not count). g_ext_mu is never held while the
+ * helper runs.
+ */
 static pthread_mutex_t g_ext_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool g_ext_enabled;
 static uint64_t g_ext_at_ms;
+static long g_ext_uid = -1;
 
 ntfsmac_doctor_ext_state ntfsmac_preflight_ext_state(ntfsmac_doctor_ext_fn fn, void *ctx,
-						     uint64_t now_ms)
+						     long uid, uint64_t now_ms)
 {
 	ntfsmac_doctor_ext_state s;
 	bool fresh;
 
 	pthread_mutex_lock(&g_ext_mu);
-	fresh = g_ext_enabled && now_ms >= g_ext_at_ms &&
+	fresh = g_ext_enabled && uid >= 0 && uid == g_ext_uid && now_ms >= g_ext_at_ms &&
 		now_ms - g_ext_at_ms < NTFSMAC_PREFLIGHT_EXT_CACHE_MS;
 	pthread_mutex_unlock(&g_ext_mu);
 	if (fresh)
 		return NTFSMAC_EXT_ENABLED;
 	s = fn != NULL ? fn(ctx) : NTFSMAC_EXT_UNKNOWN;
 	pthread_mutex_lock(&g_ext_mu);
-	g_ext_enabled = s == NTFSMAC_EXT_ENABLED;
-	g_ext_at_ms = now_ms;
+	if (s != NTFSMAC_EXT_ENABLED || uid < 0) {
+		g_ext_enabled = false; /* any other answer drops what was kept */
+	} else if (!g_ext_enabled || now_ms >= g_ext_at_ms) {
+		/* an answer older than the kept one (a slower helper run) never replaces it */
+		g_ext_enabled = true;
+		g_ext_uid = uid;
+		g_ext_at_ms = now_ms;
+	}
 	pthread_mutex_unlock(&g_ext_mu);
 	return s;
 }
@@ -72,11 +83,12 @@ void ntfsmac_preflight_ext_forget(void)
 	pthread_mutex_lock(&g_ext_mu);
 	g_ext_enabled = false;
 	g_ext_at_ms = 0;
+	g_ext_uid = -1;
 	pthread_mutex_unlock(&g_ext_mu);
 }
 
 ntfsmac_preflight_result ntfsmac_preflight_macfuse(const char *fs_dir, ntfsmac_doctor_ext_fn fn,
-						   void *ctx, uint64_t now_ms)
+						   void *ctx, long uid, uint64_t now_ms)
 {
 	ntfsmac_version have = {0, 0, 0};
 	bool installed, version_known = false;
@@ -89,6 +101,6 @@ ntfsmac_preflight_result ntfsmac_preflight_macfuse(const char *fs_dir, ntfsmac_d
 	r = ntfsmac_preflight_decide(installed, version_known, &have, ext);
 	if (r != NTFSMAC_PREFLIGHT_GO)
 		return r; /* the helper is not asked when the bundle already says no */
-	ext = ntfsmac_preflight_ext_state(fn, ctx, now_ms);
+	ext = ntfsmac_preflight_ext_state(fn, ctx, uid, now_ms);
 	return ntfsmac_preflight_decide(installed, version_known, &have, ext);
 }

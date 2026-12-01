@@ -18,12 +18,24 @@
 #      same link is refused at the link.
 #   c. mutants of the functions (no link check, no owner check, no mode check, a walk that stops
 #      early, a missing path that ends the walk although a file is there) each fail a case of b.
+#      lib_root_only (T-M7-50), the check of the macFUSE library in preinstall and dev-install.sh,
+#      on a tree of the same kind: a root-only library file, and a link to one by a bare name or an
+#      absolute path, pass; a user-owned or group-writable directory on the way, a library of mode
+#      664 or owned by a user or with an allowing access control entry, a directory that is a link,
+#      a link to a relative path with a /, a link to a link, a link into a group-writable directory
+#      and a missing or dangling library fail, each naming the component; mutants (a relative link
+#      followed, a link to a link followed, the target's directory not walked, no file mode check,
+#      no file access control check) each fail a case.
 #   d. the callers (issue #6): preinstall refuses through root_only_chain before it changes
 #      anything; uninstall.sh checks every dir, file, statedir and statefile with root_only_chain
 #      and stops before its first change (launchctl bootout, rm, rmdir, pkgutil --forget) unless
 #      --allow-unsafe-ancestors is given, and then still removes each path through may_remove;
 #      dev-install.sh refuses through root_only_chain while it reads the manifest, before it
 #      builds; no refusal or message builds a `sudo chown` or `sudo chmod` command (audit M6-F06).
+#      T-M7-50: preinstall calls lib_root_only "$libfuse" after its `[ -f "$libfuse" ]` line and
+#      before `say "macFUSE $fv found"`, and refuses with the component through ro_show;
+#      lib_root_only walks the directory of the library with root_only_chain first; dev-install.sh
+#      makes the same call before it builds; the two copies of lib_root_only are the same text.
 #
 # Usage: root_only_test.sh ROOT
 # Exit: 0 all checks passed, 1 a check failed, 2 usage error.
@@ -45,6 +57,8 @@ nl='
 
 # block FILE: the shared block of FILE (both marker lines included)
 block() { awk '/^# >>> root-only check/ { on = 1 } on { print } /^# <<< root-only check/ { on = 0 }' "$1"; }
+# lib_fn FILE: the function lib_root_only of FILE, with the comment above it (T-M7-50)
+lib_fn() { awk '/^# lib_root_only FILE/ { on = 1 } on { print } on && /^}/ { exit }' "$1"; }
 # same_blocks FILE...: 0 when each FILE holds the block once and all blocks are the same text
 same_blocks() {
 	sb_first=
@@ -235,6 +249,77 @@ mutant "no up-front component check" 's/\*\/\.\.\/\* | \*\/\.\/\* | \*\/\/\*)/*\
 mutant "a file ends the walk as if missing" 's/\[ -e "\$ro_p" \] || return 0/[ -d "$ro_p" ] || return 0/'
 mutant "ro_show passes every character" "s/tr -c 'A-Za-z0-9 \/._,:@+=-' '?'/tr -c '\\\\000-\\\\377' '?'/"
 
+# ---- b and c for lib_root_only (T-M7-50): the library that the worker loads ----
+lib_fn "$root/packaging/scripts/preinstall" >"$tmp/lib.sh"
+[ "$(wc -l <"$tmp/lib.sh")" -gt 20 ] || bad "lib_root_only of preinstall is missing or too short to be the check"
+# L/NAME/usr/local/lib/libfuse.2.dylib in each case; the owner is the stand-in of fake_stat
+L=$T/L
+for c in ok gw uo fm fu fa bare abs lgw rel chain dirl miss dang lfm; do mkd "L/$c/usr/local/lib"; done
+mkd L/real/lib L/gwt/lib
+lf=usr/local/lib/libfuse.2.dylib
+mkf() { for m_f in "$@"; do : >"$L/$m_f" && chmod 755 "$L/$m_f"; done; }
+mkf "ok/$lf" "gw/$lf" "uo/$lf" "fm/$lf" "fu/$lf" "fa/$lf" bare/usr/local/lib/libfuse.2.9.dylib real/lib/libfuse.dylib \
+	gwt/lib/libfuse.dylib chain/usr/local/lib/libfuse.2.9.dylib lfm/usr/local/lib/libfuse.2.9.dylib
+chmod 775 "$L/gw/usr/local/lib" "$L/gwt/lib"
+chmod 664 "$L/fm/$lf" "$L/lfm/usr/local/lib/libfuse.2.9.dylib"
+chmod +a "everyone allow write" "$L/fa/$lf" 2>/dev/null || bad "could not set an access control list on a file of the test tree (chmod +a)"
+ln -s libfuse.2.9.dylib "$L/bare/$lf"
+ln -s "$L/real/lib/libfuse.dylib" "$L/abs/$lf"
+ln -s "$L/gwt/lib/libfuse.dylib" "$L/lgw/$lf"
+ln -s ../../../real/lib/libfuse.dylib "$L/rel/$lf"
+ln -s libfuse.2.dylib.next "$L/chain/$lf"
+ln -s libfuse.2.9.dylib "$L/chain/usr/local/lib/libfuse.2.dylib.next"
+rmdir "$L/dirl/usr/local/lib"
+ln -s "$L/real/lib" "$L/dirl/usr/local/lib"
+ln -s libfuse.2.9.dylib "$L/dang/$lf"
+ln -s libfuse.2.9.dylib "$L/lfm/$lf"
+# lib_cases: every case of lib_root_only; the number of failed cases is the exit status
+lib_cases() {
+	user_owned="$L/uo/usr/local/lib$nl$L/fu/$lf"
+	c_f=0
+	expect "a root-only library file" lib_root_only "$L/ok/$lf" 0 || c_f=$((c_f + 1))
+	expect "a link by a bare name to a root-only file" lib_root_only "$L/bare/$lf" 0 || c_f=$((c_f + 1))
+	expect "a link by an absolute path to a root-only file" lib_root_only "$L/abs/$lf" 0 || c_f=$((c_f + 1))
+	expect "a group-writable /usr/local/lib" lib_root_only "$L/gw/$lf" 1 "$L/gw/usr/local/lib" "mode 775" || c_f=$((c_f + 1))
+	expect "a user-owned /usr/local/lib (Homebrew moved from an Intel Mac)" lib_root_only "$L/uo/$lf" 1 "$L/uo/usr/local/lib" "is owned by someone" || c_f=$((c_f + 1))
+	expect "a library of mode 664" lib_root_only "$L/fm/$lf" 1 "$L/fm/$lf" "mode 664" || c_f=$((c_f + 1))
+	expect "a user-owned library" lib_root_only "$L/fu/$lf" 1 "$L/fu/$lf" "is owned by someone" || c_f=$((c_f + 1))
+	expect "a library with an allowing access control entry" lib_root_only "$L/fa/$lf" 1 "$L/fa/$lf" "access control entry" || c_f=$((c_f + 1))
+	expect "a link into a group-writable directory" lib_root_only "$L/lgw/$lf" 1 "$L/gwt/lib" "mode 775" || c_f=$((c_f + 1))
+	expect "a link to a relative path with a /" lib_root_only "$L/rel/$lf" 1 "$L/rel/$lf" "relative path" || c_f=$((c_f + 1))
+	expect "a link to a link" lib_root_only "$L/chain/$lf" 1 "$L/chain/usr/local/lib/libfuse.2.dylib.next" "is a symbolic link" || c_f=$((c_f + 1))
+	expect "/usr/local/lib a link to a root-only directory" lib_root_only "$L/dirl/$lf" 1 "$L/dirl/usr/local/lib" "is a symbolic link" || c_f=$((c_f + 1))
+	expect "a missing library" lib_root_only "$L/miss/$lf" 1 "$L/miss/$lf" "is not a regular file" || c_f=$((c_f + 1))
+	expect "a dangling link" lib_root_only "$L/dang/$lf" 1 "$L/dang/usr/local/lib/libfuse.2.9.dylib" "is not a regular file" || c_f=$((c_f + 1))
+	expect "a link by a bare name to a file of mode 664" lib_root_only "$L/lfm/$lf" 1 "$L/lfm/usr/local/lib/libfuse.2.9.dylib" "mode 664" || c_f=$((c_f + 1))
+	return "$c_f"
+}
+# run_lib_cases LIB-FILE: the cases with the root-only block and the lib_root_only of LIB-FILE
+run_lib_cases() {
+	cat "$tmp/block.sh" "$1" | sed -e 's|/usr/bin/stat |fake_stat |' -e 's|/bin/ls -lde |fake_ls -lde |' >"$tmp/runlib.sh"
+	(
+		# shellcheck disable=SC1091
+		. "$tmp/runlib.sh"
+		lib_cases
+	)
+}
+if out=$(run_lib_cases "$tmp/lib.sh"); then
+	pass "lib_root_only on the test tree (15 cases: a file, two links that pass; the directory, the file and the link target each refused)"
+else
+	bad "lib_root_only fails on the test tree"
+	echo "$out"
+fi
+lib_mutant() { # NAME SED-SCRIPT
+	sed "$2" "$tmp/lib.sh" >"$tmp/libmut.sh"
+	if cmp -s "$tmp/lib.sh" "$tmp/libmut.sh"; then bad "lib_root_only mutant '$1' did not change the function"; return; fi
+	if out=$(run_lib_cases "$tmp/libmut.sh"); then bad "lib_root_only mutant '$1' passes every case"; else pass "lib_root_only mutant '$1' fails: $(printf '%s\n' "$out" | head -n 1 | sed 's/^ *//')"; fi
+}
+lib_mutant "a relative link with a / is followed" "s/'' | \*\/\* | '\.' | '\.\.')/'')/"
+lib_mutant "a link to a link is followed" 's/if \[ -L "\$lr_f" \]; then ro_bad/if false; then ro_bad/'
+lib_mutant "the directory of the link target is not walked" 's/lr_d=\${lr_f%\/\*}/lr_d=\//'
+lib_mutant "no mode check of the file" 's/lr_st#\* } & 022/lr_st#* } \& 0/'
+lib_mutant "no access control check of the file" 's/\*" allow "\*)/*" allow-nothing "*)/'
+
 fi
 
 # ---- d. the callers ----
@@ -265,6 +350,24 @@ if [ "$n_rm" -gt 0 ] && [ "$n_mr" -ge "$((n_rm - 1))" ]; then pass "uninstall.sh
 d1=$(at "$dev" 'if ! root_only_chain "$an"; then')
 d2=$(at "$dev" '# ---- 1. NTFS-3G')
 if [ "$d1" -gt 0 ] && [ "$d1" -lt "$d2" ]; then pass "dev-install.sh refuses through root_only_chain before it builds"; else bad "dev-install.sh: root_only_chain at $d1, build at $d2"; fi
+# T-M7-50: the macFUSE library that the worker loads is checked like the directories root runs from
+l1=$(at "$pre" '[ -f "$libfuse" ] || refuse')
+l2=$(at "$pre" 'if ! lib_root_only "$libfuse"; then')
+l3=$(at "$pre" 'say "macFUSE $fv found"')
+if [ "$l1" -gt 0 ] && [ "$l2" -gt "$l1" ] && [ "$l3" -gt "$l2" ]; then pass "preinstall checks the macFUSE library with lib_root_only between its [ -f ] test and 'macFUSE found' (lines $l1 < $l2 < $l3)"; else bad "preinstall: [ -f \$libfuse ] at $l1, lib_root_only at $l2, 'macFUSE found' at $l3"; fi
+sed -n "$((l2 + 1))p" "$pre" | grep -q -F 'refuse "the macFUSE library $(ro_show "$libfuse") is not root-only: $(ro_show "$ro_bad") $ro_why.' ||
+	bad "preinstall: the line after the lib_root_only call is not the refusal that names the component through ro_show"
+lib_fn "$pre" >"$tmp/lib.pre"
+lib_fn "$dev" >"$tmp/lib.dev"
+w1=$(at "$tmp/lib.pre" 'lr_d=${1%/*}')
+w2=$(at "$tmp/lib.pre" 'root_only_chain "$lr_d" || return 1')
+w3=$(at "$tmp/lib.pre" 'lr_f=$1')
+if [ "$w1" -gt 0 ] && [ "$w2" -gt "$w1" ] && [ "$w3" -gt "$w2" ]; then pass "lib_root_only walks the directory of the library with root_only_chain first"; else bad "lib_root_only: directory at $w1, root_only_chain at $w2, the file at $w3"; fi
+if [ -s "$tmp/lib.pre" ] && cmp -s "$tmp/lib.pre" "$tmp/lib.dev"; then pass "lib_root_only is the same text in preinstall and dev-install.sh"; else bad "lib_root_only differs between preinstall and dev-install.sh (or is missing)"; diff "$tmp/lib.pre" "$tmp/lib.dev" | sed 's/^/    /'; fi
+d3=$(at "$dev" 'if ! lib_root_only "$libfuse"; then')
+if [ "$d3" -gt 0 ] && [ "$d3" -lt "$d2" ]; then pass "dev-install.sh checks the macFUSE library with lib_root_only before it builds"; else bad "dev-install.sh: lib_root_only at $d3, build at $d2"; fi
+sed -n "$((d3 + 1))p" "$dev" | grep -q -F 'die "the macFUSE library $(ro_show "$libfuse") is not root-only: $(ro_show "$ro_bad") $ro_why.' ||
+	bad "dev-install.sh: the line after the lib_root_only call is not the refusal that names the component through ro_show"
 sc_bad=0
 for s in $scripts; do
 	if grep -n -E 'sudo (chown|chmod)' "$root/$s"; then bad "$s suggests a sudo chown or chmod command"; sc_bad=1; fi

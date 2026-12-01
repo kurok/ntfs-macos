@@ -19,7 +19,8 @@
 # cli-requirement holds `cdhash H"<hash>"`. Installing a rebuilt CLI by hand without recording its
 # new hash makes `journal-clear` and `repair` fail; run this script again instead.
 #
-# Prerequisites: macOS 27 on arm64, macFUSE 5.5.0 or newer (the worker links its libfuse), cmake,
+# Prerequisites: macOS 27 on arm64, macFUSE 5.5.0 or newer (the worker links its libfuse, which only
+# root may be able to replace: refused otherwise, T-M7-50), cmake,
 # a C compiler. Ninja is used if present (the preset needs it); otherwise the same options are
 # given to the Unix Makefiles generator.
 #
@@ -197,6 +198,50 @@ ro_show() {
 	/usr/bin/printf '"%s"' "$(/usr/bin/printf '%s' "$1" | LC_ALL=C /usr/bin/tr -c 'A-Za-z0-9 /._,:@+=-' '?')"
 }
 # <<< root-only check
+
+# lib_root_only FILE (T-M7-50): 0 when only root can replace the library FILE that a program loads
+# (the worker loads macFUSE's libfuse for every NTFS volume). The directory of FILE passes
+# root_only_chain, and FILE is either a regular file owned by root, not writable by group or
+# others and without an access control entry that allows anything, or a symbolic link whose
+# target is an absolute path or a bare name in the same directory, whose target's directory passes
+# root_only_chain and whose target is such a regular file. No other link is followed (a link to a
+# link fails). The same text in packaging/scripts/preinstall and packaging/dev-install.sh (U-PKG-08
+# keeps them equal). On failure ro_bad is the component that failed and ro_why the reason.
+lib_root_only() {
+	lr_d=${1%/*}
+	[ -n "$lr_d" ] || lr_d=/
+	root_only_chain "$lr_d" || return 1
+	lr_f=$1
+	if [ -L "$lr_f" ]; then
+		lr_t=$(/usr/bin/readlink "$lr_f") || { ro_bad=$lr_f; ro_why='cannot be read'; return 1; }
+		case $lr_t in
+		/*) lr_f=$lr_t ;;
+		'' | */* | '.' | '..') ro_bad=$lr_f; ro_why='is a symbolic link to a relative path that is not a name in its own directory'; return 1 ;;
+		*) lr_f=$lr_d/$lr_t ;;
+		esac
+		lr_d=${lr_f%/*}
+		[ -n "$lr_d" ] || lr_d=/
+		root_only_chain "$lr_d" || return 1
+		if [ -L "$lr_f" ]; then ro_bad=$lr_f; ro_why='is a symbolic link (a link to a link is not followed)'; return 1; fi
+	fi
+	if [ ! -f "$lr_f" ]; then ro_bad=$lr_f; ro_why='is not a regular file'; return 1; fi
+	lr_st=$(/usr/bin/stat -f '%Su %Lp' "$lr_f") || { ro_bad=$lr_f; ro_why='cannot be read'; return 1; }
+	if [ "${lr_st% *}" != root ] || [ $((0${lr_st#* } & 022)) -ne 0 ]; then
+		ro_bad=$lr_f
+		ro_why="is owned by ${lr_st% *} with mode ${lr_st#* }"
+		return 1
+	fi
+	lr_acl=$(/bin/ls -lde "$lr_f") || { ro_bad=$lr_f; ro_why='cannot be read'; return 1; }
+	case $lr_acl in
+	*"
+"*" allow "*)
+		ro_bad=$lr_f
+		ro_why='has an access control entry that allows changes to it (ls -le shows it)'
+		return 1
+		;;
+	esac
+	return 0
+}
 
 # vol_umount MOUNTPOINT: the plain unmount that release_volumes calls, with the rights of priv
 # (this script runs as the user)
@@ -512,6 +557,13 @@ while read -r kind mode owner group path || [ -n "$kind" ]; do
 	esac
 	entries="$entries$kind $mode $owner $group $path$nl"
 done <"$manifest"
+# The worker loads macFUSE's library for every NTFS volume, so only root may be able to replace it
+# (T-M7-50, the check of step 2 of the package's preinstall).
+libfuse=/usr/local/lib/libfuse.2.dylib
+[ -f "$libfuse" ] || die "macFUSE's library $libfuse is missing; install macFUSE 5.5.0 or newer"
+if ! lib_root_only "$libfuse"; then
+	die "the macFUSE library $(ro_show "$libfuse") is not root-only: $(ro_show "$ro_bad") $ro_why. The ntfs-macos worker loads this library for every NTFS volume, so the library and every directory above it must be owned by root and not writable by group or others, with no symbolic link on the way (the library itself may be a link to an absolute path or to a name in its own directory, whose directory and file pass the same test); otherwise another user could replace the code that runs for every NTFS volume. Give the directory to root and remove the write permission of group and others, or reinstall macFUSE, then run this again."
+fi
 
 # ---- 1. NTFS-3G (worker and ntfsprogs) ----
 if [ "$do_build" -eq 1 ] && [ ! -x "$deps/bin/ntfs-3g" ]; then

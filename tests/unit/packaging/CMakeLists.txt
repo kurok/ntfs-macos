@@ -5,7 +5,7 @@
 # the source release and the comparison of the reproducibility check. They read files, run scripts in
 # dry-run or plan mode, or build throw-away packages or repositories in a temporary directory; nothing
 # is installed or signed on the host. The installers and the uninstaller run in a disposable macOS guest
-# (I-PKG-01..07, tests/integration/packaging; I-PKG-07 is scripts/repro-check.sh).
+# (I-PKG-01..08, tests/integration/packaging; I-PKG-07 is scripts/repro-check.sh).
 
 find_program(NTFSMAC_SH sh)
 if(NTFSMAC_SH)
@@ -17,7 +17,8 @@ if(NTFSMAC_SH)
            COMMAND ${NTFSMAC_SH} ${CMAKE_CURRENT_SOURCE_DIR}/manifest_lint_test.sh
                    ${CMAKE_CURRENT_SOURCE_DIR}/manifest_lint.sh ${PROJECT_SOURCE_DIR})
   # U-PKG-03 (T-M6-01): the release payload plan, payload-check.sh, and the rules of the root-run
-  # package scripts (preinstall, postinstall).
+  # package scripts (preinstall, postinstall); U-PKG-12 (T-M7-26, rule k): the shared block that
+  # unmounts the served volumes before the daemon is stopped, with stand-ins for ps, mount and umount.
   add_test(NAME packaging.payload
            COMMAND ${NTFSMAC_SH} ${CMAKE_CURRENT_SOURCE_DIR}/payload_lint.sh ${PROJECT_SOURCE_DIR})
   # U-PKG-05 (T-M6-02): argument handling and dry run of the signing script (no signing, no keychain).

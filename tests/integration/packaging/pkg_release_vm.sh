@@ -1,8 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# T-M6-01: I-PKG-03 (install of the release package) and I-PKG-04 (its uninstall) in a FRESH clone
-# of the golden VM (Environment B). The package is built beforehand by scripts/release-local.sh
+# T-M6-01: I-PKG-03 (install of the release package), I-PKG-08 (an upgrade and an uninstall are
+# refused while the volume is in use, T-M7-26) and I-PKG-04 (its uninstall) in a FRESH clone of the
+# golden VM (Environment B). The package is built beforehand by scripts/release-local.sh
 # (or packaging/build-pkg.sh in a guest); this script never builds. The fixture clean-64m-4k is
 # attached to the guest as a virtual disk (a copy of the image FILE; the original is not changed),
 # and the daemon that the package installs mounts it inside the guest with norecover. Nothing

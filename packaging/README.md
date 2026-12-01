@@ -310,8 +310,34 @@ and `ntfs-macos postinstall:`):
   own preinstall, so installing it over a newer ntfs-macos cannot be refused; the on-disk dirty
   flag set for every read/write session still makes a volume left open mount read-only until
   Windows checks it.
-- An install of ours is upgraded: preinstall stops the running daemon (it unmounts its volumes),
-  and removes the files an earlier install of ours had and this package does not ship (the earlier
+- An install of ours is upgraded: preinstall first unmounts the NTFS volumes that the running
+  daemon's workers serve, each by a plain unmount (never a forced one), with up to 3 tries 2 s
+  apart (T-M7-26). An idle volume is unmounted cleanly and the new daemon mounts it again. After
+  each unmount preinstall waits, up to 15 s, until the running daemon has ended the session: the
+  volume's worker has exited and, for a read/write mount, the session journal entry of its device
+  is gone, which the daemon removes only at a clean end. The entry is found before the unmount in
+  `/var/db/ntfs-macos/journal`: a regular file with an entry name whose `mount` line holds the hex
+  of the device path, and of several such files the newest (largest `created`). An unclean session
+  keeps its entry, so an older entry may name the same device for another volume, or for this
+  volume while it is mounted read-only; those are not waited for. A read-only mount, or one
+  without an entry, waits only for the worker. The session counts as clean
+  only when the Disk Arbitration report of the unmount reaches the daemon before it is told to
+  stop (ARCHITECTURE.md section 7); stopping it earlier made the idle volume mount read-only after
+  the upgrade (`dirty_flag_journal`). A volume in use
+  (a program has a file open there, or a copy runs) cannot be unmounted, and the upgrade is
+  refused: the log names the volume and the error of each failed `umount`, nothing is installed or
+  removed, and the daemon keeps running (volumes that this check unmounted before it met the busy
+  one are named too; attach them again or run `ntfsmac mount`). Quit the program or wait for the
+  copy to end, eject the volume in Finder, then run the installer again. A session that has not
+  ended within 15 s refuses the upgrade the same way. `dev-install.sh` reads the journal through
+  `sudo`; if it cannot, it says so and waits for the worker only. The volumes are found from the `ps` lines of
+  the installed worker (`/usr/local/libexec/ntfs-macos/ntfsmac-worker /dev/fd/N /Volumes/LEAF -o
+  OPTIONS`), only for processes that descend from the running daemon (the pid that `launchctl
+  print` gives for the job; a look-alike process of a user is ignored), only below `/Volumes` and
+  only while the mount table lists them as macfuse mounts; if `ps` or `mount` fails the upgrade is
+  refused. The output of the installed CLI is not read. `uninstall.sh` and `dev-install.sh` run the
+  same check (the same block of text in the three scripts, U-PKG-12). Then preinstall stops the running daemon (on
+  SIGTERM it unmounts what is still mounted), and removes the files an earlier install of ours had and this package does not ship (the earlier
   `/usr/local/bin/ntfsmac` file and `/usr/local/share/doc/ntfs-macos` included), but only where
   every directory from `/` down to the file's directory is a real directory (no symbolic link) and
   root-only; anything else is left and named in the log. It then forgets the receipt
@@ -497,7 +523,7 @@ below a `dir` of the manifest or be exactly a `file` or `link` path of the manif
 Run the installer and the uninstaller only on a Mac you mean to change. The tests run them in a
 disposable guest: `tests/integration/packaging/pkg_vm.sh` (I-PKG-01..02, developer install), and for
 the package `tests/integration/packaging/pkg_release_vm.sh --pkg-dir dist/<label> --fixtures DIR`
-(I-PKG-03..04), `pkg_preflight_vm.sh --pkg-dir dist/<label>` (I-PKG-05),
+(I-PKG-03, I-PKG-08 and I-PKG-04), `pkg_preflight_vm.sh --pkg-dir dist/<label>` (I-PKG-05),
 `pkg_preflight_vm.sh --pkg-dir dist/<label> --case userlocal` (I-PKG-06) and
 `pkg_preflight_vm.sh --pkg-dir dist/<label> --case oldrel --old-pkg FILE` (I-PKG-06, the published
 pre-release first; FILE is a local copy, refused unless its sha256 is the published one). Each

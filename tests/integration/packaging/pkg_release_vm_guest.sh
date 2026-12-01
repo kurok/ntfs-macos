@@ -24,10 +24,17 @@
 #           back, `ntfsmac unmount` and `ntfsmac mount` work; the shared parent directories keep
 #           their owner and mode; installing the package again (an upgrade of our own install,
 #           with the volume mounted) passes the preflight, gives the same state and mounts the
-#           volume again.
+#           volume again (preinstall unmounts the idle volume itself before it stops the daemon).
+# I-PKG-08: (T-M7-26) with a writer that keeps a file open on the volume, mounted rw by the daemon:
+#           `installer -pkg` again is refused, its log names the volume in use, and the daemon
+#           pid, the worker pid, the rw mount, the session journal entry and the installed set are
+#           unchanged; `uninstall.sh --dry-run` names the volume it would unmount, and the installed
+#           uninstall.sh exits 1 with the same reason and the same state. After the writer ends the
+#           install exits 0, the new daemon mounts the volume rw again, and after `ntfsmac unmount`
+#           no open journal entry is left (then it is mounted again for I-PKG-04).
 # I-PKG-04: the installed packaging/uninstall.sh removes it: the job is unloaded, no macFUSE mount
 #           is left, the right is removed, the receipt is forgotten, every dir and file of the
-#           manifest is gone; nothing else was touched (the non-directory files below /usr/local,
+#           manifest is gone (uninstall.sh unmounts the idle volume itself first); nothing else was touched (the non-directory files below /usr/local,
 #           /Library/LaunchDaemons, /Library/Filesystems, /Library/Extensions and the support
 #           directory equal those before the install; the state is kept, then removed by
 #           --purge-state).
@@ -283,6 +290,7 @@ sudo -n tail -n "+$((logmark + 1))" /var/log/install.log | grep -E 'ntfs-macos (
 cat "$work/scripts2.log"
 if [ "$rc" -eq 0 ]; then pass "the second install exits 0"; else failf "the second install exits $rc"; fi
 check "the preflight saw the earlier package and stopped its daemon" sh -c "grep -q 'preflight passed (upgrading the package' '$work/scripts2.log' && grep -q 'stopping the running daemon' '$work/scripts2.log'"
+check "...after it unmounted the idle volume itself (T-M7-26)" grep -q "unmounted the idle NTFS volumes \"/Volumes/$VOL\"" "$work/scripts2.log"
 if out=$(installed_ok); then pass "the same installed state after the upgrade"; else failf "the upgrade changed the installed set"; echo "$out"; fi
 if out=$(receipt_ok); then pass "the receipt still matches the manifest"; else failf "the receipt differs after the upgrade"; echo "$out"; fi
 check "the daemon is up again" wait_for 30 test -S "$SOCK"
@@ -290,6 +298,90 @@ check "the requirement is still the installed CLI's" sh -c "[ \"\$(cat '$SUPPORT
 check "the right is still ours" right_is_ours
 if wait_for 150 vol_mounted_rw; then pass "$VOL is mounted rw again by the new daemon"; else failf "$VOL is not mounted again after the upgrade"; list; fi
 check "the file written before the upgrade is there" sh -c "[ \"\$(cat '/Volumes/$VOL/m6pkg.txt' 2>/dev/null)\" = m6pkg ]"
+
+# =====================================================================================
+echo "== I-PKG-08: an upgrade and an uninstall are refused while the volume is in use (T-M7-26)"
+# =====================================================================================
+# A writer keeps a file open on the volume, which the daemon serves read/write (norecover). The
+# package install and the installed uninstall.sh must refuse with the volume named, change nothing
+# and leave the daemon, the worker, the mount and the session journal entry as they were.
+daemon_pid() { sudo -n launchctl print "system/$LABEL" 2>/dev/null | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\)$/\1/p' | head -n 1; }
+worker_pid() { ps -axww -o pid=,args= | awk -v w="$LIBEXEC/ntfsmac-worker" -v m="/Volumes/$VOL" '$2 == w && index($0, " " m " -o ") { print $1 }' | head -n 1; }
+# the open session entries of the journal (not the cleared ones): file name and content
+journal_snap() { sudo -n sh -c 'for f in /var/db/ntfs-macos/journal/*; do [ -f "$f" ] || continue; echo "== $f"; cat "$f"; done' 2>/dev/null; }
+journal_open() { journal_snap | grep -c '^== ' || true; }
+# the installed set with size and modification time: a refused install or uninstall changes none
+inst_snap() { sudo -n find "$LIBEXEC" "$SUPPORT" "$PLIST" -exec stat -f '%N %Sp %Su:%Sg %z %m' {} + 2>/dev/null | sort; pkgutil --pkg-info "$PKGID" 2>/dev/null; }
+same_state() { # TAG: the daemon, the worker, the mount, the journal entry and the installed set are as recorded
+	[ "$(daemon_pid)" = "$d_pid" ] && pass "$1: the daemon pid is unchanged ($d_pid)" || failf "$1: the daemon pid is $(daemon_pid), was $d_pid"
+	[ "$(worker_pid)" = "$w_pid" ] && pass "$1: the worker pid is unchanged ($w_pid)" || failf "$1: the worker pid is $(worker_pid), was $w_pid"
+	check "$1: $VOL is still mounted rw" vol_mounted_rw
+	journal_snap >"$work/journal.now"
+	if cmp -s "$work/journal.held" "$work/journal.now"; then pass "$1: the journal entry of the session is the same"; else failf "$1: the journal entry changed"; diff "$work/journal.held" "$work/journal.now" | sed 's/^/  /'; fi
+	inst_snap >"$work/inst.now"
+	if cmp -s "$work/inst.held" "$work/inst.now"; then pass "$1: the installed set is unchanged"; else failf "$1: the installed set changed"; diff "$work/inst.held" "$work/inst.now" | sed 's/^/  /'; fi
+	check "$1: the writer still holds its file" kill -0 "$writer"
+}
+check "the volume is mounted rw before the writer starts" vol_mounted_rw
+sh -c 'exec 3>"$1"; exec sleep 300' sh "/Volumes/$VOL/hold" &
+writer=$!
+check "the writer holds /Volumes/$VOL/hold open" wait_for 10 sh -c "lsof -p $writer 2>/dev/null | grep -qF '/Volumes/$VOL/hold'"
+d_pid=$(daemon_pid)
+w_pid=$(worker_pid)
+note "daemon pid $d_pid, worker pid $w_pid"
+[ -n "$d_pid" ] && [ -n "$w_pid" ] || failf "the daemon or the worker pid cannot be read"
+journal_snap >"$work/journal.held"
+sed 's/^/  /' "$work/journal.held"
+check "the read/write session has its journal entry" [ "$(journal_open)" = 1 ]
+inst_snap >"$work/inst.held"
+
+echo "-- the package install, with the volume in use"
+logmark=$(sudo -n wc -l </var/log/install.log | tr -d ' ')
+sudo -n /usr/sbin/installer -pkg "$pkg" -target / >"$work/install3.out" 2>&1
+rc=$?
+cat "$work/install3.out"
+sudo -n tail -n "+$((logmark + 1))" /var/log/install.log | grep -E 'ntfs-macos (pre|post)install' | sed -E 's/^.*(ntfs-macos (pre|post)install:)/  \1/' >"$work/scripts3.log"
+cat "$work/scripts3.log"
+if [ "$rc" -ne 0 ]; then pass "the install is refused (exit $rc)"; else failf "the install exits 0 with the volume in use"; fi
+check "the install log has the refusal with the volume name" grep -q "REFUSED: an NTFS volume is in use and cannot be unmounted: \"/Volumes/$VOL\"" "$work/scripts3.log"
+check "...and says that nothing changed" grep -q 'No file was installed or removed and the daemon is still running' "$work/scripts3.log"
+nocheck "...and the daemon was not stopped" grep -q 'stopping the running daemon' "$work/scripts3.log"
+same_state "after the refused install"
+
+echo "-- the installed uninstall.sh, with the volume in use"
+sudo -n "$LIBEXEC/uninstall.sh" --dry-run >"$work/un0.out" 2>&1
+cat "$work/un0.out"
+check "uninstall.sh --dry-run names the volume it would unmount" grep -q "would unmount the NTFS volumes \"/Volumes/$VOL\"" "$work/un0.out"
+sudo -n "$LIBEXEC/uninstall.sh" >"$work/un-busy.out" 2>&1
+rc=$?
+cat "$work/un-busy.out"
+if [ "$rc" -eq 1 ]; then pass "uninstall.sh exits 1"; else failf "uninstall.sh exits $rc with the volume in use (want 1)"; fi
+check "uninstall.sh names the volume in use and says that nothing was removed" sh -c "grep -q 'an NTFS volume is in use and cannot be unmounted: \"/Volumes/$VOL\"' '$work/un-busy.out' && grep -q 'Nothing was removed and the daemon is still running' '$work/un-busy.out'"
+check "the job is still loaded" job_loaded
+same_state "after the refused uninstall"
+
+echo "-- the writer ends; the install goes through"
+kill "$writer" 2>/dev/null
+wait "$writer" 2>/dev/null
+logmark=$(sudo -n wc -l </var/log/install.log | tr -d ' ')
+sudo -n /usr/sbin/installer -pkg "$pkg" -target / >"$work/install4.out" 2>&1
+rc=$?
+cat "$work/install4.out"
+sudo -n tail -n "+$((logmark + 1))" /var/log/install.log | grep -E 'ntfs-macos (pre|post)install' | sed -E 's/^.*(ntfs-macos (pre|post)install:)/  \1/' >"$work/scripts4.log"
+cat "$work/scripts4.log"
+if [ "$rc" -eq 0 ]; then pass "the install exits 0 once the volume is idle"; else failf "the install exits $rc with the volume idle"; fi
+check "preinstall unmounted the idle volume itself before it stopped the daemon" grep -q "unmounted the idle NTFS volumes \"/Volumes/$VOL\"" "$work/scripts4.log"
+if wait_for 150 vol_mounted_rw; then pass "$VOL is mounted rw again by the new daemon"; else failf "$VOL is not mounted again after the install"; list; fi
+nocheck "the new daemon is another process" [ "$(daemon_pid)" = "$d_pid" ]
+check "the file written before is there" sh -c "[ \"\$(cat '/Volumes/$VOL/m6pkg.txt' 2>/dev/null)\" = m6pkg ]"
+bsd=$(bsd_of $VOL)
+"$CLI" unmount "$bsd" >"$work/unmount8.out" 2>&1
+echo "ntfsmac unmount $bsd (exit $?): $(tr '\n' ' ' <"$work/unmount8.out")"
+check "ntfsmac unmount $bsd: the volume is unmounted and settled (state Appeared)" wait_for 60 sh -c "[ \"\$('$CLI' list 2>&1 | awk -v l=$VOL '\$2 == l { print \$3 }')\" = Appeared ]"
+check "no open journal entry is left after the clean unmount" [ "$(journal_open)" = 0 ]
+"$CLI" mount "$bsd" >"$work/mount8.out" 2>&1
+echo "ntfsmac mount $bsd (exit $?): $(tr '\n' ' ' <"$work/mount8.out")"
+check "mounted rw again for I-PKG-04" wait_for 90 vol_mounted_rw
 
 # =====================================================================================
 echo "== I-PKG-04: packaging/uninstall.sh (the installed copy)"
@@ -300,7 +392,8 @@ cat "$work/un1.out"
 if [ "$rc" -eq 0 ]; then pass "uninstall.sh exits 0"; else failf "uninstall.sh exits $rc"; fi
 check "the job is unloaded" sh -c "! sudo -n launchctl print system/$LABEL >/dev/null 2>&1"
 check "the control socket is gone" wait_for 20 sh -c "! [ -S $SOCK ]"
-check "no macFUSE mount is left (the daemon unmounted the volume when it stopped)" wait_for 60 sh -c "[ \"\$(mount | grep -cF macfuse)\" = 0 ]"
+check "uninstall.sh unmounted the idle volume before it stopped the daemon (T-M7-26)" grep -q "unmounted the NTFS volumes \"/Volumes/$VOL\"" "$work/un1.out"
+check "no macFUSE mount is left" wait_for 60 sh -c "[ \"\$(mount | grep -cF macfuse)\" = 0 ]"
 nocheck "the right is removed" right_is_ours
 check "the receipt is forgotten" sh -c "! pkgutil --pkg-info $PKGID >/dev/null 2>&1"
 check "the link $LINK is gone" sh -c "[ ! -e $LINK ] && [ ! -L $LINK ]"

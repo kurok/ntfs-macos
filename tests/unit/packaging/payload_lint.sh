@@ -22,6 +22,16 @@
 #   i. preinstall refuses a downgrade (owner decision 2026-11-26, issue #10): build-pkg.sh writes the
 #      package version into its placeholder, ver_older orders versions numerically and rejects what
 #      it cannot read, and the check comes before the running daemon is stopped
+#   k. U-PKG-12 (T-M7-26): the block "# >>> volumes in use" ... "# <<< volumes in use" is in
+#      preinstall, uninstall.sh and dev-install.sh exactly once and the same text; it has no
+#      umount and no priv of its own; each script defines vol_umount once, outside the block and
+#      before its first release_volumes call (/sbin/umount, through priv in dev-install.sh); the
+#      call comes after "preflight passed" in preinstall and before the first launchctl bootout in
+#      all three; and the block, with /bin/ps, /sbin/mount, /bin/sleep and vol_umount replaced by
+#      stand-ins, finds the served mount points in a table of ps lines (among them the line of an
+#      installed worker recorded by I-PKG-03) and unmounts with a bounded retry, never forced
+#
+# The tool list of rule g has ps, mount and umount as well (T-M7-26).
 #
 # Usage: payload_lint.sh ROOT
 # Exit: 0 all checks passed, 1 a check failed, 2 usage error.
@@ -155,7 +165,7 @@ for s in "$pre" "$post"; do
 	if grep -n -E '(^|[;&|[:space:]])(eval|source|exec)[[:space:]]|(^|[;&|[:space:]])\.[[:space:]]' "$tmp/code"; then
 		bad "$n has eval, source, exec or ."
 	fi
-	tools='launchctl|security|plutil|codesign|pkgutil|stat|sw_vers|uname|mkdir|rm|rmdir|mv|cp|chown|chmod|sed|awk|tr|mktemp|sleep|tail|cat|grep|printf|pwd|install|ditto|kill|killall|logger|id|find|xargs|ln|touch|head|dirname|basename|env|sudo|sh|bash|zsh'
+	tools='launchctl|security|plutil|codesign|pkgutil|stat|sw_vers|uname|mkdir|rm|rmdir|mv|cp|chown|chmod|sed|awk|tr|mktemp|sleep|tail|cat|grep|printf|pwd|install|ditto|kill|killall|logger|id|find|xargs|ln|touch|head|dirname|basename|env|sudo|sh|bash|zsh|ps|mount|umount'
 	if sed -e 's/"[^"]*"//g' -e "s/'[^']*'//g" "$tmp/code" | grep -n -E "(^|[;&|(\`[:space:]]|\\\$\\()($tools)([[:space:]]|\$)"; then
 		bad "$n runs a program without its absolute path (lines above)"
 	fi
@@ -212,6 +222,416 @@ fi
 # shellcheck disable=SC2016 # the text of the script, not an expansion
 grep -q 'refuse "this package is ntfs-macos $new_version, older than the installed $inst_ver' "$pre" || { bad "preinstall has no downgrade refusal text"; dg=1; }
 [ "$dg" -eq 1 ] || pass "preinstall refuses a downgrade: version $pv written by build-pkg.sh, ver_older (20 cases), before the daemon is stopped"
+
+# ---- k. volumes in use (U-PKG-12, T-M7-26) ----
+vk=0
+: >"$tmp/vblock.first"
+un=$root/packaging/uninstall.sh
+dev=$root/packaging/dev-install.sh
+vblock() { awk '/^# >>> volumes in use/ { on = 1 } on { print } /^# <<< volumes in use/ { on = 0 }' "$1"; }
+# the first line of FILE, outside the block, that matches the ERE (0 when none)
+vline() { awk -v re="$2" '/^# >>> volumes in use/ { on = 1 } !on && $0 ~ re { print NR; exit } /^# <<< volumes in use/ { on = 0 }' "$1" | grep . || echo 0; }
+for s in "$pre" "$un" "$dev"; do
+	n=${s#"$root"/}
+	if [ "$(grep -c '^# >>> volumes in use' "$s")" != 1 ] || [ "$(grep -c '^# <<< volumes in use$' "$s")" != 1 ]; then
+		bad "$n: the block markers of the volumes in use are not there exactly once"; vk=1; continue
+	fi
+	vblock "$s" >"$tmp/vblock.cur"
+	if [ ! -s "$tmp/vblock.first" ]; then cp "$tmp/vblock.cur" "$tmp/vblock.first"; elif ! cmp -s "$tmp/vblock.first" "$tmp/vblock.cur"; then
+		bad "$n: the block of the volumes in use differs from the one in preinstall"; diff "$tmp/vblock.first" "$tmp/vblock.cur" | sed 's/^/  /'; vk=1
+	fi
+	if awk '{ n = split($0, w, /[^A-Za-z0-9_]+/); for (i = 1; i <= n; i++) if (w[i] == "umount" || w[i] == "priv") { print "  " NR ": " $0; f = 1 } } END { exit !f }' "$tmp/vblock.cur"; then
+		bad "$n: the block runs umount or priv itself (only vol_umount may)"; vk=1
+	fi
+	# shellcheck disable=SC2016 # the text of the script, not an expansion
+	case $s in "$dev") want='vol_umount() { priv /sbin/umount "$1"; }' ;; *) want='vol_umount() { /sbin/umount "$1"; }' ;; esac
+	d_all=$(grep -c '^[[:space:]]*vol_umount()' "$s")
+	d_at=$(vline "$s" '^vol_umount[(][)] ')
+	d_ok=$(grep -n -x -F -- "$want" "$s" | cut -d: -f1)
+	c_at=$(vline "$s" '^[^#]*release_volumes( |$)')
+	b_at=$(vline "$s" '^[^#]*launchctl bootout')
+	if [ "$d_all" = 1 ] && [ "$d_at" -gt 0 ] && [ "$d_at" = "$d_ok" ] && [ "$c_at" -gt "$d_at" ] && [ "$b_at" -gt "$c_at" ]; then :; else
+		bad "$n: vol_umount defined $d_all time(s), at $d_at (the expected text at '$d_ok'); release_volumes called at $c_at; first launchctl bootout at $b_at"; vk=1
+	fi
+	# shellcheck disable=SC2016 # the text of the script, not an expansion
+	case $s in "$dev") want='vol_run() { priv "$@"; }' ;; *) want='vol_run() { "$@"; }' ;; esac
+	r_all=$(grep -c '^[[:space:]]*vol_run()' "$s")
+	r_at=$(vline "$s" '^vol_run[(][)] ')
+	r_ok=$(grep -n -x -F -- "$want" "$s" | cut -d: -f1)
+	if [ "$r_all" = 1 ] && [ "$r_at" -gt 0 ] && [ "$r_at" = "$r_ok" ] && [ "$c_at" -gt "$r_at" ]; then :; else
+		bad "$n: vol_run defined $r_all time(s), at $r_at (the expected text at '$r_ok'); release_volumes called at $c_at"; vk=1
+	fi
+	if [ "$s" = "$pre" ]; then
+		p_at=$(grep -n '^say "preflight passed' "$pre" | cut -d: -f1)
+		[ -n "$p_at" ] && [ "$c_at" -gt "$p_at" ] || { bad "preinstall: release_volumes ($c_at) is not after 'preflight passed' ($p_at)"; vk=1; }
+	fi
+done
+# the block with stand-ins (it is plain functions; ro_show comes from the root-only block)
+sed -e 's|/bin/ps |fake_ps |g' -e 's|/sbin/mount)|fake_mount)|g' -e 's|/bin/sleep |fake_sleep |g' -e 's|/bin/launchctl |fake_launchctl |g' "$tmp/vblock.first" >"$tmp/vblock.sh"
+if grep -v '^[[:space:]]*#' "$tmp/vblock.sh" | grep -n -e '/bin/ps' -e '/sbin/mount' -e '/bin/sleep' -e '/bin/launchctl'; then bad "the block calls ps, mount, sleep or launchctl in a form the stand-ins do not replace"; vk=1; fi
+awk '/^# >>> root-only check/ { on = 1 } on { print } /^# <<< root-only check/ { on = 0 }' "$pre" >"$tmp/ro.sh"
+# the stand-ins, called from the block. The daemon of the stand-in launchctl has pid 200.
+# shellcheck disable=SC2329
+fake_launchctl() { [ ! -f "$tmp/launchctl.fail" ] || return 1; printf '%s = {\n\tactive count = 1\n\tpid = 200\n}\n' "system/$2"; }
+# shellcheck disable=SC2329
+fake_ps() { [ ! -f "$tmp/ps.fail" ] || return 1; cat "$tmp/ps.table"; }
+# shellcheck disable=SC2329
+fake_mount() { [ ! -f "$tmp/mount.fail" ] || return 1; cat "$tmp/mount.table"; }
+# fake_sleep: logs; a worker in the slow file exits at the second wait of 1 s
+# shellcheck disable=SC2329
+fake_sleep() {
+	echo "$*" >>"$tmp/sleep.log"
+	if [ -s "$tmp/slow" ] && [ "$(grep -c -x 1 "$tmp/sleep.log")" -ge 2 ]; then drop_worker "$(cat "$tmp/slow")"; fi
+	if [ -s "$tmp/slowj" ] && [ "$(grep -c -x 1 "$tmp/sleep.log")" -ge 2 ]; then mv "$tmp/journal/$(cat "$tmp/slowj")" "$tmp/journal/cleared/"; : >"$tmp/slowj"; fi
+}
+# shellcheck disable=SC2329
+# vol_run: the reading commands of the journal; with run.fail every command fails (sudo refused),
+# with find.fail only the listing fails, with teste2 `test -e` exits 2 (cannot tell)
+# shellcheck disable=SC2329
+vol_run() {
+	[ ! -f "$tmp/run.fail" ] || return 1
+	if [ -f "$tmp/find.fail" ] && [ "$1" = /usr/bin/find ]; then return 1; fi
+	if [ -f "$tmp/teste2" ] && [ "$1" = /bin/test ] && [ "$2" = -e ]; then return 2; fi
+	"$@"
+}
+# shellcheck disable=SC2329
+drop_worker() { grep -v -F " $1 -o " "$tmp/ps.table" >"$tmp/ps.new"; mv "$tmp/ps.new" "$tmp/ps.table"; }
+# shellcheck disable=SC2329
+drop_mount() { grep -v -F " on $1 (" "$tmp/mount.table" >"$tmp/mount.new"; mv "$tmp/mount.new" "$tmp/mount.table"; }
+# vol_umount: logs each call; per mount point a mode in umount.mode: fail (always, with the error
+# of umount), once (fails once, then unmounts), gone (fails, but the mount leaves the table and the
+# worker exits), stay (unmounts, the worker never exits), slow (unmounts, the worker exits at the
+# second wait); else it unmounts and the worker exits
+# shellcheck disable=SC2329
+vol_umount() {
+	printf '%s|%s\n' "$#" "$*" >>"$tmp/umount.log"
+	case $1 in -*) echo FORCED >>"$tmp/umount.log" ;; esac
+	vu_m=$(awk -F'\t' -v p="$1" '$1 == p { print $2 }' "$tmp/umount.mode")
+	vu_n=$(grep -c -x -F "1|$1" "$tmp/umount.log")
+	case $vu_m in
+	fail) echo "umount: unmount($1): Resource busy -- try 'diskutil unmount'" >&2; return 1 ;;
+	once) [ "$vu_n" -ge 2 ] || return 1 ;;
+	gone) drop_mount "$1"; drop_worker "$1"; return 1 ;;
+	stay) drop_mount "$1"; return 0 ;;
+	slow) drop_mount "$1"; printf '%s' "$1" >"$tmp/slow"; return 0 ;;
+	esac
+	drop_mount "$1"
+	drop_worker "$1"
+	return 0
+}
+# shellcheck disable=SC1091
+. "$tmp/ro.sh"
+# set by the block
+vm_busy=
+vm_freed=
+vm_late=
+vm_notes=
+vm_nl=
+vm_ents=
+# shellcheck disable=SC1091
+. "$tmp/vblock.sh"
+# shellcheck disable=SC2034 # read by the block
+vm_jdir=$tmp/journal
+ev=$root/tests/results/evidence/pkg-release/2026-11-27-811c186/i-pkg-03-04.txt
+evline=$(sed -n 's/^  worker: \(\/usr\/local\/libexec\/ntfs-macos\/ntfsmac-worker .*\)$/\1/p' "$ev" 2>/dev/null | head -n 1)
+[ -n "$evline" ] || { bad "no worker line in $ev (the ps line of an installed worker, I-PKG-03)"; vk=1; }
+W=/usr/local/libexec/ntfs-macos/ntfsmac-worker
+O='-o backend=fskit,local,norecover,noatime,uid=501,gid=20'
+# the ps table as `ps -o pid=,ppid=,args=` prints it: PID PPID ARGS, the numbers right-aligned
+vk_ps() { awk -F'|' '{ printf "%5d %5d %s\n", $1, $2, $3 }'; }
+vk_tables() {
+	vk_ps >"$tmp/ps.table" <<VK_EOF
+1|0|/sbin/launchd
+200|1|/usr/local/libexec/ntfs-macos/ntfsmacd
+301|200|$evline
+302|200|$W /dev/fd/4 /Volumes/second $O
+250|200|/bin/launchctl asuser 501 /usr/local/libexec/ntfs-macos/ntfsmacd --exec-as 501 20 /usr/bin/sandbox-exec -p x $W /dev/fd/12 /Volumes/My Disk $O
+251|250|/usr/bin/sandbox-exec -p x $W /dev/fd/12 /Volumes/My Disk $O
+303|251|$W /dev/fd/12 /Volumes/My Disk $O
+304|200|$W /dev/fd/13 /Volumes/x -o y $O
+800|1|/bin/zsh -l
+900|800|$W /dev/fd/3 /Volumes/notme $O
+901|1|$W /dev/fd/3 /Volumes/notme $O
+910|909|$W /dev/fd/3 /Volumes/notme $O
+305|200|/usr/bin/grep -F $W /dev/fd/5 /Volumes/clean64m4k $O
+306|200|sudo $W /dev/fd/5 /Volumes/notme $O
+307|200|/tmp/build/$W /dev/fd/5 /Volumes/notme $O
+308|200|$W /dev/fd/x /Volumes/notme $O
+309|200|$W /dev/fd/6 /Volumes/notmounted $O
+310|200|$W /dev/fd/7 /Volumes/.. $O
+311|200|$W /dev/fd/8 /Volumes/a..b $O
+312|200|$W /dev/fd/9 /Volumes/../notme $O
+313|200|$W /dev/fd/10 /Volumes/sub/notme $O
+314|200|$W /dev/fd/11 /Volumes/usb $O
+315|200|$W /dev/fd/14 /private/tmp/notme $O
+316|200|$W /dev/fd/15 /Volumes/notme
+317|200|$W /dev/fd/16 /Volumes/notme -o a b
+VK_EOF
+	cat >"$tmp/mount.table" <<'VK_EOF'
+/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)
+/dev/disk7s1 on /Volumes/clean64m4k (macfuse, local, nodev, nosuid, noowners, noatime, fskit, mounted by admin)
+/dev/disk8s1 on /Volumes/second (macfuse, local, nodev, nosuid, mounted by admin)
+/dev/disk9s1 on /Volumes/My Disk (macfuse, local, nodev, nosuid, mounted by admin)
+/dev/disk10s1 on /Volumes/x -o y (macfuse, local, nodev, nosuid, mounted by admin)
+/dev/disk11s1 on /Volumes/notme (macfuse, local, nodev, nosuid, mounted by admin)
+/dev/disk12s1 on /Volumes/.. (macfuse, local, nodev, nosuid, mounted by admin)
+/dev/disk13s1 on /Volumes/a..b (macfuse, local, nodev, nosuid, mounted by admin)
+/dev/disk14s1 on /Volumes/sub/notme (macfuse, local, nodev, nosuid, mounted by admin)
+/dev/disk15s1 on /Volumes/usb (msdos, local, nodev, nosuid, noowners)
+/dev/disk16s1 on /private/tmp/notme (macfuse, local, nodev, nosuid, mounted by admin)
+VK_EOF
+	[ ! -f "$tmp/umount.log" ] || cat "$tmp/umount.log" >>"$tmp/umount.all"
+	: >"$tmp/umount.log"
+	: >"$tmp/umount.mode"
+	: >"$tmp/sleep.log"
+	rm -f "$tmp/ps.fail" "$tmp/mount.fail" "$tmp/launchctl.fail" "$tmp/slow" "$tmp/slowj" "$tmp/run.fail" "$tmp/find.fail" "$tmp/teste2"
+	rm -rf "$tmp/journal" "$tmp/outside"
+	mkdir -p "$tmp/journal/cleared" "$tmp/outside"
+}
+# vk_entry CREATED DEVICE: a journal entry (format 2) of a session on DEVICE, made at CREATED
+vk_entry() {
+	printf 'ntfsmac-journal 2\nserial 0123456789ABCDEF\nlabel 636c65616e\ntotal_sectors 131072\nsession_id 7\ncreated %s\nupdated 1\nlogfile_lsn_at_start 0\nmarker set\nstate open\nmount 501 0000000D00000013 %s\nend\n' "$1" "$(printf '%s' "$2" | od -An -v -tx1 | tr -d ' \n')"
+}
+# keep_only PATTERN...: only the daemon and the workers whose line holds one of the fixed strings
+keep_only() {
+	: >"$tmp/ps.new"
+	grep -F '/ntfsmacd' "$tmp/ps.table" | grep -v -F -e "$W" >>"$tmp/ps.new"
+	for ko in "$@"; do grep -F -e "$ko" "$tmp/ps.table" | grep -v -F -e "$W /dev/fd/12" >>"$tmp/ps.new"; done
+	mv "$tmp/ps.new" "$tmp/ps.table"
+}
+vk_tables
+printf '%s\n' /Volumes/clean64m4k /Volumes/second "/Volumes/My Disk" "/Volumes/x -o y" >"$tmp/sm.want"
+served_mounts >"$tmp/sm.got"
+if cmp -s "$tmp/sm.want" "$tmp/sm.got"; then
+	pass "served_mounts: the recorded worker line, a second worker, a worker below launchctl and sandbox-exec processes, a space and ' -o ' in the mount point; not a look-alike that does not descend from the daemon, another program, another path, a mount point outside /Volumes, with '..' or a further /, not mounted or not a macfuse mount"
+else
+	bad "served_mounts prints other mount points"; diff "$tmp/sm.want" "$tmp/sm.got" | sed 's/^/  /'; vk=1
+fi
+# the look-alike of another user alone (the real workers gone): not listed
+vk_tables
+grep -v -F -e "$evline" -e '/Volumes/second' -e '/Volumes/My Disk' -e '/Volumes/x -o y' "$tmp/ps.table" >"$tmp/ps.new" && mv "$tmp/ps.new" "$tmp/ps.table"
+if [ -z "$(served_mounts)" ]; then pass "served_mounts: a process that only looks like a worker (not below the daemon) is not listed"; else bad "served_mounts lists a look-alike worker: $(served_mounts | tr '\n' ' ')"; vk=1; fi
+# no daemon: nothing
+vk_tables
+: >"$tmp/launchctl.fail"
+if [ -z "$(served_mounts)" ]; then pass "served_mounts: nothing without a running daemon"; else bad "served_mounts lists volumes without a daemon"; vk=1; fi
+calls() { grep -c -x -F "1|$1" "$tmp/umount.log"; }
+# one of two volumes always fails
+vk_tables
+printf '%s\t%s\n' /Volumes/second fail >"$tmp/umount.mode"
+keep_only "$evline" '/Volumes/second'
+release_volumes
+r=$?
+if [ "$r" = 1 ] && [ "$vm_busy" = "/Volumes/second$vm_nl" ] && [ "$vm_freed" = "/Volumes/clean64m4k$vm_nl" ] && [ -z "$vm_late" ] &&
+	[ "$(calls /Volumes/second)" = 3 ] && [ "$(calls /Volumes/clean64m4k)" = 1 ] && [ "$(wc -l <"$tmp/sleep.log" | tr -d ' ')" = 2 ] &&
+	[ "$(sort -u "$tmp/sleep.log")" = 2 ]; then
+	pass "release_volumes: a volume that stays busy is named alone after 3 calls (2 waits of 2 s), the other is unmounted, return 1"
+else
+	bad "release_volumes with a busy volume: return $r, busy '$vm_busy', freed '$vm_freed', late '$vm_late', calls $(calls /Volumes/second)/$(calls /Volumes/clean64m4k), waits $(tr '\n' ' ' <"$tmp/sleep.log")"; vk=1
+fi
+[ "$(vm_show "$vm_busy")" = '"/Volumes/second"' ] || { bad "vm_show: '$(vm_show "$vm_busy")'"; vk=1; }
+if [ "$(printf '%s' "$vm_notes" | grep -c .)" = 3 ] && printf '%s' "$vm_notes" | grep -q -F 'unmount of "/Volumes/second" failed (call 3 of 3): "umount: unmount?/Volumes/second?: Resource busy -- try ?diskutil unmount?"'; then
+	pass "release_volumes keeps the error of each failed umount call for the log, through ro_show"
+else
+	bad "vm_notes: '$vm_notes'"; vk=1
+fi
+case $(vm_why) in
+'an NTFS volume is in use and cannot be unmounted: "/Volumes/second".'*'The volumes "/Volumes/clean64m4k" were unmounted cleanly;'*) pass "vm_why names the busy volume and the one unmounted" ;;
+*) bad "vm_why: '$(vm_why)'"; vk=1 ;;
+esac
+# EBUSY once, then the unmount succeeds
+vk_tables
+keep_only "$evline"
+printf '%s\t%s\n' /Volumes/clean64m4k once >"$tmp/umount.mode"
+release_volumes
+r=$?
+if [ "$r" = 0 ] && [ -z "$vm_busy" ] && [ "$vm_freed" = "/Volumes/clean64m4k$vm_nl" ] && [ "$(calls /Volumes/clean64m4k)" = 2 ] &&
+	! grep -qF ' on /Volumes/clean64m4k (' "$tmp/mount.table"; then
+	pass "release_volumes: a volume that is busy once is unmounted by the second call, return 0"
+else
+	bad "release_volumes with one EBUSY: return $r, busy '$vm_busy', freed '$vm_freed', calls $(calls /Volumes/clean64m4k)"; vk=1
+fi
+# a failed call after which the mount is gone counts as unmounted
+vk_tables
+keep_only "$evline"
+printf '%s\t%s\n' /Volumes/clean64m4k gone >"$tmp/umount.mode"
+release_volumes
+r=$?
+if [ "$r" = 0 ] && [ "$vm_freed" = "/Volumes/clean64m4k$vm_nl" ] && [ "$(calls /Volumes/clean64m4k)" = 1 ] && [ ! -s "$tmp/sleep.log" ]; then
+	pass "release_volumes: a failed call after which the mount left the table counts as unmounted (no retry)"
+else
+	bad "release_volumes with a mount gone after a failed call: return $r, freed '$vm_freed', calls $(calls /Volumes/clean64m4k)"; vk=1
+fi
+# the worker exits only at the second wait of 1 s: released
+vk_tables
+keep_only "$evline"
+printf '%s\t%s\n' /Volumes/clean64m4k slow >"$tmp/umount.mode"
+release_volumes
+r=$?
+if [ "$r" = 0 ] && [ "$vm_freed" = "/Volumes/clean64m4k$vm_nl" ] && [ -z "$vm_late" ] && [ "$(tr '\n' ' ' <"$tmp/sleep.log")" = "1 1 " ]; then
+	pass "release_volumes: after the unmount it waits until the worker has exited (2 waits of 1 s), return 0"
+else
+	bad "release_volumes with a worker that exits late: return $r, freed '$vm_freed', late '$vm_late', waits $(tr '\n' ' ' <"$tmp/sleep.log")"; vk=1
+fi
+# the worker never exits: late, bounded
+vk_tables
+keep_only "$evline" '/Volumes/second'
+printf '%s\t%s\n' /Volumes/clean64m4k stay >"$tmp/umount.mode"
+release_volumes
+r=$?
+if [ "$r" = 1 ] && [ "$vm_late" = "/Volumes/clean64m4k$vm_nl" ] && [ "$vm_freed" = "/Volumes/second$vm_nl" ] && [ -z "$vm_busy" ] &&
+	[ "$(grep -c -x 1 "$tmp/sleep.log")" = 15 ] && [ "$(wc -l <"$tmp/sleep.log" | tr -d ' ')" = 15 ]; then
+	pass "release_volumes: a worker that does not exit after the unmount is late after 15 waits of 1 s, return 1"
+else
+	bad "release_volumes with a worker that never exits: return $r, late '$vm_late', freed '$vm_freed', waits $(wc -l <"$tmp/sleep.log" | tr -d ' ')"; vk=1
+fi
+case $(vm_why) in
+'an NTFS volume was unmounted, but the daemon did not end its session within 15 s (its worker or its journal entry is still there): "/Volumes/clean64m4k".'*) pass "vm_why names the volume whose session did not end" ;;
+*) bad "vm_why for a late volume: '$(vm_why)'"; vk=1 ;;
+esac
+# the session journal: the hex of a device path, the entries of one device
+[ "$(vm_hex /dev/disk7s1)" = 2f6465762f6469736b377331 ] || { bad "vm_hex /dev/disk7s1: '$(vm_hex /dev/disk7s1)'"; vk=1; }
+vk_tables
+[ "$(vm_dev_of /Volumes/clean64m4k "$(cat "$tmp/mount.table")")" = /dev/disk7s1 ] && [ "$(vm_dev_of "/Volumes/My Disk" "$(cat "$tmp/mount.table")")" = /dev/disk9s1 ] &&
+	[ -z "$(vm_dev_of /Volumes/usb "$(cat "$tmp/mount.table")")" ] && [ -z "$(vm_dev_of /Volumes/bad "/dev/disk7s1x on /Volumes/bad (macfuse, local)")" ] ||
+	{ bad "vm_dev_of: the device of a macfuse mount point"; vk=1; }
+vk_journal() {
+	vk_entry 1764547200 /dev/disk7s1 >"$tmp/journal/0123456789ABCDEF-0000000000020000"
+	vk_entry 1764547200 /dev/disk8s1 >"$tmp/journal/1111111111111111"
+	vk_entry 1764547200 /dev/disk7s1 >"$tmp/outside/AAAAAAAAAAAAAAAA"
+	ln -s "$tmp/outside/AAAAAAAAAAAAAAAA" "$tmp/journal/AAAAAAAAAAAAAAAA"
+	vk_entry 1764547200 /dev/disk7s1 >"$tmp/journal/.0123456789ABCDEF-0000000000020000.tmp"
+	vk_entry 1764547200 /dev/disk7s1 >"$tmp/journal/cleared/0123456789ABCDEF-20261201T000000Z"
+	vk_entry 1764547200 /dev/disk7s10 >"$tmp/journal/2222222222222222"
+	vk_entry 1764547200 /dev/disk7s1 >"$tmp/journal/0123456789abcdef"
+}
+vk_journal
+vm_sessions /dev/disk7s1
+r=$?
+if [ "$r" = 0 ] && [ "$vm_ents" = "$tmp/journal/0123456789ABCDEF-0000000000020000$vm_nl" ]; then
+	pass "vm_sessions: the entry of the device; not one of another device (disk8s1, disk7s10), a symbolic link, a temporary file, a tombstone or a name that is not an entry"
+else
+	bad "vm_sessions /dev/disk7s1: return $r, '$vm_ents'"; vk=1
+fi
+# the entry is removed at the second wait: released
+vk_tables
+vk_journal
+keep_only "$evline"
+printf '%s' 0123456789ABCDEF-0000000000020000 >"$tmp/slowj"
+release_volumes
+r=$?
+if [ "$r" = 0 ] && [ "$vm_freed" = "/Volumes/clean64m4k$vm_nl" ] && [ "$(tr '\n' ' ' <"$tmp/sleep.log")" = "1 1 " ] && [ -z "$vm_notes" ]; then
+	pass "release_volumes: after the unmount it waits until the journal entry of the device is gone (2 waits of 1 s), return 0"
+else
+	bad "release_volumes with an entry removed late: return $r, freed '$vm_freed', late '$vm_late', waits $(tr '\n' ' ' <"$tmp/sleep.log"), notes '$vm_notes'"; vk=1
+fi
+# the entry stays: late after 15 waits
+vk_tables
+vk_journal
+keep_only "$evline"
+release_volumes
+r=$?
+if [ "$r" = 1 ] && [ "$vm_late" = "/Volumes/clean64m4k$vm_nl" ] && [ "$(grep -c -x 1 "$tmp/sleep.log")" = 15 ] && [ "$(wc -l <"$tmp/sleep.log" | tr -d ' ')" = 15 ]; then
+	pass "release_volumes: a journal entry that stays after the unmount makes the volume late after 15 waits of 1 s, return 1"
+else
+	bad "release_volumes with an entry that stays: return $r, late '$vm_late', waits $(wc -l <"$tmp/sleep.log" | tr -d ' ')"; vk=1
+fi
+# only entries of other devices, a link and a temporary file: no wait
+vk_tables
+vk_journal
+rm -f "$tmp/journal/0123456789ABCDEF-0000000000020000"
+keep_only "$evline"
+release_volumes
+r=$?
+if [ "$r" = 0 ] && [ "$vm_freed" = "/Volumes/clean64m4k$vm_nl" ] && [ ! -s "$tmp/sleep.log" ]; then
+	pass "release_volumes: an entry of another device, a symbolic link or a temporary file is not waited for"
+else
+	bad "release_volumes with only foreign entries: return $r, waits $(wc -l <"$tmp/sleep.log" | tr -d ' ')"; vk=1
+fi
+# the journal cannot be read (vol_run fails: sudo refused; or the listing fails): a note, and
+# only the worker is waited for
+for what in run find; do
+	vk_tables
+	vk_journal
+	keep_only "$evline"
+	: >"$tmp/$what.fail"
+	release_volumes
+	r=$?
+	if [ "$r" = 0 ] && [ "$vm_freed" = "/Volumes/clean64m4k$vm_nl" ] && [ ! -s "$tmp/sleep.log" ] &&
+		printf '%s' "$vm_notes" | grep -q -F 'cannot read the session journal'; then
+		pass "release_volumes: a journal that cannot be read ($what fails) is named in a note, and only the worker is waited for"
+	else
+		bad "release_volumes with an unreadable journal ($what fails): return $r, notes '$vm_notes'"; vk=1
+	fi
+done
+# a read-only mount with an entry of its device (an old unclean session): no journal wait
+vk_tables
+vk_journal
+keep_only "$evline"
+sed 's|^\(/dev/disk7s1 on /Volumes/clean64m4k (macfuse, local,\)|\1 read-only,|' "$tmp/mount.table" >"$tmp/mount.new" && mv "$tmp/mount.new" "$tmp/mount.table"
+vm_ro_of /Volumes/clean64m4k "$(cat "$tmp/mount.table")" || { bad "vm_ro_of does not see the read-only mount"; vk=1; }
+! vm_ro_of /Volumes/second "$(cat "$tmp/mount.table")" || { bad "vm_ro_of calls a read/write mount read-only"; vk=1; }
+release_volumes
+r=$?
+if [ "$r" = 0 ] && [ "$vm_freed" = "/Volumes/clean64m4k$vm_nl" ] && [ ! -s "$tmp/sleep.log" ]; then
+	pass "release_volumes: a read-only mount waits for no journal entry, even when one of its device is left"
+else
+	bad "release_volumes with a read-only mount and an old entry: return $r, late '$vm_late', waits $(wc -l <"$tmp/sleep.log" | tr -d ' ')"; vk=1
+fi
+# two entries of the device: only the newest is waited for, the older one stays
+vk_tables
+vk_journal
+keep_only "$evline"
+vk_entry 1700000000 /dev/disk7s1 >"$tmp/journal/3333333333333333-0000000000040000"
+vk_entry 99x /dev/disk7s1 >"$tmp/journal/4444444444444444"
+vk_entry 1234567890123456789 /dev/disk7s1 >"$tmp/journal/5555555555555555"
+vm_sessions /dev/disk7s1
+[ "$vm_ents" = "$tmp/journal/0123456789ABCDEF-0000000000020000$vm_nl" ] || { bad "vm_sessions with two entries of the device: '$vm_ents'"; vk=1; }
+printf '%s' 0123456789ABCDEF-0000000000020000 >"$tmp/slowj"
+release_volumes
+r=$?
+if [ "$r" = 0 ] && [ "$vm_freed" = "/Volumes/clean64m4k$vm_nl" ] && [ "$(tr '\n' ' ' <"$tmp/sleep.log")" = "1 1 " ] &&
+	[ -f "$tmp/journal/3333333333333333-0000000000040000" ]; then
+	pass "release_volumes: of two entries of the device only the newest (largest created) is waited for; an older one, one with a bad created and one with too many digits are not"
+else
+	bad "release_volumes with an older entry of the device: return $r, late '$vm_late', waits $(tr '\n' ' ' <"$tmp/sleep.log")"; vk=1
+fi
+# test -e cannot tell (exit 2): the entry does not count as gone; late after 15 waits
+vk_tables
+vk_journal
+keep_only "$evline"
+printf '%s' 0123456789ABCDEF-0000000000020000 >"$tmp/slowj"
+: >"$tmp/teste2"
+release_volumes
+r=$?
+if [ "$r" = 1 ] && [ "$vm_late" = "/Volumes/clean64m4k$vm_nl" ] && [ "$(wc -l <"$tmp/sleep.log" | tr -d ' ')" = 15 ]; then
+	pass "release_volumes: test -e that exits 2 does not count as a gone entry (late after 15 waits)"
+else
+	bad "release_volumes with test -e exiting 2: return $r, late '$vm_late', waits $(wc -l <"$tmp/sleep.log" | tr -d ' ')"; vk=1
+fi
+# all four served volumes, all idle
+vk_tables
+release_volumes
+r=$?
+if [ "$r" = 0 ] && [ "$(printf '%s' "$vm_freed" | grep -c .)" = 4 ] && [ "$(grep -c '^1|' "$tmp/umount.log")" = 4 ] && [ ! -s "$tmp/sleep.log" ]; then
+	pass "release_volumes: four idle volumes, one call each"
+else
+	bad "release_volumes with four idle volumes: return $r, freed '$vm_freed'"; vk=1
+fi
+# ps fails, mount fails: 2, and nothing is unmounted
+for what in ps mount; do
+	vk_tables
+	: >"$tmp/$what.fail"
+	release_volumes
+	r=$?
+	[ "$r" = 2 ] && [ ! -s "$tmp/umount.log" ] || { bad "release_volumes when $what fails: return $r (want 2), calls $(wc -l <"$tmp/umount.log")"; vk=1; }
+	served_mounts >/dev/null
+	r=$?
+	[ "$r" = 2 ] || { bad "served_mounts when $what fails: return $r (want 2)"; vk=1; }
+done
+cat "$tmp/umount.log" >>"$tmp/umount.all"
+if grep -v '^1|/' "$tmp/umount.all"; then bad "vol_umount was called with -f or more than one argument (lines above)"; vk=1; fi
+[ "$vk" -eq 1 ] || pass "U-PKG-12: one block of the volumes in use in preinstall, uninstall.sh and dev-install.sh, called before the daemon is stopped, only real workers, a wait for the session end, never a forced unmount"
 
 [ "$fail" -eq 0 ] && echo "PASS: payload and package scripts agree with the manifest"
 exit "$fail"

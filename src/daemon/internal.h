@@ -665,6 +665,32 @@ bool ntfsmac_uev_have(const ntfsmac_unmount_ev *e);
 bool ntfsmac_uev_wait_more(const ntfsmac_unmount_ev *e, unsigned waited_ms, unsigned max_ms,
 			   bool stopping);
 
+/*
+ * The stop of one volume at SIGTERM (shutdown.c, pure; T-M7-20, ARCHITECTURE section 4.5 step 1).
+ * shutdown_vol() in main.c asks this function before every step and does what it answers:
+ * - the worker is no longer alive: TEARDOWN (no kill);
+ * - the plain unmount did not succeed and no forced one was tried: FORCE_UNMOUNT, with the worker
+ *   still alive, so that it gets FUSE_DESTROY and closes the volume itself;
+ * - one of the two unmounts succeeded: WAIT_WORKER while `waited_ms` is under
+ *   NTFSMAC_SHUTDOWN_WORKER_WAIT_MS, then KILL;
+ * - the forced unmount failed too: KILL at once (no wait for a worker that has no reason to end).
+ * `plain` and `forced` are statuses of unmount_checked() (OK only with the mount gone); `forced` is
+ * read only when `forced_tried`. `waited_ms` counts the time spent in WAIT_WORKER. A caller with no
+ * plain unmount to make (an unmount made before the stop, no mount point) passes OK as `plain`.
+ */
+#define NTFSMAC_SHUTDOWN_WORKER_WAIT_MS 8000u
+
+typedef enum ntfsmac_shutdown_step {
+	NTFSMAC_SD_FORCE_UNMOUNT = 0,
+	NTFSMAC_SD_WAIT_WORKER,
+	NTFSMAC_SD_KILL,
+	NTFSMAC_SD_TEARDOWN
+} ntfsmac_shutdown_step;
+
+ntfsmac_shutdown_step ntfsmac_shutdown_next(ntfsmac_dmn_status plain, bool forced_tried,
+					    ntfsmac_dmn_status forced, bool worker_alive,
+					    unsigned waited_ms);
+
 /* On E_BUSY, `busy_pid` is a process that holds the volume, or 0 if unknown. */
 ntfsmac_dmn_status ntfsmac_unmount_path(const char *mount_point,
 					const ntfsmac_unmount_opts *opts,

@@ -2928,6 +2928,10 @@ static void shutdown_vol(void *arg)
 	ntfsmac_vol_state s = vol_state(v);
 	td_args a;
 	unsigned waited = 0;
+	/* OK when there is no plain unmount to make here: one was made before the stop, or no mount point. */
+	ntfsmac_dmn_status plain = NTFSMAC_DMN_OK, forced = NTFSMAC_DMN_OK;
+	bool forced_tried = false;
+	pid_t busy;
 
 	if (s != NTFSMAC_VOL_MOUNTED && s != NTFSMAC_VOL_UNMOUNTING)
 		return;
@@ -2937,27 +2941,52 @@ static void shutdown_vol(void *arg)
 		ntfsmac_umwait_cancel(&v->um);
 	else if (s == NTFSMAC_VOL_UNMOUNTING)
 		goto settle;
-	if (v->mp_valid && (s == NTFSMAC_VOL_MOUNTED || s == NTFSMAC_VOL_UNMOUNTING)) {
-		pid_t busy;
-
-		(void)unmount_checked(v, "shutdown", false, 3u, PLAIN_UNMOUNT_MS, &busy);
-	}
+	if (v->mp_valid && (s == NTFSMAC_VOL_MOUNTED || s == NTFSMAC_VOL_UNMOUNTING))
+		plain = unmount_checked(v, "shutdown", false, 3u, PLAIN_UNMOUNT_MS, &busy);
 settle:
 	memset(&a, 0, sizeof a);
-	while (v->worker.pid > 1 && waited < 8000u) {
+	if (v->worker.pid <= 1) {
+		/* No worker is known: the teardown runs as after a kill, which then kills nothing. */
+		a.kill_first = true;
+		vol_teardown(v, &a);
+		return;
+	}
+	/*
+	 * Every further step comes from ntfsmac_shutdown_next() (T-M7-20, section 4.5 step 1): a refused
+	 * plain unmount is followed by a forced one with the worker alive, so the worker gets FUSE_DESTROY
+	 * and closes the volume itself; the worker is killed only when no unmount succeeded or it does
+	 * not end within NTFSMAC_SHUTDOWN_WORKER_WAIT_MS.
+	 */
+	for (;;) {
 		bool exited = false;
 		int es = -1;
+		ntfsmac_shutdown_step step;
 
 		if (ntfsmac_child_poll(&v->worker, &exited, &es) != NTFSMAC_DMN_OK || exited) {
 			a.worker_reaped = true;
 			a.exit_status = es;
+		}
+		step = ntfsmac_shutdown_next(plain, forced_tried, forced, !a.worker_reaped, waited);
+		if (step == NTFSMAC_SD_TEARDOWN) {
+			/* 128 + n: ended by signal n (I-DMN-32 reads this line) */
+			NTFSMAC_LOGI("%s: shutdown: the worker ended (status %d)", v->bsd, a.exit_status);
 			break;
+		}
+		if (step == NTFSMAC_SD_KILL) {
+			NTFSMAC_LOGW("%s: shutdown: the worker is still running after %s; it is killed", v->bsd,
+				     waited >= NTFSMAC_SHUTDOWN_WORKER_WAIT_MS ? "the wait" : "a failed forced unmount");
+			a.kill_first = true;
+			break;
+		}
+		if (step == NTFSMAC_SD_FORCE_UNMOUNT) {
+			forced = v->mp_valid ? unmount_checked(v, "shutdown", true, 0u, FORCE_UNMOUNT_MS, &busy)
+					     : NTFSMAC_DMN_E_STATE;
+			forced_tried = true;
+			continue;
 		}
 		sleep_ms(50);
 		waited += 50;
 	}
-	if (!a.worker_reaped)
-		a.kill_first = true;
 	vol_teardown(v, &a);
 }
 
@@ -2965,8 +2994,10 @@ settle:
  * The volumes are settled in parallel (each on its own queue) and the wait is bounded, so that
  * several volumes cannot add up past the plist's ExitTimeOut of 60 s: a volume that is not
  * settled in SHUTDOWN_WAIT_MS is left to its journal entry (the next start finds it, and a rw
- * session without a clean end is never taken as clean). One volume needs at most 8 s for the
- * worker, 6 s for the plain unmount and a few seconds for the settlement.
+ * session without a clean end is never taken as clean). One volume needs at most 6 s for the plain
+ * unmount (PLAIN_UNMOUNT_MS), 10 s for the forced unmount that follows a refused plain one
+ * (FORCE_UNMOUNT_MS, T-M7-20), 8 s for the worker (NTFSMAC_SHUTDOWN_WORKER_WAIT_MS) and 5 s for the
+ * reap after a kill (REAP_WAIT_MS): 29 s before the settlement, under SHUTDOWN_WAIT_MS.
  */
 static void stop_all(void)
 {

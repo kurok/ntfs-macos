@@ -39,6 +39,11 @@ _Static_assert((int)NTFSMAC_CLI_DOCTOR_RECONCILE_LEFT_MOUNTED == (int)NTFSMAC_DO
 _Static_assert(NTFSMAC_CLI_BANNER_WAIT_S * 1000 == (int)NTFSMAC_BANNER_WAIT_MS, "banner wait");
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY == (int)NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, "doctor code");
 _Static_assert(8 == (int)NTFSMAC_LIB_NOT_FILE, "the CLI text of a missing libfuse");
+_Static_assert(1 == (int)NTFSMAC_LIB_BAD_PATH && 2 == (int)NTFSMAC_LIB_UNREADABLE && 3 == (int)NTFSMAC_LIB_DIR_LINK &&
+		       6 == (int)NTFSMAC_LIB_LINK_RELATIVE && 7 == (int)NTFSMAC_LIB_LINK_TO_LINK,
+	       "the CLI text of a libfuse link");
+_Static_assert(5 == (int)NTFSMAC_LIB_DIR_WRITABLE && 9 == (int)NTFSMAC_LIB_FILE_WRITABLE && 4 == (int)NTFSMAC_LIB_NOT_DIR,
+	       "the CLI text of a libfuse owner or mode");
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_EXT_NOT_APPROVED == (int)NTFSMAC_EXT_NOT_APPROVED, "ext state");
 _Static_assert(NTFSMAC_CLI_MACFUSE_MIN_MAJOR == NTFSMAC_MACFUSE_MIN_MAJOR, "macFUSE minimum");
 _Static_assert(NTFSMAC_CLI_MACFUSE_MIN_MINOR == NTFSMAC_MACFUSE_MIN_MINOR, "macFUSE minimum");
@@ -373,6 +378,24 @@ static void test_render(void)
 		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, false, 5, b, sizeof b), "Give the folder to root") != NULL);
 		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, false, 5, b, sizeof b), "sudo") == NULL);
 		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, false, 8, b, sizeof b), "is missing") != NULL);
+		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, false, 4, b, sizeof b), "is missing") != NULL);
+		{
+			static const long link_kinds[] = {1, 2, 3, 6, 7}, mode_kinds[] = {5, 9};
+			size_t k;
+
+			for (k = 0; k < sizeof link_kinds / sizeof link_kinds[0]; k++) {
+				const char *t = ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, false, link_kinds[k], b, sizeof b);
+
+				CHECK(strstr(t, "symbolic link that ntfsmac does not follow") != NULL);
+				CHECK(strstr(t, "/usr/local/lib/libfuse.2.dylib") != NULL && strstr(t, "sudo") == NULL);
+			}
+			for (k = 0; k < sizeof mode_kinds / sizeof mode_kinds[0]; k++) {
+				const char *t = ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, false, mode_kinds[k], b, sizeof b);
+
+				CHECK(strstr(t, "Give the folder to root") != NULL);
+				CHECK(strstr(t, "/usr/local/lib/libfuse.2.dylib") != NULL && strstr(t, "sudo") == NULL);
+			}
+		}
 		CHECK(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY + 1, true, 0, b, sizeof b) == NULL);
 		/* T-M7-06: the banner finding, one text per state; value = state * 1000 + status */
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, true, 0, b, sizeof b), "delivery is unknown") != NULL);

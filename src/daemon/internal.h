@@ -1286,7 +1286,8 @@ typedef enum ntfsmac_doctor_code {
 	NTFSMAC_DOCTOR_RECONCILE_LEFT_MOUNTED, /* value = writable mounts left mounted at the restart
 					       * (ntfsmac_reconcile_left_mounted()); not ok if any */
 	NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY      /* value = ntfsmac_lib_fail (0 ok): only root can replace
-					       * macFUSE's libfuse, which every worker loads (T-M7-50) */
+					       * macFUSE's libfuse, which every worker loads (T-M7-50);
+					       * not sent when the macFUSE bundle is missing */
 } ntfsmac_doctor_code;
 
 typedef enum ntfsmac_doctor_ext_state {
@@ -1407,8 +1408,8 @@ const char *ntfsmac_preflight_result_name(ntfsmac_preflight_result r);
  * NTFSMAC_PREFLIGHT_EXT_CACHE_MS with the uid it was given for and answers without the helper for
  * that uid only (the election is per user: fast user switching must not reuse it); an unknown uid
  * is never kept or matched. Any other answer drops what was kept, so that an approval given just
- * now counts at the next attach; an answer taken at an earlier time than the kept one never
- * replaces it. `now_ms` is a monotonic clock. The helper runs with no lock of this module held.
+ * now counts at the next attach; an ENABLED answer whose helper run started before the newest
+ * answer of any kind already taken in is not kept (`now_ms` is the start of the call). `now_ms` is a monotonic clock. The helper runs with no lock of this module held.
  */
 #define NTFSMAC_PREFLIGHT_EXT_CACHE_MS 30000u
 ntfsmac_doctor_ext_state ntfsmac_preflight_ext_state(ntfsmac_doctor_ext_fn fn, void *ctx,

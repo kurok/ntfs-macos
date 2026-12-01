@@ -3,8 +3,10 @@
 #
 # Remove an installed ntfs-macos (T-M4-10). Removes exactly the paths that manifest.txt lists, boots
 # out the launchd job org.ntfs-macos.ntfsmacd and removes the authorization right
-# org.ntfs-macos.journal-modify (ADR-019). Nothing else is touched: macFUSE, NTFS volumes and every
-# path the manifest does not list stay as they are.
+# org.ntfs-macos.journal-modify (ADR-019). Before the job is booted out, the NTFS volumes that its
+# workers serve are unmounted, each by a plain unmount; while one is in use the run stops with
+# nothing removed and the daemon still running (T-M7-26). Nothing else is touched: macFUSE, the NTFS
+# disks and every path the manifest does not list stay as they are.
 #
 # The manifest is read from the file next to this script (the installed copy is
 # /usr/local/libexec/ntfs-macos/manifest.txt) or from --manifest. It is checked completely before
@@ -219,6 +221,277 @@ ro_show() {
 	/usr/bin/printf '"%s"' "$(/usr/bin/printf '%s' "$1" | LC_ALL=C /usr/bin/tr -c 'A-Za-z0-9 /._,:@+=-' '?')"
 }
 # <<< root-only check
+
+# vol_umount MOUNTPOINT: the plain unmount that release_volumes calls (this script runs as root)
+vol_umount() { /sbin/umount "$1"; }
+# vol_run COMMAND...: a command that reads the session journal of the daemon (root already)
+vol_run() { "$@"; }
+# >>> volumes in use (T-M7-26). The same text in packaging/scripts/preinstall,
+# packaging/uninstall.sh and packaging/dev-install.sh (U-PKG-12 keeps the copies equal). Before the
+# daemon is stopped, the NTFS volumes that its workers serve are unmounted here, so that a volume
+# in use refuses the change instead of losing a copy or an open file under a running program. The
+# unmount itself is vol_umount MOUNTPOINT, and vol_run COMMAND... runs a reading command with the
+# rights to read the root-only session journal; each script defines both before this block (the
+# package scripts run as root; dev-install.sh asks for the rights first). Never a forced unmount.
+vm_job=org.ntfs-macos.ntfsmacd
+#
+# vm_workers: one line for each mount point that a real worker of the running daemon serves. The
+# daemon starts the worker with a fixed vector (ARCHITECTURE.md section 3.3):
+#   /usr/local/libexec/ntfs-macos/ntfsmac-worker /dev/fd/N /Volumes/LEAF -o OPTIONS
+# where OPTIONS hold no space; `ps -o args=` of an installed worker shows exactly that line
+# (I-PKG-03, worker.args). The mount point is the text between "/dev/fd/N " and the last " -o ".
+# A real worker descends from the daemon (the pid that launchctl prints for the job): the chain is
+# launchctl asuser, ntfsmacd --exec-as and sandbox-exec, each of which is expected to exec, but the
+# parent links are walked up to 6 steps in case one of them forks. A process of any other user
+# that only looks like a worker is ignored. Only /Volumes/LEAF is accepted (no further /, no "..",
+# no control character). Nothing is printed when the job has no running daemon. The output of the
+# installed CLI is not read: its format may differ in an older version. Returns 2 when ps fails.
+vm_workers() {
+	vm_dpid=$(/bin/launchctl print "system/$vm_job" 2>/dev/null | /usr/bin/sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\)$/\1/p' | /usr/bin/head -n 1)
+	case $vm_dpid in '' | 0 | 1) return 0 ;; esac
+	vm_ps=$(/bin/ps -axww -o pid=,ppid=,args=) || return 2
+	/usr/bin/printf '%s\n' "$vm_ps" |
+		/usr/bin/awk -v d="$vm_dpid" '{
+			a = $0
+			if (!sub(/^[ \t]*[0-9]+[ \t]+[0-9]+ /, "", a)) next
+			n++; id[n] = $1 + 0; up[$1 + 0] = $2 + 0; args[n] = a
+		}
+		END {
+			for (i = 1; i <= n; i++) {
+				q = up[id[i]]
+				for (k = 0; k < 6 && q > 1; k++) {
+					if (q == d + 0) { print args[i]; break }
+					q = up[q]
+				}
+			}
+		}' |
+		/usr/bin/sed -n 's|^/usr/local/libexec/ntfs-macos/ntfsmac-worker /dev/fd/[0-9][0-9]* \(.*\) -o [^ ][^ ]*$|\1|p' |
+		while IFS= read -r vm_p; do
+			case $vm_p in
+			*[[:cntrl:]]* | *..* | /Volumes/*/*) continue ;;
+			/Volumes/?*) /usr/bin/printf '%s\n' "$vm_p" ;;
+			esac
+		done
+	return 0
+}
+# served_mounts: the mount points of vm_workers that the mount table lists as macfuse mounts, one
+# per line. Returns 2 when ps or mount fails (nothing may be unmounted then).
+served_mounts() {
+	vm_t=$(/sbin/mount) || return 2
+	vm_w=$(vm_workers) || return 2
+	while IFS= read -r vm_p; do
+		[ -n "$vm_p" ] || continue
+		case $vm_t in
+		*" on $vm_p (macfuse,"*) /usr/bin/printf '%s\n' "$vm_p" ;;
+		esac
+	done <<VM_EOF
+$vm_w
+VM_EOF
+	return 0
+}
+# vm_mounted MOUNTPOINT: 0 when the mount table lists MOUNTPOINT as a macfuse mount, 1 when it
+# does not, 2 when /sbin/mount fails
+vm_mounted() {
+	vm_t=$(/sbin/mount) || return 2
+	case $vm_t in
+	*" on $1 (macfuse,"*) return 0 ;;
+	esac
+	return 1
+}
+# vm_alive MOUNTPOINT: 0 while a real worker still serves MOUNTPOINT, 1 when none does, 2 when ps
+# fails
+vm_alive() {
+	vm_a=$(vm_workers) || return 2
+	case "$vm_nl$vm_a$vm_nl" in
+	*"$vm_nl$1$vm_nl"*) return 0 ;;
+	esac
+	return 1
+}
+# The session journal of the daemon (src/journal/journal.c): one regular file per session,
+# named <16 hex> or <16 hex>-<16 hex> (temporary files start with a dot, the removed entries are
+# in cleared/), with the lines "created <decimal>" and "mount <uid> <fsid> <lower-case hex of the
+# device path>". The daemon removes the entry of a read/write session when it ends it cleanly; an
+# unclean end keeps it, with its first mount line. So an older entry may name the same device
+# path for another volume, or for this volume while it is mounted read-only: a read-only mount
+# waits for no entry, and a read/write mount waits only for the newest matching entry (a volume
+# with an older unclean entry is never mounted read/write). The directory is root-only: it is read
+# through vol_run, which each script defines before this block.
+vm_jdir=/var/db/ntfs-macos/journal
+# vm_hex TEXT: the lower-case hex of the bytes of TEXT
+vm_hex() {
+	/usr/bin/printf '%s' "$1" | /usr/bin/od -An -v -tx1 | /usr/bin/tr -d ' \n'
+}
+# vm_ro_of MOUNTPOINT TABLE: 0 when the macfuse mount MOUNTPOINT in TABLE (the output of
+# /sbin/mount) is read-only, 1 when it is not
+vm_ro_of() {
+	while IFS= read -r vm_l; do
+		case $vm_l in
+		*" on $1 (macfuse,"*)
+			case ${vm_l#*" on $1 (macfuse,"} in *" read-only,"* | *" read-only)"*) return 0 ;; esac
+			return 1
+			;;
+		esac
+	done <<VM_EOF
+$2
+VM_EOF
+	return 1
+}
+# vm_dev_of MOUNTPOINT TABLE: the device of the macfuse mount MOUNTPOINT in TABLE, only when it is
+# /dev/diskN or /dev/diskNsM...; else nothing
+vm_dev_of() {
+	while IFS= read -r vm_l; do
+		case $vm_l in
+		*" on $1 (macfuse,"*)
+			vm_d=${vm_l%%" on $1 (macfuse,"*}
+			if /usr/bin/printf '%s\n' "$vm_d" | /usr/bin/grep -q -x -E '/dev/disk[0-9]+(s[0-9]+)*'; then
+				/usr/bin/printf '%s' "$vm_d"
+			fi
+			return 0
+			;;
+		esac
+	done <<VM_EOF
+$2
+VM_EOF
+	return 0
+}
+# vm_sessions DEVICE: in vm_ents, the path of the newest journal entry (the largest created) whose
+# mount line names DEVICE, or nothing. Only regular files with an entry name count (find -type f
+# follows no symbolic link); an entry whose created is not 1 to 18 digits is skipped. Returns 1
+# when the journal cannot be read (vol_run fails, or the directory cannot be listed; vm_ents is
+# then empty), 0 otherwise (also when there is no journal directory).
+vm_sessions() {
+	vm_ents=
+	vol_run /usr/bin/true || return 1
+	vol_run /bin/test -d "$vm_jdir" && vm_r=0 || vm_r=$?
+	[ "$vm_r" -ne 1 ] || return 0
+	[ "$vm_r" -eq 0 ] || return 1
+	vm_h=$(vm_hex "$1")
+	vm_f=$(vol_run /usr/bin/find "$vm_jdir" -maxdepth 1 -type f \( -name '[0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]' -o -name '[0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]-[0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]' \)) || return 1
+	vm_best=-1
+	while IFS= read -r vm_l; do
+		[ -n "$vm_l" ] || continue
+		vol_run /usr/bin/grep -q -x -E "mount [0-9]+ [0-9A-F]{16} $vm_h" "$vm_l" || continue
+		vm_c=$(vol_run /usr/bin/sed -n 's/^created \([0-9][0-9]*\)$/\1/p' "$vm_l") || continue
+		case $vm_c in '' | *[!0-9]* | ???????????????????*) continue ;; esac
+		if [ "$vm_c" -gt "$vm_best" ]; then
+			vm_best=$vm_c
+			vm_ents=$vm_l$vm_nl
+		fi
+	done <<VM_EOF
+$vm_f
+VM_EOF
+	return 0
+}
+# vm_ended MOUNTPOINT: 0 when no real worker serves MOUNTPOINT any more and the journal entry in
+# vm_ents is gone (test -e exits 1); 1 while one is there or this cannot be told
+vm_ended() {
+	vm_alive "$1" && vm_r=0 || vm_r=$?
+	[ "$vm_r" -eq 1 ] || return 1
+	while IFS= read -r vm_l; do
+		[ -n "$vm_l" ] || continue
+		vol_run /bin/test -e "$vm_l" && vm_r=0 || vm_r=$?
+		[ "$vm_r" -eq 1 ] || return 1
+	done <<VM_EOF
+$vm_ents
+VM_EOF
+	return 0
+}
+# release_volumes: vol_umount each mount point of served_mounts, a plain unmount. A plain unmount
+# can return EBUSY once on a volume that then unmounts (ARCHITECTURE.md section 4.5; the daemon's
+# own stop asks 3 times), so a failed call is tried again after 2 s while the mount point is still
+# in the mount table, at most 3 calls for one volume. A mount point that left the table after a
+# failed call counts as unmounted. After the unmount the daemon must end the session itself: it
+# counts as clean only when the Disk Arbitration report of the unmount reaches the daemon before it
+# is told to stop (ARCHITECTURE.md section 7), and the daemon stops waiting for that report once it
+# is stopping. So before the unmount of a read/write volume the newest journal entry of its
+# device is found, and after it the stop waits, checked each second for at most 15 s, until the
+# volume's worker has exited and that entry is gone (the daemon removes it when it ends the
+# session cleanly). For a read-only mount, or without an entry, only the worker is waited for.
+# Sets vm_freed (unmounted, session ended), vm_busy (still mounted after the third call) and
+# vm_late (unmounted, but the session not ended after 15 s), one mount point per line, and
+# vm_notes, one line for each failed unmount call with its error text and for a journal that
+# cannot be read. Returns 0 when every volume was released, 1 when one is busy or late, 2 when ps
+# or mount fails (nothing was unmounted then).
+release_volumes() {
+	vm_freed=
+	vm_busy=
+	vm_late=
+	vm_notes=
+	vm_tab=$(/sbin/mount) || return 2
+	vm_all=$(served_mounts) || return 2
+	while IFS= read -r vm_p; do
+		[ -n "$vm_p" ] || continue
+		case "$vm_nl$vm_freed$vm_busy$vm_late" in *"$vm_nl$vm_p$vm_nl"*) continue ;; esac
+		vm_ents=
+		vm_dev=$(vm_dev_of "$vm_p" "$vm_tab")
+		if vm_ro_of "$vm_p" "$vm_tab"; then
+			vm_dev=
+		fi
+		if [ -n "$vm_dev" ] && ! vm_sessions "$vm_dev"; then
+			vm_notes="$vm_notes""cannot read the session journal $vm_jdir; for $(ro_show "$vm_p") only the exit of its worker is waited for$vm_nl"
+		fi
+		vm_try=1
+		while :; do
+			if vm_err=$(vol_umount "$vm_p" 2>&1); then break; fi
+			vm_notes="$vm_notes""unmount of $(ro_show "$vm_p") failed (call $vm_try of 3): $(ro_show "$vm_err")$vm_nl"
+			vm_mounted "$vm_p" && vm_r=0 || vm_r=$?
+			[ "$vm_r" -ne 1 ] || break
+			if [ "$vm_try" -ge 3 ]; then
+				vm_busy="$vm_busy$vm_p$vm_nl"
+				continue 2
+			fi
+			/bin/sleep 2
+			vm_try=$((vm_try + 1))
+		done
+		vm_n=0
+		until vm_ended "$vm_p"; do
+			if [ "$vm_n" -ge 15 ]; then
+				vm_late="$vm_late$vm_p$vm_nl"
+				continue 2
+			fi
+			/bin/sleep 1
+			vm_n=$((vm_n + 1))
+		done
+		vm_freed="$vm_freed$vm_p$vm_nl"
+	done <<VM_EOF
+$vm_all
+VM_EOF
+	[ -z "$vm_busy" ] && [ -z "$vm_late" ]
+}
+# vm_show LIST: the mount points of LIST (one per line) for a message, each through ro_show,
+# separated by commas
+vm_show() {
+	vm_s=
+	while IFS= read -r vm_l; do
+		[ -n "$vm_l" ] || continue
+		vm_s="$vm_s${vm_s:+, }$(ro_show "$vm_l")"
+	done <<VM_EOF
+$1
+VM_EOF
+	/usr/bin/printf '%s' "$vm_s"
+}
+# vm_why: the reason of a refusal after release_volumes returned 1, for the caller's message
+vm_why() {
+	vm_y=
+	[ -z "$vm_busy" ] || vm_y="an NTFS volume is in use and cannot be unmounted: $(vm_show "$vm_busy"). A program is using it; quit the program or wait for the copy to end, eject the volume in Finder, then run it again."
+	if [ -n "$vm_late" ]; then
+		if [ -n "$vm_y" ]; then vm_y="$vm_y An"; else vm_y=an; fi
+		vm_y="$vm_y NTFS volume was unmounted, but the daemon did not end its session within 15 s (its worker or its journal entry is still there): $(vm_show "$vm_late"). Wait a minute, then run it again."
+	fi
+	[ -z "$vm_freed" ] || vm_y="$vm_y The volumes $(vm_show "$vm_freed") were unmounted cleanly; attach them again or run: ntfsmac mount."
+	/usr/bin/printf '%s' "$vm_y"
+}
+# vm_each_note FUNCTION: FUNCTION LINE for each line of vm_notes (the caller's say or log)
+vm_each_note() {
+	while IFS= read -r vm_l; do
+		[ -z "$vm_l" ] || "$1" "$vm_l"
+	done <<VM_EOF
+$vm_notes
+VM_EOF
+}
+vm_nl='
+'
+# <<< volumes in use
 # remove_link PATH: the manifest's link, also when a receipt names it. Removed only when it is a
 # symbolic link to exactly the CLI of the manifest and its directory is root-only; anything else
 # at that path (a file, a link elsewhere, a link in a user-owned directory) is left and named.
@@ -371,10 +644,23 @@ EOF2
 fi
 
 # ---- the launchd job ----
+# First the NTFS volumes that its workers serve are unmounted, each by a plain unmount
+# (release_volumes, T-M7-26): an idle volume is unmounted cleanly (the stop waits until its worker
+# has exited and, for a read/write mount, the session journal entry of its device is gone, so that
+# the daemon has ended the session cleanly first); a volume in use (an open file, a
+# copy that runs) cannot be unmounted, and the run stops with nothing removed and the daemon still
+# running. Then the daemon is stopped; on SIGTERM it unmounts what is still mounted.
 if [ "$old_only" -eq 0 ] && launchctl print "system/$job" >/dev/null 2>&1; then
 	if [ "$dry" -eq 1 ]; then
+		vm_all=$(served_mounts) || die "cannot list the running processes or the mount table (/bin/ps or /sbin/mount failed); nothing was removed"
+		[ -z "$vm_all" ] || say "would unmount the NTFS volumes $(vm_show "$vm_all") (a volume in use stops the run)"
 		say "would boot out system/$job"
 	else
+		release_volumes && vm_rc=0 || vm_rc=$?
+		vm_each_note say
+		[ "$vm_rc" -ne 2 ] || die "cannot list the running processes or the mount table (/bin/ps or /sbin/mount failed), so the NTFS volumes in use cannot be found; nothing was removed and the daemon is still running. Run this again."
+		[ "$vm_rc" -eq 0 ] || die "$(vm_why) Nothing was removed and the daemon is still running."
+		[ -z "$vm_freed" ] || say "unmounted the NTFS volumes $(vm_show "$vm_freed")"
 		launchctl bootout "system/$job" >/dev/null 2>&1 || launchctl bootout system "/Library/LaunchDaemons/$job.plist" >/dev/null 2>&1 || true
 		i=0
 		while launchctl print "system/$job" >/dev/null 2>&1 && [ "$i" -lt 70 ]; do sleep 1; i=$((i + 1)); done

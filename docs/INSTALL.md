@@ -20,7 +20,13 @@ and access control included.
 
 The installer stops with a reason if a requirement is not met (see "If the installer refuses"). It
 checks that macFUSE is present and new enough; it does not check that the macFUSE extension is
-approved (see "First use"). An upgrade over an install of this package works.
+approved (see "First use"). An upgrade over an install of this package works. It first unmounts
+the NTFS volumes that ntfs-macos has mounted: an idle volume is unmounted cleanly and mounted again
+by the new version. While a volume is in use (a program has a file open there, or a copy to it
+runs) the upgrade is refused and nothing changes; see "If the installer refuses". The installer
+waits up to 15 s after each unmount until ntfs-macos has ended the volume's session cleanly (so
+that the volume mounts read/write again); if that takes
+longer, it refuses the same way and you run it again a minute later.
 
 ## Download and check
 
@@ -171,8 +177,10 @@ The package checks the Mac before it copies anything and stops with a reason in 
 | macFUSE missing, below 5.5.0, or `/usr/local/lib/libfuse.2.dylib` missing | Install or update macFUSE from <https://macfuse.github.io/>, turn its extension on, run the installer again. |
 | A Paragon or Tuxera NTFS driver, another `*ntfs*.fs` bundle, or an `*ntfs*.kext` is installed. The installer refuses (owner decision of 2026-11-26): two drivers could write to one volume | Remove the other driver with its own uninstaller, then install again. This project never removes another vendor's driver. |
 | A path of the package already belongs to other software, a symbolic link stands at one of its paths, or a directory above them (`/usr/local/libexec`, `/usr/local`, `/Library/Application Support`, `/Library/LaunchDaemons` and their parents) is a symbolic link or is not root-only (owned by root and not writable by group or others). A link is refused even when it points to a root-only directory. A user-owned `/usr/local/bin` does not block the install; the package then makes no `ntfsmac` link | Do not force it. A user-writable `/usr/local/libexec`, or a link there in a user-writable `/usr/local`, would let a user plant a program that runs as root. The message names the directory; replace a link by a real directory, or give the directory to root and remove the write permission of group and others, or move the other software, then install again. |
+| An NTFS volume is in use: a program has a file open on it, or a copy to it runs. The upgrade first unmounts the volumes that ntfs-macos has mounted and refuses when one cannot be unmounted, with nothing installed or removed and the running version still serving the volume | Quit the program or wait for the copy to end, eject the volume in Finder, then run the installer again. Volumes that the installer had already unmounted are named in the message; attach them again or run `ntfsmac mount`. |
 
-An upgrade over an install of this package is not refused.
+An upgrade over an install of this package is not refused for any other reason. Idle NTFS volumes
+are unmounted before the upgrade and mounted again by the new version.
 
 ## First use
 
@@ -229,7 +237,11 @@ convenience. If a directory above it were not root-only, another user could have
 the checked copy is the safer one.
 
 The script reads the manifest next to it and removes exactly the paths that it lists: the files
-above, the launchd job (it is booted out first) and the authorization right. It checks every path
+above, the launchd job (it is booted out first) and the authorization right. Before the job is
+booted out it unmounts the NTFS volumes that ntfs-macos has mounted; while one is in use (a program
+has a file open there, or a copy to it runs) it stops with nothing removed and names the volume:
+quit the program or wait for the copy to end, eject the volume in Finder, then run it again.
+`--dry-run` names the volumes it would unmount. It checks every path
 first and stops with nothing removed if one lies outside the directories that the manifest names,
 or if a directory above one of them is a symbolic link or is not owned by root and protected from
 other users. It names that directory; fix it, then run the script again.

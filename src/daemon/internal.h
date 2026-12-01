@@ -108,6 +108,8 @@ typedef enum ntfsmac_vol_reason {
 	NTFSMAC_VREASON_STRAY_MOUNT,    /* the worker mounted another file system (T-M4-08, H1) */
 	NTFSMAC_VREASON_NOT_NTFS,       /* the probe or Disk Arbitration says another file system;
 	                                 * no `mount` until the disk appears again (T-M7-11) */
+	NTFSMAC_VREASON_MACFUSE,        /* the pre-flight found macFUSE missing, too old or its extension
+	                                 * not approved: no session, the disk is left to the system (T-M7-21) */
 	NTFSMAC_VREASON_COUNT_
 } ntfsmac_vol_reason;
 
@@ -331,6 +333,14 @@ typedef struct ntfsmac_child {
 	 */
 	int exit_kind; /* ntfsmac_child_exit_kind */
 	int exit_code; /* the exit code, or the signal number */
+	/*
+	 * Worker only (T-M7-21). False when ntfsmac_spawn_worker() returned before any program of the
+	 * start chain ran: the vector was refused, the sandbox wrap failed, or the first exec failed
+	 * (the forked copy of the daemon reported it and was killed). True once the first program ran
+	 * or might have (the exec status did not arrive in time): from then on a worker process may
+	 * have opened the volume read/write.
+	 */
+	bool ran;
 } ntfsmac_child;
 
 typedef enum ntfsmac_child_exit_kind {
@@ -414,6 +424,14 @@ typedef struct ntfsmac_worker_run {
  */
 ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 					ntfsmac_child *child, bool *mounted_ro);
+/*
+ * What ntfsmac_spawn_worker() checks before it starts anything (T-M7-21): the arguments, the
+ * privileges, the vector built and passed through `argv_check()` (without `usermapping=`, which
+ * the spawn decides on its own). Nothing is started. Called before the session begins, with
+ * descriptor A in `device_fd` (the session's descriptor is not known yet; the spawn builds and
+ * checks the vector again with it). OK, E_INVAL or E_DENIED as the spawn would return them.
+ */
+ntfsmac_dmn_status ntfsmac_spawn_worker_check(const ntfsmac_worker_run *run);
 
 /*
  * `ntfsmacd --exec-as UID GID PROGRAM [ARG...]`: the step of the worker's start that runs inside
@@ -1009,6 +1027,16 @@ ntfsmac_dmn_status ntfsmac_session_end(ntfsmac_session *s, const ntfsmac_errwatc
 				       bool unmount_seen_first, int worker_exit_status, bool force_unclean,
 				       ntfsmac_session_end_result *res);
 void ntfsmac_session_free(ntfsmac_session *s); /* closes the descriptor if end() did not */
+/*
+ * End a session whose worker never started (T-M7-21): no worker process existed, so only volmark
+ * wrote to the volume. The clean path of ntfsmac_session_end() without the proof of section 7:
+ * device sync, `volmark clear` (skipped when marker=none), then the removal of the entry, in that
+ * order; the first that fails stops it, and the entry and the marker stay (UNCLEAN after a failed
+ * sync or removal, CLEAR_FAILED after a failed clear). An entry that is not in state `open` stays
+ * (UNCLEAN). A ro session has nothing to settle (RO_CLOSED). Closes the descriptor.
+ */
+ntfsmac_dmn_status ntfsmac_session_abort_unstarted(ntfsmac_session *s,
+						   ntfsmac_session_end_result *res);
 
 /*
  * A bound marker write outside a session (ADR-017 `repair --clear-dirty`). `in` is what was
@@ -1299,6 +1327,54 @@ typedef struct ntfsmac_doctor_env {
 ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env,
 					  ntfsmac_doctor_cb cb, void *ctx);
 ntfsmac_dmn_status ntfsmac_doctor_run(ntfsmac_doctor_cb cb, void *ctx);
+
+/* The macFUSE facts that `doctor` and the attach pre-flight share. `fs_dir` NULL: the default. */
+bool ntfsmac_macfuse_installed(const char *fs_dir); /* <fs_dir>/macfuse.fs is a directory */
+/* The bundle's version (CFBundleShortVersionString, else CFBundleVersion); false if unreadable. */
+bool ntfsmac_macfuse_version(const char *fs_dir, ntfsmac_version *out);
+
+/* ---- attach pre-flight (preflight.c, T-M7-21) ---- */
+
+/*
+ * What must hold before a session starts (ARCHITECTURE.md section 7, macFUSE row): checked
+ * after the policy decision and before the mount point, the journal entry and volmark exist.
+ * Anything but GO means no session: the disk is left to the system, reason `macfuse`.
+ */
+typedef enum ntfsmac_preflight_result {
+	NTFSMAC_PREFLIGHT_GO = 0,
+	NTFSMAC_PREFLIGHT_MACFUSE_MISSING,  /* no macfuse.fs bundle */
+	NTFSMAC_PREFLIGHT_MACFUSE_VERSION,  /* version unreadable, or below NTFSMAC_MACFUSE_MIN_* */
+	NTFSMAC_PREFLIGHT_EXT_NOT_APPROVED  /* the extension is not approved for the console user */
+} ntfsmac_preflight_result;
+
+/*
+ * Pure. Not installed, version unknown or too old, or NTFSMAC_EXT_NOT_APPROVED: no session.
+ * NTFSMAC_EXT_ENABLED goes, and so does NTFSMAC_EXT_UNKNOWN (the helper timed out, or nobody is
+ * at the console): owner decision 2026-12-01, the attach proceeds as before the pre-flight.
+ */
+ntfsmac_preflight_result ntfsmac_preflight_decide(bool installed, bool version_known,
+						  const ntfsmac_version *have,
+						  ntfsmac_doctor_ext_state ext);
+const char *ntfsmac_preflight_result_name(ntfsmac_preflight_result r);
+
+/*
+ * The extension state for the pre-flight, through `fn` (the helper of section 8.4, bounded at
+ * 3 s). An ENABLED answer is kept for NTFSMAC_PREFLIGHT_EXT_CACHE_MS and answers without the
+ * helper; any other answer is not kept, so that an approval given just now counts at the next
+ * attach. `now_ms` is a monotonic clock. The helper runs with no lock of this module held.
+ */
+#define NTFSMAC_PREFLIGHT_EXT_CACHE_MS 30000u
+ntfsmac_doctor_ext_state ntfsmac_preflight_ext_state(ntfsmac_doctor_ext_fn fn, void *ctx,
+						     uint64_t now_ms);
+void ntfsmac_preflight_ext_forget(void); /* drop the kept answer */
+
+/*
+ * The macFUSE part of the pre-flight: the facts of `doctor` (bundle, version under `fs_dir`, NULL
+ * for the default) and the extension state (asked only when the first two hold), then the
+ * decision.
+ */
+ntfsmac_preflight_result ntfsmac_preflight_macfuse(const char *fs_dir, ntfsmac_doctor_ext_fn fn,
+						   void *ctx, uint64_t now_ms);
 
 /* ------------------------------------------------------------------ */
 /* Control socket (ctl.c, T-M4-04)                                     */

@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# T-M4-11: I-DMN-01..08 and I-DMN-23 in a macOS guest, as the guest user (passwordless sudo).
+# T-M4-11: I-DMN-01..08 and I-DMN-23 (T-M7-21: I-DMN-28) in a macOS guest, as the guest user (passwordless sudo).
 # Usage: dmn_classes_guest.sh DIR (see dmn_lib.sh). The real daemon (launchd job), probe, volmark,
 # sandbox and worker; every fixture image is a file attached as a virtual disk with hdiutil
 # -nomount, so the daemon sees a Disk Arbitration event and does the rest.
@@ -19,6 +19,8 @@
 #   I-DMN-07  corrupt and unsupported (truncated, BitLocker) refused, no mount
 #   I-DMN-08  stale mirror (mirror-split, vmk-split, vmk-split-clear) refused, no mount
 #   I-DMN-23  the same unsafe images with a probe that reports `clean`
+#   I-DMN-28  the macFUSE extension not approved (T-M7-21): no session, the clean image unchanged,
+#             no journal entry, reason macfuse; approved again: the next attach is rw
 [ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo "$0: guest only" >&2; exit 2; }
 set -u
 d=${1:?directory}
@@ -192,4 +194,74 @@ done
 echo "-- daemon log"
 logcat | sed -n '1,80p'
 use_probe real
+
+# I-DMN-28 (T-M7-21): with the macFUSE extension disabled for the console user (pluginkit -e
+# ignore, as pkg_vm_guest.sh does for doctor), the attach pre-flight refuses before any session:
+# no journal entry, no volmark, no worker, the image keeps its SHA-256. The extension is enabled
+# again on every way out of this block (the trap), so a later suite finds it as before. A new
+# daemon is started after the change, so it keeps no earlier answer of the helper; a worker that
+# did start anyway would end within the 30 s mount wait, which the settle wait of 120 s covers.
+EXT=io.macfuse.app.fsmodule.macfuse-local
+# ext_mark: the election mark of the module for this user ('+' enabled, '-' or ' ' not approved)
+ext_mark() { pluginkit -m -v -i "$EXT" 2>/dev/null | awk -v id="$EXT" 'index($0, id) == 6 { print substr($0, 1, 1); exit }'; }
+ext_on() { pluginkit -e use -i "$EXT" >/dev/null 2>&1; }
+if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
+	echo "== I-DMN-28: the macFUSE extension is not approved: no session, nothing written"
+	reset_journal
+	trap 'ext_on' EXIT
+	trap 'ext_on; exit 2' INT TERM HUP
+	pluginkit -m -v -i "$EXT"
+	pluginkit -e ignore -i "$EXT"
+	sleep 2
+	pluginkit -m -v -i "$EXT"
+	m=$(ext_mark)
+	check "I-DMN-28: the extension is no longer elected for $(id -un) (mark '$m')" [ "$m" != + ]
+	start_daemon
+	"$CLI" doctor >"$work/i28_doctor.out" 2>&1
+	check "I-DMN-28: doctor says the extension is not approved (the daemon's helper sees it)" grep -q '^problem: The macFUSE file system extension is not approved' "$work/i28_doctor.out"
+	img=$(fresh_image clean-64m-4k)
+	h0=$(sha "$img")
+	bsd=$(attach_image "$img") || { failf "I-DMN-28: hdiutil attach failed"; bsd=; }
+	if [ -n "$bsd" ]; then
+		wait_for 120 settled_row "$bsd" || true
+		sleep 2
+		echo "-- I-DMN-28 clean-64m-4k ($bsd): $(row "$bsd")"
+		st=$(state_of "$bsd"); mo=$(mount_of "$bsd"); re=$(reason_of "$bsd")
+		eq "I-DMN-28: the attach ends in state Failed" "$st" Failed
+		eq "I-DMN-28: the reason is macfuse" "$re" macfuse
+		check "I-DMN-28: no macfuse mount (mode '$mo')" sh -c "[ '$mo' != rw ] && [ '$mo' != ro ] && [ \"\$(mount | grep -cF macfuse)\" = 0 ]"
+		check "I-DMN-28: no journal entry" [ "$(journal_count)" = 0 ]
+		check "I-DMN-28: no worker is running" [ "$(workers)" = 0 ]
+		dl=$(logcat | grep -F "$bsd:")
+		check "I-DMN-28: the daemon log names the pre-flight refusal" contains "$dl" "the macFUSE extension is not approved: no session"
+		check "I-DMN-28: the daemon log shows no worker and no session for the disk" sh -c "! printf '%s\n' \"\$1\" | grep -q -e 'worker' -e 'session was refused'" sh "$dl"
+		note "I-DMN-28: Apple's own ntfs.fs mount of the disk after the refusal: $(apple_mounted "$bsd")"
+		detach_image "$bsd"
+		check "I-DMN-28: the image is no longer attached before it is hashed" not_attached "$img"
+		eq "I-DMN-28: image hash unchanged (no dirty flag written)" "$(sha "$img")" "$h0"
+	fi
+	rm -f "$img"
+	echo "-- I-DMN-28: the extension enabled again (pluginkit -e use)"
+	ext_on
+	trap - EXIT INT TERM HUP
+	sleep 2
+	pluginkit -m -v -i "$EXT"
+	eq "I-DMN-28: the extension is elected again" "$(ext_mark)" "+"
+	img=$(fresh_image clean-64m-4k)
+	bsd=$(attach_image "$img") || { failf "I-DMN-28: hdiutil attach (approved) failed"; bsd=; }
+	if [ -n "$bsd" ]; then
+		wait_for 120 settled_row "$bsd" || true
+		sleep 2
+		echo "-- I-DMN-28 approved again ($bsd): $(row "$bsd")"
+		mount_diag "$bsd"
+		eq "I-DMN-28: the next attach is mounted rw" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
+		check "I-DMN-28: the rw session holds a journal entry" [ "$(journal_count)" = 1 ]
+		detach_image "$bsd"
+		check "I-DMN-28: the journal entry is gone after the clean unmount" [ "$(journal_count)" = 0 ]
+	fi
+	rm -f "$img"
+	echo "-- daemon log"
+	logcat | sed -n '1,60p'
+	stop_daemon
+fi
 finish

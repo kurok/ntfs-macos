@@ -11,7 +11,8 @@
 #
 # Suites (each a guest script tests/integration/daemon/dmn_SUITE_guest.sh):
 #   classes   I-DMN-01..08 (automount per fixture class: mode and reason, image hash unchanged
-#             after a read-only session) and I-DMN-23 (a probe stand-in that reports `clean`)
+#             after a read-only session), I-DMN-23 (a probe stand-in that reports `clean`) and
+#             I-DMN-28 (the macFUSE extension not approved: no session, image unchanged; T-M7-21)
 #   kill      I-DMN-14 (SIGKILL of the worker and of the daemon), I-DMN-16 (force-detach during a
 #             write), I-DMN-15 (restart reconciliation)
 #   unmount   I-DMN-10..13 (the four unmount paths), I-DMN-17 (passive mode)

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-SES-01..18: session lifecycle (src/daemon/session.c; ARCHITECTURE.md sections 3.5, 3.6,
+ * U-DMN-SES-01..19: session lifecycle (src/daemon/session.c; ARCHITECTURE.md sections 3.5, 3.6,
  * 4.1 step 6, 4.5 step 3; ADR-017, ADR-020). Host test: the system comes through
  * ntfsmac_session_sys, here a fake that records every call in order and can fail at any point;
  * the journal is the real library on a temporary directory. The real calls are covered by
@@ -12,6 +12,7 @@
  *   04 rw happy path and its order              10 marker disabled
  *   05 ro sessions                              11 write error record
  *   06 binding failures (I-DMN-25 a, b)        12-18 end of a session
+ *                                               19 end of a session whose worker never started
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -1505,6 +1506,104 @@ static void test_end_failures(void)
 }
 
 /* the sys facts of the real implementation that need no device: identity and block 0 of a file */
+/* ---------------- 19 ---------------- */
+
+/*
+ * T-M7-21: the worker never started (no process of it existed): sync, volmark clear, then the
+ * entry removal, in that order, with no channel; a step that fails keeps the entry and the marker.
+ */
+static void test_abort_unstarted(void)
+{
+	fake f;
+	ntfsmac_session_config c = cfg0();
+	begun b;
+	ntfsmac_session_end_result r;
+	unsigned n_tomb = 0;
+
+	fake_init(&f);
+	b = rw_session(&f, &c);
+	CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN)); /* the premise */
+	CHECK_EQ_INT(ntfsmac_session_abort_unstarted(b.s, &r), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_CLEAN);
+	CHECK(r.entry_removed && !r.clear_interrupted);
+	CHECK_EQ_INT(f.vm_calls, 2);
+	CHECK_EQ_INT(f.vm_ops[1], NTFSMAC_VOLMARK_CLEAR);
+	CHECK_EQ_INT(f.vm_run[1].device_fd, f.vm_run[0].device_fd);
+	CHECK(saw(&f, "sync") && pos(&f, "sync") < pos(&f, "volmark_clear"));
+	/* the entry was still there, marker=set, when the clear ran: it is removed after the clear */
+	CHECK_EQ_INT(f.marker_at_volmark, NTFSMAC_JOURNAL_MARKER_SET);
+	CHECK(!entry_exists(&f));
+	CHECK_EQ_INT(ntfsmac_journal_list_tombstones(f.j, count_tomb, &n_tomb), NTFSMAC_JOURNAL_OK);
+	CHECK_EQ_INT(n_tomb, 1);
+	CHECK_EQ_INT(count_open(&f), 0);
+	/* a second call finds the session ended */
+	CHECK_EQ_INT(ntfsmac_session_abort_unstarted(b.s, &r), NTFSMAC_DMN_E_STATE);
+	ntfsmac_session_free(b.s);
+	fake_done(&f);
+
+	/* volmark clear fails: the entry stays with its marker, the descriptor is closed */
+	fake_init(&f);
+	f.vm_status[1] = NTFSMAC_DMN_E_IO;
+	f.vm_exit[1] = 1;
+	b = rw_session(&f, &c);
+	CHECK_EQ_INT(ntfsmac_session_abort_unstarted(b.s, &r), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_CLEAR_FAILED);
+	CHECK(!r.entry_removed);
+	CHECK_EQ_INT(f.vm_calls, 2);
+	CHECK(pos(&f, "sync") < pos(&f, "volmark_clear"));
+	CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN));
+	CHECK_EQ_INT(count_open(&f), 0);
+	ntfsmac_session_free(b.s);
+	fake_done(&f);
+
+	/* clear cut after `w`: the residual flag is reported */
+	fake_init(&f);
+	f.vm_status[1] = NTFSMAC_DMN_E_TIMEOUT;
+	f.vm_exit[1] = -2;
+	b = rw_session(&f, &c);
+	CHECK_EQ_INT(ntfsmac_session_abort_unstarted(b.s, &r), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_CLEAR_FAILED);
+	CHECK(r.clear_interrupted && !r.entry_removed);
+	CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN));
+	ntfsmac_session_free(b.s);
+	fake_done(&f);
+
+	/* the device sync fails: no clear, the entry and the marker stay */
+	fake_init(&f);
+	f.sync_status = NTFSMAC_DMN_E_IO;
+	b = rw_session(&f, &c);
+	CHECK_EQ_INT(ntfsmac_session_abort_unstarted(b.s, &r), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_UNCLEAN);
+	CHECK_EQ_INT(f.vm_calls, 1);
+	CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN));
+	ntfsmac_session_free(b.s);
+	fake_done(&f);
+
+	/* an entry that is no longer `open` (a write error was recorded) is never settled here */
+	fake_init(&f);
+	b = rw_session(&f, &c);
+	CHECK_EQ_INT(ntfsmac_session_note_write_error(b.s), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(ntfsmac_session_abort_unstarted(b.s, &r), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_UNCLEAN);
+	CHECK(!saw(&f, "sync"));
+	CHECK_EQ_INT(f.vm_calls, 1);
+	CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_WRITE_ERROR));
+	ntfsmac_session_free(b.s);
+	fake_done(&f);
+
+	/* a ro session has nothing to settle */
+	fake_init(&f);
+	b = do_begin(&f, &c, NTFSMAC_POLICY_RO);
+	CHECK_EQ_INT(ntfsmac_session_abort_unstarted(b.s, &r), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_RO_CLOSED);
+	CHECK(!saw(&f, "sync") && f.vm_calls == 0 && !entry_exists(&f));
+	CHECK_EQ_INT(count_open(&f), 0);
+	ntfsmac_session_free(b.s);
+	fake_done(&f);
+
+	CHECK_EQ_INT(ntfsmac_session_abort_unstarted(NULL, &r), NTFSMAC_DMN_E_INVAL);
+}
+
 static void test_real_sys(void)
 {
 	ntfsmac_session_sys_real r;
@@ -1708,6 +1807,7 @@ int main(void)
 	test_end_unclean();
 	test_end_unmount_evidence();
 	test_end_failures();
+	test_abort_unstarted();
 	test_real_sys();
 	rm_tree(g_dir);
 	if (g_failures != 0) {

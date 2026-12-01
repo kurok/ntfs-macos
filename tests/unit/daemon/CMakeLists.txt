@@ -29,6 +29,12 @@ target_include_directories(claim_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(claim_test PRIVATE ntfsmac_daemon ntfsmac_options)
 add_test(NAME daemon.claim COMMAND claim_test)
 
+# T-M7-21: the attach pre-flight, macFUSE facts and extension state (U-DMN-ATT-*).
+add_executable(preflight_test preflight_test.c)
+target_include_directories(preflight_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(preflight_test PRIVATE ntfsmac_daemon ntfsmac_options)
+add_test(NAME daemon.preflight COMMAND preflight_test)
+
 # T-M7-20: the order of the stop of one volume at SIGTERM (U-DMN-SD-*).
 add_executable(shutdown_test shutdown_test.c)
 target_include_directories(shutdown_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

@@ -37,6 +37,8 @@ _Static_assert((int)NTFSMAC_CLI_DOCTOR_JOURNAL_LARGE == (int)NTFSMAC_DOCTOR_JOUR
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_RECONCILE_LEFT_MOUNTED == (int)NTFSMAC_DOCTOR_RECONCILE_LEFT_MOUNTED,
 	       "doctor code");
 _Static_assert(NTFSMAC_CLI_BANNER_WAIT_S * 1000 == (int)NTFSMAC_BANNER_WAIT_MS, "banner wait");
+_Static_assert((int)NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY == (int)NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, "doctor code");
+_Static_assert(8 == (int)NTFSMAC_LIB_NOT_FILE, "the CLI text of a missing libfuse");
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_EXT_NOT_APPROVED == (int)NTFSMAC_EXT_NOT_APPROVED, "ext state");
 _Static_assert(NTFSMAC_CLI_MACFUSE_MIN_MAJOR == NTFSMAC_MACFUSE_MIN_MAJOR, "macFUSE minimum");
 _Static_assert(NTFSMAC_CLI_MACFUSE_MIN_MINOR == NTFSMAC_MACFUSE_MIN_MINOR, "macFUSE minimum");
@@ -365,7 +367,13 @@ static void test_render(void)
 		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_RECONCILE_LEFT_MOUNTED, true, 0, b, sizeof b), "No read/write volume was left mounted") != NULL);
 		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_RECONCILE_LEFT_MOUNTED, false, 2, b, sizeof b), "2 read/write volume(s) were left mounted since the last daemon start") != NULL);
 		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_RECONCILE_LEFT_MOUNTED, false, 2, b, sizeof b), "before you unplug its disk.") != NULL);
-		CHECK(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_RECONCILE_LEFT_MOUNTED + 1, true, 0, b, sizeof b) == NULL);
+		/* T-M7-50: the library the worker loads; the path and the remedy, no command */
+		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, true, 0, b, sizeof b), "Only root can replace the macFUSE library /usr/local/lib/libfuse.2.dylib") != NULL);
+		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, false, 5, b, sizeof b), "/usr/local/lib/libfuse.2.dylib, or a folder on its path") != NULL);
+		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, false, 5, b, sizeof b), "Give the folder to root") != NULL);
+		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, false, 5, b, sizeof b), "sudo") == NULL);
+		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, false, 8, b, sizeof b), "is missing") != NULL);
+		CHECK(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY + 1, true, 0, b, sizeof b) == NULL);
 		/* T-M7-06: the banner finding, one text per state; value = state * 1000 + status */
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, true, 0, b, sizeof b), "delivery is unknown") != NULL);
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, true, 1000, b, sizeof b), "was delivered") != NULL);

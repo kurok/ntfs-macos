@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-DOC-01..11: version and plist helpers (pure), and each doctor check
- * against temporary directories.
+ * U-DMN-DOC-01..11 and 14: version and plist helpers (pure), and each doctor check
+ * against temporary directories (U-DMN-DOC-12 is reserved by T-M7-42, 13 by T-M7-43). U-DMN-DOC-14 (T-M7-50):
+ * only root can replace the macFUSE library, on a temporary tree.
  */
 #include "tmpdir.h"
 
@@ -118,7 +119,7 @@ static void test_no_macfuse_no_journal(void)
 	char fs[PATH_MAX], jd[PATH_MAX];
 	char base[PATH_MAX];
 	collected c = {.n = 0};
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
 	struct stat st;
 
 	tmp_make(base, sizeof base);
@@ -148,7 +149,7 @@ static void test_no_macfuse_no_journal(void)
 static void test_notify_delivery(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
 	ntfsmac_banner_outcome ok = {NTFSMAC_BANNER_OK, 0};
 	ntfsmac_banner_outcome sr = {NTFSMAC_BANNER_SUDO_REFUSED, 1};
 	ntfsmac_banner_outcome to = {NTFSMAC_BANNER_TIMEOUT, 0};
@@ -180,7 +181,7 @@ static void test_notify_delivery(void)
 static void test_left_mounted(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -201,7 +202,7 @@ static void test_left_mounted(void)
 static void test_macfuse(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX], p[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, ext_enabled, NULL, 0, 0};
+	ntfsmac_doctor_env env = {fs, jd, ext_enabled, NULL, 0, 0, NULL, 0};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -318,7 +319,7 @@ static void test_ext_parse(void)
 static void test_conflicts(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -371,7 +372,7 @@ static void make_journal_entry(ntfsmac_journal *j, uint64_t serial)
 static void test_journal(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX], name[NTFSMAC_JOURNAL_NAME_SIZE];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
 	ntfsmac_journal *j = NULL;
 	collected c;
 
@@ -430,10 +431,176 @@ static void test_journal(void)
 	tmp_rmrf(base);
 }
 
+/* ---- U-DMN-DOC-14 (T-M7-50) ---- */
+
+/* A base directory whose own chain from / passes for `me` (root or me, not group/other-writable). */
+static bool lib_base(char *out, size_t cap, uid_t me)
+{
+	const char *cand[3];
+	char probe[PATH_MAX], real[PATH_MAX], cwd[PATH_MAX];
+	ntfsmac_lib_check c;
+	size_t i;
+
+	cand[0] = getenv("TMPDIR");
+	cand[1] = getcwd(cwd, sizeof cwd);
+	cand[2] = getenv("HOME");
+	for (i = 0; i < 3; i++) {
+		if (cand[i] == NULL || realpath(cand[i], real) == NULL)
+			continue;
+		PATHF(probe, "%s/x", real); /* only the directories are walked before the file is missing */
+		(void)ntfsmac_lib_root_only(probe, me, &c);
+		if (c.fail != NTFSMAC_LIB_NOT_FILE)
+			continue;
+		PATHF(probe, "%s/ntfsmac-lib-XXXXXX", real);
+		if (mkdtemp(probe) == NULL)
+			continue;
+		if (snprintf(out, cap, "%s", probe) >= (int)cap) {
+			(void)rmdir(probe);
+			continue;
+		}
+		return true;
+	}
+	return false;
+}
+
+static void mkdir_mode(const char *path, mode_t m)
+{
+	CHECK(mkdir(path, 0700) == 0);
+	CHECK(chmod(path, m) == 0);
+}
+
+static void file_mode(const char *path, mode_t m)
+{
+	FILE *f = fopen(path, "w");
+
+	CHECK(f != NULL);
+	if (f != NULL)
+		fclose(f);
+	CHECK(chmod(path, m) == 0);
+}
+
+/* One case: the exported walk and the doctor finding give the same answer. */
+static void lib_case(const char *what, const char *path, uid_t owner, bool want_ok, ntfsmac_lib_fail want)
+{
+	ntfsmac_lib_check c;
+	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, path, owner};
+	collected col;
+	bool ok = ntfsmac_lib_root_only(path, owner, &c);
+
+	if (ok != want_ok || c.fail != want)
+		fprintf(stderr, "U-DMN-DOC-14 %s: ok %d fail %d (%s) at %s\n", what, ok, (int)c.fail,
+			ntfsmac_lib_fail_name(c.fail), c.bad);
+	CHECK_EQ_INT(ok, want_ok);
+	CHECK_EQ_INT(c.fail, want);
+	CHECK(ok ? c.bad[0] == '\0' : c.bad[0] == '/');
+	tmp_make(base, sizeof base);
+	PATHF(fs, "%s/fs", base);
+	PATHF(jd, "%s/journal", base);
+	tmp_mkdir(base, "fs");
+	memset(&col, 0, sizeof col);
+	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &col), NTFSMAC_DMN_OK);
+	EXPECT(col, NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, want_ok, (long)want);
+	tmp_rmrf(base);
+}
+
+static void test_libfuse_root_only(void)
+{
+	uid_t me = getuid(), other = getuid() + 1;
+	char b[PATH_MAX], p[PATH_MAX], q[PATH_MAX], t[PATH_MAX];
+	ntfsmac_lib_check c;
+
+	/* the path rules need no tree */
+	CHECK(!ntfsmac_lib_root_only("lib/libfuse.2.dylib", 0, &c) && c.fail == NTFSMAC_LIB_BAD_PATH);
+	CHECK(!ntfsmac_lib_root_only("/usr/local/../lib/x", 0, &c) && c.fail == NTFSMAC_LIB_BAD_PATH);
+	CHECK(!ntfsmac_lib_root_only("/usr//lib/x", 0, &c) && c.fail == NTFSMAC_LIB_BAD_PATH);
+	CHECK(!ntfsmac_lib_root_only("/usr/./lib/x", 0, &c) && c.fail == NTFSMAC_LIB_BAD_PATH);
+	CHECK(!ntfsmac_lib_root_only("/usr/lib/", 0, &c) && c.fail == NTFSMAC_LIB_BAD_PATH);
+	CHECK(!ntfsmac_lib_root_only(NULL, 0, &c) && c.fail == NTFSMAC_LIB_BAD_PATH);
+	CHECK(!ntfsmac_lib_root_only("/", 0, NULL));
+
+	if (!lib_base(b, sizeof b, me)) {
+		fprintf(stderr, "U-DMN-DOC-14: NOTE: no temporary directory whose chain from / is owned by "
+				"root or this user and not writable by group or others; tree cases not run\n");
+		return;
+	}
+	/* <b>/ok/lib/libfuse.2.dylib: dirs 0755, file 0644 */
+	PATHF(p, "%s/ok", b);
+	mkdir_mode(p, 0755);
+	PATHF(p, "%s/ok/lib", b);
+	mkdir_mode(p, 0755);
+	PATHF(p, "%s/ok/lib/libfuse.2.dylib", b);
+	file_mode(p, 0644);
+	lib_case("regular file, dirs 0755", p, me, true, NTFSMAC_LIB_OK);
+	if (me != 0) /* root is always accepted: as root the tree is root's and passes for anyone */
+		lib_case("another expected owner", p, other, false, NTFSMAC_LIB_DIR_WRITABLE);
+	/* a missing file */
+	PATHF(q, "%s/ok/lib/missing.dylib", b);
+	lib_case("missing file", q, me, false, NTFSMAC_LIB_NOT_FILE);
+	/* a file of mode 0664, and one of 0646 */
+	PATHF(q, "%s/ok/lib/gw.dylib", b);
+	file_mode(q, 0664);
+	lib_case("file 0664", q, me, false, NTFSMAC_LIB_FILE_WRITABLE);
+	PATHF(q, "%s/ok/lib/ow.dylib", b);
+	file_mode(q, 0646);
+	lib_case("file 0646", q, me, false, NTFSMAC_LIB_FILE_WRITABLE);
+	/* not a regular file: a directory at the library's name */
+	PATHF(q, "%s/ok/lib/dir.dylib", b);
+	mkdir_mode(q, 0755);
+	lib_case("a directory at the name", q, me, false, NTFSMAC_LIB_NOT_FILE);
+	/* a link to a file in the same directory: ok; the same with another owner: not */
+	PATHF(q, "%s/ok/lib/same.dylib", b);
+	CHECK(symlink("libfuse.2.dylib", q) == 0);
+	lib_case("link to a name in the same directory", q, me, true, NTFSMAC_LIB_OK);
+	if (me != 0) /* root is always accepted: as root the tree is root's and passes for anyone */
+		lib_case("link, another expected owner", q, other, false, NTFSMAC_LIB_DIR_WRITABLE);
+	/* an absolute link to the good file: ok */
+	PATHF(q, "%s/ok/lib/abs.dylib", b);
+	CHECK(symlink(p, q) == 0);
+	lib_case("absolute link to a good file", q, me, true, NTFSMAC_LIB_OK);
+	/* a link to a link, a relative link with a slash, a link to `..` */
+	PATHF(q, "%s/ok/lib/l2l.dylib", b);
+	CHECK(symlink("same.dylib", q) == 0);
+	lib_case("link to a link", q, me, false, NTFSMAC_LIB_LINK_TO_LINK);
+	PATHF(q, "%s/ok/lib/rel.dylib", b);
+	CHECK(symlink("../lib/libfuse.2.dylib", q) == 0);
+	lib_case("relative link with a slash", q, me, false, NTFSMAC_LIB_LINK_RELATIVE);
+	PATHF(q, "%s/ok/lib/dots.dylib", b);
+	CHECK(symlink("..", q) == 0);
+	lib_case("link to ..", q, me, false, NTFSMAC_LIB_LINK_RELATIVE);
+	/* a link to a file in a group-writable directory */
+	PATHF(t, "%s/gwdir", b);
+	mkdir_mode(t, 0775);
+	PATHF(t, "%s/gwdir/libfuse.2.dylib", b);
+	file_mode(t, 0644);
+	lib_case("file in a 0775 directory", t, me, false, NTFSMAC_LIB_DIR_WRITABLE);
+	PATHF(q, "%s/ok/lib/togw.dylib", b);
+	CHECK(symlink(t, q) == 0);
+	lib_case("link to a file in a 0775 directory", q, me, false, NTFSMAC_LIB_DIR_WRITABLE);
+	/* a 0775 directory higher on the way */
+	PATHF(t, "%s/gwtop", b);
+	mkdir_mode(t, 0775);
+	PATHF(t, "%s/gwtop/lib", b);
+	mkdir_mode(t, 0755);
+	PATHF(t, "%s/gwtop/lib/libfuse.2.dylib", b);
+	file_mode(t, 0644);
+	lib_case("0775 directory two levels up", t, me, false, NTFSMAC_LIB_DIR_WRITABLE);
+	/* a directory on the way that is a symbolic link (to a good directory) */
+	PATHF(t, "%s/linkdir", b);
+	PATHF(q, "%s/ok/lib", b);
+	CHECK(symlink(q, t) == 0);
+	PATHF(t, "%s/linkdir/libfuse.2.dylib", b);
+	lib_case("a directory that is a link", t, me, false, NTFSMAC_LIB_DIR_LINK);
+	/* a file on the way where a directory should be */
+	PATHF(t, "%s/ok/lib/libfuse.2.dylib/x", b);
+	lib_case("a file as a directory", t, me, false, NTFSMAC_LIB_NOT_DIR);
+	tmp_rmrf(b);
+}
+
 static void test_run_control(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -462,6 +629,7 @@ int main(void)
 	test_conflicts();
 	test_journal();
 	test_run_control();
+	test_libfuse_root_only();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

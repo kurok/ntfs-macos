@@ -1276,8 +1276,10 @@ typedef enum ntfsmac_doctor_code {
 	 * only the listed ones). The text names `journal-clear` (T-M7-15).
 	 */
 	NTFSMAC_DOCTOR_JOURNAL_LARGE,
-	NTFSMAC_DOCTOR_RECONCILE_LEFT_MOUNTED /* value = writable mounts left mounted at the restart
+	NTFSMAC_DOCTOR_RECONCILE_LEFT_MOUNTED, /* value = writable mounts left mounted at the restart
 					       * (ntfsmac_reconcile_left_mounted()); not ok if any */
+	NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY      /* value = ntfsmac_lib_fail (0 ok): only root can replace
+					       * macFUSE's libfuse, which every worker loads (T-M7-50) */
 } ntfsmac_doctor_code;
 
 typedef enum ntfsmac_doctor_ext_state {
@@ -1317,6 +1319,8 @@ typedef struct ntfsmac_doctor_env {
 	void *ext_ctx;
 	size_t journal_list_max;  /* tests: the bound of the journal listing; 0: the default */
 	size_t journal_soft_max;  /* tests: the warning limit of JOURNAL_LARGE; 0: NTFSMAC_JOURNAL_SOFT_MAX */
+	const char *lib_path;     /* NULL: NTFSMAC_LIBFUSE_PATH (T-M7-50) */
+	uid_t lib_owner;          /* tests: an owner accepted besides root; 0 (root only) in production */
 } ntfsmac_doctor_env;
 
 /*
@@ -1327,6 +1331,39 @@ typedef struct ntfsmac_doctor_env {
 ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env,
 					  ntfsmac_doctor_cb cb, void *ctx);
 ntfsmac_dmn_status ntfsmac_doctor_run(ntfsmac_doctor_cb cb, void *ctx);
+
+/*
+ * T-M7-50: only root can replace the library every worker loads. `path` is walked from `/` with
+ * lstat: every directory on the way is a real directory (not a symbolic link) owned by root or by
+ * `owner` and not writable by group or others (a missing directory ends the walk, and the file is
+ * then missing); the file is such a regular file, or a symbolic link whose target is an absolute
+ * path or a bare name in the same directory, whose target's directory passes the same walk and
+ * whose target is such a regular file and not a link (no other link is followed). The rule of
+ * lib_root_only in packaging/scripts/preinstall, except that this walk checks owner, mode and
+ * link only and not access control lists (the shell check refuses an "allow" entry; ARCHITECTURE.md
+ * section 10). `owner` is 0 in production. True when it holds; `out` (may be NULL) names the
+ * first component that failed and why. Only reads.
+ */
+#define NTFSMAC_LIBFUSE_PATH "/usr/local/lib/libfuse.2.dylib"
+#define NTFSMAC_LIB_PATH_MAX 1024u
+typedef enum ntfsmac_lib_fail {
+	NTFSMAC_LIB_OK = 0,
+	NTFSMAC_LIB_BAD_PATH,      /* not absolute, too long, or an empty, `.` or `..` component */
+	NTFSMAC_LIB_UNREADABLE,    /* lstat or readlink failed (not ENOENT) */
+	NTFSMAC_LIB_DIR_LINK,      /* a directory on the way is a symbolic link */
+	NTFSMAC_LIB_NOT_DIR,       /* a component on the way is not a directory */
+	NTFSMAC_LIB_DIR_WRITABLE,  /* a directory of another owner, or writable by group or others */
+	NTFSMAC_LIB_LINK_RELATIVE, /* the link's target is relative and not a name in its directory */
+	NTFSMAC_LIB_LINK_TO_LINK,  /* the link's target is a link itself */
+	NTFSMAC_LIB_NOT_FILE,      /* the library is missing or not a regular file */
+	NTFSMAC_LIB_FILE_WRITABLE  /* the library has another owner, or group or others may write it */
+} ntfsmac_lib_fail;
+typedef struct ntfsmac_lib_check {
+	ntfsmac_lib_fail fail;
+	char bad[NTFSMAC_LIB_PATH_MAX]; /* the component that failed ("" when OK) */
+} ntfsmac_lib_check;
+bool ntfsmac_lib_root_only(const char *path, uid_t owner, ntfsmac_lib_check *out);
+const char *ntfsmac_lib_fail_name(ntfsmac_lib_fail f);
 
 /* The macFUSE facts that `doctor` and the attach pre-flight share. `fs_dir` NULL: the default. */
 bool ntfsmac_macfuse_installed(const char *fs_dir); /* <fs_dir>/macfuse.fs is a directory */

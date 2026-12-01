@@ -293,6 +293,19 @@ const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, si
 			 "unplug its disk.",
 			 value);
 		return buf;
+	case NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY:
+		/* T-M7-50; the path is the fixed one the worker loads, never a string from the daemon */
+		if (ok)
+			return "Only root can replace the macFUSE library /usr/local/lib/libfuse.2.dylib that "
+			       "the NTFS worker loads.";
+		if (value == 8) /* NTFSMAC_LIB_NOT_FILE */
+			return "The macFUSE library /usr/local/lib/libfuse.2.dylib is missing (or is not a "
+			       "file). The NTFS worker loads it, so no NTFS volume is mounted. Reinstall "
+			       "macFUSE.";
+		return "The macFUSE library /usr/local/lib/libfuse.2.dylib, or a folder on its path, can be "
+		       "replaced by a user other than root. The NTFS worker loads this library for every "
+		       "NTFS volume, so no NTFS volume is mounted. Give the folder to root and remove the "
+		       "write permission of group and others, or reinstall macFUSE.";
 	default:
 		return NULL;
 	}

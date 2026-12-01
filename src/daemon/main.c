@@ -1600,8 +1600,8 @@ static uint64_t ext_now_ms(void);
  * The pre-flight of the attach (T-M7-21, section 7 macFUSE row): what is known to stop every
  * worker, checked after the policy decision and before the mount point, the journal entry and
  * volmark exist, so that a refusal here leaves nothing behind. NONE: go. Another reason: no
- * session; the caller closes descriptor A and leaves the disk to the system. A further check of
- * the same kind goes here, after the macFUSE one, with its own reason.
+ * session; the caller closes descriptor A and leaves the disk to the system. The checks: macFUSE
+ * (reason `macfuse`), then the libfuse root-only walk (reason `spawn`, T-M7-50).
  */
 static ntfsmac_vol_reason attach_preflight(const vol *v)
 {
@@ -1612,6 +1612,24 @@ static ntfsmac_vol_reason attach_preflight(const vol *v)
 		NTFSMAC_LOGW("%s: %s: no session, the disk is left to the system", v->bsd,
 			     ntfsmac_preflight_result_name(r));
 		return NTFSMAC_VREASON_MACFUSE;
+	}
+	/*
+	 * T-M7-50: only root can replace the libfuse that the worker loads (the directory can change
+	 * after the install). Owner, mode and links only; access control lists are not read here.
+	 */
+	{
+		ntfsmac_lib_check lc;
+		size_t i;
+
+		if (!ntfsmac_lib_root_only(NTFSMAC_LIBFUSE_PATH, 0, &lc)) {
+			for (i = 0; lc.bad[i] != '\0'; i++) /* a link target is a user's text: log it plainly */
+				if ((unsigned char)lc.bad[i] < 0x20 || (unsigned char)lc.bad[i] > 0x7e)
+					lc.bad[i] = '?';
+			NTFSMAC_LOGW("%s: %s %s, so a user other than root could replace %s: no session, the "
+				     "disk is left to the system",
+				     v->bsd, lc.bad, ntfsmac_lib_fail_name(lc.fail), NTFSMAC_LIBFUSE_PATH);
+			return NTFSMAC_VREASON_SPAWN;
+		}
 	}
 	return NTFSMAC_VREASON_NONE;
 }

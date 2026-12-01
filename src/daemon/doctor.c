@@ -2,14 +2,16 @@
 /*
  * `doctor` checks (docs/ARCHITECTURE.md section 3.4 `doctor` row, section 8.4
  * and the macFUSE row of the failure table in section 5): macFUSE version
- * and extension state, other NTFS drivers found, journal entries.
+ * and extension state, the root-only path of macFUSE's library (T-M7-50), other NTFS drivers
+ * found, journal entries.
  *
  * Each check reports one or more findings with a fixed code. The CLI maps
  * codes to text. No finding carries a disk-derived string.
  *
  * Pure parts: version parse and compare, the plist string reader. File
- * system access is limited to the two directories in ntfsmac_doctor_env, so
- * tests use temporary directories. All checks only read.
+ * system access is limited to the two directories and the library path in
+ * ntfsmac_doctor_env (the library walk lstats each directory from `/` down),
+ * so tests use temporary directories. All checks only read.
  */
 #include "internal.h"
 
@@ -287,6 +289,170 @@ static int check_macfuse(const ntfsmac_doctor_env *env, const char *fs_dir, ntfs
 		    (long)ext);
 }
 
+/* ---- T-M7-50: the library every worker loads is root-only ---- */
+
+static bool lib_fail(ntfsmac_lib_check *c, ntfsmac_lib_fail f, const char *bad, size_t n)
+{
+	if (n >= sizeof c->bad)
+		n = sizeof c->bad - 1;
+	memcpy(c->bad, bad, n);
+	c->bad[n] = '\0';
+	c->fail = f;
+	return false;
+}
+
+static bool lib_owner_ok(const struct stat *st, uid_t owner)
+{
+	return (st->st_uid == 0 || st->st_uid == owner) && (st->st_mode & 022) == 0;
+}
+
+/* One directory of the walk, `p` cut at `end`: 1 passes, 0 missing (the walk ends), -1 failed. */
+static int lib_dir_one(char *p, size_t end, uid_t owner, ntfsmac_lib_check *c)
+{
+	struct stat st;
+	char keep = p[end];
+	int r = 1;
+
+	p[end] = '\0';
+	if (lstat(p, &st) != 0) {
+		if (errno == ENOENT)
+			r = 0;
+		else
+			r = (lib_fail(c, NTFSMAC_LIB_UNREADABLE, p, end), -1);
+	} else if (S_ISLNK(st.st_mode)) {
+		r = (lib_fail(c, NTFSMAC_LIB_DIR_LINK, p, end), -1);
+	} else if (!S_ISDIR(st.st_mode)) {
+		r = (lib_fail(c, NTFSMAC_LIB_NOT_DIR, p, end), -1);
+	} else if (!lib_owner_ok(&st, owner)) {
+		r = (lib_fail(c, NTFSMAC_LIB_DIR_WRITABLE, p, end), -1);
+	}
+	p[end] = keep;
+	return r;
+}
+
+/*
+ * The directory `dir` (its first `len` bytes, absolute) walked from `/`: each component a real
+ * directory of root or `owner`, not writable by group or others. A missing component ends the walk
+ * with true, as root_only_chain does; what is below it is then missing too.
+ */
+static bool lib_dir_chain(const char *dir, size_t len, uid_t owner, ntfsmac_lib_check *c)
+{
+	char p[NTFSMAC_LIB_PATH_MAX];
+	size_t i = 1;
+	int r;
+
+	if (len == 0 || len >= sizeof p || dir[0] != '/')
+		return lib_fail(c, NTFSMAC_LIB_BAD_PATH, dir, len);
+	memcpy(p, dir, len);
+	p[len] = '\0';
+	r = lib_dir_one(p, 1, owner, c);
+	while (r == 1 && i < len) {
+		size_t end = i;
+
+		while (end < len && p[end] != '/')
+			end++;
+		/* a component is not empty, not `.` and not `..` */
+		if (end == i || (end - i == 1 && p[i] == '.') ||
+		    (end - i == 2 && p[i] == '.' && p[i + 1] == '.'))
+			return lib_fail(c, NTFSMAC_LIB_BAD_PATH, p, len);
+		r = lib_dir_one(p, end, owner, c);
+		i = end + 1;
+	}
+	return r >= 0;
+}
+
+static size_t dir_len_of(const char *path)
+{
+	const char *slash = strrchr(path, '/');
+
+	return slash == path ? 1 : (size_t)(slash - path);
+}
+
+bool ntfsmac_lib_root_only(const char *path, uid_t owner, ntfsmac_lib_check *out)
+{
+	ntfsmac_lib_check local;
+	ntfsmac_lib_check *c = out != NULL ? out : &local;
+	char target[NTFSMAC_LIB_PATH_MAX], link[NTFSMAC_LIB_PATH_MAX];
+	const char *f = path;
+	struct stat st;
+	size_t plen, dlen;
+
+	c->fail = NTFSMAC_LIB_OK;
+	c->bad[0] = '\0';
+	if (path == NULL)
+		return lib_fail(c, NTFSMAC_LIB_BAD_PATH, "", 0);
+	plen = strlen(path);
+	if (plen < 2 || plen >= sizeof target || path[0] != '/' || path[plen - 1] == '/')
+		return lib_fail(c, NTFSMAC_LIB_BAD_PATH, path, plen);
+	dlen = dir_len_of(path);
+	if (!lib_dir_chain(path, dlen, owner, c))
+		return false;
+	if (lstat(f, &st) != 0)
+		return lib_fail(c, errno == ENOENT ? NTFSMAC_LIB_NOT_FILE : NTFSMAC_LIB_UNREADABLE, f, strlen(f));
+	if (S_ISLNK(st.st_mode)) {
+		ssize_t n = readlink(f, link, sizeof link - 1);
+		size_t tlen;
+
+		if (n < 0 || (size_t)n >= sizeof link - 1)
+			return lib_fail(c, NTFSMAC_LIB_UNREADABLE, f, strlen(f));
+		link[n] = '\0';
+		if (link[0] == '/') {
+			memcpy(target, link, (size_t)n + 1);
+		} else if (n == 0 || strchr(link, '/') != NULL || strcmp(link, ".") == 0 ||
+			   strcmp(link, "..") == 0) {
+			return lib_fail(c, NTFSMAC_LIB_LINK_RELATIVE, f, strlen(f));
+		} else {
+			int k = snprintf(target, sizeof target, "%.*s/%s", (int)(dlen == 1 ? 0 : dlen), path, link);
+
+			if (k < 0 || (size_t)k >= sizeof target)
+				return lib_fail(c, NTFSMAC_LIB_BAD_PATH, f, strlen(f));
+		}
+		tlen = strlen(target);
+		if (tlen < 2 || target[tlen - 1] == '/')
+			return lib_fail(c, NTFSMAC_LIB_BAD_PATH, target, tlen);
+		if (!lib_dir_chain(target, dir_len_of(target), owner, c))
+			return false;
+		f = target;
+		if (lstat(f, &st) != 0)
+			return lib_fail(c, errno == ENOENT ? NTFSMAC_LIB_NOT_FILE : NTFSMAC_LIB_UNREADABLE, f,
+					strlen(f));
+		if (S_ISLNK(st.st_mode))
+			return lib_fail(c, NTFSMAC_LIB_LINK_TO_LINK, f, strlen(f));
+	}
+	if (!S_ISREG(st.st_mode))
+		return lib_fail(c, NTFSMAC_LIB_NOT_FILE, f, strlen(f));
+	if (!lib_owner_ok(&st, owner))
+		return lib_fail(c, NTFSMAC_LIB_FILE_WRITABLE, f, strlen(f));
+	return true;
+}
+
+const char *ntfsmac_lib_fail_name(ntfsmac_lib_fail f)
+{
+	switch (f) {
+	case NTFSMAC_LIB_OK: return "ok";
+	case NTFSMAC_LIB_BAD_PATH: return "is not a plain absolute path";
+	case NTFSMAC_LIB_UNREADABLE: return "cannot be read";
+	case NTFSMAC_LIB_DIR_LINK: return "is a symbolic link";
+	case NTFSMAC_LIB_NOT_DIR: return "is not a directory";
+	case NTFSMAC_LIB_DIR_WRITABLE: return "is a directory that a user other than root can change";
+	case NTFSMAC_LIB_LINK_RELATIVE:
+		return "is a symbolic link to a relative path that is not a name in its own directory";
+	case NTFSMAC_LIB_LINK_TO_LINK: return "is a symbolic link (a link to a link is not followed)";
+	case NTFSMAC_LIB_NOT_FILE: return "is missing or not a regular file";
+	case NTFSMAC_LIB_FILE_WRITABLE: return "is a file that a user other than root can change";
+	default: return "unknown";
+	}
+}
+
+static int check_libfuse(const ntfsmac_doctor_env *env, ntfsmac_doctor_cb cb, void *ctx)
+{
+	ntfsmac_lib_check c;
+	bool ok = ntfsmac_lib_root_only(env->lib_path != NULL ? env->lib_path : NTFSMAC_LIBFUSE_PATH,
+					env->lib_owner, &c);
+
+	return emit(cb, ctx, NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, ok, (long)c.fail);
+}
+
 static int check_conflicts(const char *fs_dir, ntfsmac_doctor_cb cb, void *ctx)
 {
 	ntfsmac_conflict_report r;
@@ -387,7 +553,7 @@ static int check_left_mounted(ntfsmac_doctor_cb cb, void *ctx)
 ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env, ntfsmac_doctor_cb cb,
 					  void *ctx)
 {
-	static const ntfsmac_doctor_env defaults = {NULL, NULL, NULL, NULL, 0, 0};
+	static const ntfsmac_doctor_env defaults = {NULL, NULL, NULL, NULL, 0, 0, NULL, 0};
 	const char *fs_dir, *journal_dir;
 
 	if (cb == NULL)
@@ -397,7 +563,8 @@ ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env, ntfsmac
 	fs_dir = env->fs_dir != NULL ? env->fs_dir : NTFSMAC_FS_DIR_DEFAULT;
 	journal_dir = env->journal_dir != NULL ? env->journal_dir : NTFSMAC_JOURNAL_DEFAULT_DIR;
 
-	if (check_macfuse(env, fs_dir, cb, ctx) || check_conflicts(fs_dir, cb, ctx) ||
+	if (check_macfuse(env, fs_dir, cb, ctx) || check_libfuse(env, cb, ctx) ||
+	    check_conflicts(fs_dir, cb, ctx) ||
 	    check_journal(env, journal_dir, cb, ctx) || check_notify(cb, ctx) ||
 	    check_left_mounted(cb, ctx))
 		return NTFSMAC_DMN_OK; /* the callback stopped the run */

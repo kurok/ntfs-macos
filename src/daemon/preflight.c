@@ -51,7 +51,8 @@ static pthread_mutex_t g_ext_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool g_ext_enabled;
 static uint64_t g_ext_at_ms;
 static long g_ext_uid = -1;
-static uint64_t g_ext_newest_ms; /* start time of the newest answer of any kind taken in */
+static uint64_t g_ext_newest_ms;   /* start time of the newest answer of any kind taken in */
+static bool g_ext_newest_enabled; /* that answer was ENABLED */
 
 ntfsmac_doctor_ext_state ntfsmac_preflight_ext_state(ntfsmac_doctor_ext_fn fn, void *ctx,
 						     long uid, uint64_t now_ms)
@@ -69,17 +70,21 @@ ntfsmac_doctor_ext_state ntfsmac_preflight_ext_state(ntfsmac_doctor_ext_fn fn, v
 	pthread_mutex_lock(&g_ext_mu);
 	if (s != NTFSMAC_EXT_ENABLED || uid < 0) {
 		g_ext_enabled = false; /* any other answer drops what was kept, whenever it started */
-	} else if (now_ms >= g_ext_newest_ms) {
+	} else if (now_ms > g_ext_newest_ms || (now_ms == g_ext_newest_ms && g_ext_newest_enabled)) {
 		/*
-		 * Kept only when no answer that started later was taken in already: a slow ENABLED run
-		 * must not undo a NOT_APPROVED that started after it (or replace a newer ENABLED).
+		 * Kept only when no other answer that started later, or in the same millisecond, was
+		 * taken in already: a slow ENABLED run must not undo a NOT_APPROVED that started after it.
 		 */
 		g_ext_enabled = true;
 		g_ext_uid = uid;
 		g_ext_at_ms = now_ms;
 	}
-	if (now_ms > g_ext_newest_ms)
+	if (now_ms > g_ext_newest_ms) {
 		g_ext_newest_ms = now_ms;
+		g_ext_newest_enabled = s == NTFSMAC_EXT_ENABLED && uid >= 0;
+	} else if (now_ms == g_ext_newest_ms && (s != NTFSMAC_EXT_ENABLED || uid < 0)) {
+		g_ext_newest_enabled = false; /* in the same millisecond, a "no" wins */
+	}
 	pthread_mutex_unlock(&g_ext_mu);
 	return s;
 }
@@ -91,6 +96,7 @@ void ntfsmac_preflight_ext_forget(void)
 	g_ext_at_ms = 0;
 	g_ext_uid = -1;
 	g_ext_newest_ms = 0;
+	g_ext_newest_enabled = false;
 	pthread_mutex_unlock(&g_ext_mu);
 }
 

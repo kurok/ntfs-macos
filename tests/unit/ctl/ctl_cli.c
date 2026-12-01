@@ -38,11 +38,11 @@ _Static_assert((int)NTFSMAC_CLI_DOCTOR_RECONCILE_LEFT_MOUNTED == (int)NTFSMAC_DO
 	       "doctor code");
 _Static_assert(NTFSMAC_CLI_BANNER_WAIT_S * 1000 == (int)NTFSMAC_BANNER_WAIT_MS, "banner wait");
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY == (int)NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, "doctor code");
-_Static_assert(8 == (int)NTFSMAC_LIB_NOT_FILE, "the CLI text of a missing libfuse");
+_Static_assert(8 == (int)NTFSMAC_LIB_NOT_FILE && 4 == (int)NTFSMAC_LIB_NOT_DIR, "the CLI text of a missing libfuse");
 _Static_assert(1 == (int)NTFSMAC_LIB_BAD_PATH && 2 == (int)NTFSMAC_LIB_UNREADABLE && 3 == (int)NTFSMAC_LIB_DIR_LINK &&
 		       6 == (int)NTFSMAC_LIB_LINK_RELATIVE && 7 == (int)NTFSMAC_LIB_LINK_TO_LINK,
 	       "the CLI text of a libfuse link");
-_Static_assert(5 == (int)NTFSMAC_LIB_DIR_WRITABLE && 9 == (int)NTFSMAC_LIB_FILE_WRITABLE && 4 == (int)NTFSMAC_LIB_NOT_DIR,
+_Static_assert(5 == (int)NTFSMAC_LIB_DIR_WRITABLE && 9 == (int)NTFSMAC_LIB_FILE_WRITABLE,
 	       "the CLI text of a libfuse owner or mode");
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_EXT_NOT_APPROVED == (int)NTFSMAC_EXT_NOT_APPROVED, "ext state");
 _Static_assert(NTFSMAC_CLI_MACFUSE_MIN_MAJOR == NTFSMAC_MACFUSE_MIN_MAJOR, "macFUSE minimum");

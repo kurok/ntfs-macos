@@ -541,8 +541,12 @@ static void test_libfuse_root_only(void)
 
 	if (!lib_base(b, sizeof b, me)) {
 #if defined(__APPLE__)
-		/* the per-user $TMPDIR of macOS always qualifies: not finding one is a failure */
-		CHECK(0 && "U-DMN-DOC-14: no usable base directory");
+		/* the per-user $TMPDIR of macOS always qualifies (not so for root): not finding one fails */
+		if (me != 0)
+			CHECK(0 && "U-DMN-DOC-14: no usable base directory");
+		else
+			fprintf(stderr, "U-DMN-DOC-14: NOTE: run as root and no usable base directory; tree "
+					"cases not run\n");
 #else
 		fprintf(stderr, "U-DMN-DOC-14: NOTE: no temporary directory whose chain from / is owned by "
 				"root or this user and not writable by group or others; tree cases not run\n");

@@ -1408,8 +1408,10 @@ const char *ntfsmac_preflight_result_name(ntfsmac_preflight_result r);
  * NTFSMAC_PREFLIGHT_EXT_CACHE_MS with the uid it was given for and answers without the helper for
  * that uid only (the election is per user: fast user switching must not reuse it); an unknown uid
  * is never kept or matched. Any other answer drops what was kept, so that an approval given just
- * now counts at the next attach; an ENABLED answer whose helper run started before the newest
- * answer of any kind already taken in is not kept (`now_ms` is the start of the call). `now_ms` is a monotonic clock. The helper runs with no lock of this module held.
+ * now counts at the next attach. An ENABLED answer is not kept when an answer whose helper run
+ * started later was taken in already, or one that started in the same millisecond and was not
+ * ENABLED. `now_ms` is the start of the call, on a monotonic clock. The helper runs with no lock
+ * of this module held.
  */
 #define NTFSMAC_PREFLIGHT_EXT_CACHE_MS 30000u
 ntfsmac_doctor_ext_state ntfsmac_preflight_ext_state(ntfsmac_doctor_ext_fn fn, void *ctx,

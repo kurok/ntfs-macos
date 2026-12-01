@@ -197,22 +197,38 @@ use_probe real
 
 # I-DMN-28 (T-M7-21): with the macFUSE extension disabled for the console user (pluginkit -e
 # ignore, as pkg_vm_guest.sh does for doctor), the attach pre-flight refuses before any session:
-# no journal entry, no volmark, no worker, the image keeps its SHA-256. The extension is enabled
-# again on every way out of this block (the trap), so a later suite finds it as before. A new
+# no journal entry, no volmark, no worker, the image keeps its SHA-256. The election the user had
+# before is restored on every way out of this block (the trap), so a later suite finds it as
+# before; the rw part needs it enabled, so it runs only when it was. A new
 # daemon is started after the change, so it keeps no earlier answer of the helper; a worker that
 # did start anyway would end within the 30 s mount wait, which the settle wait of 120 s covers.
 EXT=io.macfuse.app.fsmodule.macfuse-local
 # ext_mark: the election mark of the module for this user ('+' enabled, '-' or ' ' not approved)
 ext_mark() { pluginkit -m -v -i "$EXT" 2>/dev/null | awk -v id="$EXT" 'index($0, id) == 6 { print substr($0, 1, 1); exit }'; }
-ext_on() { pluginkit -e use -i "$EXT" >/dev/null 2>&1; }
+# ext_restore: the election recorded in ext_was ('+' use, '-' ignore, anything else default)
+ext_restore() {
+	case $ext_was in
+	+) pluginkit -e use -i "$EXT" >/dev/null 2>&1 ;;
+	-) pluginkit -e ignore -i "$EXT" >/dev/null 2>&1 ;;
+	*) pluginkit -e default -i "$EXT" >/dev/null 2>&1 ;;
+	esac
+}
+# ext_wait MARK: up to 20 s until the election mark is MARK (pluginkit applies a change late)
+ext_wait() {
+	_n=0
+	while [ "$(ext_mark)" != "$1" ] && [ "$_n" -lt 20 ]; do sleep 1; _n=$((_n + 1)); done
+	[ "$(ext_mark)" = "$1" ]
+}
 if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	echo "== I-DMN-28: the macFUSE extension is not approved: no session, nothing written"
 	reset_journal
-	trap 'ext_on' EXIT
-	trap 'ext_on; exit 2' INT TERM HUP
+	ext_was=$(ext_mark)
+	note "I-DMN-28: the election mark before the case: '$ext_was'"
+	trap 'ext_restore' EXIT
+	trap 'ext_restore; exit 2' INT TERM HUP
 	pluginkit -m -v -i "$EXT"
 	pluginkit -e ignore -i "$EXT"
-	sleep 2
+	ext_wait - || true
 	pluginkit -m -v -i "$EXT"
 	m=$(ext_mark)
 	check "I-DMN-28: the extension is no longer elected for $(id -un) (mark '$m')" [ "$m" != + ]
@@ -241,14 +257,20 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 		eq "I-DMN-28: image hash unchanged (no dirty flag written)" "$(sha "$img")" "$h0"
 	fi
 	rm -f "$img"
-	echo "-- I-DMN-28: the extension enabled again (pluginkit -e use)"
-	ext_on
+	echo "-- I-DMN-28: the election restored ('$ext_was')"
+	ext_restore
 	trap - EXIT INT TERM HUP
-	sleep 2
+	if [ "$ext_was" = + ]; then
+		check "I-DMN-28: the extension is elected again within 20 s" ext_wait +
+	else
+		note "I-DMN-28: the extension was not enabled before the case; the rw attach is not run"
+	fi
 	pluginkit -m -v -i "$EXT"
-	eq "I-DMN-28: the extension is elected again" "$(ext_mark)" "+"
 	img=$(fresh_image clean-64m-4k)
-	bsd=$(attach_image "$img") || { failf "I-DMN-28: hdiutil attach (approved) failed"; bsd=; }
+	bsd=
+	if [ "$ext_was" = + ]; then
+		bsd=$(attach_image "$img") || { failf "I-DMN-28: hdiutil attach (approved) failed"; bsd=; }
+	fi
 	if [ -n "$bsd" ]; then
 		wait_for 120 settled_row "$bsd" || true
 		sleep 2

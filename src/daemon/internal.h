@@ -427,9 +427,12 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 /*
  * What ntfsmac_spawn_worker() checks before it starts anything (T-M7-21): the arguments, the
  * privileges, the vector built and passed through `argv_check()` (without `usermapping=`, which
- * the spawn decides on its own). Nothing is started. Called before the session begins, with
- * descriptor A in `device_fd` (the session's descriptor is not known yet; the spawn builds and
- * checks the vector again with it). OK, E_INVAL or E_DENIED as the spawn would return them.
+ * the spawn decides on its own), the worker program (executable) and its sandbox profile (read
+ * and checked as the spawn does, into a scratch command). Nothing is started. Called before the
+ * session begins, with descriptor A in `device_fd` (the session's descriptor is not known yet;
+ * the spawn builds and checks everything again with it). OK; E_INVAL or E_DENIED as the spawn
+ * would return them for the arguments, the privileges and the vector; E_IO for a worker program
+ * that cannot be executed or a profile the spawn would refuse.
  */
 ntfsmac_dmn_status ntfsmac_spawn_worker_check(const ntfsmac_worker_run *run);
 
@@ -1032,11 +1035,15 @@ void ntfsmac_session_free(ntfsmac_session *s); /* closes the descriptor if end()
  * wrote to the volume. The clean path of ntfsmac_session_end() without the proof of section 7:
  * device sync, `volmark clear` (skipped when marker=none), then the removal of the entry, in that
  * order; the first that fails stops it, and the entry and the marker stay (UNCLEAN after a failed
- * sync or removal, CLEAR_FAILED after a failed clear). An entry that is not in state `open` stays
- * (UNCLEAN). A ro session has nothing to settle (RO_CLOSED). Closes the descriptor.
+ * sync or removal, CLEAR_FAILED after a failed clear). An entry that is not in state `open`, or
+ * whose marker is neither `set` nor `none`, stays (UNCLEAN). A ro session has nothing to settle (RO_CLOSED). Closes the descriptor.
  */
 ntfsmac_dmn_status ntfsmac_session_abort_unstarted(ntfsmac_session *s,
 						   ntfsmac_session_end_result *res);
+#if defined(NTFSMAC_TEST_SEAMS)
+/* Test seam: the marker the session holds for its entry (the journal file is not changed). */
+void ntfsmac_session_test_set_marker(ntfsmac_session *s, ntfsmac_journal_marker m);
+#endif
 
 /*
  * A bound marker write outside a session (ADR-017 `repair --clear-dirty`). `in` is what was
@@ -1396,13 +1403,16 @@ const char *ntfsmac_preflight_result_name(ntfsmac_preflight_result r);
 
 /*
  * The extension state for the pre-flight, through `fn` (the helper of section 8.4, bounded at
- * 3 s). An ENABLED answer is kept for NTFSMAC_PREFLIGHT_EXT_CACHE_MS and answers without the
- * helper; any other answer is not kept, so that an approval given just now counts at the next
- * attach. `now_ms` is a monotonic clock. The helper runs with no lock of this module held.
+ * 3 s), for the console user `uid` (-1: unknown). An ENABLED answer is kept for
+ * NTFSMAC_PREFLIGHT_EXT_CACHE_MS with the uid it was given for and answers without the helper for
+ * that uid only (the election is per user: fast user switching must not reuse it); an unknown uid
+ * is never kept or matched. Any other answer drops what was kept, so that an approval given just
+ * now counts at the next attach; an answer taken at an earlier time than the kept one never
+ * replaces it. `now_ms` is a monotonic clock. The helper runs with no lock of this module held.
  */
 #define NTFSMAC_PREFLIGHT_EXT_CACHE_MS 30000u
 ntfsmac_doctor_ext_state ntfsmac_preflight_ext_state(ntfsmac_doctor_ext_fn fn, void *ctx,
-						     uint64_t now_ms);
+						     long uid, uint64_t now_ms);
 void ntfsmac_preflight_ext_forget(void); /* drop the kept answer */
 
 /*
@@ -1411,7 +1421,7 @@ void ntfsmac_preflight_ext_forget(void); /* drop the kept answer */
  * decision.
  */
 ntfsmac_preflight_result ntfsmac_preflight_macfuse(const char *fs_dir, ntfsmac_doctor_ext_fn fn,
-						   void *ctx, uint64_t now_ms);
+						   void *ctx, long uid, uint64_t now_ms);
 
 /* ------------------------------------------------------------------ */
 /* Control socket (ctl.c, T-M4-04)                                     */

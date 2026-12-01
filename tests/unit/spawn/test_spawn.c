@@ -850,6 +850,60 @@ static void test_worker(void)
 		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_DENIED);
 	}
 	/*
+	 * U-SPN-41 (T-M7-21): `child.ran` says whether a program of the start chain ran, which decides
+	 * whether a session whose worker failed may be ended the clean way (no process existed) or must
+	 * keep its entry and marker. The pre-start check sees the same refusals without starting.
+	 */
+	{
+		const char *sbd = c.sandbox_dir;
+
+		g_polls = 0;
+		g_polls_until_mount = -1;
+		/* a refused vector: nothing ran */
+		run = worker_run(dev, ep[1], true, 1); /* ro decision, O_RDWR descriptor */
+		child.ran = true;
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_DENIED);
+		CHECK(!child.ran);
+		CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_E_DENIED);
+		/* a worker program that does not exist: the exec fails, E_IO, nothing ran */
+		c.worker_path = path_of("worker-absent");
+		ntfsmac_spawn_config_set(&c);
+		run = worker_run(dev, ep[1], false, 1);
+		child.ran = true;
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+		CHECK(!child.ran);
+		CHECK_EQ_INT(child.pid, -1);
+		CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_E_IO);
+		/* a sandbox directory without the worker profile: refused before any start */
+		c.worker_path = path_of("worker-ok");
+		c.sandbox_dir = g_dir;
+		ntfsmac_spawn_config_set(&c);
+		child.ran = true;
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_DENIED);
+		CHECK(!child.ran);
+		CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_E_IO);
+		c.sandbox_dir = sbd;
+		ntfsmac_spawn_config_set(&c);
+		CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_OK);
+		/* a worker that exits before the mount: it ran */
+		c.worker_path = path_of("worker-exit7");
+		ntfsmac_spawn_config_set(&c);
+		child.ran = false;
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+		CHECK(child.ran);
+		/* the mount wait runs out: it ran */
+		new_err_file();
+		c.child_stderr_fd = g_err_fd;
+		c.worker_path = path_of("worker-hang");
+		ntfsmac_spawn_config_set(&c);
+		child.ran = false;
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_TIMEOUT);
+		CHECK(child.ran);
+		c.child_stderr_fd = -1;
+		c.worker_path = path_of("worker-ok");
+		ntfsmac_spawn_config_set(&c);
+	}
+	/*
 	 * U-UMP-20: `usermapping=` asked for, but the file is not one the daemon accepts (here: there is
 	 * none): the worker is started as without the option (issue 2, ADR-012); it is not a refusal.
 	 */

@@ -1505,7 +1505,6 @@ static void test_end_failures(void)
 	fake_done(&f);
 }
 
-/* the sys facts of the real implementation that need no device: identity and block 0 of a file */
 /* ---------------- 19 ---------------- */
 
 /*
@@ -1591,6 +1590,20 @@ static void test_abort_unstarted(void)
 	ntfsmac_session_free(b.s);
 	fake_done(&f);
 
+#if defined(NTFSMAC_TEST_SEAMS)
+	/* a marker other than set or none (here failed) is never settled here: UNCLEAN, entry kept */
+	fake_init(&f);
+	b = rw_session(&f, &c);
+	ntfsmac_session_test_set_marker(b.s, NTFSMAC_JOURNAL_MARKER_FAILED); /* the session's copy */
+	CHECK_EQ_INT(ntfsmac_session_abort_unstarted(b.s, &r), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_UNCLEAN);
+	CHECK(!saw(&f, "sync"));
+	CHECK_EQ_INT(f.vm_calls, 1);
+	CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN)); /* untouched */
+	ntfsmac_session_free(b.s);
+	fake_done(&f);
+#endif
+
 	/* a ro session has nothing to settle */
 	fake_init(&f);
 	b = do_begin(&f, &c, NTFSMAC_POLICY_RO);
@@ -1604,6 +1617,7 @@ static void test_abort_unstarted(void)
 	CHECK_EQ_INT(ntfsmac_session_abort_unstarted(NULL, &r), NTFSMAC_DMN_E_INVAL);
 }
 
+/* the sys facts of the real implementation that need no device: identity and block 0 of a file */
 static void test_real_sys(void)
 {
 	ntfsmac_session_sys_real r;

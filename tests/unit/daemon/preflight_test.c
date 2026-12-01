@@ -7,7 +7,8 @@
  *   02 version too old or unreadable: no session
  *   03 extension NOT_APPROVED: no session; ENABLED and UNKNOWN (owner decision 2026-12-01): go
  *   04 the facts: the bundle and its version under a temporary directory, the helper asked only
- *      when the bundle passes, its ENABLED answer kept for 30 s and no other answer kept
+ *      when the bundle passes, its ENABLED answer kept for 30 s for one console uid only, no other
+ *      answer kept, and an older answer never replacing a newer kept one
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -127,49 +128,80 @@ static void test_facts(void)
 
 	/* no bundle: missing, and the helper is not asked */
 	CHECK(!ntfsmac_macfuse_installed(g_dir));
-	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 1000), NTFSMAC_PREFLIGHT_MACFUSE_MISSING);
+	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 501, 1000), NTFSMAC_PREFLIGHT_MACFUSE_MISSING);
 	CHECK_EQ_INT(h.calls, 0);
 
 	/* a bundle with an old version, then with a version that cannot be read */
 	write_plist("5.4.2");
 	CHECK(ntfsmac_macfuse_installed(g_dir));
 	CHECK(ntfsmac_macfuse_version(g_dir, &v) && v.major == 5 && v.minor == 4 && v.patch == 2);
-	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 1000), NTFSMAC_PREFLIGHT_MACFUSE_VERSION);
+	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 501, 1000), NTFSMAC_PREFLIGHT_MACFUSE_VERSION);
 	write_plist("five");
 	CHECK(!ntfsmac_macfuse_version(g_dir, &v));
-	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 1000), NTFSMAC_PREFLIGHT_MACFUSE_VERSION);
+	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 501, 1000), NTFSMAC_PREFLIGHT_MACFUSE_VERSION);
 	CHECK_EQ_INT(h.calls, 0);
 
 	/* a good bundle: the helper decides; ENABLED is kept for 30 s */
 	write_plist("5.5.0");
-	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 1000), NTFSMAC_PREFLIGHT_GO);
+	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 501, 1000), NTFSMAC_PREFLIGHT_GO);
 	CHECK_EQ_INT(h.calls, 1);
 	h.answer = NTFSMAC_EXT_NOT_APPROVED; /* changed, but the kept answer stands for 30 s */
-	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 1000 + NTFSMAC_PREFLIGHT_EXT_CACHE_MS - 1),
+	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 501, 1000 + NTFSMAC_PREFLIGHT_EXT_CACHE_MS - 1),
 		     NTFSMAC_PREFLIGHT_GO);
 	CHECK_EQ_INT(h.calls, 1);
-	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 1000 + NTFSMAC_PREFLIGHT_EXT_CACHE_MS),
+	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 501, 1000 + NTFSMAC_PREFLIGHT_EXT_CACHE_MS),
 		     NTFSMAC_PREFLIGHT_EXT_NOT_APPROVED);
 	CHECK_EQ_INT(h.calls, 2);
 	/* NOT_APPROVED is not kept: an approval counts at the next attach */
 	h.answer = NTFSMAC_EXT_ENABLED;
-	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 40000), NTFSMAC_PREFLIGHT_GO);
+	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 501, 40000), NTFSMAC_PREFLIGHT_GO);
 	CHECK_EQ_INT(h.calls, 3);
 	/* UNKNOWN goes and is not kept either */
 	ntfsmac_preflight_ext_forget();
 	h.answer = NTFSMAC_EXT_UNKNOWN;
-	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 50000), NTFSMAC_PREFLIGHT_GO);
+	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 501, 50000), NTFSMAC_PREFLIGHT_GO);
 	h.answer = NTFSMAC_EXT_NOT_APPROVED;
-	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 50001), NTFSMAC_PREFLIGHT_EXT_NOT_APPROVED);
+	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 501, 50001), NTFSMAC_PREFLIGHT_EXT_NOT_APPROVED);
 	CHECK_EQ_INT(h.calls, 5);
 	/* a clock that went back never makes a kept answer fresh; no helper is UNKNOWN (go) */
 	h.answer = NTFSMAC_EXT_ENABLED;
-	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 90000), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 90000), NTFSMAC_EXT_ENABLED);
 	h.answer = NTFSMAC_EXT_NOT_APPROVED;
-	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 80000), NTFSMAC_EXT_NOT_APPROVED);
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 80000), NTFSMAC_EXT_NOT_APPROVED);
 	ntfsmac_preflight_ext_forget();
-	CHECK_EQ_INT(ntfsmac_preflight_ext_state(NULL, NULL, 1), NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, NULL, NULL, 2), NTFSMAC_PREFLIGHT_GO);
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(NULL, NULL, 501, 1), NTFSMAC_EXT_UNKNOWN);
+	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, NULL, NULL, 501, 2), NTFSMAC_PREFLIGHT_GO);
+	ntfsmac_preflight_ext_forget();
+
+	/* the kept answer is the console user's: another uid, or an unknown one, asks again */
+	h.calls = 0;
+	h.answer = NTFSMAC_EXT_ENABLED;
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 100000), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 100001), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(h.calls, 1);
+	h.answer = NTFSMAC_EXT_NOT_APPROVED; /* user 502 switched in and never approved */
+	CHECK_EQ_INT(ntfsmac_preflight_macfuse(g_dir, ask, &h, 502, 100002), NTFSMAC_PREFLIGHT_EXT_NOT_APPROVED);
+	CHECK_EQ_INT(h.calls, 2);
+	/* that answer dropped the kept one: user 501 is asked again too */
+	h.answer = NTFSMAC_EXT_ENABLED;
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 100003), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(h.calls, 3);
+	/* an unknown uid is never matched and never kept */
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, -1, 100004), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(h.calls, 4);
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, -1, 100005), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(h.calls, 5);
+	ntfsmac_preflight_ext_forget();
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, -1, 100006), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 100007), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(h.calls, 7); /* the unknown uid's answer was not kept for 501 */
+	/* an answer taken earlier than the kept one does not replace it (a slower helper run) */
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 502, 90000), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(h.calls, 8);
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 100008), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(h.calls, 8); /* still 501's from 100007 */
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 502, 100009), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(h.calls, 9);
 	ntfsmac_preflight_ext_forget();
 
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_dir); /* our own temporary directory */

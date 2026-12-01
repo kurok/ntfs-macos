@@ -29,6 +29,12 @@ target_include_directories(claim_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(claim_test PRIVATE ntfsmac_daemon ntfsmac_options)
 add_test(NAME daemon.claim COMMAND claim_test)
 
+# T-M7-20: the order of the stop of one volume at SIGTERM (U-DMN-SD-*).
+add_executable(shutdown_test shutdown_test.c)
+target_include_directories(shutdown_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(shutdown_test PRIVATE ntfsmac_daemon ntfsmac_options)
+add_test(NAME daemon.shutdown COMMAND shutdown_test)
+
 # T-M4-08: replies of list, status and doctor, parsed back with the CLI's reader.
 add_executable(report_test report_test.c)
 target_include_directories(report_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

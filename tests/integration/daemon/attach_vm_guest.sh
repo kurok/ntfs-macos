@@ -5,7 +5,8 @@
 # passwordless sudo). Usage: attach_vm_guest.sh DIR, where DIR holds the sources (include,
 # integration, src), bin/ntfsmacd and bin/ntfsmac (built on the host) and where NTFS-3G was built
 # into ~/ntfsmac/deps by the host script. Two NTFS disks are attached: the fixtures `clean-64m-4k`
-# (label clean64m4k) and `dirty-flag`.
+# (label clean64m4k) and `dirty-flag`. Section 3b is I-DMN-32 (T-M7-20): the job is stopped while
+# a program writes to the rw volume.
 #
 # Prints PASS, FAIL and NOTE lines; exit 0 only if no FAIL.
 set -u
@@ -185,6 +186,59 @@ sudo -n launchctl bootstrap system "$PLIST" || failf "launchctl bootstrap (secon
 check "both volumes settle again" wait_for 150 settled
 check "clean-64m-4k is Mounted rw again" sh -c "[ \"\$($CLI list | awk -v l=$CLEAN '\$2 == l { print \$3 \" \" \$4 }')\" = 'Mounted rw' ]"
 check "dirty-flag is Mounted ro again" sh -c "[ \"\$($CLI list | awk -v l=$DIRTY '\$2 == l { print \$3 \" \" \$4 }')\" = 'Mounted ro' ]"
+
+# ---- 3b. I-DMN-32 (T-M7-20): stopping the job while a program writes to the rw volume ----
+# The plain unmount at the stop is refused (the file is open), so the daemon must force-unmount with
+# the worker still alive, and the worker must end by itself (FUSE_DESTROY), not by SIGKILL. The test
+# waits for the end of the job and of the worker, not for a fixed time.
+echo "== 3b. I-DMN-32: stopping the job while a program writes to the rw volume"
+b32=$(bsd_of $CLEAN)
+job_gone() { ! sudo -n launchctl print system/$LABEL >/dev/null 2>&1; }
+no_worker() { [ "$(workers)" = 0 ]; }
+log0=$(logcat | wc -l | tr -d ' ')
+# one 1 KiB line every 50 ms on a descriptor held open for writing; ends when a write fails
+sh -c 'exec 3>>"$1" || exit 1; while :; do printf "%01023d\n" 0 >&3 || exit 0; sleep 0.05; done' sh \
+	"/Volumes/$CLEAN/idmn32.bin" 2>/dev/null &
+writer=$!
+check "I-DMN-32: the writer is writing to the rw volume" wait_for 10 sh -c "[ -s '/Volumes/$CLEAN/idmn32.bin' ]"
+check "I-DMN-32: the writer still runs when the stop begins" kill -0 "$writer"
+sudo -n launchctl bootout system/$LABEL
+check "I-DMN-32: the job ended" wait_for 70 job_gone
+check "I-DMN-32: no worker is left" wait_for 30 no_worker
+kill "$writer" 2>/dev/null
+wait "$writer" 2>/dev/null
+new=$(logcat | sed -n "$((log0 + 1)),\$p")
+echo "-- daemon log of the stop"
+printf '%s\n' "$new" | grep -F "$b32:" | sed -n '1,40p'
+check "I-DMN-32: the daemon force-unmounted the busy volume at the stop" \
+	contains "$new" "$b32: unmount requested by shutdown (force)"
+# The only kill of a worker at the stop is announced by this line; there must be none.
+check "I-DMN-32: no kill of the worker (before or after the forced unmount)" \
+	sh -c "! printf '%s\n' \"\$1\" | grep -qF \"$b32: shutdown: the worker is still running\"" sh "$new"
+st32=$(printf '%s\n' "$new" | sed -n "s/^.*$b32: shutdown: the worker ended (status \(-\{0,1\}[0-9]*\)).*\$/\1/p" | tail -n 1)
+note "I-DMN-32: worker end status: ${st32:-none} (128 + n is signal n)"
+check "I-DMN-32: the worker ended by exit, not by a signal (status ${st32:-none})" \
+	sh -c "[ -n '$st32' ] && [ '$st32' -ge 0 ] && [ '$st32' -lt 128 ]"
+check "I-DMN-32: no macfuse mount is left but the user's earlier one" [ "$(premounts)" = 0 ]
+check "I-DMN-32: the mount point directory is gone" sh -c "[ ! -e '/Volumes/$CLEAN' ]"
+# The image after the stop, read by the probe built above (read-only descriptor of the device).
+pj=$(sudo -n sh -c "\"\$1\" --fd 3 --bsd-name \"\$2\" 3<\"/dev/r\$2\"" sh "$work/ntfsmac-probe" "$b32" 2>&1)
+pst=$(printf '%s\n' "$pj" | sed -n 's/^ *"state": "\([^"]*\)".*$/\1/p' | head -n 1)
+note "I-DMN-32: probe state after the stop: ${pst:-none}"
+check "I-DMN-32: the probe reads the volume after the stop" [ -n "$pst" ]
+check "I-DMN-32: the probe finds the volume neither corrupt nor mirror_split" \
+	sh -c "[ '$pst' != corrupt ] && [ '$pst' != mirror_split ]"
+# Observation, not a pass condition: a session that the stop ended with the positive clean-session
+# proof had `U 0` as its last channel record (rule 1); the daemon then removed the journal entry
+# and told the user "ejected, all data written".
+if [ "$(journal_count)" = 0 ] && contains "$new" "ejected, all data written"; then
+	note "I-DMN-32: the session channel ended with U 0 (clean session: journal entry removed, ejected, all data written)"
+else
+	note "I-DMN-32: the session was not proven clean (journal entries: $(journal_count)); U 0 not shown"
+fi
+sudo -n launchctl bootstrap system "$PLIST" || failf "launchctl bootstrap (after I-DMN-32)"
+check "I-DMN-32: both volumes settle again" wait_for 150 settled
+note "I-DMN-32: after the restart: $CLEAN $($CLI list | awk -v l=$CLEAN '$2 == l { print $3 " " $4 " " $6 }')"
 
 # ---- 4. H1: a second FUSE mount of the worker's user ----
 echo "== 4. H1: another macFUSE mount owned by the user of the workers"

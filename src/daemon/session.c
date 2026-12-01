@@ -739,42 +739,18 @@ ntfsmac_dmn_status ntfsmac_session_note_mount(ntfsmac_session *s, uint32_t owner
 	return NTFSMAC_DMN_OK;
 }
 
-ntfsmac_dmn_status ntfsmac_session_end(ntfsmac_session *s, const ntfsmac_errwatch *w,
-				       bool unmount_seen_first, int worker_exit_status, bool force_unclean,
-				       ntfsmac_session_end_result *res)
+/*
+ * The clean path of section 4.5 step 3 once the proof holds (or no worker ever ran, T-M7-21):
+ * device sync, `volmark clear` (marker=set only), entry removal. The first that fails stops it;
+ * the entry and the marker stay. `saw_w`: the channel carried a `W` record.
+ */
+static ntfsmac_dmn_status end_settle(ntfsmac_session *s, bool saw_w, ntfsmac_session_end_result *res)
 {
 	ntfsmac_volmark_run run;
 	bool flush_ok = true;
 	int exit_code = -3;
 	ntfsmac_dmn_status st;
 
-	if (s == NULL || res == NULL)
-		return NTFSMAC_DMN_E_INVAL;
-	memset(res, 0, sizeof *res);
-	if (s->fd < 0)
-		return NTFSMAC_DMN_E_STATE; /* ended already */
-
-	/* An error record or a broken channel is recorded whatever else happens. */
-	if (w != NULL &&
-	    (w->flags & (NTFSMAC_EW_SAW_E | NTFSMAC_EW_PROTOCOL_ERROR)) != 0)
-		(void)ntfsmac_session_note_write_error(s);
-
-	if (s->mode != NTFSMAC_VMODE_RW || !s->has_entry) {
-		res->report = NTFSMAC_SREPORT_RO_CLOSED;
-		sess_close(s);
-		return NTFSMAC_DMN_OK;
-	}
-
-	/* Rule 1 of section 3.5, one condition after the other; the first that fails keeps the entry. */
-	if (force_unclean) /* best effort; the report does not depend on the journal write */
-		(void)ntfsmac_session_note_write_error(s);
-	if (force_unclean || w == NULL || !ntfsmac_errwatch_clean_proof(w, unmount_seen_first, false,
-						       worker_exit_status) ||
-	    s->entry.state != NTFSMAC_JOURNAL_STATE_OPEN) {
-		res->report = NTFSMAC_SREPORT_UNCLEAN;
-		sess_close(s);
-		return NTFSMAC_DMN_OK;
-	}
 	if (s->sys->sync_device(s->sys->ctx, s->fd, &flush_ok) != NTFSMAC_DMN_OK) {
 		res->report = NTFSMAC_SREPORT_UNCLEAN; /* a failed fsync: not clean */
 		sess_close(s);
@@ -806,10 +782,65 @@ ntfsmac_dmn_status ntfsmac_session_end(ntfsmac_session *s, const ntfsmac_errwatc
 	}
 	s->has_entry = false;
 	res->entry_removed = true;
-	res->report = (!flush_ok || (w->flags & NTFSMAC_EW_SAW_W) != 0) ? NTFSMAC_SREPORT_CLEAN_NO_FLUSH
-									 : NTFSMAC_SREPORT_CLEAN;
+	res->report = (!flush_ok || saw_w) ? NTFSMAC_SREPORT_CLEAN_NO_FLUSH : NTFSMAC_SREPORT_CLEAN;
 	sess_close(s);
 	return NTFSMAC_DMN_OK;
+}
+
+ntfsmac_dmn_status ntfsmac_session_end(ntfsmac_session *s, const ntfsmac_errwatch *w,
+				       bool unmount_seen_first, int worker_exit_status, bool force_unclean,
+				       ntfsmac_session_end_result *res)
+{
+	if (s == NULL || res == NULL)
+		return NTFSMAC_DMN_E_INVAL;
+	memset(res, 0, sizeof *res);
+	if (s->fd < 0)
+		return NTFSMAC_DMN_E_STATE; /* ended already */
+
+	/* An error record or a broken channel is recorded whatever else happens. */
+	if (w != NULL &&
+	    (w->flags & (NTFSMAC_EW_SAW_E | NTFSMAC_EW_PROTOCOL_ERROR)) != 0)
+		(void)ntfsmac_session_note_write_error(s);
+
+	if (s->mode != NTFSMAC_VMODE_RW || !s->has_entry) {
+		res->report = NTFSMAC_SREPORT_RO_CLOSED;
+		sess_close(s);
+		return NTFSMAC_DMN_OK;
+	}
+
+	/* Rule 1 of section 3.5, one condition after the other; the first that fails keeps the entry. */
+	if (force_unclean) /* best effort; the report does not depend on the journal write */
+		(void)ntfsmac_session_note_write_error(s);
+	if (force_unclean || w == NULL || !ntfsmac_errwatch_clean_proof(w, unmount_seen_first, false,
+						       worker_exit_status) ||
+	    s->entry.state != NTFSMAC_JOURNAL_STATE_OPEN) {
+		res->report = NTFSMAC_SREPORT_UNCLEAN;
+		sess_close(s);
+		return NTFSMAC_DMN_OK;
+	}
+	return end_settle(s, (w->flags & NTFSMAC_EW_SAW_W) != 0, res);
+}
+
+ntfsmac_dmn_status ntfsmac_session_abort_unstarted(ntfsmac_session *s,
+						   ntfsmac_session_end_result *res)
+{
+	if (s == NULL || res == NULL)
+		return NTFSMAC_DMN_E_INVAL;
+	memset(res, 0, sizeof *res);
+	if (s->fd < 0)
+		return NTFSMAC_DMN_E_STATE; /* ended already */
+	if (s->mode != NTFSMAC_VMODE_RW || !s->has_entry) {
+		res->report = NTFSMAC_SREPORT_RO_CLOSED;
+		sess_close(s);
+		return NTFSMAC_DMN_OK;
+	}
+	/* No worker ran, so no channel can prove anything; only an entry as begin() left it settles. */
+	if (s->entry.state != NTFSMAC_JOURNAL_STATE_OPEN) {
+		res->report = NTFSMAC_SREPORT_UNCLEAN;
+		sess_close(s);
+		return NTFSMAC_DMN_OK;
+	}
+	return end_settle(s, false, res);
 }
 
 void ntfsmac_session_free(ntfsmac_session *s)

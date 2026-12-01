@@ -516,6 +516,20 @@ static void jq_end(void *p)
 				   a->note_error_first, &a->res);
 }
 
+/* T-M7-21: the end of a session whose worker never started. */
+typedef struct jq_abort_arg {
+	ntfsmac_session *sess;
+	ntfsmac_session_end_result res;
+	ntfsmac_dmn_status st;
+} jq_abort_arg;
+
+static void jq_abort(void *p)
+{
+	jq_abort_arg *a = p;
+
+	a->st = ntfsmac_session_abort_unstarted(a->sess, &a->res);
+}
+
 static void jq_note_error(void *p)
 {
 	(void)ntfsmac_session_note_write_error(p);
@@ -1350,6 +1364,46 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
 	return free_now;
 }
 
+/*
+ * The worker never started (T-M7-21): ntfsmac_spawn_worker() returned before any program of its
+ * start chain ran (`child.ran` false), so nothing but volmark wrote to the volume. The session
+ * ends the clean way (device sync, volmark clear, entry removal: ntfsmac_session_abort_unstarted);
+ * a step that fails keeps the entry and the marker, as for a worker that ran (section 7). True
+ * when the device is proven free afterwards, as for settle_failed_spawn().
+ */
+static bool settle_unstarted(vol *v, const ntfsmac_child *child, int rd, int wr)
+{
+	unsigned killed = 0;
+	ntfsmac_dmn_status dc;
+	jq_abort_arg aa;
+
+	if (wr >= 0)
+		close(wr);
+	if (rd >= 0)
+		close(rd);
+	memset(&aa, 0, sizeof aa);
+	aa.sess = v->session;
+	dispatch_sync_f(g_journal_q, &aa, jq_abort);
+	NTFSMAC_LOGI("%s: the worker did not start; the session was ended (%s)", v->bsd,
+		     aa.res.entry_removed ? "marker cleared, entry removed" : "the entry and the marker stay");
+	ntfsmac_session_free(v->session);
+	v->session = NULL;
+	/* a forked copy of the daemon that could not report its exec failure held the device too */
+	dc = ntfsmac_child_device_check(child, &killed);
+	pthread_mutex_lock(&g_mu);
+	ntfsmac_devbusy_note(&v->device_busy, dc, false);
+	v->session_id = 0;
+	v->wk_live = false;
+	v->mountpoint[0] = '\0';
+	pthread_mutex_unlock(&g_mu);
+	v->worker.pid = -1;
+	if (v->mp_valid) {
+		(void)ntfsmac_mountpoint_remove(&v->mp);
+		v->mp_valid = false;
+	}
+	return dc == NTFSMAC_DMN_OK || dc == NTFSMAC_DMN_E_STATE;
+}
+
 #define WORKER_RETRY_DELAY_MS 1500u
 
 static void log_worker_exit(const vol *v, const ntfsmac_child *child)
@@ -1539,6 +1593,29 @@ static void claim_again(vol *v)
 	}
 }
 
+static ntfsmac_doctor_ext_state ext_state_cb(void *ctx);
+static uint64_t ext_now_ms(void);
+
+/*
+ * The pre-flight of the attach (T-M7-21, section 7 macFUSE row): what is known to stop every
+ * worker, checked after the policy decision and before the mount point, the journal entry and
+ * volmark exist, so that a refusal here leaves nothing behind. NONE: go. Another reason: no
+ * session; the caller closes descriptor A and leaves the disk to the system. A further check of
+ * the same kind goes here, after the macFUSE one, with its own reason.
+ */
+static ntfsmac_vol_reason attach_preflight(const vol *v)
+{
+	ntfsmac_preflight_result r;
+
+	r = ntfsmac_preflight_macfuse(NULL, ext_state_cb, NULL, ext_now_ms());
+	if (r != NTFSMAC_PREFLIGHT_GO) {
+		NTFSMAC_LOGW("%s: %s: no session, the disk is left to the system", v->bsd,
+			     ntfsmac_preflight_result_name(r));
+		return NTFSMAC_VREASON_MACFUSE;
+	}
+	return NTFSMAC_VREASON_NONE;
+}
+
 static void attach_run(void *arg)
 {
 	attach_req *rq = arg;
@@ -1679,6 +1756,15 @@ static void attach_run(void *arg)
 		notify_refused(v, pv, da.out.policy.note, da.have_entry, &da.entry);
 		goto out;
 	}
+
+	/* Pre-flight (T-M7-21): before the mount point, the journal entry and volmark exist. */
+	why = attach_preflight(v);
+	if (why != NTFSMAC_VREASON_NONE) {
+		g_real.sys.close_fd(g_real.sys.ctx, fd);
+		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
+		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+		goto out;
+	}
 	copy_str(ro_token, sizeof ro_token, ntfsmac_report_policy_note_token(da.out.policy.note));
 	if (da.out.evidence_removed)
 		copy_str(ro_token, sizeof ro_token, "external_check");
@@ -1713,6 +1799,41 @@ static void attach_run(void *arg)
 		goto out;
 	}
 
+	/*
+	 * What can be known before the session (T-M7-21): the session channel, and the worker vector
+	 * through argv_check() (with descriptor A; the spawn checks it again with the session's). A
+	 * failure here is no session, as for the mount point.
+	 */
+	memset(&wrun, 0, sizeof wrun);
+	wrun.device_fd = fd;
+	wrun.mount_point = mp.path;
+	wrun.read_only = dec != NTFSMAC_POLICY_RW;
+	wrun.console_uid = cuid;
+	wrun.console_gid = cgid;
+	wrun.mount_wait_s = MOUNT_WAIT_S;
+	st = ntfsmac_errwatch_pipe_open(&rd, &wr);
+	if (st == NTFSMAC_DMN_OK) {
+		wrun.errfd_write = wr;
+		st = ntfsmac_spawn_worker_check(&wrun);
+	} else {
+		NTFSMAC_LOGE("%s: no session channel", v->bsd);
+		rd = wr = -1;
+	}
+	if (st != NTFSMAC_DMN_OK) {
+		why = st == NTFSMAC_DMN_E_DENIED ? NTFSMAC_VREASON_ARGV_REJECTED : NTFSMAC_VREASON_SPAWN;
+		NTFSMAC_LOGE("%s: the worker cannot be started (%s); no session", v->bsd,
+			     ntfsmac_dmn_status_name(st));
+		if (wr >= 0)
+			close(wr);
+		if (rd >= 0)
+			close(rd);
+		(void)ntfsmac_mountpoint_remove(&mp);
+		g_real.sys.close_fd(g_real.sys.ctx, fd);
+		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
+		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+		goto out;
+	}
+
 	/* Step 6: binding, journal entry, volmark (the session module). It owns the descriptor now. */
 	in->bsd = v->bsd;
 	in->verdict = pv;
@@ -1724,6 +1845,8 @@ static void attach_run(void *arg)
 	if (ba.st != NTFSMAC_DMN_OK) {
 		NTFSMAC_LOGW("%s: the session was refused (%s, %s)", v->bsd, ntfsmac_dmn_status_name(ba.st),
 			     ntfsmac_report_vreason_token(ba.res.failed));
+		close(wr);
+		close(rd);
 		(void)ntfsmac_mountpoint_remove(&mp);
 		why = ba.res.failed != NTFSMAC_VREASON_NONE ? ba.res.failed : NTFSMAC_VREASON_BINDING;
 		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
@@ -1746,25 +1869,23 @@ static void attach_run(void *arg)
 	pthread_mutex_unlock(&g_mu);
 	(void)sm_apply(v, NTFSMAC_VEV_DECIDED, mode, NTFSMAC_VREASON_NONE, NULL);
 
-	/* Step 8: the worker. The write end of the session channel goes to it and is closed here. */
-	if (ntfsmac_errwatch_pipe_open(&rd, &wr) != NTFSMAC_DMN_OK) {
-		NTFSMAC_LOGE("%s: no session channel", v->bsd);
-		rd = wr = -1;
-		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
-		device_free = settle_failed_spawn(v, -1, -1);
-		notify_token(v, NTFSMAC_NOTIFY_REFUSED, "spawn");
+	/*
+	 * Step 8: the worker. The write end of the session channel (opened above) goes to it and is
+	 * closed here.
+	 */
+	ntfsmac_errwatch_init(&v->ew);
+	wrun.device_fd = ntfsmac_session_device_fd(v->session);
+	wrun.read_only = mode == NTFSMAC_VMODE_RO;
+	st = ntfsmac_spawn_worker(&wrun, &child, &mounted_ro);
+	if (st != NTFSMAC_DMN_OK && !child.ran) {
+		/* T-M7-21: no worker process existed, so the session ends the clean way */
+		why = st == NTFSMAC_DMN_E_DENIED ? NTFSMAC_VREASON_ARGV_REJECTED : NTFSMAC_VREASON_SPAWN;
+		NTFSMAC_LOGE("%s: the worker did not start (%s)", v->bsd, ntfsmac_dmn_status_name(st));
+		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
+		device_free = settle_unstarted(v, &child, rd, wr);
+		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
 		goto out;
 	}
-	ntfsmac_errwatch_init(&v->ew);
-	memset(&wrun, 0, sizeof wrun);
-	wrun.device_fd = ntfsmac_session_device_fd(v->session);
-	wrun.errfd_write = wr;
-	wrun.mount_point = mp.path;
-	wrun.read_only = mode == NTFSMAC_VMODE_RO;
-	wrun.console_uid = cuid;
-	wrun.console_gid = cgid;
-	wrun.mount_wait_s = MOUNT_WAIT_S;
-	st = ntfsmac_spawn_worker(&wrun, &child, &mounted_ro);
 	if (st == NTFSMAC_DMN_E_IO)
 		log_worker_exit(v, &child);
 	if (worker_retry_ok(v, st, &child, rd)) {

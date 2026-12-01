@@ -225,26 +225,29 @@ static int emit(ntfsmac_doctor_cb cb, void *ctx, ntfsmac_doctor_code code, bool 
 	return cb != NULL ? cb(&f, ctx) : 0;
 }
 
-/* Returns non-zero when the callback asked to stop. */
-static int check_macfuse(const ntfsmac_doctor_env *env, const char *fs_dir, ntfsmac_doctor_cb cb,
-			 void *ctx)
+bool ntfsmac_macfuse_installed(const char *fs_dir)
 {
 	char path[PATH_MAX];
 	struct stat st;
+
+	if (fs_dir == NULL)
+		fs_dir = NTFSMAC_FS_DIR_DEFAULT;
+	return join3(path, sizeof path, fs_dir, "macfuse.fs", "") && stat(path, &st) == 0 &&
+	       S_ISDIR(st.st_mode);
+}
+
+bool ntfsmac_macfuse_version(const char *fs_dir, ntfsmac_version *out)
+{
+	char path[PATH_MAX];
 	char *buf;
 	long len;
 	char text[64];
-	ntfsmac_version have, min = {NTFSMAC_MACFUSE_MIN_MAJOR, NTFSMAC_MACFUSE_MIN_MINOR,
-				     NTFSMAC_MACFUSE_MIN_PATCH};
 	bool have_ver = false;
-	ntfsmac_doctor_ext_state ext = NTFSMAC_EXT_UNKNOWN;
 
-	if (!join3(path, sizeof path, fs_dir, "macfuse.fs", "") || stat(path, &st) != 0 ||
-	    !S_ISDIR(st.st_mode))
-		return emit(cb, ctx, NTFSMAC_DOCTOR_MACFUSE_INSTALLED, false, 0);
-	if (emit(cb, ctx, NTFSMAC_DOCTOR_MACFUSE_INSTALLED, true, 0))
-		return 1;
-
+	if (out == NULL)
+		return false;
+	if (fs_dir == NULL)
+		fs_dir = NTFSMAC_FS_DIR_DEFAULT;
 	buf = malloc(PLIST_MAX_BYTES);
 	if (buf != NULL && join3(path, sizeof path, fs_dir, "macfuse.fs", "Contents/Info.plist") &&
 	    (len = read_small_file(path, buf, PLIST_MAX_BYTES)) >= 0) {
@@ -252,9 +255,27 @@ static int check_macfuse(const ntfsmac_doctor_env *env, const char *fs_dir, ntfs
 						 text, sizeof text) ||
 			    ntfsmac_plist_string(buf, (size_t)len, "CFBundleVersion", text,
 						 sizeof text)) &&
-			   ntfsmac_version_parse(text, &have);
+			   ntfsmac_version_parse(text, out);
 	}
 	free(buf);
+	return have_ver;
+}
+
+/* Returns non-zero when the callback asked to stop. */
+static int check_macfuse(const ntfsmac_doctor_env *env, const char *fs_dir, ntfsmac_doctor_cb cb,
+			 void *ctx)
+{
+	ntfsmac_version have, min = {NTFSMAC_MACFUSE_MIN_MAJOR, NTFSMAC_MACFUSE_MIN_MINOR,
+				     NTFSMAC_MACFUSE_MIN_PATCH};
+	bool have_ver;
+	ntfsmac_doctor_ext_state ext = NTFSMAC_EXT_UNKNOWN;
+
+	if (!ntfsmac_macfuse_installed(fs_dir))
+		return emit(cb, ctx, NTFSMAC_DOCTOR_MACFUSE_INSTALLED, false, 0);
+	if (emit(cb, ctx, NTFSMAC_DOCTOR_MACFUSE_INSTALLED, true, 0))
+		return 1;
+
+	have_ver = ntfsmac_macfuse_version(fs_dir, &have);
 	if (emit(cb, ctx, NTFSMAC_DOCTOR_MACFUSE_VERSION,
 		 have_ver && ntfsmac_version_cmp(&have, &min) >= 0,
 		 have_ver ? (long)(have.major * 10000u + have.minor * 100u + have.patch) : 0))

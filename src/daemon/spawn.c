@@ -1758,14 +1758,72 @@ static void worker_gone(const ntfsmac_child *child, pid_t worker_pid)
 	}
 }
 
+/* The checks of a worker run that need no process: the fields, then the mount point's leaf. */
+static bool worker_run_ok(const ntfsmac_worker_run *run, const char **leaf)
+{
+	if (run == NULL || run->mount_point == NULL || run->mount_wait_s == 0
+	    || run->device_fd < NTFSMAC_WORKER_FD_MIN || run->device_fd > NTFSMAC_WORKER_FD_MAX
+	    || run->errfd_write == run->device_fd || run->errfd_write < -1
+	    || (run->errfd_write >= 0 && (run->errfd_write < 3 || run->errfd_write > MAX_FD)))
+		return false;
+	if (strncmp(run->mount_point, NTFSMAC_VOLUMES_PREFIX, sizeof(NTFSMAC_VOLUMES_PREFIX) - 1u) != 0)
+		return false;
+	*leaf = run->mount_point + (sizeof(NTFSMAC_VOLUMES_PREFIX) - 1u);
+	return true;
+}
+
+/* Build the worker vector into `av` and pass it through argv_check(). E_DENIED when either refuses. */
+static ntfsmac_dmn_status worker_vector(const ntfsmac_spawn_config *cfg, const ntfsmac_worker_run *run,
+					const char *leaf, bool usermapping, ntfsmac_worker_argv *av)
+{
+	ntfsmac_options_input in;
+	ntfsmac_argv_expect expect;
+	ntfsmac_policy_decision decision = run->read_only ? NTFSMAC_POLICY_RO : NTFSMAC_POLICY_RW;
+
+	memset(&in, 0, sizeof(in));
+	in.worker_path = cfg->worker_path;
+	in.device_fd = run->device_fd;
+	in.leaf = leaf;
+	in.decision = decision;
+	in.console_uid = (uint32_t)run->console_uid;
+	in.console_gid = (uint32_t)run->console_gid;
+	in.hide_hid_files = cfg->hide_hid_files;
+	in.permissions = cfg->permissions;
+	in.usermapping = usermapping;
+	if (ntfsmac_options_build(&in, av) != NTFSMAC_OPTIONS_OK)
+		return NTFSMAC_DMN_E_DENIED;
+
+	memset(&expect, 0, sizeof(expect));
+	expect.worker_path = cfg->worker_path;
+	expect.leaf = leaf;
+	expect.decision = decision;
+	expect.console_uid = (uint32_t)run->console_uid;
+	expect.console_gid = (uint32_t)run->console_gid;
+	if (ntfsmac_argv_check(av->argv, NTFSMAC_WORKER_ARGC, &expect) != NTFSMAC_ARGV_OK)
+		return NTFSMAC_DMN_E_DENIED;
+	return NTFSMAC_DMN_OK;
+}
+
+ntfsmac_dmn_status ntfsmac_spawn_worker_check(const ntfsmac_worker_run *run)
+{
+	ntfsmac_spawn_config cfg;
+	ntfsmac_worker_argv av;
+	const char *leaf = NULL;
+	bool drop = false;
+
+	if (!worker_run_ok(run, &leaf))
+		return NTFSMAC_DMN_E_INVAL;
+	config_get(&cfg);
+	if (!privileges_ok(run->console_uid, run->console_gid, &drop))
+		return NTFSMAC_DMN_E_DENIED;
+	return worker_vector(&cfg, run, leaf, false, &av);
+}
+
 ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 					ntfsmac_child *child, bool *mounted_ro)
 {
 	ntfsmac_spawn_config cfg;
-	ntfsmac_options_input in;
-	ntfsmac_argv_expect expect;
 	ntfsmac_worker_argv av;
-	ntfsmac_policy_decision decision;
 	ntfsmac_dmn_status st;
 	launch_spec ls;
 	sandbox_cmd sb;
@@ -1774,7 +1832,7 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	char *argv[NTFSMAC_WORKER_ARGC + 1];
 	int keep[2];
 	size_t nkeep = 0, i;
-	const char *leaf;
+	const char *leaf = NULL;
 	pid_t pid;
 	bool drop = false;
 	uint64_t deadline;
@@ -1792,15 +1850,10 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	child->dev_known = false;
 	child->exit_kind = NTFSMAC_CHILD_EXIT_UNKNOWN;
 	child->exit_code = 0;
+	child->ran = false;
 	*mounted_ro = false;
-	if (run == NULL || run->mount_point == NULL || run->mount_wait_s == 0
-	    || run->device_fd < NTFSMAC_WORKER_FD_MIN || run->device_fd > NTFSMAC_WORKER_FD_MAX
-	    || run->errfd_write == run->device_fd || run->errfd_write < -1
-	    || (run->errfd_write >= 0 && (run->errfd_write < 3 || run->errfd_write > MAX_FD)))
+	if (!worker_run_ok(run, &leaf))
 		return NTFSMAC_DMN_E_INVAL;
-	if (strncmp(run->mount_point, NTFSMAC_VOLUMES_PREFIX, sizeof(NTFSMAC_VOLUMES_PREFIX) - 1u) != 0)
-		return NTFSMAC_DMN_E_INVAL;
-	leaf = run->mount_point + (sizeof(NTFSMAC_VOLUMES_PREFIX) - 1u);
 
 	config_get(&cfg);
 	if (!privileges_ok(run->console_uid, run->console_gid, &drop))
@@ -1817,16 +1870,6 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 		}
 	}
 
-	decision = run->read_only ? NTFSMAC_POLICY_RO : NTFSMAC_POLICY_RW;
-	memset(&in, 0, sizeof(in));
-	in.worker_path = cfg.worker_path;
-	in.device_fd = run->device_fd;
-	in.leaf = leaf;
-	in.decision = decision;
-	in.console_uid = (uint32_t)run->console_uid;
-	in.console_gid = (uint32_t)run->console_gid;
-	in.hide_hid_files = cfg.hide_hid_files;
-	in.permissions = cfg.permissions;
 	/*
 	 * `usermapping=` is enabled only for a file the daemon opened, checked on the descriptor, read
 	 * and parsed itself. A file it does not accept is not an error: the mount is built as without
@@ -1835,19 +1878,7 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	use_um = cfg.usermapping && usermapping_accept(&cfg, &um);
 rebuild:
 	cfg.usermapping = use_um;
-	in.usermapping = use_um;
-	if (ntfsmac_options_build(&in, &av) != NTFSMAC_OPTIONS_OK) {
-		ntfsmac_usermap_file_close(&um);
-		return NTFSMAC_DMN_E_DENIED;
-	}
-
-	memset(&expect, 0, sizeof(expect));
-	expect.worker_path = cfg.worker_path;
-	expect.leaf = leaf;
-	expect.decision = decision;
-	expect.console_uid = (uint32_t)run->console_uid;
-	expect.console_gid = (uint32_t)run->console_gid;
-	if (ntfsmac_argv_check(av.argv, NTFSMAC_WORKER_ARGC, &expect) != NTFSMAC_ARGV_OK) {
+	if (worker_vector(&cfg, run, leaf, use_um, &av) != NTFSMAC_DMN_OK) {
 		ntfsmac_usermap_file_close(&um);
 		return NTFSMAC_DMN_E_DENIED;
 	}
@@ -1912,6 +1943,11 @@ rebuild:
 	ls.user_session = true; /* only the worker: it talks to the mount service of the user's session */
 
 	st = launch(&ls, &pid, NULL);
+	/*
+	 * E_IO and E_INVAL: no program ran (the fork failed, or its copy of the daemon reported a
+	 * failed exec and was killed). E_TIMEOUT: the exec status did not come, so it may have.
+	 */
+	child->ran = st == NTFSMAC_DMN_OK || st == NTFSMAC_DMN_E_TIMEOUT;
 	if (st != NTFSMAC_DMN_OK)
 		return st;
 

@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# T-M4-11: I-DMN-01..08 and I-DMN-23 (T-M7-21: I-DMN-28) in a macOS guest, as the guest user (passwordless sudo).
+# T-M4-11: I-DMN-01..08 and I-DMN-23 (T-M7-21, T-M7-50: I-DMN-28) in a macOS guest, as the guest user (passwordless sudo).
 # Usage: dmn_classes_guest.sh DIR (see dmn_lib.sh). The real daemon (launchd job), probe, volmark,
 # sandbox and worker; every fixture image is a file attached as a virtual disk with hdiutil
 # -nomount, so the daemon sees a Disk Arbitration event and does the rest.
@@ -19,8 +19,9 @@
 #   I-DMN-07  corrupt and unsupported (truncated, BitLocker) refused, no mount
 #   I-DMN-08  stale mirror (mirror-split, vmk-split, vmk-split-clear) refused, no mount
 #   I-DMN-23  the same unsafe images with a probe that reports `clean`
-#   I-DMN-28  the macFUSE extension not approved (T-M7-21): no session, the clean image unchanged,
-#             no journal entry, reason macfuse; approved again: the next attach is rw
+#   I-DMN-28  the attach pre-flight: a) the macFUSE extension not approved (T-M7-21), reason
+#             macfuse; b) /usr/local/lib owned by the guest user (T-M7-50), reason spawn; no
+#             session, the clean image unchanged, no journal entry; restored: the next attach is rw
 [ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo "$0: guest only" >&2; exit 2; }
 set -u
 d=${1:?directory}
@@ -195,86 +196,135 @@ echo "-- daemon log"
 logcat | sed -n '1,80p'
 use_probe real
 
-# I-DMN-28 (T-M7-21): with the macFUSE extension disabled for the console user (pluginkit -e
-# ignore, as pkg_vm_guest.sh does for doctor), the attach pre-flight refuses before any session:
-# no journal entry, no volmark, no worker, the image keeps its SHA-256. The election the user had
-# before is restored on every way out of this block (the trap), so a later suite finds it as
-# before; the rw part needs it enabled, so it runs only when it was. A new
-# daemon is started after the change, so it keeps no earlier answer of the helper; a worker that
+# I-DMN-28 (T-M7-21, T-M7-50): the attach pre-flight refuses before any session, so nothing is
+# written: no journal entry, no volmark, no worker, the image keeps its SHA-256.
+#   a  the macFUSE extension disabled for the console user (pluginkit -e ignore, as pkg_vm_guest.sh
+#      does for doctor): reason macfuse. The guest suites need the extension enabled, so a mark
+#      other than '+' before the case is a failure and part a is not run.
+#   b  /usr/local/lib given to the guest user (a Homebrew moved from an Intel Mac): only root may
+#      be able to replace macFUSE's libfuse, which every worker loads; reason spawn, the log names
+#      /usr/local/lib.
+# Then, with everything restored, a fresh attach is mounted rw and unmounts clean. What a part
+# changes (the election mark, the owner and mode of /usr/local/lib) is restored on every way out
+# (the trap) and checked afterwards, so a later suite finds the guest as before. A new daemon is
+# started after the extension change, so it keeps no earlier answer of the helper; a worker that
 # did start anyway would end within the 30 s mount wait, which the settle wait of 120 s covers.
 EXT=io.macfuse.app.fsmodule.macfuse-local
+LIBDIR=/usr/local/lib
 # ext_mark: the election mark of the module for this user ('+' enabled, '-' or ' ' not approved)
 ext_mark() { pluginkit -m -v -i "$EXT" 2>/dev/null | awk -v id="$EXT" 'index($0, id) == 6 { print substr($0, 1, 1); exit }'; }
-# ext_restore: the election recorded in ext_was ('+' use, '-' ignore, anything else default)
-ext_restore() {
-	case $ext_was in
-	+) pluginkit -e use -i "$EXT" >/dev/null 2>&1 ;;
-	-) pluginkit -e ignore -i "$EXT" >/dev/null 2>&1 ;;
-	*) pluginkit -e default -i "$EXT" >/dev/null 2>&1 ;;
-	esac
-}
 # ext_wait MARK: up to 20 s until the election mark is MARK (pluginkit applies a change late)
 ext_wait() {
 	_n=0
 	while [ "$(ext_mark)" != "$1" ] && [ "$_n" -lt 20 ]; do sleep 1; _n=$((_n + 1)); done
 	[ "$(ext_mark)" = "$1" ]
 }
-if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
-	echo "== I-DMN-28: the macFUSE extension is not approved: no session, nothing written"
-	reset_journal
-	ext_was=$(ext_mark)
-	note "I-DMN-28: the election mark before the case: '$ext_was'"
-	trap 'ext_restore' EXIT
-	trap 'ext_restore; exit 2' INT TERM HUP
-	pluginkit -m -v -i "$EXT"
-	pluginkit -e ignore -i "$EXT"
-	ext_wait - || true
-	pluginkit -m -v -i "$EXT"
-	m=$(ext_mark)
-	check "I-DMN-28: the extension is no longer elected for $(id -un) (mark '$m')" [ "$m" != + ]
-	start_daemon
-	"$CLI" doctor >"$work/i28_doctor.out" 2>&1
-	check "I-DMN-28: doctor says the extension is not approved (the daemon's helper sees it)" grep -q '^problem: The macFUSE file system extension is not approved' "$work/i28_doctor.out"
+# ext_restore: the election recorded in ext_was, then a bounded wait for it; nothing when the
+# mark could not be read (no module line) or nothing was changed
+ext_restore() {
+	[ "${ext_changed:-0}" = 1 ] || return 0
+	case $ext_was in
+	+) pluginkit -e use -i "$EXT" >/dev/null 2>&1 ;;
+	-) pluginkit -e ignore -i "$EXT" >/dev/null 2>&1 ;;
+	' ') pluginkit -e default -i "$EXT" >/dev/null 2>&1 ;;
+	*) return 0 ;;
+	esac
+	ext_changed=0
+	ext_wait "$ext_was"
+}
+# lib_restore: owner, group and mode of $LIBDIR as recorded in lib_was ("UID GID MODE")
+lib_restore() {
+	[ -n "${lib_was:-}" ] || return 0
+	# shellcheck disable=SC2086
+	set -- $lib_was
+	sudo -n chown "$1:$2" "$LIBDIR" && sudo -n chmod "$3" "$LIBDIR"
+	_r=$?
+	lib_was=
+	return $_r
+}
+i28_restore() { ext_restore; lib_restore; }
+# i28_refused PART REASON LOGTEXT: one attach of a fresh clean-64m-4k that the pre-flight refuses
+i28_refused() {
 	img=$(fresh_image clean-64m-4k)
 	h0=$(sha "$img")
-	bsd=$(attach_image "$img") || { failf "I-DMN-28: hdiutil attach failed"; bsd=; }
+	bsd=$(attach_image "$img") || { failf "I-DMN-28 $1: hdiutil attach failed"; bsd=; }
 	if [ -n "$bsd" ]; then
 		wait_for 120 settled_row "$bsd" || true
 		sleep 2
-		echo "-- I-DMN-28 clean-64m-4k ($bsd): $(row "$bsd")"
+		echo "-- I-DMN-28 $1 clean-64m-4k ($bsd): $(row "$bsd")"
 		st=$(state_of "$bsd"); mo=$(mount_of "$bsd"); re=$(reason_of "$bsd")
-		eq "I-DMN-28: the attach ends in state Failed" "$st" Failed
-		eq "I-DMN-28: the reason is macfuse" "$re" macfuse
-		check "I-DMN-28: no macfuse mount (mode '$mo')" sh -c "[ '$mo' != rw ] && [ '$mo' != ro ] && [ \"\$(mount | grep -cF macfuse)\" = 0 ]"
-		check "I-DMN-28: no journal entry" [ "$(journal_count)" = 0 ]
-		check "I-DMN-28: no worker is running" [ "$(workers)" = 0 ]
+		eq "I-DMN-28 $1: the attach ends in state Failed" "$st" Failed
+		eq "I-DMN-28 $1: the reason is $2" "$re" "$2"
+		check "I-DMN-28 $1: no macfuse mount (mode '$mo')" sh -c "[ '$mo' != rw ] && [ '$mo' != ro ] && [ \"\$(mount | grep -cF macfuse)\" = 0 ]"
+		check "I-DMN-28 $1: no journal entry" [ "$(journal_count)" = 0 ]
+		check "I-DMN-28 $1: no worker is running" [ "$(workers)" = 0 ]
 		dl=$(logcat | grep -F "$bsd:")
-		check "I-DMN-28: the daemon log names the pre-flight refusal" contains "$dl" "the macFUSE extension is not approved: no session"
-		check "I-DMN-28: the daemon log shows no worker and no session for the disk" sh -c "! printf '%s\n' \"\$1\" | grep -q -e 'worker' -e 'session was refused'" sh "$dl"
-		note "I-DMN-28: Apple's own ntfs.fs mount of the disk after the refusal: $(apple_mounted "$bsd")"
+		check "I-DMN-28 $1: the daemon log names the pre-flight refusal ('$3')" contains "$dl" "$3"
+		check "I-DMN-28 $1: the daemon log shows no worker and no session for the disk" sh -c "! printf '%s\n' \"\$1\" | grep -q -e 'worker' -e 'session was refused'" sh "$dl"
+		note "I-DMN-28 $1: Apple's own ntfs.fs mount of the disk after the refusal: $(apple_mounted "$bsd")"
 		detach_image "$bsd"
-		check "I-DMN-28: the image is no longer attached before it is hashed" not_attached "$img"
-		eq "I-DMN-28: image hash unchanged (no dirty flag written)" "$(sha "$img")" "$h0"
+		check "I-DMN-28 $1: the image is no longer attached before it is hashed" not_attached "$img"
+		eq "I-DMN-28 $1: image hash unchanged (no dirty flag written)" "$(sha "$img")" "$h0"
 	fi
 	rm -f "$img"
-	echo "-- I-DMN-28: the election restored ('$ext_was')"
-	ext_restore
-	trap - EXIT INT TERM HUP
-	if [ "$ext_was" = + ]; then
-		check "I-DMN-28: the extension is elected again within 20 s" ext_wait +
-	else
-		note "I-DMN-28: the extension was not enabled before the case; the rw attach is not run"
-	fi
+}
+if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
+	reset_journal
+	ext_changed=0
+	lib_was=
+	trap 'i28_restore' EXIT
+	trap 'i28_restore; exit 2' INT TERM HUP
+
+	echo "== I-DMN-28 a: the macFUSE extension is not approved: no session, nothing written"
+	ext_was=$(ext_mark)
 	pluginkit -m -v -i "$EXT"
-	img=$(fresh_image clean-64m-4k)
-	bsd=
-	if [ "$ext_was" = + ]; then
-		bsd=$(attach_image "$img") || { failf "I-DMN-28: hdiutil attach (approved) failed"; bsd=; }
+	if [ "$ext_was" != + ]; then
+		failf "I-DMN-28 a: the extension must be enabled for $(id -un) before the case (mark '$ext_was'); part a not run"
+		start_daemon
+	else
+		ext_changed=1
+		pluginkit -e ignore -i "$EXT"
+		ext_wait - || true
+		pluginkit -m -v -i "$EXT"
+		m=$(ext_mark)
+		check "I-DMN-28 a: the extension is no longer elected for $(id -un) (mark '$m')" [ "$m" != + ]
+		start_daemon
+		"$CLI" doctor >"$work/i28_doctor.out" 2>&1
+		check "I-DMN-28 a: doctor says the extension is not approved (the daemon's helper sees it)" grep -q '^problem: The macFUSE file system extension is not approved' "$work/i28_doctor.out"
+		i28_refused a macfuse "the macFUSE extension is not approved: no session"
+		echo "-- I-DMN-28 a: the election restored ('$ext_was')"
+		check "I-DMN-28 a: the extension is elected again within 20 s" ext_restore
+		pluginkit -m -v -i "$EXT"
 	fi
+
+	echo "== I-DMN-28 b: $LIBDIR owned by $(id -un): no session, nothing written (T-M7-50)"
+	lib_now=$(stat -f '%u %g %Lp' "$LIBDIR" 2>/dev/null)
+	if [ -z "$lib_now" ]; then
+		failf "I-DMN-28 b: $LIBDIR cannot be read; part b not run"
+	else
+		note "I-DMN-28 b: $LIBDIR before the case: uid gid mode $lib_now"
+		lib_was=$lib_now
+		if sudo -n chown "$(id -u)" "$LIBDIR"; then
+			"$CLI" doctor >"$work/i28b_doctor.out" 2>&1
+			check "I-DMN-28 b: doctor names the libfuse problem" grep -q '^problem: The macFUSE library /usr/local/lib/libfuse.2.dylib' "$work/i28b_doctor.out"
+			i28_refused b spawn "$LIBDIR is a directory that a user other than root can change"
+		else
+			failf "I-DMN-28 b: sudo chown of $LIBDIR failed"
+		fi
+		check "I-DMN-28 b: $LIBDIR restored" lib_restore
+		eq "I-DMN-28 b: $LIBDIR has its owner, group and mode again" "$(stat -f '%u %g %Lp' "$LIBDIR")" "$lib_now"
+	fi
+	trap - EXIT INT TERM HUP
+
+	echo "== I-DMN-28: everything restored: the next attach is rw"
+	"$CLI" doctor >"$work/i28_doctor_after.out" 2>&1
+	check "I-DMN-28: doctor is green again" sh -c "! grep -q '^problem:' $work/i28_doctor_after.out"
+	img=$(fresh_image clean-64m-4k)
+	bsd=$(attach_image "$img") || { failf "I-DMN-28: hdiutil attach (restored) failed"; bsd=; }
 	if [ -n "$bsd" ]; then
 		wait_for 120 settled_row "$bsd" || true
 		sleep 2
-		echo "-- I-DMN-28 approved again ($bsd): $(row "$bsd")"
+		echo "-- I-DMN-28 restored ($bsd): $(row "$bsd")"
 		mount_diag "$bsd"
 		eq "I-DMN-28: the next attach is mounted rw" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
 		check "I-DMN-28: the rw session holds a journal entry" [ "$(journal_count)" = 1 ]
@@ -283,7 +333,7 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	fi
 	rm -f "$img"
 	echo "-- daemon log"
-	logcat | sed -n '1,60p'
+	logcat | sed -n '1,80p'
 	stop_daemon
 fi
 finish

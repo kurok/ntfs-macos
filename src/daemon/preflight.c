@@ -51,6 +51,7 @@ static pthread_mutex_t g_ext_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool g_ext_enabled;
 static uint64_t g_ext_at_ms;
 static long g_ext_uid = -1;
+static uint64_t g_ext_newest_ms; /* start time of the newest answer of any kind taken in */
 
 ntfsmac_doctor_ext_state ntfsmac_preflight_ext_state(ntfsmac_doctor_ext_fn fn, void *ctx,
 						     long uid, uint64_t now_ms)
@@ -64,16 +65,21 @@ ntfsmac_doctor_ext_state ntfsmac_preflight_ext_state(ntfsmac_doctor_ext_fn fn, v
 	pthread_mutex_unlock(&g_ext_mu);
 	if (fresh)
 		return NTFSMAC_EXT_ENABLED;
-	s = fn != NULL ? fn(ctx) : NTFSMAC_EXT_UNKNOWN;
+	s = fn != NULL ? fn(ctx) : NTFSMAC_EXT_UNKNOWN; /* `now_ms` is the time this helper run started */
 	pthread_mutex_lock(&g_ext_mu);
 	if (s != NTFSMAC_EXT_ENABLED || uid < 0) {
-		g_ext_enabled = false; /* any other answer drops what was kept */
-	} else if (!g_ext_enabled || now_ms >= g_ext_at_ms) {
-		/* an answer older than the kept one (a slower helper run) never replaces it */
+		g_ext_enabled = false; /* any other answer drops what was kept, whenever it started */
+	} else if (now_ms >= g_ext_newest_ms) {
+		/*
+		 * Kept only when no answer that started later was taken in already: a slow ENABLED run
+		 * must not undo a NOT_APPROVED that started after it (or replace a newer ENABLED).
+		 */
 		g_ext_enabled = true;
 		g_ext_uid = uid;
 		g_ext_at_ms = now_ms;
 	}
+	if (now_ms > g_ext_newest_ms)
+		g_ext_newest_ms = now_ms;
 	pthread_mutex_unlock(&g_ext_mu);
 	return s;
 }
@@ -84,6 +90,7 @@ void ntfsmac_preflight_ext_forget(void)
 	g_ext_enabled = false;
 	g_ext_at_ms = 0;
 	g_ext_uid = -1;
+	g_ext_newest_ms = 0;
 	pthread_mutex_unlock(&g_ext_mu);
 }
 

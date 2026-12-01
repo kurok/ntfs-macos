@@ -204,6 +204,21 @@ static void test_facts(void)
 	CHECK_EQ_INT(h.calls, 9);
 	ntfsmac_preflight_ext_forget();
 
+	/*
+	 * A slow ENABLED run that started before a NOT_APPROVED one was taken in must not bring the
+	 * kept answer back: NOT_APPROVED started at 95 s, then ENABLED that started at 90 s returns;
+	 * a call at 100 s asks the helper again.
+	 */
+	h.calls = 0;
+	h.answer = NTFSMAC_EXT_NOT_APPROVED;
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 95000), NTFSMAC_EXT_NOT_APPROVED);
+	h.answer = NTFSMAC_EXT_ENABLED;
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 90000), NTFSMAC_EXT_ENABLED);
+	h.answer = NTFSMAC_EXT_NOT_APPROVED;
+	CHECK_EQ_INT(ntfsmac_preflight_ext_state(ask, &h, 501, 100000), NTFSMAC_EXT_NOT_APPROVED);
+	CHECK_EQ_INT(h.calls, 3);
+	ntfsmac_preflight_ext_forget();
+
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_dir); /* our own temporary directory */
 	if (system(cmd) != 0)
 		fprintf(stderr, "cleanup of %s failed\n", g_dir);

@@ -444,12 +444,17 @@ const char *ntfsmac_lib_fail_name(ntfsmac_lib_fail f)
 	}
 }
 
-static int check_libfuse(const ntfsmac_doctor_env *env, ntfsmac_doctor_cb cb, void *ctx)
+/* Only when the macFUSE bundle is there: a missing macFUSE is one problem, reported once. */
+static int check_libfuse(const ntfsmac_doctor_env *env, const char *fs_dir, ntfsmac_doctor_cb cb,
+			 void *ctx)
 {
 	ntfsmac_lib_check c;
-	bool ok = ntfsmac_lib_root_only(env->lib_path != NULL ? env->lib_path : NTFSMAC_LIBFUSE_PATH,
-					env->lib_owner, &c);
+	bool ok;
 
+	if (!ntfsmac_macfuse_installed(fs_dir))
+		return 0;
+	ok = ntfsmac_lib_root_only(env->lib_path != NULL ? env->lib_path : NTFSMAC_LIBFUSE_PATH,
+				   env->lib_owner, &c);
 	return emit(cb, ctx, NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, ok, (long)c.fail);
 }
 
@@ -563,7 +568,7 @@ ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env, ntfsmac
 	fs_dir = env->fs_dir != NULL ? env->fs_dir : NTFSMAC_FS_DIR_DEFAULT;
 	journal_dir = env->journal_dir != NULL ? env->journal_dir : NTFSMAC_JOURNAL_DEFAULT_DIR;
 
-	if (check_macfuse(env, fs_dir, cb, ctx) || check_libfuse(env, cb, ctx) ||
+	if (check_macfuse(env, fs_dir, cb, ctx) || check_libfuse(env, fs_dir, cb, ctx) ||
 	    check_conflicts(fs_dir, cb, ctx) ||
 	    check_journal(env, journal_dir, cb, ctx) || check_notify(cb, ctx) ||
 	    check_left_mounted(cb, ctx))

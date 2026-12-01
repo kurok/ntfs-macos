@@ -298,10 +298,18 @@ const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, si
 		if (ok)
 			return "Only root can replace the macFUSE library /usr/local/lib/libfuse.2.dylib that "
 			       "the NTFS worker loads.";
-		if (value == 8) /* NTFSMAC_LIB_NOT_FILE */
+		/* the values of ntfsmac_lib_fail in src/daemon/internal.h (asserted in ctl_cli.c) */
+		if (value == 8 || value == 4) /* NOT_FILE; NOT_DIR: a file where a folder should be */
 			return "The macFUSE library /usr/local/lib/libfuse.2.dylib is missing (or is not a "
 			       "file). The NTFS worker loads it, so no NTFS volume is mounted. Reinstall "
 			       "macFUSE.";
+		if (value == 1 || value == 2 || value == 3 || value == 6 || value == 7)
+			/* BAD_PATH, UNREADABLE, DIR_LINK, LINK_RELATIVE, LINK_TO_LINK */
+			return "The path of the macFUSE library /usr/local/lib/libfuse.2.dylib has a symbolic "
+			       "link that ntfsmac does not follow (a folder that is a link, a link to a link, "
+			       "or a relative link that leaves its folder), or a part of it could not be read. "
+			       "The NTFS worker loads this library for every NTFS volume, so no NTFS volume is "
+			       "mounted. Replace the link by the real folder or file, or reinstall macFUSE.";
 		return "The macFUSE library /usr/local/lib/libfuse.2.dylib, or a folder on its path, can be "
 		       "replaced by a user other than root. The NTFS worker loads this library for every "
 		       "NTFS volume, so no NTFS volume is mounted. Give the folder to root and remove the "

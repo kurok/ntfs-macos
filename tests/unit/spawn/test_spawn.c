@@ -875,8 +875,9 @@ static void test_worker(void)
 			CHECK(rdonly >= 0);
 			run = worker_run(rdonly, ep[1], false, 1); /* rw decision, O_RDONLY descriptor */
 			CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_OK);
-			run.mount_point = "/Volumes/../etc"; /* a vector the text rules refuse */
-			CHECK(ntfsmac_spawn_worker_check(&run) != NTFSMAC_DMN_OK);
+			/* a leaf the builder takes and the text rules refuse (rule 2: no leading '-') */
+			run.mount_point = "/Volumes/-x";
+			CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_E_DENIED);
 			run.mount_point = "/Volumes/TESTVOL";
 			run.console_uid = getuid() == 0 ? 0 : getuid() + 1; /* privileges the daemon lacks */
 			if (getuid() != 0)

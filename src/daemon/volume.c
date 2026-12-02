@@ -248,6 +248,33 @@ ntfsmac_console_plan ntfsmac_console_retry_plan(const ntfsmac_volume *v,
 	return NTFSMAC_CPLAN_ATTACH;
 }
 
+ntfsmac_vol_reason ntfsmac_console_retry_end(ntfsmac_console_plan plan, bool automatic,
+					     bool dissent_held)
+{
+	if (plan == NTFSMAC_CPLAN_PASSIVE)
+		return NTFSMAC_VREASON_PASSIVE_MODE;
+	if (plan == NTFSMAC_CPLAN_ATTACH && automatic && !dissent_held)
+		return NTFSMAC_VREASON_PROBE_FAILED;
+	return NTFSMAC_VREASON_NONE;
+}
+
+ntfsmac_vol_result ntfsmac_volume_refail(ntfsmac_volume *v, ntfsmac_vol_reason reason)
+{
+	ntfsmac_volume n;
+	ntfsmac_vol_event_arg a = { NTFSMAC_VMODE_NONE, reason };
+	ntfsmac_vol_result r;
+
+	if (v == NULL || reason == NTFSMAC_VREASON_NONE)
+		return NTFSMAC_VRES_BAD_ARG;
+	n = *v;
+	r = ntfsmac_volume_apply(&n, NTFSMAC_VEV_START, NULL);
+	if (r == NTFSMAC_VRES_OK)
+		r = ntfsmac_volume_apply(&n, NTFSMAC_VEV_PROBE_FAILED, &a);
+	if (r == NTFSMAC_VRES_OK)
+		*v = n;
+	return r;
+}
+
 const char *ntfsmac_vol_state_name(ntfsmac_vol_state s)
 {
 	switch (s) {

@@ -368,6 +368,22 @@ fi
 # again, a fresh copy waits, then `ntfsmac mount --ro` (the guest user is an administrator) also
 # ends no_console_user; at "login" the volume is mounted ro, not rw, by a worker started with `ro`,
 # and the image keeps its SHA-256.
+# Part c: the dummy third-party bundle of I-DMN-17 is made after the attach waits, so passive mode
+# holds only at "login": the volume goes to Failed passive_mode (which promises nothing), with no
+# worker and the image unchanged. The bundle is removed on every way out (the trap), and the seam
+# file emptied, so no later case or run finds the guest in passive mode.
+PASSIVE_BUNDLE=/Library/Filesystems/ufsd_NTFS.fs
+has_reason() { [ "$(reason_of "$1")" = "$2" ]; }
+i29_bundle=0
+# i29_restore: remove the bundle of part c (only if part c made it) and empty the seam file
+i29_restore() {
+	if [ "$i29_bundle" = 1 ]; then
+		sudo -n rmdir "$PASSIVE_BUNDLE" || return 1
+		i29_bundle=0
+	fi
+	[ -z "${cuf:-}" ] || [ ! -e "$cuf" ] || : >"$cuf"
+	[ ! -e "$PASSIVE_BUNDLE" ]
+}
 if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	echo "== I-DMN-29: a disk attached while nobody is at the console is attached at login"
 	reset_journal
@@ -442,6 +458,42 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 		check "I-DMN-29 b: the image is no longer attached before it is hashed" not_attached "$img"
 		eq "I-DMN-29 b: image hash unchanged (nothing written)" "$(sha "$img")" "$h0"
 	fi
+	rm -f "$img"
+
+	echo "== I-DMN-29 c: passive mode at login: no attach, and no promise of one"
+	: >"$cuf"
+	trap 'i29_restore' EXIT
+	trap 'i29_restore; exit 2' INT TERM HUP PIPE
+	img=$(fresh_image clean-64m-4k)
+	h0=$(sha "$img")
+	bsd=$(attach_image "$img") || { failf "I-DMN-29 c: hdiutil attach failed"; bsd=; }
+	if [ -n "$bsd" ]; then
+		wait_for 120 settled_row "$bsd" || true
+		sleep 2
+		eq "I-DMN-29 c: the automatic attach waits" "$(state_of "$bsd") $(reason_of "$bsd" | cut -d: -f1)" "Failed no_console_user"
+		if sudo -n mkdir "$PASSIVE_BUNDLE"; then
+			i29_bundle=1
+			n0=$(logcat | wc -l | tr -d ' ') # parts a and b may have used the same BSD name
+			printf '%s\n' "$(id -u)" >"$cuf"
+			wait_for 60 has_reason "$bsd" passive_mode || true
+			echo "-- I-DMN-29 c after the login ($bsd): $(row "$bsd")"
+			eq "I-DMN-29 c: Failed passive_mode within 60 s of the login" "$(state_of "$bsd") $(reason_of "$bsd")" "Failed passive_mode"
+			check "I-DMN-29 c: list adds no note for passive_mode" lacks "$(list)" "passive_mode:"
+			check "I-DMN-29 c: no worker is running" [ "$(workers)" = 0 ]
+			check "I-DMN-29 c: no journal entry" [ "$(journal_count)" = 0 ]
+			lc=$(logcat | tail -n +"$((n0 + 1))")
+			eq "I-DMN-29 c: the daemon log has one line for the change" "$(printf '%s\n' "$lc" | grep -c "$bsd: -> Failed passive_mode (a user is at the console, but passive mode allows no attach now)")" 1
+			check "I-DMN-29 c: no attach was started at login" lacks "$lc" "$bsd: a user is at the console now: attaching"
+			check "I-DMN-29 c: no Probing was logged for the change" lacks "$lc" "$bsd: START -> Probing"
+		else
+			failf "I-DMN-29 c: sudo mkdir $PASSIVE_BUNDLE failed; part c not run"
+		fi
+		detach_image "$bsd"
+		check "I-DMN-29 c: the image is no longer attached before it is hashed" not_attached "$img"
+		eq "I-DMN-29 c: image hash unchanged (nothing written)" "$(sha "$img")" "$h0"
+	fi
+	check "I-DMN-29 c: the dummy bundle is removed and the seam emptied" i29_restore
+	trap - EXIT INT TERM HUP PIPE
 	rm -f "$img" "$cuf"
 	echo "-- daemon log"
 	logcat | sed -n '1,60p'

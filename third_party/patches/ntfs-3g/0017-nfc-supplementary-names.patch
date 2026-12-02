@@ -29,9 +29,13 @@ Change (libntfs-3g/unistr.c, two hunks, under __APPLE__ and ENABLE_NFCONV only):
   - ntfs_utf8_to_utf16(): a name with a byte 0xF0 or above (a 4-byte UTF-8 sequence) is normalised by
     ntfsmac_nfc_utf8() instead of ntfs_macosx_normalize_utf8(). The result is Unicode NFC by the pinned
     tables; a code point those tables do not assign (newer than 17.0.0, a noncharacter, Todhri, Kirat Rai
-    U+16D68..U+16D6A) is kept as it is, as CFStringNormalize keeps it. If ntfsmac_nfc_utf8() cannot
-    normalise the name (not valid UTF-8, more than 255 UTF-16 units) it returns the name unchanged; there
-    is no fallback to CFStringNormalize, which would compose it wrongly (CFStringNormalize also refuses
+    U+16D68..U+16D6A) is kept as it is, as CFStringNormalize keeps it. ntfsmac_nfc_utf8() applies no
+    name length limit of its own (a name in NFD can have more than 255 UTF-16 units and fit after NFC,
+    e.g. e U+0301 written 130 times, an emoji and ".txt": 266 units in, 136 out; and ntfs_utf8_to_utf16()
+    also converts symbolic link targets); NTFS-3G checks the length after the conversion, as before. If
+    ntfsmac_nfc_utf8() cannot normalise the input (not valid UTF-8, or longer than its hard cap of 4096
+    bytes, NTFSMAC_NFC_UTF8_MAX_BYTES, which bounds the work) it returns it unchanged; there is no
+    fallback to CFStringNormalize, which would compose it wrongly (CFStringNormalize also refuses
     invalid UTF-8, so such a name was used unchanged before as well). On an allocation failure it returns
     -1 and the existing error path uses the name unchanged.
   - Names without a 4-byte sequence, ntfs_macosx_normalize_utf8() and the NFD direction (listings,
@@ -44,7 +48,8 @@ Upstream status: not yet reported; draft report in docs/UPSTREAM_REPORTS.md (NTF
 the CoreFoundation defect for Apple Feedback); sending is a human decision. Upstream would rather avoid
 CFStringNormalize for these names in its own way; this patch is carried until then.
 Test: ctest probe.nfc_utf8 (the wrapper: the measured table above, BMP names, empty, invalid UTF-8,
-too long, unassigned and the Todhri and Kirat Rai code points) and probe.nfc_utf8_python (the wrapper
+NFD names over 255 units that fit after NFC, the 4096-byte cap, unassigned and the Todhri and Kirat Rai
+code points) and probe.nfc_utf8_python (the wrapper
 against Python's NFC of Unicode 17.0.0 for every assigned supplementary code point with marks, every
 decomposition with one, and random sequences); I-NAME-10 (Environment B: both names reach their own
 file, the probe calls the volume clean, unlink of the listed supplementary name removes that file only,

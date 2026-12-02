@@ -10,6 +10,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+/*
+ * CESU-8 (a supplementary code point written as two encoded surrogates, e.g. ED A0 80 ED B1 84
+ * CC A3 for U+10044 U+0323) has no byte 0xF0 or above, so it goes to CFStringNormalize as before.
+ * That is safe: measured on macOS 27.2, CFStringCreateWithCString refuses such a string (NULL), so
+ * ntfs_macosx_normalize_utf8() fails and NTFS-3G uses the name unchanged; the wrong composition of
+ * issue #72 is not reached this way. test_has_supplementary() in tests/unit/probe/test_nfc_utf8.c
+ * asserts this routing on purpose.
+ */
 NTFSMAC_NFC_LINKAGE int ntfsmac_utf8_has_supplementary(const char *s)
 {
 	const unsigned char *p = (const unsigned char *)s;
@@ -21,11 +29,11 @@ NTFSMAC_NFC_LINKAGE int ntfsmac_utf8_has_supplementary(const char *s)
 }
 
 /*
- * Strict UTF-8 to UTF-16: no overlong form, no encoded surrogate, nothing above U+10FFFF, no cut
- * sequence (the rules CoreFoundation applies too). Returns the number of units written, or
- * (size_t)-1 if s is not valid UTF-8 or needs more than cap units.
+ * Strict UTF-8 to code points: no overlong form, no encoded surrogate, nothing above U+10FFFF, no
+ * cut sequence (the rules CoreFoundation applies too). cp has room for strlen(s) code points.
+ * Returns the number of code points written, or (size_t)-1 if s is not valid UTF-8.
  */
-static size_t nfc_utf8_to_units(const unsigned char *s, uint16_t *u, size_t cap)
+static size_t nfc_utf8_to_codepoints(const unsigned char *s, uint32_t *cp)
 {
 	size_t n = 0;
 
@@ -59,15 +67,7 @@ static size_t nfc_utf8_to_units(const unsigned char *s, uint16_t *u, size_t cap)
 		if (c < min || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF))
 			return (size_t)-1;
 		s += more + 1;
-		if (n + (c >= 0x10000 ? 2 : 1) > cap)
-			return (size_t)-1;
-		if (c >= 0x10000) {
-			c -= 0x10000;
-			u[n++] = (uint16_t)(0xD800 + (c >> 10));
-			u[n++] = (uint16_t)(0xDC00 + (c & 0x3FF));
-		} else {
-			u[n++] = (uint16_t)c;
-		}
+		cp[n++] = c;
 	}
 	return n;
 }
@@ -87,18 +87,24 @@ static int nfc_utf8_copy(const char *in, char **target)
 
 NTFSMAC_NFC_LINKAGE int ntfsmac_nfc_utf8(const char *in, char **target)
 {
-	uint16_t u[NTFSMAC_NFC_MAX_UNITS];
-	uint32_t *cp;
-	size_t n, k, i, len = 0;
+	size_t inlen = strlen(in), n, k, i, len = 0;
+	uint32_t *src, *cp;
 	char *r;
 
-	n = nfc_utf8_to_units((const unsigned char *)in, u, NTFSMAC_NFC_MAX_UNITS);
-	if (n == (size_t)-1)
+	if (inlen > NTFSMAC_NFC_UTF8_MAX_BYTES)
 		return nfc_utf8_copy(in, target); /* not normalised here; never CFStringNormalize */
-	cp = malloc(NTFSMAC_NFC_MAX_CODEPOINTS * sizeof(*cp));
-	if (cp == NULL)
+	/* At most one code point per input byte; heap, not stack (worker threads). */
+	src = malloc((inlen + 1) * sizeof(*src));
+	cp = malloc((inlen + 1) * NTFSMAC_NFC_EXPANSION * sizeof(*cp));
+	if (src == NULL || cp == NULL) {
+		free(src);
+		free(cp);
 		return -1;
-	k = ntfsmac_nfc_normalize(u, n, cp, NTFSMAC_NFC_MAX_CODEPOINTS);
+	}
+	n = nfc_utf8_to_codepoints((const unsigned char *)in, src);
+	k = n == (size_t)-1 ? (size_t)-1
+			    : ntfsmac_nfc_normalize_codepoints(src, n, cp, (inlen + 1) * NTFSMAC_NFC_EXPANSION);
+	free(src);
 	if (k == (size_t)-1) {
 		free(cp);
 		return nfc_utf8_copy(in, target);
@@ -108,7 +114,10 @@ NTFSMAC_NFC_LINKAGE int ntfsmac_nfc_utf8(const char *in, char **target)
 		free(cp);
 		return -1;
 	}
-	/* The output holds no surrogate (the input had none) and nothing above U+10FFFF. */
+	/*
+	 * The output holds no surrogate (the input had none) and nothing above U+10FFFF. k is at most
+	 * (inlen + 1) * NTFSMAC_NFC_EXPANSION, so k * 4 + 1 does not overflow and len fits in an int.
+	 */
 	for (i = 0; i < k; i++) {
 		uint32_t c = cp[i];
 

@@ -29,10 +29,60 @@ if(NTFSMAC_PYTHON3)
       set(_names_dir --names-dir ${_d})
     endif()
   endforeach()
+  # T-M7-24: the full NFC comparison needs a Python whose unicodedata has the pinned Unicode version
+  # (src/common/unicode_pin.py). NTFSMAC_PYTHON_UNICODE names one; otherwise python3.15 and later,
+  # then python3, are tried. probe.nfc runs with it (and --require-same-version), or else with
+  # NTFSMAC_PYTHON3 on the stable blocks only, printing a NOTE; probe.nfc_full_python makes the gap
+  # visible: skipped (exit 77) where no such Python exists (Environment A, Debian's python3 3.13),
+  # failed on a macOS host, where the pinned Python is the one that generates the tables.
+  file(STRINGS ${PROJECT_SOURCE_DIR}/src/common/unicode_pin.py _pin_line REGEX "^UNICODE_VERSION = ")
+  string(REGEX REPLACE "^UNICODE_VERSION = \"([0-9.]+)\".*$" "\\1" NTFSMAC_UNICODE_PIN "${_pin_line}")
+  set(NTFSMAC_PYTHON_UNICODE "" CACHE FILEPATH
+      "A Python whose unicodedata is the pinned Unicode version (full NFC comparison of probe.nfc)")
+  set(_full_py "")
+  set(_candidates)
+  if(NTFSMAC_PYTHON_UNICODE)
+    list(APPEND _candidates ${NTFSMAC_PYTHON_UNICODE})
+  endif()
+  foreach(_n python3.15 python3.16 python3.17 python3.18 python3)
+    unset(_p)
+    find_program(_p ${_n} NO_CACHE)
+    if(_p)
+      list(APPEND _candidates ${_p})
+    endif()
+  endforeach()
+  foreach(_p ${_candidates})
+    execute_process(COMMAND ${_p} -I -c "import unicodedata; print(unicodedata.unidata_version)"
+                    OUTPUT_VARIABLE _v OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE _rc ERROR_QUIET)
+    if(_rc EQUAL 0 AND _v STREQUAL NTFSMAC_UNICODE_PIN)
+      set(_full_py ${_p})
+      break()
+    endif()
+  endforeach()
+  if(_full_py)
+    message(STATUS "probe.nfc: full comparison with ${_full_py} (Unicode ${NTFSMAC_UNICODE_PIN})")
+    set(_nfc_py ${_full_py})
+    set(_nfc_req --require-same-version)
+    set(_full_cmd ${NTFSMAC_PYTHON3} -I -c "print('full NFC comparison by ${_full_py}')")
+  else()
+    message(STATUS "probe.nfc: no Python with Unicode ${NTFSMAC_UNICODE_PIN} found: PARTIAL comparison "
+                   "(set NTFSMAC_PYTHON_UNICODE)")
+    set(_nfc_py ${NTFSMAC_PYTHON3})
+    set(_nfc_req "")
+    if(APPLE)
+      set(_full_rc 1)
+    else()
+      set(_full_rc 77)
+    endif()
+    set(_full_cmd ${NTFSMAC_PYTHON3} -I -c
+        "import sys\; print('NOTE: no Python with Unicode ${NTFSMAC_UNICODE_PIN} (NTFSMAC_PYTHON_UNICODE, python3.15): probe.nfc compared the stable blocks only')\; sys.exit(${_full_rc})")
+  endif()
   add_test(NAME probe.nfc
     COMMAND ${CMAKE_COMMAND} -E env PYTHONDONTWRITEBYTECODE=1
-            ${NTFSMAC_PYTHON3} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_nfc.py
-            --tool $<TARGET_FILE:nfc_tool> ${_names_dir})
+            ${_nfc_py} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_nfc.py
+            --tool $<TARGET_FILE:nfc_tool> ${_nfc_req} ${_names_dir})
+  add_test(NAME probe.nfc_full_python COMMAND ${_full_cmd})
+  set_tests_properties(probe.nfc_full_python PROPERTIES SKIP_RETURN_CODE 77)
   # T-M7-24: nfc_data.h and label_cp_data.h name the same Unicode version, not behind ADR-023.
   add_test(NAME probe.unicode_version
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/test_unicode_version.py ${PROJECT_SOURCE_DIR})

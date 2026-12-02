@@ -59,7 +59,7 @@ while [ $# -gt 0 ]; do
 	--export) [ $# -ge 2 ] || die "--export needs a dir"; export_dir=$2; shift ;;
 	--inner) inner=1 ;;
 	--tar) tar_out=1 ;;
-	-h | --help) sed -n '4,40p' "$0"; exit 0 ;;
+	-h | --help) awk 'NR < 4 { next } /^#/ { print; next } { exit }' "$0"; exit 0 ;; # the whole header comment
 	*) die "unknown option: $1" ;;
 	esac
 	shift

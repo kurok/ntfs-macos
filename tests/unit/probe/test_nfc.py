@@ -9,8 +9,13 @@ the C code over many inputs and compares the NFC form and the "is normalized" an
   - random sequences of starters and combining marks of different classes (ordering),
   - Hangul syllables and jamo sequences,
   - the names of the fixtures, when --names-dir is given (names-nfd.all, names-nfc.all).
-If the Unicode version of Python differs from the tables, code points that Python does not
-know (category Cn) are left out and the test says so.
+The full comparison needs a Python whose unicodedata has the tables' Unicode version (the pin of
+src/common/unicode_pin.py: Python 3.15 for 17.0.0). tests/unit/probe/CMakeLists.txt looks for one
+and passes --require-same-version, so a wrong table cannot pass there. With another Python (the
+python3 3.13 of Environment A has 15.1.0) only the code points of the STABLE blocks that this
+Python assigns are compared, and the test
+prints a NOTE that says so; the ctest probe.nfc_full_python then shows the gap (skipped off macOS,
+failed on a macOS host).
 The code points of src/common/unicode_pin.py MACOS_GAPS are not assigned in the tables (the
 macOS normaliser differs from Unicode there): inputs that hold one, or whose NFC holds one,
 are left out of the comparison with Python and checked by test_macos_gaps.
@@ -79,20 +84,30 @@ class Nfc(unittest.TestCase):
         cls.tool_version = subprocess.run([ARGS.tool, "--version"], capture_output=True,
                                           check=True).stdout.decode().strip()
         cls.same_version = cls.tool_version == unicodedata.unidata_version
-        print("tables: Unicode %s; python: Unicode %s%s" % (
-            cls.tool_version, unicodedata.unidata_version,
-            "" if cls.same_version else " (differs: unassigned code points left out)"), file=sys.stderr)
+        if cls.same_version:
+            print("tables: Unicode %s; python %s: Unicode %s: FULL comparison" % (
+                cls.tool_version, sys.version.split()[0], unicodedata.unidata_version), file=sys.stderr)
+        else:
+            print("NOTE: tables: Unicode %s; python %s: Unicode %s: PARTIAL comparison (only the STABLE "
+                  "blocks); the full one needs %s" % (cls.tool_version, sys.version.split()[0],
+                                                      unicodedata.unidata_version, unicode_pin.PYTHON_HINT),
+                  file=sys.stderr)
+            if ARGS.require_same_version:
+                raise AssertionError("--require-same-version: this Python has Unicode %s, the tables %s"
+                                     % (unicodedata.unidata_version, cls.tool_version))
 
     # Blocks that have been complete for many Unicode versions: with another version of Python only
-    # these are compared, since a newer Python assigns characters the tables do not know (which the
-    # probe, fail closed, calls not NFC). The full range is compared in Environment A, where
-    # Python's Unicode version equals the tables'.
+    # these are compared, since the two versions assign different characters (the probe, fail
+    # closed, calls a character the tables do not know not NFC). The full range is compared only
+    # with a Python of the tables' version (see the module docstring).
     STABLE = ((0, 0x530), (0x590, 0x700), (0x900, 0x950), (0xE00, 0xE80), (0x1100, 0x1200), (0x1B00, 0x1B4E),
               (0x1DC0, 0x2000), (0x20D0, 0x2100), (0x3000, 0x3100), (0xAC00, 0xD7A4))
 
     def known(self, cp):
         if self.same_version:
             return True
+        if not (0xD800 <= cp <= 0xDFFF) and unicodedata.category(chr(cp)) == "Cn":
+            return False  # an older Python cannot judge a code point it does not know
         return any(a <= cp < b for a, b in self.STABLE)
 
     def compare(self, cases):
@@ -217,5 +232,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--tool", required=True)
     ap.add_argument("--names-dir")
+    ap.add_argument("--require-same-version", action="store_true",
+                    help="fail unless Python's Unicode version equals the tables' (full comparison)")
     ARGS, rest = ap.parse_known_args()
     unittest.main(argv=[sys.argv[0]] + rest, verbosity=2)

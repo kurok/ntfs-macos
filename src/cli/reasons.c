@@ -41,7 +41,8 @@ static const char *const reason_text[NTFSMAC_PROBE_REASON_COUNT_] = {
 		("The backup copy of the master file table does not match the original. "
 		 "A write was probably interrupted."),
 	[NTFSMAC_PROBE_REASON_NAMES_NOT_NFC] =
-		"Some file names are not in Unicode NFC form.",
+		("Some file names are not in Unicode NFC form, or hold characters this version "
+		 "does not know."),
 };
 
 static const char *const refusal_text[NTFSMAC_CTL_REFUSE_COUNT_] = {

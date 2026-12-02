@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""U-PROBE-*, U-PROBE-MIRROR-01..03 and 05, U-PROBE-NAMES-01..05 (stdlib only).
+"""U-PROBE-*, U-PROBE-MIRROR-01..03 and 05, U-PROBE-NAMES-01..06 (stdlib only).
 
 Runs the built ntfsmac-probe over the fixture images (Environment A: tests/unit/probe/run.sh
 makes them in the container with tests/fixtures/gen/*.sh and runs this test there).
@@ -39,6 +39,14 @@ MANIFEST = {}
 SCHEMA = None
 CONTRACT = None
 TMP = None
+
+# T-M7-58 (issue #72): the probe does not yet treat a supplementary code point followed by a combining
+# mark as the macOS normaliser does (it composes the low 16 bits: U+10044 U+0323 -> U+1E0C). Until the
+# fix, fixture names-supplementary is expected to give the wrong verdict (clean): test_manifest_fixtures
+# leaves it out and U-PROBE-NAMES-06 requires its intended assertions to FAIL. The fix stage sets this
+# to False (then removes it), so that the intended verdict is required.
+PENDING_72 = True
+PENDING_72_FIXTURES = ("names-supplementary",)
 
 
 def load_contract():
@@ -150,6 +158,8 @@ class Probe(unittest.TestCase):
             exp = e.get("probe")
             if exp is None or name not in FIX:
                 continue
+            if PENDING_72 and name in PENDING_72_FIXTURES:
+                continue  # U-PROBE-NAMES-06 checks it, expecting the failure until #72 is fixed
             with self.subTest(fixture=name):
                 v = run_probe(FIX[name])
                 self.assertEqual(v["state"], exp["state"], v)
@@ -605,7 +615,7 @@ class Probe(unittest.TestCase):
         self.assertVerdict(v, "clean", [], nonnfc_count=0, nonnfc_paths=[])
         for name in sorted(FIX):
             if name in ("names-nfd", "names-wide", "names-longpath", "names-deep", "names-dirty",
-                        "names-reparse", "names-cutpath") or \
+                        "names-reparse", "names-cutpath", "names-supplementary") or \
                     name.startswith("sweep-"):
                 continue
             with self.subTest(fixture=name):
@@ -642,6 +652,35 @@ class Probe(unittest.TestCase):
         self.assertTrue(real.startswith(raw), "not a prefix of the real path: ends %r" % raw[-12:])
         self.assertFalse(raw.endswith(b"/"), raw[-12:])
         self.assertEqual(len(raw), 510, raw[-12:])  # "/" + 253 + "/" + 85 characters of 3 bytes
+
+    def test_names_06_supplementary_with_combining_mark(self):
+        # T-M7-58 (#72): /data/<U+10044 U+0323>.txt is NFC by Unicode, but CFStringNormalize (the worker's
+        # name conversion) composes it into U+1E0C, the name of the other file in the directory. The
+        # probe must call it not NFC (read-only volume) and list it; the U+1E0C file is NFC.
+        supp = "/data/\U00010044\u0323.txt"
+        fx("names-supplementary")  # a missing fixture is a failure with its name, also while pending
+        with open(os.path.join(LISTS["names-supplementary"], "names-supplementary.all"), encoding="utf-8") as f:
+            paths = set(ln.rstrip("\n") for ln in f)
+        for p in (supp, "/data/\u1e0c.txt"):
+            self.assertIn(p, paths, "the generator did not write %r" % p)
+        self.assertEqual(self.listed("names-supplementary"), [supp])
+        v = self.verdict("names-supplementary")
+
+        def intended():
+            self.assertVerdict(v, "names_not_nfc", ["NAMES_NOT_NFC"], nonnfc_count=1, logfile="clean",
+                               hiberfile="absent")
+            self.assertEqual(v["nonnfc_paths"], [supp])
+
+        if not PENDING_72:
+            intended()
+            return
+        # Pending #72: the intended verdict must not hold yet. When it does, the fix has landed: set
+        # PENDING_72 to False.
+        print("U-PROBE-NAMES-06 (pending #72): probe state %s, reason_codes %s, nonnfc_count %d, paths %r"
+              % (v["state"], v["reason_codes"], v["nonnfc_count"], v["nonnfc_paths"]), file=sys.stderr)
+        with self.assertRaises(AssertionError, msg="U-PROBE-NAMES-06 passes: issue #72 is fixed, set "
+                                                   "PENDING_72 to False"):
+            intended()
 
     def test_names_02_dirty_with_nfd_name(self):
         v = self.verdict("names-dirty")

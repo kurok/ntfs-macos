@@ -5,7 +5,7 @@
 # (macOS 27.2 + macFUSE 5.5.0 with the FSKit extension approved, docs/VM_SETUP.md),
 # boot it, build NTFS-3G in the guest against macFUSE's libfuse2
 # (scripts/build-ntfs3g.sh --fuse external, about 15 s, into ~/ntfsmac/deps),
-# build ntfsmac-probe against it (into ~/ntfsmac/deps/bin, for I-NAME-09),
+# build ntfsmac-probe against it (into ~/ntfsmac/deps/bin, for I-NAME-09 and I-NAME-10),
 # run the cases in the guest through the tart guest agent, copy the result back,
 # and always delete the VM (also on failure or interrupt).
 #
@@ -55,7 +55,7 @@ else
 	"$tart_sh" exec "$name" -- "$build_cmd" >&2 || { echo "run-env-b: guest build failed" >&2; exit 2; }
 fi
 
-# The probe, for the cases that run it on an image (I-NAME-09): built in the guest against that
+# The probe, for the cases that run it on an image (I-NAME-09, I-NAME-10): built in the guest against that
 # NTFS-3G with the cc line of tests/integration/daemon/journal_vm.sh, into ~/ntfsmac/deps/bin, where
 # harness/volume.py guest_tool() finds it.
 echo "run-env-b: building ntfsmac-probe in the guest" >&2

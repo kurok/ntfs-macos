@@ -55,6 +55,11 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.guest_sources
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_guest_sources.py ${PROJECT_SOURCE_DIR})
   set_tests_properties(ci.guest_sources PROPERTIES TIMEOUT 60 LABELS ci)
+  # the project files that build-ntfs3g.sh copies into NTFS-3G for patch 0017 (issue #72): present, sent with the
+  # script by every VM script, hashed into --print-key and the stamp; the series applies to the pinned tarball
+  add_test(NAME ci.ntfs3g_inputs
+    COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_ntfs3g_inputs.py ${PROJECT_SOURCE_DIR})
+  set_tests_properties(ci.ntfs3g_inputs PROPERTIES TIMEOUT 120 LABELS ci)
   # the plan of the guest-build stage of Environment B (every cc line of those scripts, built in one guest): no VM
   add_test(NAME ci.guest_plan
     COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_guest_plan.sh ${PROJECT_SOURCE_DIR})

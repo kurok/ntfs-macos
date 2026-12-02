@@ -76,7 +76,7 @@ rt 400 "starting the guest" "$tart_sh" run "$name" >&2 || die "could not start t
 
 echo "guest-build: building NTFS-3G in the guest" >&2
 (cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock \
-	third_party/patches "third_party/cache/$tarball") >"$tmp/ntfs3g-in.tar" || die "could not pack the NTFS-3G build inputs"
+	third_party/patches src/probe "third_party/cache/$tarball") >"$tmp/ntfs3g-in.tar" || die "could not pack the NTFS-3G build inputs"
 rt 120 "copying the NTFS-3G build inputs" tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree' <"$tmp/ntfs3g-in.tar" ||
 	die "could not copy the NTFS-3G build inputs to the guest"
 rt 600 "the NTFS-3G build in the guest" "$tart_sh" exec "$name" -- 'cd ~/ntfsmac/tree && env -u CFLAGS -u LDFLAGS sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build 2>&1' >"$out_dir/ntfs3g-build.log" ||

@@ -300,7 +300,7 @@ fi
 
 echo "sync_trace: building NTFS-3G and the probe in the guest" >&2
 (cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock \
-	third_party/patches "third_party/cache/$tarball" tests/integration/smoke/sync_probe.c \
+	third_party/patches src/probe "third_party/cache/$tarball" tests/integration/smoke/sync_probe.c \
 	tests/integration/smoke/sync_trace.sh) |
 	tart exec -i "$vmfull" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree'
 "$tart_sh" exec "$vm" -- \

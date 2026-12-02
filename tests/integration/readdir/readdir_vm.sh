@@ -64,7 +64,7 @@ if [ -n "$deps_tar" ]; then
 		die2 "could not unpack $deps_tar in the guest"
 else
 	echo "readdir_vm: building NTFS-3G in the guest" >&2
-	(cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock third_party/patches \
+	(cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock third_party/patches src/probe \
 		"third_party/cache/$tarball") |
 		tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree' ||
 		die2 "could not copy the NTFS-3G sources into the guest"

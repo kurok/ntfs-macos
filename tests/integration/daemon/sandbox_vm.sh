@@ -64,7 +64,7 @@ service=$(sed -n 's/^#define NTFSMAC_CTL_XPC_SERVICE "\(.*\)"$/\1/p' "$root/incl
 
 echo "sandbox_vm: building NTFS-3G in the guest" >&2
 (cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock \
-	third_party/patches "third_party/cache/$tarball") |
+	third_party/patches src/probe "third_party/cache/$tarball") |
 	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree'
 "$tart_sh" exec "$name" -- 'cd ~/ntfsmac/tree && sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build 2>&1' >&2 ||
 	{ echo "sandbox_vm: guest build failed" >&2; exit 2; }

@@ -2,7 +2,8 @@
 #
 # T-M3-02: probe tests (U-PROBE-*, U-PROBE-MIRROR-*, U-PROBE-NAMES-*).
 #
-# Always registered (any host): probe.pure (UTF-8, state derivation, NFC and JSON writer in C) and
+# Always registered (any host): probe.pure (UTF-8, state derivation, NFC and JSON writer in C),
+# probe.nfc_utf8 and probe.nfc_utf8_python (the UTF-8 NFC of NTFS-3G patch 0017) and
 # probe.nfc (the NFC module against Python's unicodedata).
 # Registered when NTFSMAC_PROBE_FIXTURES is set, a list of directories with fixture images made by
 # tests/fixtures/gen/{unsafe,clean,names,mirror}.sh (Environment A, tests/unit/probe/run.sh):
@@ -14,6 +15,12 @@ set(NTFSMAC_PROBE_FIXTURES "" CACHE STRING "Directories with fixture images for 
 add_executable(test_probe_pure test_pure.c)
 target_link_libraries(test_probe_pure PRIVATE ntfsmac_probe_pure ntfsmac_options)
 add_test(NAME probe.pure COMMAND test_probe_pure)
+
+# T-M7-58 (issue #72): the UTF-8 wrapper that patch 0017 of NTFS-3G uses for names with a
+# supplementary code point; fixed cases here, the comparison with Python in probe.nfc_utf8_python.
+add_executable(test_nfc_utf8 test_nfc_utf8.c)
+target_link_libraries(test_nfc_utf8 PRIVATE ntfsmac_probe_pure ntfsmac_options)
+add_test(NAME probe.nfc_utf8 COMMAND test_nfc_utf8)
 
 add_executable(nfc_tool nfc_tool.c)
 target_link_libraries(nfc_tool PRIVATE ntfsmac_probe_pure ntfsmac_options)
@@ -86,6 +93,11 @@ if(NTFSMAC_PYTHON3)
             --tool $<TARGET_FILE:nfc_tool> ${_nfc_req} ${_names_dir})
   add_test(NAME probe.nfc_full_python COMMAND ${_full_cmd})
   set_tests_properties(probe.nfc_full_python PROPERTIES SKIP_RETURN_CODE 77)
+  # T-M7-58: the wrapper of patch 0017 against Python's NFC; skipped (77) without the pinned Python.
+  add_test(NAME probe.nfc_utf8_python
+    COMMAND ${CMAKE_COMMAND} -E env PYTHONDONTWRITEBYTECODE=1
+            ${_nfc_py} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/test_nfc_utf8.py --tool $<TARGET_FILE:test_nfc_utf8>)
+  set_tests_properties(probe.nfc_utf8_python PROPERTIES SKIP_RETURN_CODE 77)
   # T-M7-24: nfc_data.h and label_cp_data.h name the same Unicode version, not behind ADR-023.
   add_test(NAME probe.unicode_version
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/test_unicode_version.py ${PROJECT_SOURCE_DIR})

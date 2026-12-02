@@ -42,7 +42,7 @@ tart set "$name" --disk-size "${NTFSMAC_B_DISK_GB:-64}" >&2
 # Build NTFS-3G in the guest from the same script and patch series the host uses.
 echo "run-env-b: building NTFS-3G in the guest" >&2
 (cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock \
-	third_party/patches "third_party/cache/$tarball") |
+	third_party/patches src/probe "third_party/cache/$tarball") |
 	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree'
 build_cmd='cd ~/ntfsmac/tree && sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build 2>&1'
 if [ -n "${NTFSMAC_B_BUILD_LOG:-}" ]; then

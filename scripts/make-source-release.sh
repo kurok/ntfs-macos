@@ -212,6 +212,10 @@ Contents
 EOT
 	printf '%s\n' "$patch_list" | sed 's/^/                                        /'
 	cat <<EOT
+  src/probe/nfc.c, nfc.h, nfc_data.h, nfc_utf8.c, nfc_utf8.h, posix.h
+                                      part of the tree below, also compiled into libntfs-3g:
+                                      scripts/build-ntfs3g.sh copies them into the unpacked tarball
+                                      for patch 0017
   SOURCES.txt                         this file
 
 Source

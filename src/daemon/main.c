@@ -148,7 +148,8 @@ struct vol {
 	bool gone_not_ntfs;                   /* (m) the disk that last went was not NTFS (T-M7-15) */
 	bool recycled;                        /* (m) taken over by `next_bsd`; appeared_run renames it */
 	char next_bsd[32];                    /* (m) the new name while `recycled` */
-	bool console_retry;                   /* (m) an attach for a new console user is queued (T-M7-23) */
+	bool console_retry;                   /* (m) an attach for a new console user is queued or runs (T-M7-23) */
+	ntfsmac_console_ask console_ask;      /* (m) what the attach that ended NO_CONSOLE_USER was asked */
 	ntfsmac_unmount_ev uev;               /* (m) this session's evidence of its unmount (rule 3) */
 
 	ntfsmac_mountpoint mp;
@@ -1720,7 +1721,17 @@ static void attach_run(void *arg)
 		NTFSMAC_LOGW("%s: no user at the console: the worker cannot run, leaving the disk to the "
 			     "system until a user logs in", v->bsd);
 		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NO_CONSOLE_USER, NULL);
-		console_kick(); /* after the state: the watch sees this volume wait (T-M7-23) */
+		/*
+		 * T-M7-23: what was asked is kept for the attach at login, and this attach is no longer
+		 * the queued one (console_retry), so the watch counts the volume as waiting again.
+		 * Both before the kick: the watch's check runs on its own queue.
+		 */
+		pthread_mutex_lock(&g_mu);
+		v->console_ask.manual = !rq->automatic;
+		v->console_ask.request_ro = rq->request_ro;
+		v->console_retry = false;
+		pthread_mutex_unlock(&g_mu);
+		console_kick();
 		goto out;
 	}
 
@@ -2334,37 +2345,64 @@ static const char *console_path(void)
 	return "/dev/console";
 }
 
-/* On the volume's queue: the attach of a volume that waited for a user, if it still waits. */
+/*
+ * On the volume's queue: the attach of a volume that waited for a user, if it still waits. It
+ * repeats what was asked (ntfsmac_console_retry_plan): a `mount --ro` made while nobody was logged
+ * in is mounted ro, the automatic attach stays automatic. `console_retry` stays set while this
+ * runs, so no check queues a second retry for the volume in between: attach_run() clears it
+ * itself when it ends NO_CONSOLE_USER again (before it kicks the watch, which must then see the
+ * volume wait), and it is cleared here on every other path. The hold is released on every path.
+ */
 static void console_retry_run(void *arg)
 {
 	vol *v = arg;
 	attach_req *rq;
-	bool go, allow;
+	ntfsmac_volume sm;
+	ntfsmac_console_ask ask;
+	ntfsmac_console_plan plan;
+	bool apple, passive_ok, automatic = true, request_ro = false, ran = false;
 
 	pthread_mutex_lock(&g_mu);
-	v->console_retry = false;
-	go = !g_stopping && ntfsmac_volume_retry_on_console(&v->sm);
+	sm = v->sm;
+	ask = v->console_ask;
+	apple = v->apple_mounted;
 	pthread_mutex_unlock(&g_mu);
-	if (go) {
-		/* passive mode applies as at an appearance (cb_disk_appeared) */
-		pthread_mutex_lock(&g_conflict_mu);
-		(void)ntfsmac_conflict_detect(&g_conflict);
-		allow = ntfsmac_passive_allows_dissent(&g_conflict) && ntfsmac_passive_allows_automount(&g_conflict);
-		pthread_mutex_unlock(&g_conflict_mu);
-		if (!allow) {
-			NTFSMAC_LOGI("%s: a user is at the console, but passive mode allows no automatic attach", v->bsd);
-			go = false;
-		}
-	}
-	if (go) {
+	/* passive mode, as for the kind of attach that was asked (cb_disk_appeared, op_mount_held) */
+	pthread_mutex_lock(&g_conflict_mu);
+	(void)ntfsmac_conflict_detect(&g_conflict);
+	passive_ok = ask.manual ? ntfsmac_passive_check_manual_mount(&g_conflict, apple) == NTFSMAC_DMN_OK
+				: ntfsmac_passive_allows_dissent(&g_conflict) &&
+					  ntfsmac_passive_allows_automount(&g_conflict);
+	pthread_mutex_unlock(&g_conflict_mu);
+	plan = g_stopping ? NTFSMAC_CPLAN_NONE
+			  : ntfsmac_console_retry_plan(&sm, &ask, passive_ok, &automatic, &request_ro);
+	if (plan == NTFSMAC_CPLAN_PASSIVE) {
+		/* no attach follows: the volume must not keep promising one (status, list) */
+		NTFSMAC_LOGI("%s: a user is at the console, but passive mode allows no attach now", v->bsd);
+		if (sm_apply(v, NTFSMAC_VEV_START, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL) == NTFSMAC_DMN_OK)
+			(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE,
+				       NTFSMAC_VREASON_PASSIVE_MODE, NULL);
+	} else if (plan == NTFSMAC_CPLAN_ATTACH) {
 		rq = calloc(1, sizeof *rq);
 		if (rq != NULL) {
-			NTFSMAC_LOGI("%s: a user is at the console now: attaching", v->bsd);
+			NTFSMAC_LOGI("%s: a user is at the console now: attaching (%s%s)", v->bsd,
+				     automatic ? "automatic" : "the earlier mount request",
+				     request_ro ? ", read-only" : "");
 			rq->v = v;
-			rq->automatic = true;
+			rq->automatic = automatic;
+			rq->request_ro = request_ro;
 			attach_run(rq); /* already on the volume's queue; attach_run frees rq */
+			ran = true;
 		}
 	}
+	/*
+	 * An attach that ended NO_CONSOLE_USER again cleared the flag before its kick, and a newer
+	 * check may have set it for a retry queued since: that one is not touched.
+	 */
+	pthread_mutex_lock(&g_mu);
+	if (!(ran && ntfsmac_volume_retry_on_console(&v->sm)))
+		v->console_retry = false;
+	pthread_mutex_unlock(&g_mu);
 	vol_release(v); /* the hold of console_check() */
 }
 
@@ -2542,6 +2580,7 @@ static void vol_reset_for_appearance(vol *v, const appeared_arg *ap)
 	ntfsmac_volrec_reset(&v->rec);
 	ntfsmac_volrec_set_kind(&v->rec, ap->volume_kind);
 	ntfsmac_devbusy_reset(&v->device_busy); /* a new disk: nothing of the old device */
+	memset(&v->console_ask, 0, sizeof v->console_ask); /* a new disk: the automatic attach */
 	worker_forget(v);
 }
 

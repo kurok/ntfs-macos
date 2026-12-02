@@ -242,6 +242,32 @@ static const char *cell(const json_node *vol, const char *key)
 	return m->text[0] != '\0' ? m->text : "-";
 }
 
+/*
+ * Under the table, one line per reason that has a text of its own (T-M7-23: no_console_user), each
+ * reason once. The columns stay as they are: a note line starts with the token and a colon, so it
+ * never matches a BSD name or a label in column 1 or 2 of a script that reads the table.
+ */
+static void list_notes(FILE *f, const json_node *vols)
+{
+	const json_node *v, *u;
+
+	for (v = vols->first; v != NULL; v = v->next) {
+		const char *r = v->type == JSON_OBJECT ? json_member_str(v, "reason") : NULL;
+		const char *text = ntfsmac_cli_vreason_text(r);
+		bool seen = false;
+
+		if (text == NULL)
+			continue;
+		for (u = vols->first; u != v && !seen; u = u->next) {
+			const char *ur = u->type == JSON_OBJECT ? json_member_str(u, "reason") : NULL;
+
+			seen = ur != NULL && strcmp(ur, r) == 0;
+		}
+		if (!seen)
+			fprintf(f, "%s: %s\n", r, text);
+	}
+}
+
 static void render_list(FILE *f, const json_node *root)
 {
 	const json_node *vols = json_member(root, "volumes");
@@ -286,6 +312,7 @@ static void render_list(FILE *f, const json_node *root)
 		}
 		fputc('\n', f);
 	}
+	list_notes(f, vols);
 }
 
 /* ------------------------------------------------------------------ */

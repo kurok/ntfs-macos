@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""U-PROBE-*, U-PROBE-MIRROR-01..03 and 05, U-PROBE-NAMES-01..04 (stdlib only).
+"""U-PROBE-*, U-PROBE-MIRROR-01..03 and 05, U-PROBE-NAMES-01..05 (stdlib only).
 
 Runs the built ntfsmac-probe over the fixture images (Environment A: tests/unit/probe/run.sh
 makes them in the container with tests/fixtures/gen/*.sh and runs this test there).
@@ -605,7 +605,7 @@ class Probe(unittest.TestCase):
         self.assertVerdict(v, "clean", [], nonnfc_count=0, nonnfc_paths=[])
         for name in sorted(FIX):
             if name in ("names-nfd", "names-wide", "names-longpath", "names-deep", "names-dirty",
-                        "names-reparse") or \
+                        "names-reparse", "names-cutpath") or \
                     name.startswith("sweep-"):
                 continue
             with self.subTest(fixture=name):
@@ -625,6 +625,23 @@ class Probe(unittest.TestCase):
         v = self.verdict("names-newer")
         self.assertVerdict(v, "clean", [], nonnfc_count=0, nonnfc_paths=[], logfile="clean", hiberfile="absent")
         self.assertNotIn("NAMES_NOT_NFC", v["reason_codes"])
+
+    def test_names_05_cut_path_is_a_prefix(self):
+        # T-M7-41: the 512-byte cut falls inside a run of 3-byte characters (510 bytes); nothing may
+        # be appended behind it, so the entry is a prefix of the real path and does not end in "/".
+        v = self.verdict("names-cutpath")
+        self.assertVerdict(v, "names_not_nfc", ["NAMES_NOT_NFC"], nonnfc_count=1)
+        real = self.listed("names-cutpath")
+        self.assertEqual(len(real), 1)
+        real = real[0].encode("utf-8")
+        self.assertGreater(len(real), 1000)
+        self.assertEqual(len(v["nonnfc_paths"]), 1)
+        raw = v["nonnfc_paths"][0].encode("utf-8")
+        raw.decode("utf-8")  # valid UTF-8
+        self.assertLessEqual(len(raw), 512)
+        self.assertTrue(real.startswith(raw), "not a prefix of the real path: ends %r" % raw[-12:])
+        self.assertFalse(raw.endswith(b"/"), raw[-12:])
+        self.assertEqual(len(raw), 510, raw[-12:])  # "/" + 253 + "/" + 85 characters of 3 bytes
 
     def test_names_02_dirty_with_nfd_name(self):
         v = self.verdict("names-dirty")

@@ -58,10 +58,12 @@ size_t probe_utf16_to_utf8(const uint16_t *u, size_t n, char *out, size_t cap)
 	return len;
 }
 
-size_t probe_utf8_append(char *out, size_t len, size_t cap, const char *s, size_t n)
+size_t probe_utf8_append_cut(char *out, size_t len, size_t cap, const char *s, size_t n, bool *cut)
 {
 	size_t take = n;
 
+	if (cut)
+		*cut = n > 0;
 	if (cap == 0 || len >= cap)
 		return len;
 	if (take > cap - 1 - len)
@@ -74,5 +76,12 @@ size_t probe_utf8_append(char *out, size_t len, size_t cap, const char *s, size_
 	memcpy(out + len, s, take);
 	len += take;
 	out[len] = '\0';
+	if (cut)
+		*cut = take < n;
 	return len;
+}
+
+size_t probe_utf8_append(char *out, size_t len, size_t cap, const char *s, size_t n)
+{
+	return probe_utf8_append_cut(out, len, cap, s, n, NULL);
 }

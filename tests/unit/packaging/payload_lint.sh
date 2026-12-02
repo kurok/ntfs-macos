@@ -32,12 +32,16 @@
 #      installed worker recorded by I-PKG-03) and unmounts with a bounded retry, never forced
 #   l. U-PKG-13 (T-M7-22, owner decision 2026-12-02): plist_arg_kind, extracted from preinstall,
 #      prints ro only for exactly --automount-mode=ro, auto only for exactly --automount-mode=auto
-#      and other for every other string of a table; the migration of the read-only automount
-#      setting stands after "preflight passed" and before the first launchctl bootout, writes only
-#      the fixed text ro (mktemp in /var/db/ntfs-macos, mode 0644, renamed into place) into the
-#      file that the daemon reads (NTFSMAC_CFG_AUTOMOUNT_FILE), and logs the line I-PKG-09 looks
-#      for; the shipped plist has exactly one ProgramArguments entry and its comment names the
-#      file and no longer tells the reader to add an argument
+#      and other for every other string of a table; keep_automount, the migration of the
+#      read-only automount setting, is called for the directory of the file that the daemon reads
+#      (NTFSMAC_CFG_AUTOMOUNT_FILE) after "preflight passed" and before the first launchctl
+#      bootout, writes only the fixed text ro (mktemp, mode 0644, renamed into place) at the real
+#      path (var_real: /var is a link to private/var on macOS) and logs the line I-PKG-09 looks
+#      for; on macOS keep_automount and var_real, taken from preinstall, run on a temporary tree
+#      with a var -> private/var link and plists made by plutil (written at the real path, the
+#      last automount entry counts, other entries named, an existing file kept, a state directory
+#      below another link refused); the shipped plist has exactly one ProgramArguments entry and
+#      its comment names the file and no longer tells the reader to add an argument
 #
 # The tool list of rule g has ps, mount and umount as well (T-M7-26), and ls and readlink (T-M7-50).
 #
@@ -671,33 +675,136 @@ done
 # a final newline is part of the entry too: "--automount-mode=ro<newline>" is other
 kind_is other "--automount-mode=ro
 "
-# the place and the writes of the migration
+# the place and the writes of the migration: keep_automount is called with the state directory the
+# daemon reads, after "preflight passed" and before the first launchctl bootout
+want_file=$(sed -n 's/^#define NTFSMAC_CFG_AUTOMOUNT_FILE "\(.*\)"$/\1/p' "$root/src/daemon/internal.h")
 ln_am=$(grep -n '^# ---- upgrade: keep the read-only automount setting' "$pre" | cut -d: -f1)
 # shellcheck disable=SC2016 # the text of the script, not an expansion
-ln_call=$(grep -n '^[^#]*am_k=$(plist_arg_kind "$am_a")' "$pre" | cut -d: -f1)
-# shellcheck disable=SC2016 # the text of the script, not an expansion
-ln_mv=$(grep -n '^[^#]*/bin/mv -f "$am_tmp" "$am_file"' "$pre" | cut -d: -f1)
+ln_call=$(grep -n -x -F "		keep_automount \"\$am_plist\" ${want_file%/*} ''" "$pre" | cut -d: -f1)
 ln_pass=$(grep -n '^say "preflight passed' "$pre" | cut -d: -f1)
 ln_stop=$(grep -n '^[^#]*launchctl bootout' "$pre" | head -n 1 | cut -d: -f1)
-if [ -n "$ln_am" ] && [ -n "$ln_call" ] && [ -n "$ln_mv" ] && [ -n "$ln_pass" ] && [ -n "$ln_stop" ] &&
-	[ "$ln_pass" -lt "$ln_am" ] && [ "$ln_am" -lt "$ln_call" ] && [ "$ln_call" -lt "$ln_mv" ] && [ "$ln_mv" -lt "$ln_stop" ]; then :; else
-	bad "the automount migration is not between 'preflight passed' ($ln_pass) and the first launchctl bootout ($ln_stop): section $ln_am, call $ln_call, rename $ln_mv"; am=1
+if [ -n "$want_file" ] && [ -n "$ln_am" ] && [ -n "$ln_call" ] && [ -n "$ln_pass" ] && [ -n "$ln_stop" ] &&
+	[ "$ln_pass" -lt "$ln_am" ] && [ "$ln_am" -lt "$ln_call" ] && [ "$ln_call" -lt "$ln_stop" ]; then :; else
+	bad "keep_automount is not called for '${want_file%/*}' between 'preflight passed' ($ln_pass) and the first launchctl bootout ($ln_stop): section $ln_am, call $ln_call"; am=1
 fi
-want_file=$(sed -n 's/^#define NTFSMAC_CFG_AUTOMOUNT_FILE "\(.*\)"$/\1/p' "$root/src/daemon/internal.h")
+# the only thing written into the new file is the fixed text: one redirection, of printf 'ro\n',
+# into a file made by mktemp at the real path of the state directory (var_real, /private/var)
 # shellcheck disable=SC2016 # the text of the script, not an expansion
-if [ -n "$want_file" ] && [ "$want_file" = "$(sed -n 's/^am_dir=//p' "$pre")/automount-mode" ] &&
-	grep -qx 'am_file=$am_dir/automount-mode' "$pre"; then :; else
-	bad "preinstall does not write the file the daemon reads ('$want_file')"; am=1
-fi
-# the only thing written into the new file is the fixed text: one redirection, of printf 'ro\n'
-# shellcheck disable=SC2016 # the text of the script, not an expansion
-if [ "$(grep -c '>"$am_tmp"' "$pre")" != 1 ] || ! grep -q "/usr/bin/printf 'ro\\\\n' >\"\$am_tmp\" && /bin/chmod 0644 \"\$am_tmp\" && /bin/mv -f \"\$am_tmp\" \"\$am_file\"" "$pre"; then
+if [ "$(grep -c '>"$ka_tmp"' "$pre")" != 1 ] || ! grep -q "/usr/bin/printf 'ro\\\\n' >\"\$ka_tmp\" && /bin/chmod 0644 \"\$ka_tmp\" && /bin/mv -f \"\$ka_tmp\" \"\$ka_dir/automount-mode\"" "$pre"; then
 	bad "preinstall does not write exactly the fixed text ro, mode 0644, renamed into place"; am=1
 fi
 # shellcheck disable=SC2016 # the text of the script, not an expansion
-grep -q 'am_tmp=$(/usr/bin/mktemp "$am_dir/.automount-mode.XXXXXX")' "$pre" || { bad "the new file is not made by mktemp in its own directory"; am=1; }
+grep -q 'ka_tmp=$(/usr/bin/mktemp "$ka_dir/.automount-mode.XXXXXX")' "$pre" || { bad "the new file is not made by mktemp in its own directory"; am=1; }
 # shellcheck disable=SC2016 # the text of the script, not an expansion
-grep -q 'say "kept the read-only automount setting of the earlier plist in $am_file"' "$pre" || { bad "preinstall has no log line for the kept setting"; am=1; }
+grep -qx '	ka_dir=$(var_real "$2" "$3")' "$pre" || { bad "keep_automount does not check and write the state directory at its real path (var_real)"; am=1; }
+# shellcheck disable=SC2016 # the text of the script, not an expansion
+grep -q '/usr/bin/readlink "$2/var"' "$pre" || { bad "var_real does not read the link of /var with /usr/bin/readlink"; am=1; }
+# shellcheck disable=SC2016 # the text of the script, not an expansion
+grep -q 'say "kept the read-only automount setting of the earlier plist in $ka_file"' "$pre" || { bad "preinstall has no log line for the kept setting"; am=1; }
+
+# the migration run on a temporary tree (macOS: plutil). The functions are taken from preinstall;
+# the root-only check is its own text with the owner, mode and access-list tests removed (the tree
+# belongs to the test user), so a symbolic link on the way still fails it as it does for root.
+if [ -x /usr/bin/plutil ] && [ -x /usr/bin/readlink ]; then
+	# shellcheck disable=SC2016 # the text of the script, not an expansion
+	{
+		awk '/^# >>> root-only check/ { on = 1 } on { print } /^# <<< root-only check/ { on = 0 }' "$pre" |
+			sed -e 's/^\([[:space:]]*\)if \[ "\${ro_st% \*}" != root \] || .*; then$/\1if false; then/' \
+				-e 's|ro_acl=$(/bin/ls -lde "$ro_p")|ro_acl=|'
+		for f in var_real keep_automount; do sed -n "/^$f() {\$/,/^}\$/p" "$pre"; done
+	} >"$tmp/keep.sh"
+	if [ "$(grep -c '^if false; then\|^[[:space:]]*if false; then' "$tmp/keep.sh")" != 1 ] || ! grep -q '^keep_automount() {' "$tmp/keep.sh" || ! grep -q '^var_real() {' "$tmp/keep.sh"; then
+		bad "preinstall has no var_real or keep_automount, or its root-only check cannot be taken for the run"; am=1
+	else
+		# shellcheck disable=SC1091
+		. "$tmp/keep.sh"
+		# shellcheck disable=SC2329 # called by keep_automount, sourced above
+		say() { printf '%s\n' "$*" >>"$tmp/keep.log"; }
+		kr=$(cd -P "$tmp" && pwd)/keeproot # a real path: the test directory may itself be below /var
+		mkdir -p "$kr/private/var/db/ntfs-macos" "$kr/other/db/ntfs-macos"
+		ln -s private/var "$kr/var"
+		ln -s other "$kr/linked"
+		sdir=$kr/var/db/ntfs-macos
+		real=$kr/private/var/db/ntfs-macos/automount-mode
+		ka_plist() { # ARG...: a plist like the shipped one with ARG... after the program path
+			cp "$root/integration/launchd/org.ntfs-macos.ntfsmacd.plist" "$tmp/k.plist"
+			kp_i=1
+			for kp_a in "$@"; do
+				case $kp_a in
+				@dict) plutil -insert "ProgramArguments.$kp_i" -dictionary "$tmp/k.plist" ;;
+				*) plutil -insert "ProgramArguments.$kp_i" -string "$kp_a" "$tmp/k.plist" ;;
+				esac
+				kp_i=$((kp_i + 1))
+			done
+		}
+		# ka_case NAME WANT DIR ARG...: run keep_automount on a plist with ARG... and state dir DIR;
+		# WANT is written (the file is made now, "ro\n", 0644) or none (no file); no temporary file left
+		ka_case() {
+			kc_n=$1 kc_w=$2 kc_d=$3
+			shift 3
+			rm -f "$real" "$kr/other/db/ntfs-macos/automount-mode" "$tmp/keep.log"
+			ka_plist "$@"
+			keep_automount "$tmp/k.plist" "$kc_d" "$kr"
+			kc_rc=$?
+			case $kc_w in
+			written)
+				if [ "$kc_rc" = 0 ] && [ -f "$real" ] && [ ! -L "$real" ] && [ "$(od -An -c "$real" | tr -d ' ')" = 'ro\n' ] &&
+					[ "$(stat -f %Lp "$real")" = 644 ] && grep -qx "kept the read-only automount setting of the earlier plist in $kc_d/automount-mode" "$tmp/keep.log"; then :; else
+					bad "keep_automount $kc_n: the file is not written with ro and mode 0644 at the real path $real (log: $(tr '\n' '|' <"$tmp/keep.log" 2>/dev/null))"; am=1
+				fi
+				;;
+			*)
+				if [ "$kc_rc" = 0 ] && [ ! -e "$real" ] && [ ! -e "$kr/other/db/ntfs-macos/automount-mode" ] && ! grep -q '^kept ' "$tmp/keep.log" 2>/dev/null; then :; else
+					bad "keep_automount $kc_n: a file was written or the log says kept (log: $(tr '\n' '|' <"$tmp/keep.log" 2>/dev/null))"; am=1
+				fi
+				;;
+			esac
+			for kc_f in "$kr/private/var/db/ntfs-macos"/.automount-mode.* "$kr/other/db/ntfs-macos"/.automount-mode.*; do
+				if [ -e "$kc_f" ]; then bad "keep_automount $kc_n: a temporary file is left: $kc_f"; am=1; fi
+			done
+		}
+		# the state directory below a link like /var -> private/var: written at the real path
+		ka_case "ro below var" written "$sdir" --automount-mode=ro
+		ka_case "ro, other entries" written "$sdir" --socket @dict --automount-mode=ro "$(printf 'a"b\nc')"
+		if grep -q '^the installed plist has the extra argument "--socket"; it is not kept$' "$tmp/keep.log" &&
+			grep -q 'that is not a string' "$tmp/keep.log" && grep -q '"a?b?c"; it is not kept$' "$tmp/keep.log"; then :; else
+			bad "keep_automount does not name the other entries: $(tr '\n' '|' <"$tmp/keep.log")"; am=1
+		fi
+		# the last automount entry counts, as in the daemon's parse_args
+		ka_case "auto then ro" written "$sdir" --automount-mode=auto --automount-mode=ro
+		ka_case "ro then auto" none "$sdir" --automount-mode=ro --automount-mode=auto
+		grep -q 'followed by --automount-mode=auto; the last one counts' "$tmp/keep.log" || { bad "keep_automount ro then auto: no log line"; am=1; }
+		ka_case "auto" none "$sdir" --automount-mode=auto
+		grep -q 'auto, the default; nothing to keep' "$tmp/keep.log" || { bad "keep_automount auto: no log line"; am=1; }
+		ka_case "no extra entry" none "$sdir"
+		[ ! -s "$tmp/keep.log" ] || { bad "keep_automount without an extra entry logs: $(tr '\n' '|' <"$tmp/keep.log")"; am=1; }
+		ka_case "ro with a final newline" none "$sdir" "$(printf -- '--automount-mode=ro\nX')"
+		# a file that is there already is kept as it is
+		ka_plist --automount-mode=ro
+		rm -f "$real" "$tmp/keep.log"
+		printf 'auto\n' >"$real"
+		keep_automount "$tmp/k.plist" "$sdir" "$kr"
+		if [ "$(cat "$real")" = auto ] && grep -q 'is there already and is kept as it is' "$tmp/keep.log"; then :; else
+			bad "keep_automount replaced a file that was there"; am=1
+		fi
+		rm -f "$real"
+		# a state directory below any other symbolic link is refused, nothing written there
+		ka_case "below another link" none "$kr/linked/db/ntfs-macos" --automount-mode=ro
+		grep -q 'is a symbolic link, so the setting is not kept' "$tmp/keep.log" || { bad "keep_automount below another link: $(tr '\n' '|' <"$tmp/keep.log")"; am=1; }
+		# var_real on its own
+		[ "$(var_real "$kr/var/db/ntfs-macos" "$kr")" = "$kr/private/var/db/ntfs-macos" ] &&
+			[ "$(var_real "$kr/var" "$kr")" = "$kr/private/var" ] &&
+			[ "$(var_real "$kr/varx/db" "$kr")" = "$kr/varx/db" ] &&
+			[ "$(var_real "$kr/linked/db" "$kr")" = "$kr/linked/db" ] &&
+			[ "$(var_real /usr/local/x '')" = /usr/local/x ] || { bad "var_real maps a path wrongly"; am=1; }
+		if [ "$(readlink /var)" = private/var ]; then
+			[ "$(var_real /var/db/ntfs-macos '')" = /private/var/db/ntfs-macos ] || { bad "var_real /var/db/ntfs-macos on this Mac is not /private/var/db/ntfs-macos"; am=1; }
+		fi
+		[ "$am" -eq 1 ] || pass "U-PKG-13: keep_automount on a temporary tree: written at the real path below a var -> private/var link (ro, 0644, renamed), the last automount entry counts, other entries named, an existing file kept, another link refused; var_real"
+	fi
+else
+	echo "NOTE: no /usr/bin/plutil: the run of keep_automount is skipped (macOS only)"
+fi
 # the shipped plist: one ProgramArguments entry; the comment names the file and no argument to add
 splist=$root/integration/launchd/org.ntfs-macos.ntfsmacd.plist
 n_args=$(awk '/<key>ProgramArguments<\/key>/ { on = 1; next } on && /<\/array>/ { exit } on { n += gsub(/<string>/, "") } END { print n + 0 }' "$splist")

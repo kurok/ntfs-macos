@@ -318,12 +318,15 @@ and `ntfs-macos postinstall:`):
   `uninstall.sh` keeps it and `uninstall.sh --purge-state` removes it (ARCHITECTURE.md section
   3.6, owner decision 2026-12-02, T-M7-22). Before the daemon is stopped, preinstall reads the
   installed plist once, only when it is a regular file owned by root in a root-only directory:
-  an entry of `ProgramArguments` after the program path that is exactly `--automount-mode=ro`
-  (the earlier way to set it) writes the fixed text `ro` into that file when the file is not there
-  yet and `/var/db/ntfs-macos` is root-only (a new file made by `mktemp` in that directory, mode
-  0644, renamed into place; the log line is "kept the read-only automount setting of the earlier
-  plist in /var/db/ntfs-macos/automount-mode"). `--automount-mode=auto` and every other entry are
-  named in the log and not kept. This is the only file that preinstall writes.
+  when the last automount entry of `ProgramArguments` after the program path is exactly
+  `--automount-mode=ro` (the earlier way to set it; the last one counts, as in the daemon), it
+  writes the fixed text `ro` into that file when the file is not there yet and the directory is
+  root-only, checked and written at its real path `/private/var/db/ntfs-macos` (a new file made by
+  `mktemp` in that directory, mode 0644, renamed into place; the log line is "kept the read-only
+  automount setting of the earlier plist in /var/db/ntfs-macos/automount-mode"). A last
+  `--automount-mode=auto` and every other entry are named in the log and not kept. This is the
+  only file that preinstall writes; it may already be written when the upgrade is then refused
+  for a volume in use.
 - Then preinstall unmounts the NTFS volumes that the running
   daemon's workers serve, each by a plain unmount (never a forced one), with up to 3 tries 2 s
   apart (T-M7-26). An idle volume is unmounted cleanly and the new daemon mounts it again. After

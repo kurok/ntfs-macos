@@ -7,9 +7,10 @@
 # install changes something afterwards: a read-only automount setting in the installed launchd
 # plist is kept once in /var/db/ntfs-macos/automount-mode (T-M7-22, owner decision 2026-12-02; the
 # only file this script writes), the NTFS volumes that the running daemon serves are unmounted (an
-# upgrade is refused while one is in use, with nothing else changed; T-M7-26), the daemon is
-# stopped, and files that an earlier install of ours had and this package does not ship are
-# removed.
+# upgrade is refused while one is in use; T-M7-26), the daemon is stopped, and files that an
+# earlier install of ours had and this package does not ship are removed. A refused upgrade
+# changes nothing of the install and leaves the daemon running; the automount mode file may have
+# been written by then, which only records the setting the installed plist already has.
 #
 # Refused (each with the reason in the log):
 #   1. a target other than the startup volume; macOS older than 27; a Mac that is not arm64
@@ -668,57 +669,97 @@ say "preflight passed${ours:+ (upgrading the $ours)}"
 # the automount setting was an argument in it; now it is the root-only file
 # /var/db/ntfs-macos/automount-mode, which no upgrade touches and the daemon reads when it starts
 # (ARCHITECTURE.md section 3.6). So an installed plist that is a regular file owned by root, in a
-# root-only directory, is read once here, before the daemon is stopped: an entry of
-# ProgramArguments after the program path that is exactly --automount-mode=ro writes the fixed
-# text "ro" into that file when the file is not there yet and its directory is root-only (a new
-# file made by mktemp in that directory, mode 0644, renamed into place). Any other entry is named
-# in the log and not kept. Nothing read from the plist is copied or executed.
+# root-only directory, is read once here, before the daemon is stopped (keep_automount).
+
+# var_real PATH ROOT: PATH with ROOT/var replaced by ROOT/private/var when PATH is ROOT/var or
+# below it and ROOT/var is a symbolic link to private/var (the system's own link on macOS); else
+# PATH. root_only_chain refuses every symbolic link on the way, so a state path is checked and
+# written at its real path, as uninstall.sh and dev-install.sh do. ROOT is empty here; U-PKG-13
+# passes a temporary tree.
+var_real() {
+	case $1 in
+	"$2/var" | "$2/var/"*)
+		if [ "$(/usr/bin/readlink "$2/var" 2>/dev/null)" = private/var ]; then
+			/usr/bin/printf '%s' "$2/private${1#"$2"}"
+			return 0
+		fi
+		;;
+	esac
+	/usr/bin/printf '%s' "$1"
+}
+
+# keep_automount PLIST STATEDIR ROOT (T-M7-22): the migration of the read-only automount setting.
+# The entries of ProgramArguments of PLIST after the program path are read with plutil (at most 64;
+# a final newline stays part of an entry). As in the daemon's parse_args, the last automount entry
+# counts: when it is exactly --automount-mode=ro, the fixed text "ro" is written into
+# STATEDIR/automount-mode, only when that file is not there yet and STATEDIR (at its real path,
+# var_real STATEDIR ROOT) passes root_only_dir: a new file made by mktemp in that directory, mode
+# 0644, renamed into place. Nothing read from PLIST is copied or executed; every other entry is
+# named in the log. Messages name STATEDIR/automount-mode. The caller checks PLIST itself.
+keep_automount() {
+	ka_file=$2/automount-mode
+	ka_dir=$(var_real "$2" "$3")
+	ka_n=0
+	if [ "$(/usr/bin/plutil -type ProgramArguments "$1" 2>/dev/null)" = array ]; then
+		ka_n=$(/usr/bin/plutil -extract ProgramArguments raw -n -o - "$1" 2>/dev/null) || ka_n=0
+		case $ka_n in '' | *[!0-9]* | ?????*) ka_n=0 ;; esac
+	fi
+	if [ "$ka_n" -gt 64 ]; then
+		say "the installed plist has $ka_n program arguments; they are not read"
+		return 0
+	fi
+	ka_last=
+	ka_ro=0
+	ka_i=1
+	while [ "$ka_i" -lt "$ka_n" ]; do
+		ka_k=nonstring
+		if [ "$(/usr/bin/plutil -type "ProgramArguments.$ka_i" "$1" 2>/dev/null)" = string ] &&
+			ka_a=$(/usr/bin/plutil -extract "ProgramArguments.$ka_i" raw -n -o - "$1" 2>/dev/null && /usr/bin/printf x); then
+			ka_a=${ka_a%x}
+			ka_k=$(plist_arg_kind "$ka_a")
+		fi
+		case $ka_k in
+		ro) ka_last=ro; ka_ro=1 ;;
+		auto) ka_last=auto ;;
+		nonstring) say "the installed plist has an extra program argument that is not a string; it is not kept" ;;
+		*) say "the installed plist has the extra argument $(ro_show "$ka_a"); it is not kept" ;;
+		esac
+		ka_i=$((ka_i + 1))
+	done
+	case $ka_last in
+	'') return 0 ;;
+	auto)
+		if [ "$ka_ro" -eq 1 ]; then
+			say "the installed plist has --automount-mode=ro followed by --automount-mode=auto; the last one counts, as in the daemon, so there is nothing to keep"
+		else
+			say "the installed plist has --automount-mode=auto, the default; nothing to keep"
+		fi
+		return 0
+		;;
+	esac
+	if [ -e "$ka_dir/automount-mode" ] || [ -L "$ka_dir/automount-mode" ]; then
+		say "the installed plist has --automount-mode=ro; $ka_file is there already and is kept as it is"
+		return 0
+	fi
+	if ! root_only_dir "$ka_dir"; then
+		say "the installed plist has --automount-mode=ro, but the directory $(ro_show "$ro_bad") $ro_why, so the setting is not kept; after the install write ro into $ka_file (docs/INSTALL.md, Read-only automount)"
+		return 0
+	fi
+	ka_tmp=
+	if ka_tmp=$(/usr/bin/mktemp "$ka_dir/.automount-mode.XXXXXX") &&
+		/usr/bin/printf 'ro\n' >"$ka_tmp" && /bin/chmod 0644 "$ka_tmp" && /bin/mv -f "$ka_tmp" "$ka_dir/automount-mode"; then
+		say "kept the read-only automount setting of the earlier plist in $ka_file"
+	else
+		[ -z "$ka_tmp" ] || /bin/rm -f "$ka_tmp"
+		say "could not write $ka_file, so the read-only automount setting of the earlier plist is not kept; after the install write ro into it (docs/INSTALL.md, Read-only automount)"
+	fi
+	return 0
+}
 am_plist=/Library/LaunchDaemons/$job.plist
-am_dir=/var/db/ntfs-macos
-am_file=$am_dir/automount-mode
 if [ -n "$ours" ] && { [ -e "$am_plist" ] || [ -L "$am_plist" ]; }; then
 	if [ -f "$am_plist" ] && [ ! -L "$am_plist" ] && [ "$(/usr/bin/stat -f %Su "$am_plist")" = root ] &&
 		root_only_dir "${am_plist%/*}"; then
-		am_n=0
-		if [ "$(/usr/bin/plutil -type ProgramArguments "$am_plist" 2>/dev/null)" = array ]; then
-			am_n=$(/usr/bin/plutil -extract ProgramArguments raw -n -o - "$am_plist" 2>/dev/null) || am_n=0
-			case $am_n in '' | *[!0-9]* | ?????*) am_n=0 ;; esac
-		fi
-		[ "$am_n" -le 64 ] || { say "the installed plist has $am_n program arguments; they are not read"; am_n=0; }
-		am_i=1
-		while [ "$am_i" -lt "$am_n" ]; do
-			am_k=other
-			am_a=
-			if [ "$(/usr/bin/plutil -type "ProgramArguments.$am_i" "$am_plist" 2>/dev/null)" = string ] &&
-				am_a=$(/usr/bin/plutil -extract "ProgramArguments.$am_i" raw -n -o - "$am_plist" 2>/dev/null && /usr/bin/printf x); then
-				am_a=${am_a%x}
-				am_k=$(plist_arg_kind "$am_a")
-			else
-				am_k=nonstring
-			fi
-			case $am_k in
-			ro)
-				if [ -e "$am_file" ] || [ -L "$am_file" ]; then
-					say "the installed plist has --automount-mode=ro; $am_file is there already and is kept as it is"
-				elif ! root_only_dir "$am_dir"; then
-					say "the installed plist has --automount-mode=ro, but the directory $(ro_show "$ro_bad") $ro_why, so the setting is not kept; after the install write ro into $am_file (docs/INSTALL.md, Read-only automount)"
-				else
-					am_tmp=
-					if am_tmp=$(/usr/bin/mktemp "$am_dir/.automount-mode.XXXXXX") &&
-						/usr/bin/printf 'ro\n' >"$am_tmp" && /bin/chmod 0644 "$am_tmp" && /bin/mv -f "$am_tmp" "$am_file"; then
-						say "kept the read-only automount setting of the earlier plist in $am_file"
-					else
-						[ -z "$am_tmp" ] || /bin/rm -f "$am_tmp"
-						say "could not write $am_file, so the read-only automount setting of the earlier plist is not kept; after the install write ro into it (docs/INSTALL.md, Read-only automount)"
-					fi
-				fi
-				;;
-			auto) say "the installed plist has --automount-mode=auto, the default; nothing to keep" ;;
-			nonstring) say "the installed plist has an extra program argument that is not a string; it is not kept" ;;
-			*) say "the installed plist has the extra argument $(ro_show "$am_a"); it is not kept" ;;
-			esac
-			am_i=$((am_i + 1))
-		done
+		keep_automount "$am_plist" /var/db/ntfs-macos ''
 	else
 		say "the installed plist $am_plist is not a regular file owned by root in a root-only directory; its arguments are not read"
 	fi

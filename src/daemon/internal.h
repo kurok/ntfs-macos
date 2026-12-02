@@ -426,12 +426,14 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 					ntfsmac_child *child, bool *mounted_ro);
 /*
  * What ntfsmac_spawn_worker() checks before it starts anything (T-M7-21): the arguments, the
- * privileges, the vector built and passed through `argv_check()` (without `usermapping=`, which
- * the spawn decides on its own), the worker program (executable) and its sandbox profile (read
- * and checked as the spawn does, into a scratch command). Nothing is started. Called before the
- * session begins, with descriptor A in `device_fd` (the session's descriptor is not known yet;
- * the spawn builds and checks everything again with it). OK; E_INVAL or E_DENIED as the spawn
- * would return them for the arguments, the privileges and the vector; E_IO for a worker program
+ * privileges, the vector built and passed through the text rules of `ntfsmac_argv_check_text()`
+ * (without `usermapping=`, which the spawn decides on its own), the worker program (executable)
+ * and its sandbox profile (read and checked as the spawn does, into a scratch command). Nothing
+ * is started. Called before the session begins, with descriptor A in `device_fd`, which is
+ * read-only also for an rw decision: the access mode of the descriptor is not checked here; the
+ * spawn builds the vector again and runs the full `argv_check()` on the session's descriptor, so
+ * it can still refuse after this check passed. OK; E_INVAL or E_DENIED as the spawn would return
+ * them for the arguments, the privileges and the text of the vector; E_IO for a worker program
  * that cannot be executed or a profile the spawn would refuse.
  */
 ntfsmac_dmn_status ntfsmac_spawn_worker_check(const ntfsmac_worker_run *run);

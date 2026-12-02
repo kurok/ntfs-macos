@@ -1819,9 +1819,10 @@ static void attach_run(void *arg)
 	}
 
 	/*
-	 * What can be known before the session (T-M7-21): the session channel, and the worker vector
-	 * through argv_check() (with descriptor A; the spawn checks it again with the session's). A
-	 * failure here is no session, as for the mount point.
+	 * What can be known before the session (T-M7-21): the session channel, and the text of the
+	 * worker vector (argv_check_text(); descriptor A is read-only also for rw, so its access mode
+	 * is checked only by the spawn, on the session's descriptor). A failure here is no session,
+	 * as for the mount point.
 	 */
 	memset(&wrun, 0, sizeof wrun);
 	wrun.device_fd = fd;

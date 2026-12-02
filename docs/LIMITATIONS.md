@@ -112,10 +112,14 @@ These are recorded in the repository and are not part of the table above.
   `passive_mode` and nothing is attached. As at a new connection, the automatic attach needs to
   hold the drive off Apple's driver first; when it cannot, nothing is attached and the reason is
   `probe_failed` (`ntfsmac mount` still works). No other `Failed` reason is retried at login.
-- **Not yet known.** Whether macOS mounts such a drive with its own read-only driver at login before
-  ntfs-macos takes it (if it does, the attach removes that mount under the usual rules), and what
-  happens to a mounted volume and its worker at logout and at fast user switching. These are to be
-  examined in a virtual machine; until then, unmount NTFS volumes before you log out or switch user.
+- **Seen in a VM (I-DMN-29, macOS 27, 2026-12-02).** While the drive waits, macOS mounts it with its
+  own read-only NTFS driver (`ntfs, read-only, fskit`), so its files can be read before login. At
+  login the attach removes that mount under the usual rules and mounts the volume with ntfs-macos.
+  If a program is then using Apple's read-only mount, that removal can fail as busy; the volume
+  then ends `Failed` and is not retried (`ntfsmac mount` after the program is closed).
+- **Not yet known.** What happens to a mounted volume and its worker at logout and at fast user
+  switching. This is to be examined in a virtual machine; until then, unmount NTFS volumes before
+  you log out or switch user.
 - **Source.** `src/daemon/main.c` (the console watch: a watch on `/dev/console`, with a poll every
   5 s while a volume waits), `docs/ARCHITECTURE.md` section 4.1, test `I-DMN-29`.
 

@@ -199,7 +199,11 @@ are unmounted before the upgrade and mounted again by the new version.
    read-only NTFS driver does, probes it (read-only) and mounts it under `/Volumes`. A clean volume
    mounts read/write. A volume that is dirty, hibernated (Windows Fast Startup), has an unclean log,
    or was left open by an earlier session of this product mounts read-only. Eject in Finder, or
-   with `ntfsmac unmount`.
+   with `ntfsmac unmount`. A drive that is connected when the Mac starts, or plugged in at the
+   login window, is mounted when a user logs in: until then `ntfsmac list` shows it `Failed` with
+   the reason `no_console_user`, and nothing needs to be done. What happens to a mounted volume at
+   logout and at fast user switching is not examined yet; unmount it first
+   ([LIMITATIONS.md](LIMITATIONS.md)).
 4. **Commands.** `ntfsmac` talks to the daemon; BSD names such as `disk4s1` come from `list`.
 
    | Command | What it does |

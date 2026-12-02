@@ -8,7 +8,8 @@
  * Transitions (S = state, disk present unless noted):
  *
  *   Appeared   START          -> Probing
- *   Failed     START          -> Probing     (a `mount` request retries)
+ *   Failed     START          -> Probing     (a `mount` request retries; for NO_CONSOLE_USER
+ *                                            also a user who logs in, T-M7-23)
  *   Probing    PROBE_DONE     -> Deciding
  *   Probing    PROBE_FAILED   -> Failed
  *   Deciding   DECIDED        -> Mounting    (records the planned mode)
@@ -218,6 +219,12 @@ bool ntfsmac_volume_listed(const ntfsmac_volume *v)
 {
 	return v != NULL && v->state != NTFSMAC_VOL_GONE &&
 	       !(v->state == NTFSMAC_VOL_FAILED && v->reason == NTFSMAC_VREASON_NOT_NTFS);
+}
+
+bool ntfsmac_volume_retry_on_console(const ntfsmac_volume *v)
+{
+	return v != NULL && v->disk_present && v->state == NTFSMAC_VOL_FAILED &&
+	       v->reason == NTFSMAC_VREASON_NO_CONSOLE_USER;
 }
 
 const char *ntfsmac_vol_state_name(ntfsmac_vol_state s)

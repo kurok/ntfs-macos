@@ -82,6 +82,11 @@ const char *ntfsmac_cli_reason_text(const char *code);
 const char *ntfsmac_cli_refusal_text(const char *id);
 /* Text for the reason of a refused journal_clear or repair ("probe_not_clean"), or NULL. */
 const char *ntfsmac_cli_gate_text(const char *id);
+/*
+ * Text for the reason of a volume in `list`, `status` and the `mount` reply when the token alone
+ * does not tell the user what happens next ("no_console_user", T-M7-23), or NULL.
+ */
+const char *ntfsmac_cli_vreason_text(const char *token);
 /* Text for an error code such as "bad_json", or NULL. */
 const char *ntfsmac_cli_error_text(const char *code);
 /*

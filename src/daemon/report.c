@@ -289,6 +289,7 @@ const char *ntfsmac_report_vreason_token(ntfsmac_vol_reason r)
 	case NTFSMAC_VREASON_STRAY_MOUNT: return "stray_mount";
 	case NTFSMAC_VREASON_NOT_NTFS: return "not_ntfs";
 	case NTFSMAC_VREASON_MACFUSE: return "macfuse";
+	case NTFSMAC_VREASON_NO_CONSOLE_USER: return "no_console_user";
 	default: return "";
 	}
 }
@@ -343,6 +344,7 @@ const char *ntfsmac_report_reason_text(const char *token)
 		{"stray_mount", "the program that serves the volume mounted another file system"},
 		{"not_ntfs", "the volume is not NTFS"},
 		{"macfuse", "macFUSE is missing, too old, or its file system extension is not approved; run ntfsmac doctor"},
+		{"no_console_user", "no user is logged in; the volume is attached when a user logs in"},
 		{"ro_requested", "read-only was requested"},
 		{"external_check", "checked on another system; re-attach or `ntfsmac mount` for read/write"},
 		{"same_serial", "another attached volume has the same serial number (a clone?); this one is read-only. Detach one of them, or give one a new serial number on Windows"},

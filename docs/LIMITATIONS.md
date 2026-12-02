@@ -98,6 +98,22 @@ These are recorded in the repository and are not part of the table above.
   text in `src/daemon/report.c`.
 - **Source.** `docs/ARCHITECTURE.md` section 3.5 (key collisions, `journal-clear` gate).
 
+### A drive connected before login is attached at login (T-M7-23)
+
+- **Behaviour.** The daemon starts before anyone logs in, and the program that serves a volume runs
+  as the user at the console. A drive that is connected at startup or plugged in at the login window
+  is therefore not mounted by ntfs-macos at once: `ntfsmac list` shows it `Failed` with the reason
+  `no_console_user`, and the disk is left to the system meanwhile. When a user logs in, the daemon
+  attaches it as it would a newly connected drive (passive mode and the automount mode apply), with
+  no `ntfsmac mount` needed. A `mount` request while nobody is logged in also ends with this reason.
+  No other `Failed` reason is retried at login.
+- **Not yet known.** Whether macOS mounts such a drive with its own read-only driver at login before
+  ntfs-macos takes it (if it does, the attach removes that mount under the usual rules), and what
+  happens to a mounted volume and its worker at logout and at fast user switching. These are to be
+  examined in a virtual machine; until then, unmount NTFS volumes before you log out or switch user.
+- **Source.** `src/daemon/main.c` (the console watch: a watch on `/dev/console`, with a poll every
+  5 s while a volume waits), `docs/ARCHITECTURE.md` section 4.1, test `I-DMN-29`.
+
 ### The package is not signed (ADR-011)
 
 - **Behaviour.** The release package is not signed with an Apple Developer ID and not notarized

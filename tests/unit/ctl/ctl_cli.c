@@ -451,6 +451,23 @@ static void test_render(void)
 	CHECK(strstr(c.out, "ok:") == NULL);
 	cap_free(&c);
 
+	/* T-M7-23: a volume that waits for a user at the console says so; other tokens stay bare */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_STATUS,
+		"{\"ok\":true,\"volume\":{\"bsd\":\"disk4s1\",\"state\":\"Failed\",\"reason\":\"no_console_user\"}}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, 0);
+	CHECK(strstr(c.out, "  reason: no_console_user: No user is logged in") != NULL);
+	CHECK(strstr(c.out, "attached when a user logs in") != NULL);
+	cap_free(&c);
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_STATUS,
+		"{\"ok\":true,\"volume\":{\"bsd\":\"disk4s1\",\"state\":\"Failed\",\"reason\":\"macfuse\"}}");
+	cap_close(&c);
+	CHECK(strstr(c.out, "  reason: macfuse\n") != NULL);
+	cap_free(&c);
+	CHECK(ntfsmac_cli_vreason_text(NULL) == NULL && ntfsmac_cli_vreason_text("probe_failed") == NULL);
+
 	/* refusals: text from our tables, on stderr, exit 1 */
 	cap_open(&c);
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_JOURNAL_CLEAR,

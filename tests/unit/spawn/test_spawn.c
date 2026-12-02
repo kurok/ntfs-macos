@@ -864,7 +864,26 @@ static void test_worker(void)
 		child.ran = true;
 		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_DENIED);
 		CHECK(!child.ran);
-		CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_E_DENIED);
+		/*
+		 * The check before the session holds the probe descriptor, which is read-only also for an
+		 * rw decision: it checks the text of the vector, not the access mode (the spawn does).
+		 */
+		CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_OK);
+		{
+			int rdonly = open_device(O_RDONLY);
+
+			CHECK(rdonly >= 0);
+			run = worker_run(rdonly, ep[1], false, 1); /* rw decision, O_RDONLY descriptor */
+			CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_OK);
+			run.mount_point = "/Volumes/../etc"; /* a vector the text rules refuse */
+			CHECK(ntfsmac_spawn_worker_check(&run) != NTFSMAC_DMN_OK);
+			run.mount_point = "/Volumes/TESTVOL";
+			run.console_uid = getuid() == 0 ? 0 : getuid() + 1; /* privileges the daemon lacks */
+			if (getuid() != 0)
+				CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_E_DENIED);
+			if (rdonly >= 0)
+				close(rdonly);
+		}
 		/* a worker program that does not exist: the exec fails, E_IO, nothing ran */
 		c.worker_path = path_of("worker-absent");
 		ntfsmac_spawn_config_set(&c);

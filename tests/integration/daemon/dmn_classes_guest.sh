@@ -364,6 +364,10 @@ fi
 # no worker; nothing retries while the file stays empty (longer than two polls of 5 s). Then the
 # uid is written twice in a row (two changes, one attach): the volume is mounted rw within 60 s
 # with no `mount` request, by exactly one worker.
+# Part b (T-M7-23 review): the attach at login repeats what was asked. With nobody at the console
+# again, a fresh copy waits, then `ntfsmac mount --ro` (the guest user is an administrator) also
+# ends no_console_user; at "login" the volume is mounted ro, not rw, by a worker started with `ro`,
+# and the image keeps its SHA-256.
 if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	echo "== I-DMN-29: a disk attached while nobody is at the console is attached at login"
 	reset_journal
@@ -384,6 +388,8 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 		check "I-DMN-29: no worker is running" [ "$(workers)" = 0 ]
 		check "I-DMN-29: no journal entry" [ "$(journal_count)" = 0 ]
 		check "I-DMN-29: the daemon log says nobody is at the console" contains "$(logcat)" "no user at the console"
+		# shellcheck disable=SC2016 # $1 and $2 are expanded by the inner shell
+		check "I-DMN-29: list keeps the token in its column and adds the note under the table" sh -c '[ "$(printf "%s\n" "$1" | awk -v b="$2" "\$1 == b { print \$6 }")" = no_console_user ] && printf "%s\n" "$1" | grep -q "^no_console_user: No user is logged in"' sh "$(list)" "$bsd"
 		note "I-DMN-29: Apple's own mount of the disk while it waits: '$(apple_mounted "$bsd")'"
 		sleep 12
 		eq "I-DMN-29: still waiting 12 s later (no attach without a user)" "$(state_of "$bsd") $(workers)" "Failed 0"
@@ -395,10 +401,46 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 		mount_diag "$bsd"
 		eq "I-DMN-29: mounted rw within 60 s of the login, with no mount request" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
 		eq "I-DMN-29: exactly one worker" "$(workers)" 1
-		eq "I-DMN-29: the daemon log shows one attach at login" "$(logcat | grep -c "$bsd: a user is at the console now: attaching")" 1
+		eq "I-DMN-29: the daemon log shows one automatic attach at login" "$(logcat | grep -c "$bsd: a user is at the console now: attaching (automatic)")" 1
 		check "I-DMN-29: the rw session holds a journal entry" [ "$(journal_count)" = 1 ]
 		detach_image "$bsd"
 		check "I-DMN-29: the journal entry is gone after the clean unmount" [ "$(journal_count)" = 0 ]
+	fi
+	rm -f "$img"
+
+	echo "== I-DMN-29 b: a mount --ro made while nobody is at the console is mounted ro at login"
+	: >"$cuf"
+	img=$(fresh_image clean-64m-4k)
+	h0=$(sha "$img")
+	bsd=$(attach_image "$img") || { failf "I-DMN-29 b: hdiutil attach failed"; bsd=; }
+	if [ -n "$bsd" ]; then
+		wait_for 120 settled_row "$bsd" || true
+		sleep 2
+		eq "I-DMN-29 b: the automatic attach waits" "$(state_of "$bsd") $(reason_of "$bsd" | cut -d: -f1)" "Failed no_console_user"
+		"$CLI" mount --ro "$bsd" >"$work/i29b_mount.out" 2>&1
+		echo "-- I-DMN-29 b: ntfsmac mount --ro $bsd (exit $?): $(tr '\n' ' ' <"$work/i29b_mount.out")"
+		wait_for 60 settled_row "$bsd" || true
+		sleep 2
+		eq "I-DMN-29 b: the ro request with nobody at the console ends with the same reason" "$(state_of "$bsd") $(reason_of "$bsd" | cut -d: -f1)" "Failed no_console_user"
+		check "I-DMN-29 b: no worker is running" [ "$(workers)" = 0 ]
+		printf '%s\n' "$(id -u)" >"$cuf"
+		t0=$(date +%s)
+		wait_for 60 has_state "$bsd" Mounted || true
+		echo "-- I-DMN-29 b after the login ($bsd, $(($(date +%s) - t0)) s): $(row "$bsd")"
+		mount_diag "$bsd"
+		eq "I-DMN-29 b: mounted ro (not rw) within 60 s of the login" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted ro"
+		note "I-DMN-29 b: reason of the ro mount: '$(reason_of "$bsd")', journal entries: $(journal_count)"
+		# shellcheck disable=SC2009 # the full arguments of the worker are wanted, as in dmn_labels_guest.sh
+		wline=$(ps -axww -o args= | grep -F "$INSTALL/ntfsmac-worker" | grep -v grep | head -1)
+		echo "-- I-DMN-29 b: worker: $wline"
+		# shellcheck disable=SC2016 # $1 and $2 are expanded by the inner shell
+		check "I-DMN-29 b: the worker is started with the option ro" sh -c 'printf "%s\n" "$1" | grep -Eq -- "-o (ro|ro,[^ ]*|[^ ]*,ro|[^ ]*,ro,[^ ]*)( |\$)"' sh "$wline"
+		check "I-DMN-29 b: the kernel mount is read-only" sh -c "mount | grep -F '/dev/$bsd' | grep -F macfuse | grep -q read-only"
+		eq "I-DMN-29 b: the daemon log shows the earlier request repeated read-only" "$(logcat | grep -c "$bsd: a user is at the console now: attaching (the earlier mount request, read-only)")" 1
+		eq "I-DMN-29 b: exactly one worker" "$(workers)" 1
+		detach_image "$bsd"
+		check "I-DMN-29 b: the image is no longer attached before it is hashed" not_attached "$img"
+		eq "I-DMN-29 b: image hash unchanged (nothing written)" "$(sha "$img")" "$h0"
 	fi
 	rm -f "$img" "$cuf"
 	echo "-- daemon log"

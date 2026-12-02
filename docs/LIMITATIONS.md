@@ -103,10 +103,13 @@ These are recorded in the repository and are not part of the table above.
 - **Behaviour.** The daemon starts before anyone logs in, and the program that serves a volume runs
   as the user at the console. A drive that is connected at startup or plugged in at the login window
   is therefore not mounted by ntfs-macos at once: `ntfsmac list` shows it `Failed` with the reason
-  `no_console_user`, and the disk is left to the system meanwhile. When a user logs in, the daemon
-  attaches it as it would a newly connected drive (passive mode and the automount mode apply), with
-  no `ntfsmac mount` needed. A `mount` request while nobody is logged in also ends with this reason.
-  No other `Failed` reason is retried at login.
+  `no_console_user` (with a note under the table), and the disk is left to the system meanwhile.
+  When a user logs in, the daemon attaches it as it would a newly connected drive (passive mode and
+  the automount mode apply), with no `ntfsmac mount` needed. A `mount` request while nobody is
+  logged in (an administrator over SSH, for example) also ends with this reason, and at login it is
+  repeated as it was asked: `ntfsmac mount --ro` gives a read-only mount, not read/write. If another
+  NTFS driver is installed by then (passive mode) and refuses that attach, the reason becomes
+  `passive_mode` and nothing is attached. No other `Failed` reason is retried at login.
 - **Not yet known.** Whether macOS mounts such a drive with its own read-only driver at login before
   ntfs-macos takes it (if it does, the attach removes that mount under the usual rules), and what
   happens to a mounted volume and its worker at logout and at fast user switching. These are to be

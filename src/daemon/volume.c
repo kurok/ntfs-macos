@@ -227,6 +227,27 @@ bool ntfsmac_volume_retry_on_console(const ntfsmac_volume *v)
 	       v->reason == NTFSMAC_VREASON_NO_CONSOLE_USER;
 }
 
+ntfsmac_console_plan ntfsmac_console_retry_plan(const ntfsmac_volume *v,
+						const ntfsmac_console_ask *asked, bool passive_ok,
+						bool *automatic, bool *request_ro)
+{
+	bool manual = asked != NULL && asked->manual;
+
+	if (automatic != NULL)
+		*automatic = true;
+	if (request_ro != NULL)
+		*request_ro = false;
+	if (!ntfsmac_volume_retry_on_console(v))
+		return NTFSMAC_CPLAN_NONE;
+	if (!passive_ok)
+		return NTFSMAC_CPLAN_PASSIVE;
+	if (automatic != NULL)
+		*automatic = !manual;
+	if (request_ro != NULL)
+		*request_ro = manual && asked->request_ro;
+	return NTFSMAC_CPLAN_ATTACH;
+}
+
 const char *ntfsmac_vol_state_name(ntfsmac_vol_state s)
 {
 	switch (s) {

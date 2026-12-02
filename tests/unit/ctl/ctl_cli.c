@@ -467,6 +467,34 @@ static void test_render(void)
 	CHECK(strstr(c.out, "  reason: macfuse\n") != NULL);
 	cap_free(&c);
 	CHECK(ntfsmac_cli_vreason_text(NULL) == NULL && ntfsmac_cli_vreason_text("probe_failed") == NULL);
+	CHECK(ntfsmac_cli_vreason_text("passive_mode") == NULL); /* promises nothing at login */
+
+	/* T-M7-23 review: list keeps its columns and adds one note per such reason, under the table */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_LIST,
+		"{\"ok\":true,\"volumes\":[{\"bsd\":\"disk4s1\",\"label\":\"A\",\"state\":\"Failed\","
+		"\"reason\":\"no_console_user\"},{\"bsd\":\"disk5s1\",\"label\":\"B\",\"state\":\"Failed\","
+		"\"reason\":\"no_console_user\"},{\"bsd\":\"disk6s1\",\"label\":\"C\",\"state\":\"Failed\","
+		"\"reason\":\"macfuse\"}]}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, 0);
+	CHECK(strncmp(c.out, "BSD      LABEL  STATE   MOUNT  MOUNTPOINT  REASON\n", 50) == 0);
+	CHECK(strstr(c.out, "\ndisk4s1  A      Failed  -      -           no_console_user\n") != NULL);
+	CHECK(strstr(c.out, "\ndisk6s1  C      Failed  -      -           macfuse\n") != NULL);
+	{
+		const char *n = strstr(c.out, "\nno_console_user: No user is logged in");
+
+		CHECK(n != NULL && strstr(n + 2, "no_console_user: No user") == NULL); /* once */
+		CHECK(n != NULL && strstr(n, "disk") == NULL); /* the notes are the last lines */
+	}
+	CHECK(strstr(c.out, "macfuse:") == NULL);
+	cap_free(&c);
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_LIST,
+		"{\"ok\":true,\"volumes\":[{\"bsd\":\"disk4s1\",\"state\":\"Mounted\",\"mount\":\"rw\"}]}");
+	cap_close(&c);
+	CHECK(strchr(strchr(c.out, '\n') + 1, '\n') != NULL && strchr(strchr(c.out, '\n') + 1, '\n')[1] == '\0');
+	cap_free(&c);
 
 	/* refusals: text from our tables, on stderr, exit 1 */
 	cap_open(&c);

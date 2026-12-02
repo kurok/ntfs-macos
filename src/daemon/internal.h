@@ -112,6 +112,8 @@ typedef enum ntfsmac_vol_reason {
 	                                 * not approved: no session, the disk is left to the system (T-M7-21) */
 	NTFSMAC_VREASON_NO_CONSOLE_USER, /* no user at the console, so no worker can run: the disk is left
 	                                  * to the system until a user logs in (T-M7-23) */
+	NTFSMAC_VREASON_PASSIVE_MODE,   /* a volume that waited for a user: at login another NTFS driver
+	                                 * is installed (passive mode), so no attach follows (T-M7-23) */
 	NTFSMAC_VREASON_COUNT_
 } ntfsmac_vol_reason;
 
@@ -188,6 +190,33 @@ bool ntfsmac_volume_listed(const ntfsmac_volume *v);
  * when a user logs in; no other Failed reason does. Pure.
  */
 bool ntfsmac_volume_retry_on_console(const ntfsmac_volume *v);
+
+/*
+ * What the attach that ended NO_CONSOLE_USER was asked (T-M7-23): a `mount` request (`manual`, with
+ * or without `--ro`) or the automatic attach of an appearance. The daemon keeps it on the volume
+ * until the next attach of the volume replaces it.
+ */
+typedef struct ntfsmac_console_ask {
+	bool manual;     /* a `mount` request; false: the automatic attach */
+	bool request_ro; /* `mount --ro` */
+} ntfsmac_console_ask;
+
+typedef enum ntfsmac_console_plan {
+	NTFSMAC_CPLAN_NONE = 0, /* the volume does not wait (any more): nothing */
+	NTFSMAC_CPLAN_ATTACH,   /* attach as `*automatic` and `*request_ro` say */
+	NTFSMAC_CPLAN_PASSIVE   /* passive mode refuses that kind of attach now: reason PASSIVE_MODE */
+} ntfsmac_console_plan;
+
+/*
+ * The attach of a volume that waited for a user, once a user is at the console. `passive_ok` is
+ * the caller's answer of passive mode for the kind of attach that was asked (the automatic one,
+ * or a `mount` request). The attach repeats what was asked: a request stays a request (not
+ * automatic) with its `--ro`; the automatic attach stays automatic and carries no `--ro` (the
+ * automount mode applies). A NULL `asked` counts as the automatic attach. Pure.
+ */
+ntfsmac_console_plan ntfsmac_console_retry_plan(const ntfsmac_volume *v,
+						const ntfsmac_console_ask *asked, bool passive_ok,
+						bool *automatic, bool *request_ro);
 
 /*
  * Reuse of volume records (T-M7-15). The daemon keeps one record per BSD name, in a table of

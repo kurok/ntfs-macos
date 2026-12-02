@@ -431,11 +431,58 @@ static void t_retry_on_console(void)
 	CHECK(!ntfsmac_volume_retry_on_console(NULL));
 }
 
+/*
+ * U-DMN-SM-04, the attach at login (T-M7-23 review): it repeats what was asked. A `mount --ro`
+ * stays a ro request, a `mount` stays a request, the automatic attach stays automatic and never
+ * carries --ro (the automount mode applies). Passive mode that refuses gives PASSIVE (a reason
+ * that promises no attach). A volume that does not wait gives NONE, whatever was asked.
+ */
+static void t_console_retry_plan(void)
+{
+	static const ntfsmac_console_ask auto_ask = { false, false }, auto_ro = { false, true },
+					 req = { true, false }, req_ro = { true, true };
+	ntfsmac_volume v, w;
+	bool a = false, ro = true;
+
+	v = volume_in(S(FAILED), NOMODE, false);
+	v.reason = NTFSMAC_VREASON_NO_CONSOLE_USER;
+	CHECK_EQ_INT(ntfsmac_console_retry_plan(&v, &req_ro, true, &a, &ro), NTFSMAC_CPLAN_ATTACH);
+	CHECK(!a && ro);
+	CHECK_EQ_INT(ntfsmac_console_retry_plan(&v, &req, true, &a, &ro), NTFSMAC_CPLAN_ATTACH);
+	CHECK(!a && !ro);
+	CHECK_EQ_INT(ntfsmac_console_retry_plan(&v, &auto_ask, true, &a, &ro), NTFSMAC_CPLAN_ATTACH);
+	CHECK(a && !ro);
+	a = false, ro = true;
+	CHECK_EQ_INT(ntfsmac_console_retry_plan(&v, &auto_ro, true, &a, &ro), NTFSMAC_CPLAN_ATTACH);
+	CHECK(a && !ro); /* an automatic attach takes no --ro: only the automount mode decides */
+	a = false, ro = true;
+	CHECK_EQ_INT(ntfsmac_console_retry_plan(&v, NULL, true, &a, &ro), NTFSMAC_CPLAN_ATTACH);
+	CHECK(a && !ro);
+	/* passive mode refuses: no attach, for either kind */
+	CHECK_EQ_INT(ntfsmac_console_retry_plan(&v, &req_ro, false, &a, &ro), NTFSMAC_CPLAN_PASSIVE);
+	CHECK_EQ_INT(ntfsmac_console_retry_plan(&v, &auto_ask, false, &a, &ro), NTFSMAC_CPLAN_PASSIVE);
+	/* the PASSIVE end: Failed with PASSIVE_MODE, which waits for nothing and still takes `mount` */
+	w = v;
+	CHECK_EQ_INT(apply(&w, E(START), NOMODE, 0), NTFSMAC_VRES_OK);
+	CHECK_EQ_INT(apply(&w, E(PROBE_FAILED), NOMODE, NTFSMAC_VREASON_PASSIVE_MODE), NTFSMAC_VRES_OK);
+	CHECK_EQ_INT(w.state, S(FAILED));
+	CHECK(!ntfsmac_volume_retry_on_console(&w));
+	CHECK(ntfsmac_volume_accepts_mount(&w));
+	CHECK_EQ_INT(ntfsmac_console_retry_plan(&w, &req_ro, true, &a, &ro), NTFSMAC_CPLAN_NONE);
+	/* not waiting: nothing, whatever was asked */
+	v.reason = NTFSMAC_VREASON_PROBE_FAILED;
+	CHECK_EQ_INT(ntfsmac_console_retry_plan(&v, &req_ro, true, &a, &ro), NTFSMAC_CPLAN_NONE);
+	v = volume_in(S(PROBING), NOMODE, false);
+	CHECK_EQ_INT(ntfsmac_console_retry_plan(&v, &req_ro, true, &a, &ro), NTFSMAC_CPLAN_NONE);
+	CHECK_EQ_INT(ntfsmac_console_retry_plan(NULL, &req_ro, true, NULL, NULL), NTFSMAC_CPLAN_NONE);
+}
+
 int main(void)
 {
 	test_exhaustive();
 	t_not_ntfs_is_final();
 	t_retry_on_console();
+	t_console_retry_plan();
 	test_init();
 	t_appeared_start();
 	t_failed_start();

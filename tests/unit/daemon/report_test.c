@@ -201,6 +201,9 @@ static void test_tokens(void)
 	/* T-M7-23: no user at the console has a token of its own, not probe_failed, and a text */
 	CHECK(strcmp(ntfsmac_report_vreason_token(NTFSMAC_VREASON_NO_CONSOLE_USER), "no_console_user") == 0);
 	CHECK(strstr(ntfsmac_report_reason_text("no_console_user"), "logs in") != NULL);
+	/* passive mode at login: a token of its own that promises no attach */
+	CHECK(strcmp(ntfsmac_report_vreason_token(NTFSMAC_VREASON_PASSIVE_MODE), "passive_mode") == 0);
+	CHECK(strstr(ntfsmac_report_reason_text("passive_mode"), "logs in") == NULL);
 	CHECK(ntfsmac_report_reason_text("nope")[0] == '\0' && ntfsmac_report_reason_text(NULL)[0] == '\0');
 }
 

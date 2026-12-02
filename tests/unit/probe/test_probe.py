@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""U-PROBE-*, U-PROBE-MIRROR-01..03 and 05, U-PROBE-NAMES-01..03 (stdlib only).
+"""U-PROBE-*, U-PROBE-MIRROR-01..03 and 05, U-PROBE-NAMES-01..04 (stdlib only).
 
 Runs the built ntfsmac-probe over the fixture images (Environment A: tests/unit/probe/run.sh
 makes them in the container with tests/fixtures/gen/*.sh and runs this test there).
@@ -613,6 +613,18 @@ class Probe(unittest.TestCase):
                 self.assertEqual(v["nonnfc_count"], 0, name)
                 self.assertNotIn("NAMES_NOT_NFC", v["reason_codes"], name)
                 self.assertEqual(v["nonnfc_paths"], [], name)
+
+    def test_names_04_newer_code_points_are_nfc(self):
+        # T-M7-24: names-nfc plus names with U+1FAE9 (Unicode 16.0) and U+20C1 (Unicode 17.0). Every
+        # name is NFC; with tables of Unicode 15.1 the probe called them not NFC (read-only volume).
+        fx("names-newer")  # a missing fixture is a failure with its name
+        with open(os.path.join(LISTS["names-newer"], "names-newer.all"), encoding="utf-8") as f:
+            paths = set(ln.rstrip("\n") for ln in f)
+        for p in ("/notes \U0001fae9.txt", "/dir \U0001fae9", "/dir \U0001fae9/inside.txt", "/riyal \u20c1.txt"):
+            self.assertIn(p, paths, "the generator did not write %r" % p)
+        v = self.verdict("names-newer")
+        self.assertVerdict(v, "clean", [], nonnfc_count=0, nonnfc_paths=[], logfile="clean", hiberfile="absent")
+        self.assertNotIn("NAMES_NOT_NFC", v["reason_codes"])
 
     def test_names_02_dirty_with_nfd_name(self):
         v = self.verdict("names-dirty")

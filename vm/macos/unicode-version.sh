@@ -21,6 +21,9 @@
 #
 # Output: one line per check (ok / NO), one summary line per version, a conclusion line
 #   conclusion: newest fully known Unicode version: X
+# A last section, outside the version conclusion, shows a CFStringNormalize defect that does not depend on
+# the Unicode version: a supplementary starter followed by a combining mark is composed as if the starter were
+# its low 16 bits.
 # Exit: 0 measured (whatever the result), 2 osascript failed.
 set -eu
 
@@ -87,6 +90,8 @@ var NORM = {
 	'16.0': [['C', [0x11382, 0x113C9], [0x11383], 'composition TULU-TIGALARI LETTER II'],
 		['D', [0x11383], [0x11382, 0x113C9], 'decomposition TULU-TIGALARI LETTER II'],
 		['C', [0x1611E, 0x1611E], [0x16121], 'composition GURUNG KHEMA VOWEL SIGN U'],
+		['C', [0x16D67, 0x16D67], [0x16D68], 'composition KIRAT RAI VOWEL SIGN AI'],
+		['D', [0x16D68], [0x16D67, 0x16D67], 'decomposition KIRAT RAI VOWEL SIGN AI'],
 		['C', [0x105D2, 0x307], [0x105C9], 'composition TODHRI LETTER EI'],
 		['D', [0x105C9], [0x105D2, 0x307], 'decomposition TODHRI LETTER EI'],
 		['C', [0x61, 0x10D6B, 0x323], [0x1EA1, 0x10D6B], 'ccc 230 of U+10D6B GARAY COMBINING DOT ABOVE'],
@@ -130,6 +135,16 @@ versions.forEach(function (v) {
 	});
 	full[v] = good === n;
 	say('Unicode ' + v + ': ' + good + '/' + n + ' checks ' + (good === n ? 'known' : good === 0 ? 'NOT known' : 'PARTLY known'));
+});
+
+// Not a version question: CFStringNormalize composes a supplementary starter followed by a combining
+// mark as if the starter were its low 16 bits (U+10044 LINEAR B SYLLABLE B055 NU + U+0323 gives U+1E0C,
+// D WITH DOT BELOW). Unicode says the sequence is already NFC. Shown for the record (ADR-023 residual).
+say('== supplementary starter + combining mark (all Unicode versions; ok = left unchanged)');
+[[[0x10044, 0x323], 'U+10044 LINEAR B + U+0323'], [[0x20049, 0x301], 'U+20049 CJK EXT B + U+0301'],
+ [[0x1F600, 0x301], 'U+1F600 + U+0301']].forEach(function (t) {
+	var got = cfNormalize(cps(t[0]), 'C');
+	say((got === cps(t[0]) ? 'ok ' : 'NO ') + ' NFC(' + hex(cps(t[0])) + ') = ' + hex(got) + ': ' + t[1]);
 });
 
 var newest = 'older than 15.0';

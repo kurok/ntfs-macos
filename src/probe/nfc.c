@@ -72,7 +72,9 @@ static long decomp_of(uint32_t cp)
  * point that is not (a character added by a newer Unicode version, a noncharacter, an
  * unassigned one) has no normalisation data here, so a name that holds one cannot be
  * called NFC: ntfsmac_nfc_is_normalized() answers 0 for it (fail closed). Private-use
- * code points count as assigned.
+ * code points count as assigned. The code points where the macOS normaliser differs from
+ * the tables' version (gen_nfc.py, src/common/unicode_pin.py MACOS_GAPS) are left out of
+ * the ranges, so they are answered 0 the same way.
  */
 static bool assigned_cp(uint32_t cp)
 {

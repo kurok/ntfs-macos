@@ -7,7 +7,8 @@
  * (src/sanitize/) and by the final argv validator (src/options/argv_check.c, rule 2),
  * so that the rule that makes a leaf and the rule that accepts one cannot drift apart.
  * Pure C, no I/O. Implemented in src/common/label_cp.c; the non-ASCII table is generated
- * by src/common/gen_label_cp.py from Unicode 15.1.0 (the version of the probe's NFC tables).
+ * by src/common/gen_label_cp.py from Unicode 17.0.0 (the version of the probe's NFC tables, pinned
+ * in src/common/unicode_pin.py; ADR-023 amendment of 2026-12-02).
  */
 
 #include <stdbool.h>
@@ -24,11 +25,12 @@ extern "C" {
 /*
  * Is code point `cp` allowed in a label?
  *  ASCII: `A-Z a-z 0-9`, space, `- _ . ( ) +`; every other ASCII value is not.
- *  Non-ASCII: every assigned code point (Unicode 15.1.0) except: general category Cc, Cf, Co,
+ *  Non-ASCII: every assigned code point (Unicode 17.0.0) except: general category Cc, Cf, Co,
  *  Cs, Zs, Zl, Zp; Default_Ignorable_Code_Points (including the Hangul fillers U+115F, U+1160,
  *  U+3164, U+FFA0); noncharacters; the slash look-alikes U+2044 U+2215 U+29F8 U+FF0F and the
- *  colon look-alike U+FF1A. A code point unassigned in 15.1.0 is not allowed (fail closed), nor
- *  is a value above U+10FFFF.
+ *  colon look-alike U+FF1A; the code points the macOS normaliser does not handle as 17.0.0 does
+ *  (Todhri U+105C0-U+105FF, Kirat Rai U+16D68-U+16D6A). A code point unassigned in 17.0.0 is
+ *  not allowed (fail closed), nor is a value above U+10FFFF.
  */
 bool ntfsmac_label_cp_allowed(uint32_t cp);
 

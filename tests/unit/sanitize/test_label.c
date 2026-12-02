@@ -208,8 +208,12 @@ static void u_label_05(void)
 	expect("a\xEF\xBE\xA0\x62", "a_b");                /* U+FFA0 Hangul filler */
 	expect("a\xCD\x8F\x62", "a_b");                    /* U+034F, default ignorable */
 	expect("a\xEF\xB8\x8F\x62", "a_b");                /* U+FE0F variation selector */
-	expect("a\xCD\xB8\x62", "a_b");                    /* U+0378, unassigned in 15.1 */
-	expect("a\xF0\x9F\xAB\xA9\x62", "a_b");            /* U+1FAE9, assigned after 15.1 */
+	expect("a\xCD\xB8\x62", "a_b");                    /* U+0378, unassigned in 17.0 */
+	expect("a\xF0\x9F\xAB\xA9\x62", "a\xF0\x9F\xAB\xA9\x62"); /* U+1FAE9, assigned in 16.0 */
+	expect("a\xE2\x83\x81\x62", "a\xE2\x83\x81\x62");     /* U+20C1, assigned in 17.0 */
+	expect("a\xF0\x9F\xAB\xBA\x62", "a_b");            /* U+1FAFA, unassigned in 17.0 */
+	expect("a\xF0\x90\x97\x80\x62", "a_b");            /* U+105C0 Todhri: not known to macOS */
+	expect("a\xF0\x96\xB5\xA8\x62", "a_b");            /* U+16D68 Kirat Rai: not composed by macOS */
 	expect("a\xCC\x81", "a\xCC\x81");                  /* a combining mark inside stays */
 	expect("\xCC\x81" "abc", "_abc");                  /* a combining mark first */
 	expect("  \xCC\x81" "abc", "_abc");                /* ... also after leading spaces */

@@ -2,26 +2,34 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Generate src/common/label_cp_data.h: the non-ASCII part of the label allow-list (ADR-016).
 
-Usage (Environment A, whose Python carries Unicode 15.1.0, the version of the probe's NFC
-tables):  python3 -I src/common/gen_label_cp.py > src/common/label_cp_data.h
+Usage (Python 3.15, whose unicodedata is Unicode 17.0.0, the version of the probe's NFC tables,
+pinned in src/common/unicode_pin.py):
+  python3.15 -I src/common/gen_label_cp.py > src/common/label_cp_data.h
 
 A code point at or above U+0080 is DENIED (replaced by `_`) if it
-  - has general category Cn (unassigned in 15.1.0, noncharacters included: fail closed),
+  - has general category Cn (unassigned in 17.0.0, noncharacters included: fail closed),
     Cc, Cf, Cs, Co, Zs, Zl or Zp;
-  - is a Default_Ignorable_Code_Point (DerivedCoreProperties.txt of 15.1.0, listed below;
-    Python has no such property);
+  - is in unicode_pin.MACOS_GAPS (Todhri, three Kirat Rai vowel signs: treated as not assigned,
+    as in the probe's NFC tables, because the macOS normaliser does not handle them as 17.0.0 does);
+  - is a Default_Ignorable_Code_Point (DerivedCoreProperties.txt, listed below; Python has no such
+    property; the list is the same in 15.1.0 and 17.0.0, checked against the ICU 78.1 of macOS 27.2,
+    u_hasBinaryProperty(UCHAR_DEFAULT_IGNORABLE_CODE_POINT));
   - is a slash look-alike (U+2044 U+2215 U+29F8 U+FF0F) or the colon look-alike U+FF1A.
 The Hangul fillers U+115F U+1160 U+3164 U+FFA0 are Default_Ignorable_Code_Points (Lo) and are
 covered by that list. A combining mark (general category Mn, Mc, Me) is allowed inside a
 label but not at its start; those ranges are the second table.
 The header prints the Unicode version it was made from; the generator refuses to run on another.
 """
+import os
 import sys
 import unicodedata
 
-VERSION = "15.1.0"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import unicode_pin  # noqa: E402
 
-# Default_Ignorable_Code_Point, Unicode 15.1.0 (DerivedCoreProperties.txt).
+VERSION = unicode_pin.UNICODE_VERSION
+
+# Default_Ignorable_Code_Point, Unicode 17.0.0 (DerivedCoreProperties.txt; unchanged since 15.1.0).
 DEFAULT_IGNORABLE = [
     (0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C), (0x115F, 0x1160),
     (0x17B4, 0x17B5), (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E),
@@ -63,9 +71,7 @@ def table(name, rs):
 
 
 def main():
-    if unicodedata.unidata_version != VERSION:
-        sys.exit("gen_label_cp.py: Unicode %s needed, this Python has %s (run it in Environment A)"
-                 % (VERSION, unicodedata.unidata_version))
+    unicode_pin.require_version("gen_label_cp.py")
     di = set()
     for a, b in DEFAULT_IGNORABLE:
         di.update(range(a, b + 1))
@@ -73,7 +79,8 @@ def main():
     def denied(cp):
         if 0xD800 <= cp <= 0xDFFF:
             return True
-        return (unicodedata.category(chr(cp)) in DENIED_CATEGORIES or cp in di or cp in LOOKALIKES)
+        return (unicodedata.category(chr(cp)) in DENIED_CATEGORIES or cp in di or cp in LOOKALIKES
+                or unicode_pin.macos_gap(cp))
 
     def mark(cp):
         return unicodedata.category(chr(cp)) in MARK_CATEGORIES and not denied(cp)

@@ -35,7 +35,11 @@ size_t ntfsmac_nfc_normalize(const uint16_t *u, size_t n, uint32_t *out, size_t 
  * code point that NFC changes) are answered without the tables. A string with a
  * code point that is unassigned in the tables' Unicode version (private use is
  * assigned; a lone surrogate is neutral) is answered 0: the tables cannot say how a
- * newer Unicode version normalises it, so it is not trusted (fail closed).
+ * newer Unicode version normalises it, so it is not trusted (fail closed). It is never
+ * taken for a starter without a decomposition: a later version may give it a combining
+ * class or a decomposition. The tables are Unicode 17.0.0, the version the normaliser of
+ * macOS 27 knows; the code points where that normaliser differs from 17.0.0 (Todhri, three
+ * Kirat Rai vowel signs; src/common/unicode_pin.py) count as unassigned too (ADR-023).
  */
 int ntfsmac_nfc_is_normalized(const uint16_t *u, size_t n);
 

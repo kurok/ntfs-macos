@@ -33,6 +33,9 @@ if(NTFSMAC_PYTHON3)
     COMMAND ${CMAKE_COMMAND} -E env PYTHONDONTWRITEBYTECODE=1
             ${NTFSMAC_PYTHON3} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_nfc.py
             --tool $<TARGET_FILE:nfc_tool> ${_names_dir})
+  # T-M7-24: nfc_data.h and label_cp_data.h name the same Unicode version, not behind ADR-023.
+  add_test(NAME probe.unicode_version
+    COMMAND ${NTFSMAC_PYTHON3} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/test_unicode_version.py ${PROJECT_SOURCE_DIR})
 
   if(NTFSMAC_PROBE_FIXTURES)
     set(_images)

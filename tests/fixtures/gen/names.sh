@@ -30,6 +30,8 @@
 # Recipes:
 #   names:nfd       22 names not in NFC (1 in a subdirectory, 1 directory) beside NFC twins
 #   names:nfc       the same tree with every name in NFC, plus ASCII, emoji, CJK, Hangul
+#   names:newer     names:nfc plus a file and a directory with U+1FAE9 (Unicode 16.0) and a
+#                   file with U+20C1 (Unicode 17.0), all NFC (T-M7-24, U-PROBE-NAMES-04)
 #   names:dirty     setvolflags DIRTY, then one NFD name
 #   names:wide      names:nfd plus a directory of 300 NFC names (it has an index block)
 #   names:longpath  six nested 100-character directories, one NFD name at the bottom
@@ -170,7 +172,7 @@ if recipe in ("names:nfd", "names:wide"):
         mkdir("wide")
         for i in range(300):
             put("wide/w-%03d-with-a-long-name-to-fill-the-index-block.txt" % i)
-elif recipe == "names:nfc":
+elif recipe in ("names:nfc", "names:newer"):
     base_tree("nfc")
     put("plain.txt")
     put("\U0001f600-emoji.txt")
@@ -178,6 +180,13 @@ elif recipe == "names:nfc":
     put("日本語-ファイル.txt")
     put("한글-파일.txt")
     put("документ.txt")
+    if recipe == "names:newer":
+        # T-M7-24: code points newer than Unicode 15.1, all NFC (no decomposition, class 0).
+        # The container's Python may not know them; its NFC leaves them as they are either way.
+        put("notes \U0001fae9.txt")            # U+1FAE9 FACE WITH BAGS UNDER EYES, Unicode 16.0
+        mkdir("dir \U0001fae9")
+        put("dir \U0001fae9/inside.txt")
+        put("riyal \u20c1.txt")                 # U+20C1 SAUDI RIYAL SIGN, Unicode 17.0
 elif recipe == "names:dirty":
     put(nfd("café-dirty.txt"))
 elif recipe == "names:longpath":

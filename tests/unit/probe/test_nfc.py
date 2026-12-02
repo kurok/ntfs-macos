@@ -11,6 +11,9 @@ the C code over many inputs and compares the NFC form and the "is normalized" an
   - the names of the fixtures, when --names-dir is given (names-nfd.all, names-nfc.all).
 If the Unicode version of Python differs from the tables, code points that Python does not
 know (category Cn) are left out and the test says so.
+The code points of src/common/unicode_pin.py MACOS_GAPS are not assigned in the tables (the
+macOS normaliser differs from Unicode there): inputs that hold one, or whose NFC holds one,
+are left out of the comparison with Python and checked by test_macos_gaps.
 """
 import argparse
 import os
@@ -20,7 +23,11 @@ import sys
 import unicodedata
 import unittest
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "src", "common"))
+import unicode_pin  # noqa: E402
+
 ARGS = None
+gap = unicode_pin.macos_gap
 
 
 def to_units(cps):
@@ -56,9 +63,14 @@ def expected(cps):
     ok = n == s
     # a code point the tables' Unicode version does not assign is not trusted (fail closed);
     # lone surrogates and private use code points (category Co) are not "unassigned"
-    if any(unicodedata.category(chr(c)) == "Cn" for c in cps):
+    if any(unicodedata.category(chr(c)) == "Cn" or gap(c) for c in cps):
         ok = False
     return (1 if ok else 0), [ord(c) for c in n]
+
+
+def touches_gap(cps):
+    """The input or its NFC (by Python) holds a code point of MACOS_GAPS."""
+    return any(gap(c) for c in cps) or any(gap(ord(c)) for c in unicodedata.normalize("NFC", from_cps(cps)))
 
 
 class Nfc(unittest.TestCase):
@@ -84,7 +96,7 @@ class Nfc(unittest.TestCase):
         return any(a <= cp < b for a, b in self.STABLE)
 
     def compare(self, cases):
-        cases = [c for c in cases if all(self.known(x) for x in c)]
+        cases = [c for c in cases if all(self.known(x) for x in c) and not touches_gap(c)]
         got = run_tool(cases)
         bad = [(c, g, expected(c)) for c, g in zip(cases, got) if g != expected(c)]
         self.assertEqual(bad[:5], [], "%d of %d cases differ" % (len(bad), len(cases)))
@@ -140,15 +152,37 @@ class Nfc(unittest.TestCase):
             cases.append(seq)
         self.assertGreaterEqual(self.compare(cases), 20000 if self.same_version else 1000)
 
-    def test_unassigned_code_points_are_not_nfc(self):
-        if not self.same_version:
-            self.skipTest("needs the same Unicode version as the tables")
-        for cp in (0x0378, 0x0380, 0x05FF, 0x2FE0, 0xFFFE, 0xFFFF, 0x1FFFF, 0xE0000, 0x10FFFE, 0x10FFFF, 0x50000):
+    def test_noncharacters_and_unassigned_are_not_nfc(self):
+        # Noncharacters can never be assigned: 0 in every Unicode version.
+        for cp in (0xFDD0, 0xFDEF, 0xFFFE, 0xFFFF, 0x1FFFF, 0x10FFFE, 0x10FFFF):
             self.assertEqual(unicodedata.category(chr(cp)), "Cn", hex(cp))
+            for seq in ([cp], [0x61, cp], [cp, 0x301], [0x65, 0x301, cp]):
+                self.assertEqual(run_tool([seq])[0][0], 0, [hex(c) for c in seq])
+        # Unassigned in the tables' version (fail closed for anything newer).
+        for cp in (0x0378, 0x0380, 0x05FF, 0x2FE0, 0x1FAFA, 0xE0000, 0x50000):
+            if self.same_version:
+                self.assertEqual(unicodedata.category(chr(cp)), "Cn", hex(cp))
             for seq in ([cp], [0x61, cp], [cp, 0x301], [0x65, 0x301, cp]):
                 self.assertEqual(run_tool([seq])[0][0], 0, [hex(c) for c in seq])
         for cp in (0xE000, 0xF8FF, 0xF0000, 0x10FFFD, 0xD800, 0xDFFF):
             self.assertEqual(run_tool([[cp]])[0][0], 1, hex(cp))  # private use, lone surrogate: neutral
+
+    def test_newer_code_points_are_nfc(self):
+        # T-M7-24: characters of Unicode 16.0 and 17.0 that macOS 27 knows; with 15.1 tables these were 0.
+        for cp in (0x1FAE9, 0x1CC00, 0xA7CB, 0x20C1):
+            got = run_tool([[0x61, cp]])[0]
+            self.assertEqual(got, (1, [0x61, cp]), "a + U+%04X" % cp)
+
+    def test_macos_gaps(self):
+        # Todhri (U+105C0..U+105FF): not assigned in the tables, as CoreFoundation does not know it.
+        for seq in ([0x61, 0x105C0], [0x105C9], [0x105D2, 0x307], [0x105C0, 0x61]):
+            self.assertEqual(run_tool([seq])[0][0], 0, [hex(c) for c in seq])
+        # Kirat Rai vowel signs AI, O, AU: not assigned; their decomposed forms are NFC here, as
+        # CFStringNormalize does not compose them (Python's NFC would).
+        for seq in ([0x16D68], [0x16D69], [0x16D6A], [0x61, 0x16D69]):
+            self.assertEqual(run_tool([seq])[0][0], 0, [hex(c) for c in seq])
+        for seq in ([0x16D67, 0x16D67], [0x16D63, 0x16D67], [0x16D63, 0x16D67, 0x16D67]):
+            self.assertEqual(run_tool([seq])[0], (1, seq), [hex(c) for c in seq])
 
     def test_longest_decomposition_and_length_limits(self):
         # U+FDFA decomposes to 18 code points in NFKD only; the canonical maximum is 4 here,

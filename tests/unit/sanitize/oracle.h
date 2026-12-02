@@ -18,13 +18,22 @@
 
 #include "oracle_data.h"
 
-/* Default_Ignorable_Code_Point of Unicode 15.1.0, written out again (not shared with the generator). */
+/* Default_Ignorable_Code_Point of Unicode 17.0.0 (the same as 15.1.0), written out again (not shared with the generator). */
 static const uint32_t oracle_di[][2] = {
 	{ 0x00AD, 0x00AD }, { 0x034F, 0x034F }, { 0x061C, 0x061C }, { 0x115F, 0x1160 },
 	{ 0x17B4, 0x17B5 }, { 0x180B, 0x180F }, { 0x200B, 0x200F }, { 0x202A, 0x202E },
 	{ 0x2060, 0x206F }, { 0x3164, 0x3164 }, { 0xFE00, 0xFE0F }, { 0xFEFF, 0xFEFF },
 	{ 0xFFA0, 0xFFA0 }, { 0xFFF0, 0xFFF8 }, { 0x1BCA0, 0x1BCA3 }, { 0x1D173, 0x1D17A },
 	{ 0xE0000, 0xE0FFF },
+};
+
+/*
+ * Assigned in Unicode 17.0.0 but not allowed: the macOS normaliser does not handle them as 17.0.0 does
+ * (ADR-023 amendment of 2026-12-02; src/common/unicode_pin.py MACOS_GAPS), written out again here.
+ * Todhri, and the Kirat Rai vowel signs AI, O and AU.
+ */
+static const uint32_t oracle_macos_gaps[][2] = {
+	{ 0x105C0, 0x105FF }, { 0x16D68, 0x16D6A },
 };
 
 /* General category of cp >= 0x80 from the run table. */
@@ -71,6 +80,9 @@ static inline bool oracle_cp_allowed(uint32_t cp)
 	for (i = 0; i < sizeof(oracle_di) / sizeof(oracle_di[0]); i++)
 		if (cp >= oracle_di[i][0] && cp <= oracle_di[i][1])
 			return false;
+	for (i = 0; i < sizeof(oracle_macos_gaps) / sizeof(oracle_macos_gaps[0]); i++)
+		if (cp >= oracle_macos_gaps[i][0] && cp <= oracle_macos_gaps[i][1])
+			return false; /* not known to the macOS normaliser as 17.0.0 defines them */
 	if (cp == 0x2044 || cp == 0x2215 || cp == 0x29F8 || cp == 0xFF0F || cp == 0xFF1A)
 		return false; /* slash and colon look-alikes */
 	return true;

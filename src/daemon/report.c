@@ -356,7 +356,7 @@ const char *ntfsmac_report_reason_text(const char *token)
 		{"unclean_log", "the NTFS journal shows an unclean shutdown; run chkdsk on Windows"},
 		{"hibernated", "Windows hibernation or fast startup is on; boot Windows, run powercfg /h off, shut down fully"},
 		{"unknown", "the safety check could not finish"},
-		{"names_not_nfc", "the volume holds names this Mac cannot open; rename them on Windows or Linux"},
+		{"names_not_nfc", "the volume holds names this Mac cannot handle safely (not in NFC, or with characters this version does not know); rename them on Windows or Linux"},
 		{"refused", "the volume is damaged or not supported"},
 		{"other_driver", "another driver has the volume mounted"},
 		{"journal", "the session journal could not be written"},

@@ -199,6 +199,14 @@ class Nfc(unittest.TestCase):
         for seq in ([0x16D67, 0x16D67], [0x16D63, 0x16D67], [0x16D63, 0x16D67, 0x16D67]):
             self.assertEqual(run_tool([seq])[0], (1, seq), [hex(c) for c in seq])
 
+    def test_supplementary_with_combining_mark(self):
+        # T-M7-58 (issue #72): a supplementary starter followed by a combining mark is NFC by Unicode
+        # (CFStringNormalize composes its low 16 bits; patch 0017 keeps such names away from it), so
+        # the probe calls it NFC; with the marks out of canonical order it is not NFC.
+        for seq in ([0x10044, 0x0323], [0x20049, 0x0301], [0x10044, 0x0323, 0x0301], [0x1F600, 0x0301]):
+            self.assertEqual(run_tool([seq])[0], (1, seq), [hex(c) for c in seq])
+        self.assertEqual(run_tool([[0x10044, 0x0301, 0x0323]])[0], (0, [0x10044, 0x0323, 0x0301]))
+
     def test_longest_decomposition_and_length_limits(self):
         # U+FDFA decomposes to 18 code points in NFKD only; the canonical maximum is 4 here,
         # but a name of 255 units of the worst case must fit the buffers.

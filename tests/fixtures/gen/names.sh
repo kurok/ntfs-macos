@@ -38,8 +38,8 @@
 #   names:cutpath   /<253 x A>/<255 x U+6587>/x/ and one NFD name: the path is cut at 512 bytes
 #                   inside the 3-byte characters (T-M7-41, U-PROBE-NAMES-05)
 #   names:supplementary  /data/<U+10044 U+0323>.txt ("supplementary") beside /data/<U+1E0C>.txt
-#                   ("composed"): valid NFC, but CFStringNormalize composes the first into the
-#                   second (T-M7-58, issue #72, U-PROBE-NAMES-06, I-NAME-10)
+#                   ("composed"): both NFC; CFStringNormalize would compose the first into the
+#                   second, patch 0017 of NTFS-3G keeps it apart (T-M7-58, issue #72, U-PROBE-NAMES-06)
 #   names:reparse   a directory with the reparse attribute (a junction) holding one NFD name
 #   names:sysdir    a directory with the system attribute holding one ASCII file
 #   names:deep      400 nested one-character directories, one NFD name at the bottom
@@ -209,15 +209,14 @@ elif recipe == "names:cutpath":
     mkdir(d + "/x")
     put(d + "/x/" + nfd("caf\u00e9.txt"))
 elif recipe == "names:supplementary":
-    # T-M7-58 (#72): U+10044 (LINEAR B SYLLABLE B036 JO) U+0323 is NFC by Unicode, but macOS
+    # T-M7-58 (#72): U+10044 (LINEAR B SYLLABLE B036 JO) U+0323 is NFC by Unicode. macOS
     # CFStringNormalize composes it as if the code point were its low 16 bits (0x0044 'D'), giving
-    # U+1E0C, the name of the second file. Python calls both NFC, so the first goes into the list of
-    # names the probe must report by hand (the Mac would convert it to another name).
+    # U+1E0C, the name of the second file; patch 0017 of NTFS-3G normalises names with a
+    # supplementary code point with the probe's tables instead, so both names are NFC for the probe
+    # and for the worker, and neither is in the .nonnfc list.
     mkdir("data")
-    supp = "data/\U00010044\u0323.txt"
-    put(supp, b"supplementary")
+    put("data/\U00010044\u0323.txt", b"supplementary")
     put("data/\u1e0c.txt", b"composed")
-    nonnfc.append("/" + supp)
 elif recipe == "names:reparse":
     import struct
     j = "junc"

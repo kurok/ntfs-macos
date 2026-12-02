@@ -106,6 +106,6 @@ int main(void)
 #else
 int main(void)
 {
-	return 0;
+	return g_failures; /* no libdispatch here: nothing to test, and check.h's counter is used */
 }
 #endif

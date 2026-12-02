@@ -13,6 +13,13 @@
 # MACFUSE_PREFIX, default /usr/local). This script never installs macFUSE. The real macOS
 # build runs in the VM (T-M2-03).
 #
+# Project files compiled into NTFS-3G: patch 0017 (names with a supplementary code point, issue #72)
+# includes the probe's NFC normaliser into libntfs-3g/unistr.c. The files of $ntfsmac_files are copied
+# from the repository into libntfs-3g/ntfsmac/ of the unpacked tree before the series is applied (not
+# with --no-patches), so no autotools run is needed. Their names and contents are part of the series
+# hash, so a change to one of them rebuilds, and changes --print-key. A script that copies this script
+# to another machine to build there must copy these files too (tests/unit/ci/check_ntfs3g_inputs.py).
+#
 # Idempotent: a stamp keyed on tarball sha256, patch series hash and the configure line
 # (with CFLAGS, LDFLAGS) makes a second run with nothing changed do no build work.
 #
@@ -44,6 +51,8 @@ repo=$(dirname "$here")
 lock=$repo/third_party/deps.lock
 cache=${DEPS_CACHE_DIR:-$repo/third_party/cache}
 patch_dir=$repo/third_party/patches/ntfs-3g
+# Copied into libntfs-3g/ntfsmac/ for patch 0017 (see above); paths relative to the repository.
+ntfsmac_files="src/probe/nfc.c src/probe/nfc.h src/probe/nfc_data.h src/probe/nfc_utf8.c src/probe/nfc_utf8.h src/probe/posix.h"
 
 die() { echo "build-ntfs3g: error: $*" >&2; exit 1; }
 usage_err() { echo "build-ntfs3g: $*" >&2; echo "usage: build-ntfs3g.sh [--prefix DIR] [--build-dir DIR] [--fuse internal|external] [--jobs N] [--force] [--print-configure] [--print-key] [--no-patches] [--configure-arg ARG]" >&2; exit 2; }
@@ -78,7 +87,7 @@ while [ $# -gt 0 ]; do
 		*) usage_err "--configure-arg accepts only --enable-faultio, got: $2" ;;
 		esac
 		shift 2 ;;
-	-h | --help) sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) usage_err "unknown option: $1" ;;
 	esac
 done
@@ -183,10 +192,22 @@ elif [ -d "$patch_dir" ]; then
 		series="$series $p"
 	done
 fi
+copied=
+if [ -n "$series" ]; then
+	for f in $ntfsmac_files; do
+		[ -f "$repo/$f" ] || die "missing $f (copied into the NTFS-3G tree for patch 0017)"
+	done
+	copied=$ntfsmac_files
+fi
 series_hash=$(
-	for p in $series; do
-		printf '%s %s\n' "${p##*/}" "$(sha256_stdin <"$p")"
-	done | sha256_stdin
+	{
+		for p in $series; do
+			printf '%s %s\n' "${p##*/}" "$(sha256_stdin <"$p")"
+		done
+		for f in $copied; do
+			printf '%s %s\n' "$f" "$(sha256_stdin <"$repo/$f")"
+		done
+	} | sha256_stdin
 )
 
 # Reproducible archive and link dates (T-M6-04, criterion 6.2): with ZERO_AR_DATE=1 the Apple ar,
@@ -225,6 +246,13 @@ rm -rf "$src"
 mkdir -p "$src" "$prefix"
 tar -xzf "$tarball" -C "$src" --strip-components=1
 
+if [ -n "$copied" ]; then
+	mkdir -p "$src/libntfs-3g/ntfsmac"
+	for f in $copied; do
+		cp "$repo/$f" "$src/libntfs-3g/ntfsmac/" || die "could not copy $f"
+	done
+	log "copied for patch 0017: $copied"
+fi
 if [ -n "$series" ]; then
 	for p in $series; do
 		log "applying ${p##*/}"

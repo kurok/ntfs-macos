@@ -1,0 +1,98 @@
+ntfs-3g (ntfs-macos) patch 0017: NFC of names with a supplementary code point without CFStringNormalize
+
+Rationale (T-M7-58, issue #72; ADR-023 amendment item 4(b)): on macOS, libntfs-3g/unistr.c
+ntfs_utf8_to_utf16() converts every name it receives (lookup, create, unlink, rename) to NFC with
+ntfs_macosx_normalize_utf8(), which calls CFStringNormalize (nfconv). On macOS 27, CFStringNormalize
+composes a code point at or above U+10000 that is followed by a combining mark as if the code point were
+only its low 16 bits (measured on the host and in a macOS 27.2 guest):
+  NFC of U+10044 U+0323          gives U+1E0C          (Unicode: unchanged)
+  NFC of U+10041 U+0300          gives U+00C0          (Unicode: unchanged)
+  NFC of U+20049 U+0301          gives U+00CD          (Unicode: unchanged)
+  NFC of U+10044 U+0323 U+0301   gives U+1E0C U+0301   (Unicode: unchanged)
+  NFC of U+10044 U+0301 U+0323   gives U+1E0C U+0301   (Unicode: U+10044 U+0323 U+0301)
+  NFC of U+10044 U+0300 U+0301   gives the input       (Unicode: the same)
+Real compositions are right (Chakma U+11131 U+11127 -> U+1112E, Kaithi U+11099 U+110BA -> U+1109A,
+Grantha U+11347 U+1133E -> U+1134B), and so are the singletons (U+1D15E -> U+1D157 U+1D165,
+U+2F800 -> U+4E3D) and the NFD direction (the listing). I-NAME-10 (Environment B, before this patch):
+with /data/<U+10044 U+0323>.txt and /data/<U+1E0C>.txt on a volume written elsewhere, both listed names
+opened the U+1E0C file, the first file could not be reached, and an unlink of its listed name removed
+the U+1E0C file.
+Change (libntfs-3g/unistr.c, two hunks, under __APPLE__ and ENABLE_NFCONV only):
+  - After the includes, unistr.c includes ntfsmac/nfc.c and ntfsmac/nfc_utf8.c with
+    NTFSMAC_NFC_LINKAGE defined as static: the project's normaliser (src/probe/nfc.c, Unicode 17.0.0
+    tables of src/probe/nfc_data.h, the tables of the probe's check 5a) and its UTF-8 wrapper
+    (src/probe/nfc_utf8.c). scripts/build-ntfs3g.sh copies these files (and nfc.h, nfc_data.h,
+    nfc_utf8.h, posix.h) into libntfs-3g/ntfsmac/ of the unpacked tree before the series is applied,
+    and its build stamp and --print-key hash them. No Makefile.am or configure change, so autotools are
+    not run again. Static linkage keeps the names out of libntfs-3g's symbols (ntfsmac-probe links both
+    libntfs-3g and nfc.c).
+  - ntfs_utf8_to_utf16(): a name with a byte 0xF0 or above (a 4-byte UTF-8 sequence) is normalised by
+    ntfsmac_nfc_utf8() instead of ntfs_macosx_normalize_utf8(). The result is Unicode NFC by the pinned
+    tables; a code point those tables do not assign (newer than 17.0.0, a noncharacter, Todhri, Kirat Rai
+    U+16D68..U+16D6A) is kept as it is, as CFStringNormalize keeps it. If ntfsmac_nfc_utf8() cannot
+    normalise the name (not valid UTF-8, more than 255 UTF-16 units) it returns the name unchanged; there
+    is no fallback to CFStringNormalize, which would compose it wrongly (CFStringNormalize also refuses
+    invalid UTF-8, so such a name was used unchanged before as well). On an allocation failure it returns
+    -1 and the existing error path uses the name unchanged.
+  - Names without a 4-byte sequence, ntfs_macosx_normalize_utf8() and the NFD direction (listings,
+    ntfs_utf16_to_utf8()) are unchanged.
+Not changed: a file created on the Mac under such a name by a build without this patch was stored under
+the wrongly composed name (U+1E0C for U+10044 U+0323) and stays reachable by that name only.
+Scope: macOS nfconv build only (the Linux build and a macOS build with --disable-nfconv compile
+none of it). Name conversion only; no on-disk structure, allocation, run list, MFT or index code.
+Upstream status: not yet reported; draft report in docs/UPSTREAM_REPORTS.md (NTFS-3G, with a note on
+the CoreFoundation defect for Apple Feedback); sending is a human decision. Upstream would rather avoid
+CFStringNormalize for these names in its own way; this patch is carried until then.
+Test: ctest probe.nfc_utf8 (the wrapper: the measured table above, BMP names, empty, invalid UTF-8,
+too long, unassigned and the Todhri and Kirat Rai code points) and probe.nfc_utf8_python (the wrapper
+against Python's NFC of Unicode 17.0.0 for every assigned supplementary code point with marks, every
+decomposition with one, and random sequences); I-NAME-10 (Environment B: both names reach their own
+file, the probe calls the volume clean, unlink of the listed supplementary name removes that file only,
+a file created as U+10041 U+0300 is stored with those bytes); U-PROBE-NAMES-06 (the probe calls this
+volume clean). ctest ci.ntfs3g_inputs (quick CI) applies the series to the pinned tarball
+after the copy and checks that the copied files are hashed and sent to the guests.
+
+--- a/libntfs-3g/unistr.c
++++ b/libntfs-3g/unistr.c
+@@ -59,6 +59,23 @@
+ #include "logging.h"
+ #include "misc.h"
+ 
++#if defined(__APPLE__) || defined(__DARWIN__)
++#ifdef ENABLE_NFCONV
++/*
++ * ntfs-macos 0017: NFC of names with a code point at or above U+10000.
++ * CFStringNormalize composes such a code point followed by a combining mark
++ * as if it were its low 16 bits (NFC of U+10044 U+0323 gives U+1E0C), so a
++ * lookup of that name reaches another file. ntfs_utf8_to_utf16() normalises
++ * these names with the project's normaliser (Unicode 17.0.0 tables), copied
++ * into libntfs-3g/ntfsmac/ by scripts/build-ntfs3g.sh. Static linkage: the
++ * library exports none of its names.
++ */
++#define NTFSMAC_NFC_LINKAGE static __attribute__((unused))
++#include "ntfsmac/nfc.c"
++#include "ntfsmac/nfc_utf8.c"
++#endif /* ENABLE_NFCONV */
++#endif /* defined(__APPLE__) || defined(__DARWIN__) */
++
+ #ifndef ALLOW_BROKEN_UNICODE
+ /* Erik allowing broken UTF-16 surrogate pairs and U+FFFE and U+FFFF by default,
+  * open to debate. */
+@@ -815,7 +832,16 @@
+ 	char *new_ins = NULL;
+ 	if(nfconvert_utf8) {
+ 		int new_ins_len;
+-		new_ins_len = ntfs_macosx_normalize_utf8(ins, &new_ins, 1); // Normalize to composed form
++		/*
++		 * ntfs-macos 0017: a name with a 4-byte UTF-8 sequence is
++		 * normalised by ntfsmac_nfc_utf8(), never by CFStringNormalize
++		 * (not even when ntfsmac_nfc_utf8() cannot: it then returns
++		 * the name unchanged). Other names as before.
++		 */
++		if (ntfsmac_utf8_has_supplementary(ins))
++			new_ins_len = ntfsmac_nfc_utf8(ins, &new_ins);
++		else
++			new_ins_len = ntfs_macosx_normalize_utf8(ins, &new_ins, 1); // Normalize to composed form
+ 		if(new_ins_len >= 0)
+ 			ins = new_ins;
+ 		else

@@ -16,6 +16,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/*
+ * Linkage of the functions below: external in the project's build. Patch 0017 of NTFS-3G
+ * (third_party/patches/ntfs-3g) compiles this file and nfc.c into libntfs-3g/unistr.c with it
+ * defined as static, so libntfs-3g exports none of these names (the probe links both).
+ */
+#ifndef NTFSMAC_NFC_LINKAGE
+#define NTFSMAC_NFC_LINKAGE
+#endif
+
 /* A name has at most 255 UTF-16 units (NTFS FILE_NAME length is one byte). */
 #define NTFSMAC_NFC_MAX_UNITS 255u
 
@@ -27,7 +36,7 @@
  * must be at least NTFSMAC_NFC_MAX_CODEPOINTS for n up to the maximum) and
  * returns the number written, or (size_t)-1 if n or cap is too large.
  */
-size_t ntfsmac_nfc_normalize(const uint16_t *u, size_t n, uint32_t *out, size_t cap);
+NTFSMAC_NFC_LINKAGE size_t ntfsmac_nfc_normalize(const uint16_t *u, size_t n, uint32_t *out, size_t cap);
 
 /*
  * 1 if u[0..n) equals its NFC form, 0 if not, -1 if n exceeds
@@ -41,9 +50,9 @@ size_t ntfsmac_nfc_normalize(const uint16_t *u, size_t n, uint32_t *out, size_t 
  * macOS 27 knows; the code points where that normaliser differs from 17.0.0 (Todhri, three
  * Kirat Rai vowel signs; src/common/unicode_pin.py) count as unassigned too (ADR-023).
  */
-int ntfsmac_nfc_is_normalized(const uint16_t *u, size_t n);
+NTFSMAC_NFC_LINKAGE int ntfsmac_nfc_is_normalized(const uint16_t *u, size_t n);
 
 /* Unicode version of the tables, for the test log. */
-const char *ntfsmac_nfc_unicode_version(void);
+NTFSMAC_NFC_LINKAGE const char *ntfsmac_nfc_unicode_version(void);
 
 #endif /* NTFSMAC_PROBE_NFC_H */

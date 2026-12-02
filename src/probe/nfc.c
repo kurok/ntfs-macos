@@ -23,7 +23,7 @@
 
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 
-const char *ntfsmac_nfc_unicode_version(void)
+NTFSMAC_NFC_LINKAGE const char *ntfsmac_nfc_unicode_version(void)
 {
 	return NTFSMAC_NFC_UNICODE_VERSION;
 }
@@ -140,7 +140,7 @@ static size_t decode_utf16(const uint16_t *u, size_t n, uint32_t *cp)
 	return k;
 }
 
-size_t ntfsmac_nfc_normalize(const uint16_t *u, size_t n, uint32_t *out, size_t cap)
+NTFSMAC_NFC_LINKAGE size_t ntfsmac_nfc_normalize(const uint16_t *u, size_t n, uint32_t *out, size_t cap)
 {
 	uint32_t src[NTFSMAC_NFC_MAX_UNITS];
 	size_t nsrc, nd = 0, i, j, starter_pos, comp_pos;
@@ -215,7 +215,7 @@ size_t ntfsmac_nfc_normalize(const uint16_t *u, size_t n, uint32_t *out, size_t 
 	return comp_pos;
 }
 
-int ntfsmac_nfc_is_normalized(const uint16_t *u, size_t n)
+NTFSMAC_NFC_LINKAGE int ntfsmac_nfc_is_normalized(const uint16_t *u, size_t n)
 {
 	uint32_t src[NTFSMAC_NFC_MAX_UNITS];
 	uint32_t out[NTFSMAC_NFC_MAX_CODEPOINTS];

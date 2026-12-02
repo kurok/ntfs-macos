@@ -30,6 +30,14 @@
 #      all three; and the block, with /bin/ps, /sbin/mount, /bin/sleep and vol_umount replaced by
 #      stand-ins, finds the served mount points in a table of ps lines (among them the line of an
 #      installed worker recorded by I-PKG-03) and unmounts with a bounded retry, never forced
+#   l. U-PKG-13 (T-M7-22, owner decision 2026-12-02): plist_arg_kind, extracted from preinstall,
+#      prints ro only for exactly --automount-mode=ro, auto only for exactly --automount-mode=auto
+#      and other for every other string of a table; the migration of the read-only automount
+#      setting stands after "preflight passed" and before the first launchctl bootout, writes only
+#      the fixed text ro (mktemp in /var/db/ntfs-macos, mode 0644, renamed into place) into the
+#      file that the daemon reads (NTFSMAC_CFG_AUTOMOUNT_FILE), and logs the line I-PKG-09 looks
+#      for; the shipped plist has exactly one ProgramArguments entry and its comment names the
+#      file and no longer tells the reader to add an argument
 #
 # The tool list of rule g has ps, mount and umount as well (T-M7-26), and ls and readlink (T-M7-50).
 #
@@ -632,6 +640,73 @@ done
 cat "$tmp/umount.log" >>"$tmp/umount.all"
 if grep -v '^1|/' "$tmp/umount.all"; then bad "vol_umount was called with -f or more than one argument (lines above)"; vk=1; fi
 [ "$vk" -eq 1 ] || pass "U-PKG-12: one block of the volumes in use in preinstall, uninstall.sh and dev-install.sh, called before the daemon is stopped, only real workers, a wait for the session end, never a forced unmount"
+
+# ---- l. the read-only automount setting of an installed plist (U-PKG-13, T-M7-22) ----
+am=0
+sed -n '/^plist_arg_kind() {$/,/^}$/p' "$pre" >"$tmp/argkind.sh"
+if [ -s "$tmp/argkind.sh" ]; then
+	# shellcheck disable=SC1091
+	. "$tmp/argkind.sh"
+else
+	bad "preinstall has no function plist_arg_kind"; am=1
+	plist_arg_kind() { printf none; }
+fi
+# kind_is WANT ARG: plist_arg_kind ARG prints exactly WANT
+kind_is() {
+	k_got=$(plist_arg_kind "$2"; printf x)
+	k_got=${k_got%x}
+	[ "$k_got" = "$1" ] || { bad "plist_arg_kind $(printf '%s' "$2" | od -An -c | tr -s ' ' | tr '\n' ' '): '$k_got', expected '$1'"; am=1; }
+}
+kind_is ro --automount-mode=ro
+kind_is auto --automount-mode=auto
+n_other=0
+for a in --automount-mode=rw '--automount-mode=ro ' ' --automount-mode=ro' --automount-mode= --automount-mode \
+	--automount-mode=RO --automount-mode=ro,auto '--automount-mode=ro --automount-mode=auto' --automount-mode=auto2 \
+	-automount-mode=ro --automount_mode=ro '--automount-mode=*' '--automount-mode=r?' --socket --no-marker \
+	'' ro auto "--automount-mode='ro'" '--automount-mode="ro"' "$(printf 'a"b\nc')" \
+	"$(printf -- '--automount-mode=ro\nx')" "$(printf -- '--automount-mode=ro\nX')" "$(printf 'x\n--automount-mode=ro')"; do
+	kind_is other "$a"
+	n_other=$((n_other + 1))
+done
+# a final newline is part of the entry too: "--automount-mode=ro<newline>" is other
+kind_is other "--automount-mode=ro
+"
+# the place and the writes of the migration
+ln_am=$(grep -n '^# ---- upgrade: keep the read-only automount setting' "$pre" | cut -d: -f1)
+# shellcheck disable=SC2016 # the text of the script, not an expansion
+ln_call=$(grep -n '^[^#]*am_k=$(plist_arg_kind "$am_a")' "$pre" | cut -d: -f1)
+# shellcheck disable=SC2016 # the text of the script, not an expansion
+ln_mv=$(grep -n '^[^#]*/bin/mv -f "$am_tmp" "$am_file"' "$pre" | cut -d: -f1)
+ln_pass=$(grep -n '^say "preflight passed' "$pre" | cut -d: -f1)
+ln_stop=$(grep -n '^[^#]*launchctl bootout' "$pre" | head -n 1 | cut -d: -f1)
+if [ -n "$ln_am" ] && [ -n "$ln_call" ] && [ -n "$ln_mv" ] && [ -n "$ln_pass" ] && [ -n "$ln_stop" ] &&
+	[ "$ln_pass" -lt "$ln_am" ] && [ "$ln_am" -lt "$ln_call" ] && [ "$ln_call" -lt "$ln_mv" ] && [ "$ln_mv" -lt "$ln_stop" ]; then :; else
+	bad "the automount migration is not between 'preflight passed' ($ln_pass) and the first launchctl bootout ($ln_stop): section $ln_am, call $ln_call, rename $ln_mv"; am=1
+fi
+want_file=$(sed -n 's/^#define NTFSMAC_CFG_AUTOMOUNT_FILE "\(.*\)"$/\1/p' "$root/src/daemon/internal.h")
+# shellcheck disable=SC2016 # the text of the script, not an expansion
+if [ -n "$want_file" ] && [ "$want_file" = "$(sed -n 's/^am_dir=//p' "$pre")/automount-mode" ] &&
+	grep -qx 'am_file=$am_dir/automount-mode' "$pre"; then :; else
+	bad "preinstall does not write the file the daemon reads ('$want_file')"; am=1
+fi
+# the only thing written into the new file is the fixed text: one redirection, of printf 'ro\n'
+# shellcheck disable=SC2016 # the text of the script, not an expansion
+if [ "$(grep -c '>"$am_tmp"' "$pre")" != 1 ] || ! grep -q "/usr/bin/printf 'ro\\\\n' >\"\$am_tmp\" && /bin/chmod 0644 \"\$am_tmp\" && /bin/mv -f \"\$am_tmp\" \"\$am_file\"" "$pre"; then
+	bad "preinstall does not write exactly the fixed text ro, mode 0644, renamed into place"; am=1
+fi
+# shellcheck disable=SC2016 # the text of the script, not an expansion
+grep -q 'am_tmp=$(/usr/bin/mktemp "$am_dir/.automount-mode.XXXXXX")' "$pre" || { bad "the new file is not made by mktemp in its own directory"; am=1; }
+# shellcheck disable=SC2016 # the text of the script, not an expansion
+grep -q 'say "kept the read-only automount setting of the earlier plist in $am_file"' "$pre" || { bad "preinstall has no log line for the kept setting"; am=1; }
+# the shipped plist: one ProgramArguments entry; the comment names the file and no argument to add
+splist=$root/integration/launchd/org.ntfs-macos.ntfsmacd.plist
+n_args=$(awk '/<key>ProgramArguments<\/key>/ { on = 1; next } on && /<\/array>/ { exit } on { n += gsub(/<string>/, "") } END { print n + 0 }' "$splist")
+[ "$n_args" = 1 ] || { bad "the shipped plist has $n_args ProgramArguments entries (want 1)"; am=1; }
+awk '/<!--/ { on = 1 } on { print } /-->/ { on = 0 }' "$splist" >"$tmp/plist.comment"
+if grep -q -e '<string>--automount-mode' -e 'after the program path' "$tmp/plist.comment" || ! grep -q '/var/db/ntfs-macos/automount-mode' "$tmp/plist.comment"; then
+	bad "the comment of the shipped plist still tells the reader to add an argument, or does not name /var/db/ntfs-macos/automount-mode"; am=1
+fi
+[ "$am" -eq 1 ] || pass "U-PKG-13: plist_arg_kind ($((n_other + 3)) strings), the migration before the daemon is stopped writes only ro into $want_file, the shipped plist has one argument and points to the file"
 
 [ "$fail" -eq 0 ] && echo "PASS: payload and package scripts agree with the manifest"
 exit "$fail"

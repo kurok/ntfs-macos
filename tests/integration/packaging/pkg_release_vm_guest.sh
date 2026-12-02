@@ -27,6 +27,16 @@
 #           volume again (preinstall unmounts the idle volume itself before it stops the daemon).
 #           T-M7-50: NOTE lines record the form of /usr/local/lib/libfuse.2.dylib (ls -l, and the
 #           link target if it is a link), and the root-only check of preinstall accepted it.
+# I-PKG-09: (T-M7-22, owner decision 2026-12-02) the read-only automount setting survives an
+#           upgrade. With the volume unmounted, `--automount-mode=ro` is added to the installed
+#           plist (plutil -insert) and the job reloaded: the volume attaches read-only. Installing
+#           the package again exits 0, preinstall logs "kept the read-only automount setting",
+#           /var/db/ntfs-macos/automount-mode holds ro (root, 0644), the installed plist is the
+#           shipped one again, the daemon log names the mode ro from the file, the volume attaches
+#           read-only with no session journal entry, and `ntfsmac mount` then mounts it rw with
+#           norecover (so its probe found no dirty flag: a dirty flag would make it ro). A third
+#           install keeps the file and the volume attaches read-only again. With the file removed
+#           and the daemon restarted, the volume attaches rw (the default) for I-PKG-08.
 # I-PKG-08: (T-M7-26) with a writer that keeps a file open on the volume, mounted rw by the daemon:
 #           `installer -pkg` again is refused, its log names the volume in use, and the daemon
 #           pid, the worker pid, the rw mount, the session journal entry and the installed set are
@@ -150,6 +160,10 @@ bsd_of() { col "$1" 1; }
 vol_mounted_rw() { [ "$(state_of $VOL)" = Mounted ] && [ "$(mount_of $VOL)" = rw ] && mount | grep -F "/Volumes/$VOL " | grep -qF macfuse; }
 worker_args() { ps -axo args= | grep -F "$LIBEXEC/ntfsmac-worker" | grep -v grep; }
 macfuse_mounts() { mount | grep -cF macfuse || true; }
+daemon_pid() { sudo -n launchctl print "system/$LABEL" 2>/dev/null | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\)$/\1/p' | head -n 1; }
+# the open session entries of the journal (not the cleared ones): file name and content
+journal_snap() { sudo -n sh -c 'for f in /var/db/ntfs-macos/journal/*; do [ -f "$f" ] || continue; echo "== $f"; cat "$f"; done' 2>/dev/null; }
+journal_open() { journal_snap | grep -c '^== ' || true; }
 console=$(stat -f %Su /dev/console)
 
 echo "guest: $(sw_vers -productVersion) $(uname -m), user $(id -un) uid $(id -u), console owner $console"
@@ -315,16 +329,95 @@ if wait_for 150 vol_mounted_rw; then pass "$VOL is mounted rw again by the new d
 check "the file written before the upgrade is there" sh -c "[ \"\$(cat '/Volumes/$VOL/m6pkg.txt' 2>/dev/null)\" = m6pkg ]"
 
 # =====================================================================================
+echo "== I-PKG-09: the read-only automount setting survives an upgrade (T-M7-22)"
+# =====================================================================================
+# Before the change the setting was an argument in the installed plist, which every upgrade
+# replaced: the volume was mounted rw after the upgrade. Now preinstall keeps it once in the
+# root-only file AMFILE, which the daemon reads at start (ARCHITECTURE.md section 3.6).
+AMFILE=/var/db/ntfs-macos/automount-mode
+vol_mounted_ro() { [ "$(state_of $VOL)" = Mounted ] && [ "$(mount_of $VOL)" = ro ] && mount | grep -F "/Volumes/$VOL " | grep -F macfuse | grep -qF read-only; }
+vol_settled() { [ "$(state_of $VOL)" = Appeared ]; }
+# the daemon log after line MARK
+dlog_since() { sudo -n tail -n "+$(($1 + 1))" "$LOG" 2>/dev/null; }
+dlog_mark() { sudo -n wc -l <"$LOG" | tr -d ' '; }
+# unmount the fixture with the CLI and wait until the daemon has settled the session
+cli_unmount() { # TAG
+	_b=$(bsd_of $VOL)
+	"$CLI" unmount "$_b" >"$work/unmount9.out" 2>&1
+	echo "ntfsmac unmount $_b (exit $?): $(tr '\n' ' ' <"$work/unmount9.out")"
+	check "$1: the volume is unmounted and settled (state Appeared)" wait_for 60 vol_settled
+}
+# install the package again; the preinstall and postinstall lines go to $work/scripts9-TAG.log
+install_again() { # TAG (one word)
+	logmark=$(sudo -n wc -l </var/log/install.log | tr -d ' ')
+	sudo -n /usr/sbin/installer -pkg "$pkg" -target / >"$work/install9-$1.out" 2>&1
+	irc=$?
+	cat "$work/install9-$1.out"
+	sudo -n tail -n "+$((logmark + 1))" /var/log/install.log | grep -E 'ntfs-macos (pre|post)install' | sed -E 's/^.*(ntfs-macos (pre|post)install:)/  \1/' >"$work/scripts9-$1.log"
+	cat "$work/scripts9-$1.log"
+	if [ "$irc" -eq 0 ]; then pass "$1: the install exits 0"; else failf "$1: the install exits $irc"; fi
+}
+amfile_is_ro() { [ "$(sudo -n cat "$AMFILE" 2>/dev/null)" = ro ] && [ "$(sudo -n stat -f '%Su %Lp %HT' "$AMFILE" 2>/dev/null)" = 'root 644 Regular File' ]; }
+
+echo "-- 1. the argument in the installed plist, as the earlier documentation said"
+check "the volume is mounted rw after I-PKG-03" vol_mounted_rw
+cli_unmount "step 1"
+check "step 1: no open journal entry is left after the clean unmount" [ "$(journal_open)" = 0 ]
+check "step 1: there is no automount mode file yet" sh -c "! sudo -n test -e $AMFILE"
+sudo -n plutil -insert ProgramArguments.1 -string --automount-mode=ro "$PLIST"
+check "step 1: the installed plist has --automount-mode=ro after the program path" [ "$(plutil -extract ProgramArguments.1 raw -o - "$PLIST" 2>/dev/null)" = --automount-mode=ro ]
+dmark=$(dlog_mark)
+sudo -n launchctl bootout "system/$LABEL" >/dev/null 2>&1
+check "step 1: the job is unloaded" wait_for 70 sh -c "! sudo -n launchctl print system/$LABEL >/dev/null 2>&1"
+sudo -n launchctl bootstrap system "$PLIST"
+check "step 1: the job is loaded again" wait_for 30 job_loaded
+if wait_for 150 vol_mounted_ro; then pass "step 1: $VOL attaches read-only"; else failf "step 1: $VOL is not mounted read-only"; list; fi
+check "step 1: the daemon log names the mode ro from the argument" sh -c "sudo -n tail -n +$((dmark + 1)) $LOG | grep -q 'automount mode ro (source argument'"
+check "step 1: no session journal entry for the read-only attach" [ "$(journal_open)" = 0 ]
+
+echo "-- 2. an upgrade"
+dmark=$(dlog_mark)
+install_again step2
+check "step 2: preinstall kept the setting (install log)" grep -q "preinstall: kept the read-only automount setting of the earlier plist in $AMFILE\$" "$work/scripts9-step2.log"
+check "step 2: $AMFILE holds ro, a regular file of root with mode 0644" amfile_is_ro
+check "step 2: the installed plist is the shipped one again" cmp -s "tree/integration/launchd/$LABEL.plist" "$PLIST"
+if out=$(installed_ok); then pass "step 2: the installed set is the manifest's"; else failf "step 2: the installed set differs"; echo "$out"; fi
+if wait_for 150 vol_mounted_ro; then pass "step 2: $VOL attaches read-only after the upgrade"; else failf "step 2: $VOL is not mounted read-only after the upgrade"; list; fi
+dlog_since "$dmark" | grep 'automount mode' | sed 's/^/  daemon: /' || true
+check "step 2: the daemon log names the mode ro from the file" sh -c "sudo -n tail -n +$((dmark + 1)) $LOG | grep -q 'automount mode ro (source file, $AMFILE)'"
+check "step 2: no session journal entry for the read-only attach" [ "$(journal_open)" = 0 ]
+cli_unmount "step 2"
+bsd=$(bsd_of $VOL)
+"$CLI" mount "$bsd" >"$work/mount9.out" 2>&1
+echo "ntfsmac mount $bsd (exit $?): $(tr '\n' ' ' <"$work/mount9.out")"
+# a dirty flag (or a journal entry) left by the read-only session would make this mount ro
+if wait_for 90 vol_mounted_rw; then pass "step 2: ntfsmac mount mounts it rw (the probe found no dirty flag and no entry)"; else failf "step 2: ntfsmac mount did not mount it rw"; list; fi
+worker_args | grep -q norecover && pass "step 2: the rw worker has norecover" || failf "step 2: the rw worker has no norecover"
+cli_unmount "step 2 rw"
+check "step 2: no open journal entry is left after the clean unmount" [ "$(journal_open)" = 0 ]
+
+echo "-- 3. a further upgrade keeps the file"
+install_again step3
+nocheck "step 3: nothing is migrated again (install log)" grep -q 'kept the read-only automount setting' "$work/scripts9-step3.log"
+check "step 3: $AMFILE still holds ro, root, 0644" amfile_is_ro
+if wait_for 150 vol_mounted_ro; then pass "step 3: $VOL still attaches read-only"; else failf "step 3: $VOL is not mounted read-only"; list; fi
+check "step 3: no session journal entry" [ "$(journal_open)" = 0 ]
+
+echo "-- 4. without the file the default comes back"
+sudo -n rm -f "$AMFILE"
+dmark=$(dlog_mark)
+sudo -n launchctl kickstart -k "system/$LABEL"
+if wait_for 150 vol_mounted_rw; then pass "step 4: $VOL attaches rw again (the default)"; else failf "step 4: $VOL is not mounted rw"; list; fi
+check "step 4: the daemon log names the mode auto, the default" sh -c "sudo -n tail -n +$((dmark + 1)) $LOG | grep -q 'automount mode auto (source default, $AMFILE)'"
+worker_args | grep -q norecover && pass "step 4: the worker has norecover" || failf "step 4: the worker has no norecover"
+
+# =====================================================================================
 echo "== I-PKG-08: an upgrade and an uninstall are refused while the volume is in use (T-M7-26)"
 # =====================================================================================
 # A writer keeps a file open on the volume, which the daemon serves read/write (norecover). The
 # package install and the installed uninstall.sh must refuse with the volume named, change nothing
 # and leave the daemon, the worker, the mount and the session journal entry as they were.
-daemon_pid() { sudo -n launchctl print "system/$LABEL" 2>/dev/null | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\)$/\1/p' | head -n 1; }
 worker_pid() { ps -axww -o pid=,args= | awk -v w="$LIBEXEC/ntfsmac-worker" -v m="/Volumes/$VOL" '$2 == w && index($0, " " m " -o ") { print $1 }' | head -n 1; }
-# the open session entries of the journal (not the cleared ones): file name and content
-journal_snap() { sudo -n sh -c 'for f in /var/db/ntfs-macos/journal/*; do [ -f "$f" ] || continue; echo "== $f"; cat "$f"; done' 2>/dev/null; }
-journal_open() { journal_snap | grep -c '^== ' || true; }
 # the installed set with size and modification time: a refused install or uninstall changes none
 inst_snap() { sudo -n find "$LIBEXEC" "$SUPPORT" "$PLIST" -exec stat -f '%N %Sp %Su:%Sg %z %m' {} + 2>/dev/null | sort; pkgutil --pkg-info "$PKGID" 2>/dev/null; }
 same_state() { # TAG: the daemon, the worker, the mount, the journal entry and the installed set are as recorded

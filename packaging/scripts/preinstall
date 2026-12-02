@@ -4,9 +4,11 @@
 # preinstall of the ntfs-macos package (T-M6-01). Run as root by the Installer before any file is
 # copied; a non-zero exit stops the install. Its output goes to the Installer log
 # (/var/log/install.log). Every check comes first and changes nothing; only an upgrade of our own
-# install changes something afterwards: the NTFS volumes that the running daemon serves are
-# unmounted (an upgrade is refused while one is in use, with nothing changed; T-M7-26), the daemon
-# is stopped, and files that an earlier install of ours had and this package does not ship are
+# install changes something afterwards: a read-only automount setting in the installed launchd
+# plist is kept once in /var/db/ntfs-macos/automount-mode (T-M7-22, owner decision 2026-12-02; the
+# only file this script writes), the NTFS volumes that the running daemon serves are unmounted (an
+# upgrade is refused while one is in use, with nothing else changed; T-M7-26), the daemon is
+# stopped, and files that an earlier install of ours had and this package does not ship are
 # removed.
 #
 # Refused (each with the reason in the log):
@@ -56,7 +58,9 @@
 #
 # Root-safe by construction: absolute program paths, a fixed PATH, no environment variable is
 # read, no argument but the target volume ($3, compared with "/") is used, no string from outside
-# is executed, no temporary file. A file is removed only when every directory from / down to its
+# is executed. One temporary file only: the new /var/db/ntfs-macos/automount-mode, made by mktemp
+# in that root-only directory and renamed into place; its content is the fixed text "ro", never a
+# text read from the plist. A file is removed only when every directory from / down to its
 # directory is a real directory (no symbolic link) and root-only. A path in a message is quoted for
 # reading only and is never part of a suggested command.
 set -eu
@@ -144,6 +148,17 @@ ver_older() {
 		}
 		exit 1
 	}'
+}
+
+# plist_arg_kind ARG (T-M7-22): what an extra entry of ProgramArguments in the installed plist
+# is: ro for exactly --automount-mode=ro, auto for exactly --automount-mode=auto, other for
+# anything else (U-PKG-13 runs it on a table of strings)
+plist_arg_kind() {
+	case $1 in
+	--automount-mode=ro) /usr/bin/printf ro ;;
+	--automount-mode=auto) /usr/bin/printf auto ;;
+	*) /usr/bin/printf other ;;
+	esac
 }
 
 # >>> root-only check (M6-F01). The same text in packaging/scripts/preinstall,
@@ -647,6 +662,67 @@ if [ -n "$inst_from" ]; then
 fi
 
 say "preflight passed${ours:+ (upgrading the $ours)}"
+
+# ---- upgrade: keep the read-only automount setting of the installed plist (T-M7-22) ----
+# The plist is a payload file, so this install replaces it. Until the owner decision of 2026-12-02
+# the automount setting was an argument in it; now it is the root-only file
+# /var/db/ntfs-macos/automount-mode, which no upgrade touches and the daemon reads when it starts
+# (ARCHITECTURE.md section 3.6). So an installed plist that is a regular file owned by root, in a
+# root-only directory, is read once here, before the daemon is stopped: an entry of
+# ProgramArguments after the program path that is exactly --automount-mode=ro writes the fixed
+# text "ro" into that file when the file is not there yet and its directory is root-only (a new
+# file made by mktemp in that directory, mode 0644, renamed into place). Any other entry is named
+# in the log and not kept. Nothing read from the plist is copied or executed.
+am_plist=/Library/LaunchDaemons/$job.plist
+am_dir=/var/db/ntfs-macos
+am_file=$am_dir/automount-mode
+if [ -n "$ours" ] && { [ -e "$am_plist" ] || [ -L "$am_plist" ]; }; then
+	if [ -f "$am_plist" ] && [ ! -L "$am_plist" ] && [ "$(/usr/bin/stat -f %Su "$am_plist")" = root ] &&
+		root_only_dir "${am_plist%/*}"; then
+		am_n=0
+		if [ "$(/usr/bin/plutil -type ProgramArguments "$am_plist" 2>/dev/null)" = array ]; then
+			am_n=$(/usr/bin/plutil -extract ProgramArguments raw -n -o - "$am_plist" 2>/dev/null) || am_n=0
+			case $am_n in '' | *[!0-9]* | ?????*) am_n=0 ;; esac
+		fi
+		[ "$am_n" -le 64 ] || { say "the installed plist has $am_n program arguments; they are not read"; am_n=0; }
+		am_i=1
+		while [ "$am_i" -lt "$am_n" ]; do
+			am_k=other
+			am_a=
+			if [ "$(/usr/bin/plutil -type "ProgramArguments.$am_i" "$am_plist" 2>/dev/null)" = string ] &&
+				am_a=$(/usr/bin/plutil -extract "ProgramArguments.$am_i" raw -n -o - "$am_plist" 2>/dev/null && /usr/bin/printf x); then
+				am_a=${am_a%x}
+				am_k=$(plist_arg_kind "$am_a")
+			else
+				am_k=nonstring
+			fi
+			case $am_k in
+			ro)
+				if [ -e "$am_file" ] || [ -L "$am_file" ]; then
+					say "the installed plist has --automount-mode=ro; $am_file is there already and is kept as it is"
+				elif ! root_only_dir "$am_dir"; then
+					say "the installed plist has --automount-mode=ro, but the directory $(ro_show "$ro_bad") $ro_why, so the setting is not kept; after the install write ro into $am_file (docs/INSTALL.md, Read-only automount)"
+				else
+					am_tmp=
+					if am_tmp=$(/usr/bin/mktemp "$am_dir/.automount-mode.XXXXXX") &&
+						/usr/bin/printf 'ro\n' >"$am_tmp" && /bin/chmod 0644 "$am_tmp" && /bin/mv -f "$am_tmp" "$am_file"; then
+						say "kept the read-only automount setting of the earlier plist in $am_file"
+					else
+						[ -z "$am_tmp" ] || /bin/rm -f "$am_tmp"
+						say "could not write $am_file, so the read-only automount setting of the earlier plist is not kept; after the install write ro into it (docs/INSTALL.md, Read-only automount)"
+					fi
+				fi
+				;;
+			auto) say "the installed plist has --automount-mode=auto, the default; nothing to keep" ;;
+			nonstring) say "the installed plist has an extra program argument that is not a string; it is not kept" ;;
+			*) say "the installed plist has the extra argument $(ro_show "$am_a"); it is not kept" ;;
+			esac
+			am_i=$((am_i + 1))
+		done
+	else
+		say "the installed plist $am_plist is not a regular file owned by root in a root-only directory; its arguments are not read"
+	fi
+fi
 
 # ---- upgrade: stop the daemon of the earlier install ----
 # First the NTFS volumes that its workers serve are unmounted here, each by a plain unmount

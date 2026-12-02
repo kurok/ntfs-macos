@@ -54,3 +54,9 @@ target_link_libraries(plist_test PRIVATE ntfsmac_daemon ntfsmac_options)
 target_compile_definitions(plist_test PRIVATE
   NTFSMAC_PLIST_PATH="${PROJECT_SOURCE_DIR}/integration/launchd/org.ntfs-macos.ntfsmacd.plist")
 add_test(NAME daemon.plist COMMAND plist_test)
+
+# T-M7-22: the automount mode file and its precedence (U-DMN-CFG-01..04).
+add_executable(config_test config_test.c)
+target_include_directories(config_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(config_test PRIVATE ntfsmac_daemon ntfsmac_options)
+add_test(NAME daemon.config COMMAND config_test)

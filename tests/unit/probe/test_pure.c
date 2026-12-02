@@ -71,6 +71,32 @@ static void test_text(void)
 	CHECK(n == 2 && strcmp(out, "ab") == 0);
 	n = probe_utf8_append(out, 0, 6, "ab\xE2\x82\xAC", 5); /* 5 bytes of room: fits exactly */
 	CHECK(n == 5);
+
+	/* T-M7-41: the cut flag; the returned length is that of probe_utf8_append() */
+	{
+		bool cut = true;
+
+		out[0] = '\0';
+		n = probe_utf8_append_cut(out, 0, 8, "/ab", 3, &cut); /* fits */
+		CHECK(n == 3 && !cut && strcmp(out, "/ab") == 0);
+		n = probe_utf8_append_cut(out, n, 8, "\xC3\xA9\xC3\xA9\xC3\xA9", 6, &cut); /* 4 bytes of room: shortened */
+		CHECK(n == 7 && cut && strcmp(out, "/ab\xC3\xA9\xC3\xA9") == 0);
+		cut = false;
+		n = probe_utf8_append_cut(out, n, 8, "z", 1, &cut); /* no room at all */
+		CHECK(n == 7 && cut);
+		cut = false;
+		n = probe_utf8_append_cut(out, 0, 5, "ab\xE2\x82\xAC", 5, &cut); /* the euro does not fit: shortened */
+		CHECK(n == 2 && cut && strcmp(out, "ab") == 0);
+		n = probe_utf8_append_cut(out, 0, 6, "ab\xE2\x82\xAC", 5, &cut); /* fits exactly */
+		CHECK(n == 5 && !cut);
+		cut = true;
+		n = probe_utf8_append_cut(out, 5, 6, "", 0, &cut); /* nothing to append: not a cut */
+		CHECK(n == 5 && !cut);
+		n = probe_utf8_append_cut(out, 0, 0, "a", 1, &cut); /* cap 0 */
+		CHECK(n == 0 && cut);
+		n = probe_utf8_append_cut(out, 0, 2, "\xC3\xA9", 2, NULL); /* NULL flag: as probe_utf8_append() */
+		CHECK(n == 0);
+	}
 }
 
 static void test_state(void)

@@ -35,6 +35,8 @@
 #   names:dirty     setvolflags DIRTY, then one NFD name
 #   names:wide      names:nfd plus a directory of 300 NFC names (it has an index block)
 #   names:longpath  six nested 100-character directories, one NFD name at the bottom
+#   names:cutpath   /<253 x A>/<255 x U+6587>/x/ and one NFD name: the path is cut at 512 bytes
+#                   inside the 3-byte characters (T-M7-41, U-PROBE-NAMES-05)
 #   names:reparse   a directory with the reparse attribute (a junction) holding one NFD name
 #   names:sysdir    a directory with the system attribute holding one ASCII file
 #   names:deep      400 nested one-character directories, one NFD name at the bottom
@@ -195,6 +197,14 @@ elif recipe == "names:longpath":
         rel += ("%d" % i) * 100 + "/"
         mkdir(rel.rstrip("/"))
     put(rel + nfd("é" * 40 + ".txt"))
+elif recipe == "names:cutpath":
+    # T-M7-41: the 512-byte cut falls inside the second directory, a run of 3-byte characters,
+    # 510 bytes in; the reported entry must stop there, a prefix of the real path.
+    d = "A" * 253 + "/" + "\u6587" * 255   # 255 x U+6587: 765 bytes, 255 UTF-16 units
+    mkdir("A" * 253)
+    mkdir(d)
+    mkdir(d + "/x")
+    put(d + "/x/" + nfd("caf\u00e9.txt"))
 elif recipe == "names:reparse":
     import struct
     j = "junc"

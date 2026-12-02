@@ -178,40 +178,64 @@ static bool add_dir(scan *s, uint64_t rec, uint32_t parent, const uint16_t *name
 	return true;
 }
 
+#define PATH_CAP (NTFSMAC_PROBE_NONNFC_PATH_MAX_BYTES + 1)
+
+/*
+ * Append "/" and one component of k bytes. Returns false if anything was cut: then nothing
+ * may follow, so that the entry stays a prefix of the real path (T-M7-41). A "/" whose
+ * component contributed no byte is taken back: the entry never ends in a separator that
+ * the real path does not end in.
+ */
+static bool append_component(char *out, size_t *outlen, const char *comp, size_t k)
+{
+	size_t before = *outlen, after;
+	bool cut;
+
+	after = probe_utf8_append_cut(out, before, PATH_CAP, "/", 1, &cut);
+	if (cut)
+		return false; /* not even the separator fits */
+	*outlen = probe_utf8_append_cut(out, after, PATH_CAP, comp, k, &cut);
+	if (cut && *outlen == after) {
+		*outlen = before;
+		out[before] = '\0';
+	}
+	return !cut;
+}
+
 /*
  * "/a/b/name" of an entry in directory `dir`, as UTF-8 cut at 512 bytes on a
  * code point boundary. The chain of parents is a tree built by the walk, so
- * it ends at the root.
+ * it ends at the root. After the first cut nothing more is appended, so the
+ * result is always a prefix of the real path.
  */
 static void build_path(const scan *s, size_t dir, const uint16_t *name, size_t len, char *out)
 {
 	size_t depth = 0, i, n = 0, outlen = 0;
 	uint32_t *chain;
 	char tmp[NTFSMAC_NFC_MAX_UNITS * 4 + 1];
+	bool more = true;
 
 	for (i = dir; s->dirs[i].parent != UINT32_MAX; i = s->dirs[i].parent)
 		depth++;
 	chain = depth ? malloc(depth * sizeof(*chain)) : NULL;
 	out[0] = '\0';
 	if (depth && !chain) { /* out of memory: say what we know */
-		probe_utf8_append(out, 0, NTFSMAC_PROBE_NONNFC_PATH_MAX_BYTES + 1, "/", 1);
+		probe_utf8_append(out, 0, PATH_CAP, "/", 1);
 		return;
 	}
 	for (i = dir; s->dirs[i].parent != UINT32_MAX; i = s->dirs[i].parent)
 		chain[n++] = (uint32_t)i;
-	while (n > 0 && outlen < NTFSMAC_PROBE_NONNFC_PATH_MAX_BYTES) {
+	while (n > 0 && more) {
 		const dir_ent *d = &s->dirs[chain[--n]];
 		size_t k = probe_utf16_to_utf8(s->arena + d->name_off, d->name_len, tmp, sizeof(tmp));
 
-		outlen = probe_utf8_append(out, outlen, NTFSMAC_PROBE_NONNFC_PATH_MAX_BYTES + 1, "/", 1);
-		outlen = probe_utf8_append(out, outlen, NTFSMAC_PROBE_NONNFC_PATH_MAX_BYTES + 1, tmp, k);
+		more = append_component(out, &outlen, tmp, k);
 	}
 	free(chain);
-	if (outlen < NTFSMAC_PROBE_NONNFC_PATH_MAX_BYTES) {
+	if (more) {
 		size_t k = probe_utf16_to_utf8(name, len, tmp, sizeof(tmp));
 
-		outlen = probe_utf8_append(out, outlen, NTFSMAC_PROBE_NONNFC_PATH_MAX_BYTES + 1, "/", 1);
-		(void)probe_utf8_append(out, outlen, NTFSMAC_PROBE_NONNFC_PATH_MAX_BYTES + 1, tmp, k);
+		(void)append_component(out, &outlen, tmp, k);
 	}
 }
 

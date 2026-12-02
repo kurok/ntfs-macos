@@ -2411,15 +2411,25 @@ static const char *console_path(void)
  * this attach (rq->console_retry) ends NO_CONSOLE_USER again, before it kicks the watch; on every
  * other path it is cleared here. The hold is released on every path.
  */
+static void console_check_fn(void *p);
+
+/* The watch sees the volume again after CONSOLE_POLL_S, not at once (no spin without memory). */
+static void console_kick_later(void)
+{
+	if (g_console_q != NULL && !g_stopping)
+		dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, (int64_t)CONSOLE_POLL_S * NSEC_PER_SEC),
+				 g_console_q, NULL, console_check_fn);
+}
+
 static void console_retry_run(void *arg)
 {
 	vol *v = arg;
-	attach_req *rq;
+	attach_req *rq = NULL;
 	ntfsmac_volume sm;
 	ntfsmac_console_ask ask;
 	ntfsmac_console_plan plan;
 	ntfsmac_vol_reason end;
-	bool apple, passive_ok, held, automatic = true, request_ro = false, ran = false;
+	bool apple, passive_ok, held, waits, automatic = true, request_ro = false, ran = false;
 
 	pthread_mutex_lock(&g_mu);
 	sm = v->sm;
@@ -2436,7 +2446,13 @@ static void console_retry_run(void *arg)
 	plan = g_stopping ? NTFSMAC_CPLAN_NONE
 			  : ntfsmac_console_retry_plan(&sm, &ask, passive_ok, &automatic, &request_ro);
 	held = false;
-	if (plan == NTFSMAC_CPLAN_ATTACH && automatic) {
+	/* the request first: without memory nothing is claimed and the dissent is not taken */
+	if (plan == NTFSMAC_CPLAN_ATTACH && (rq = calloc(1, sizeof *rq)) == NULL)
+		plan = NTFSMAC_CPLAN_NONE;
+	if (plan == NTFSMAC_CPLAN_ATTACH && !automatic) {
+		/* a request takes our dissent unconditionally, as op_mount_held does */
+		(void)ntfsmac_da_dissent(g_da, v->bsd);
+	} else if (plan == NTFSMAC_CPLAN_ATTACH) {
 		claim_again(v); /* the dissent, as cb_disk_appeared takes it */
 		pthread_mutex_lock(&g_mu);
 		held = v->dissent;
@@ -2449,30 +2465,30 @@ static void console_retry_run(void *arg)
 		sm_refail(v, end, "a user is at the console, but the dissent could not be taken: no "
 				  "automatic attach, as at an appearance; `ntfsmac mount` still works");
 	} else if (plan == NTFSMAC_CPLAN_ATTACH) {
-		rq = calloc(1, sizeof *rq);
-		if (rq != NULL) {
-			NTFSMAC_LOGI("%s: a user is at the console now: attaching (%s%s)", v->bsd,
-				     automatic ? "automatic" : "the earlier mount request",
-				     request_ro ? ", read-only" : "");
-			rq->v = v;
-			rq->automatic = automatic;
-			rq->request_ro = request_ro;
-			rq->console_retry = true;
-			attach_run(rq); /* already on the volume's queue; attach_run frees rq */
-			ran = true;
-		}
+		NTFSMAC_LOGI("%s: a user is at the console now: attaching (%s%s)", v->bsd,
+			     automatic ? "automatic" : "the earlier mount request",
+			     request_ro ? ", read-only" : "");
+		rq->v = v;
+		rq->automatic = automatic;
+		rq->request_ro = request_ro;
+		rq->console_retry = true;
+		attach_run(rq); /* already on the volume's queue; attach_run frees rq */
+		rq = NULL;
+		ran = true;
 	}
+	free(rq); /* not used: a refail end */
 	/*
 	 * An attach that ended NO_CONSOLE_USER again cleared the mark before its kick, and a newer
 	 * check may have set it for a retry queued since: that one is not touched.
 	 */
 	pthread_mutex_lock(&g_mu);
-	if (!(ran && ntfsmac_volume_retry_on_console(&v->sm)))
+	waits = ntfsmac_volume_retry_on_console(&v->sm);
+	if (!(ran && waits))
 		v->console_retry = false;
 	pthread_mutex_unlock(&g_mu);
-	/* no memory for the request: the volume still waits; the watch must see it again */
-	if (plan == NTFSMAC_CPLAN_ATTACH && end == NTFSMAC_VREASON_NONE && !ran)
-		console_kick();
+	/* no memory for the request: the volume still waits; the watch sees it again a poll later */
+	if (!ran && waits)
+		console_kick_later();
 	vol_release(v); /* the hold of console_check() */
 }
 

@@ -5,6 +5,7 @@
 # (macOS 27.2 + macFUSE 5.5.0 with the FSKit extension approved, docs/VM_SETUP.md),
 # boot it, build NTFS-3G in the guest against macFUSE's libfuse2
 # (scripts/build-ntfs3g.sh --fuse external, about 15 s, into ~/ntfsmac/deps),
+# build ntfsmac-probe against it (into ~/ntfsmac/deps/bin, for I-NAME-09),
 # run the cases in the guest through the tart guest agent, copy the result back,
 # and always delete the VM (also on failure or interrupt).
 #
@@ -53,6 +54,26 @@ if [ -n "${NTFSMAC_B_BUILD_LOG:-}" ]; then
 else
 	"$tart_sh" exec "$name" -- "$build_cmd" >&2 || { echo "run-env-b: guest build failed" >&2; exit 2; }
 fi
+
+# The probe, for the cases that run it on an image (I-NAME-09): built in the guest against that
+# NTFS-3G with the cc line of tests/integration/daemon/journal_vm.sh, into ~/ntfsmac/deps/bin, where
+# harness/volume.py guest_tool() finds it.
+echo "run-env-b: building ntfsmac-probe in the guest" >&2
+(cd "$root" && tar -cf - include src/probe src/common) |
+	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/probe && mkdir -p ~/ntfsmac/probe && tar -xf - -C ~/ntfsmac/probe'
+# shellcheck disable=SC2016 # expanded by the guest's shell
+guest_probe='set -eu
+d=$HOME/ntfsmac/probe
+export PKG_CONFIG_PATH=$HOME/ntfsmac/deps/lib/pkgconfig
+cd "$d"
+ntfs="$(pkg-config --cflags libntfs-3g)"
+nlibs="$(pkg-config --libs --static libntfs-3g)"
+cc -std=c17 -O2 -I include -I src/probe -I src/common $ntfs -o "$HOME/ntfsmac/deps/bin/ntfsmac-probe" \
+	src/probe/main.c src/probe/cli.c src/probe/probe.c src/probe/devio.c src/probe/names.c src/probe/nfc.c \
+	src/probe/state.c src/probe/text.c src/probe/json.c src/common/mftmirr.c src/common/state_rank.c \
+	$nlibs -framework CoreFoundation
+"$HOME/ntfsmac/deps/bin/ntfsmac-probe" --version'
+"$tart_sh" exec "$name" -- "$guest_probe" >&2 || { echo "run-env-b: probe build failed" >&2; exit 2; }
 
 if [ "${1:-}" = "--orchestrate" ]; then
 	shift

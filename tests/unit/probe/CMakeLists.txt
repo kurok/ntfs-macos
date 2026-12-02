@@ -37,6 +37,9 @@ if(NTFSMAC_PYTHON3)
   # failed on a macOS host, where the pinned Python is the one that generates the tables.
   file(STRINGS ${PROJECT_SOURCE_DIR}/src/common/unicode_pin.py _pin_line REGEX "^UNICODE_VERSION = ")
   string(REGEX REPLACE "^UNICODE_VERSION = \"([0-9.]+)\".*$" "\\1" NTFSMAC_UNICODE_PIN "${_pin_line}")
+  if(NOT NTFSMAC_UNICODE_PIN MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "cannot read UNICODE_VERSION from src/common/unicode_pin.py")
+  endif()
   set(NTFSMAC_PYTHON_UNICODE "" CACHE FILEPATH
       "A Python whose unicodedata is the pinned Unicode version (full NFC comparison of probe.nfc)")
   set(_full_py "")
@@ -75,7 +78,7 @@ if(NTFSMAC_PYTHON3)
       set(_full_rc 77)
     endif()
     set(_full_cmd ${NTFSMAC_PYTHON3} -I -c
-        "import sys\; print('NOTE: no Python with Unicode ${NTFSMAC_UNICODE_PIN} (NTFSMAC_PYTHON_UNICODE, python3.15): probe.nfc compared the stable blocks only')\; sys.exit(${_full_rc})")
+        "import sys\; print(('SKIP' if ${_full_rc} == 77 else 'NOTE') + ': no Python with Unicode ${NTFSMAC_UNICODE_PIN} (NTFSMAC_PYTHON_UNICODE, python3.15): probe.nfc compared the stable blocks only')\; sys.exit(${_full_rc})")
   endif()
   add_test(NAME probe.nfc
     COMMAND ${CMAKE_COMMAND} -E env PYTHONDONTWRITEBYTECODE=1

@@ -60,8 +60,9 @@
 # Root-safe by construction: absolute program paths, a fixed PATH, no environment variable is
 # read, no argument but the target volume ($3, compared with "/") is used, no string from outside
 # is executed. One temporary file only: the new /var/db/ntfs-macos/automount-mode, made by mktemp
-# in that root-only directory and renamed into place; its content is the fixed text "ro", never a
-# text read from the plist. A file is removed only when every directory from / down to its
+# in that root-only directory (checked and written at its real path /private/var/db/ntfs-macos)
+# and renamed into place (mv -h: a link at the name is replaced, not followed); its content is
+# the fixed text "ro", never a text read from the plist. A file is removed only when every directory from / down to its
 # directory is a real directory (no symbolic link) and root-only. A path in a message is quoted for
 # reading only and is never part of a suggested command.
 set -eu
@@ -747,7 +748,7 @@ keep_automount() {
 	fi
 	ka_tmp=
 	if ka_tmp=$(/usr/bin/mktemp "$ka_dir/.automount-mode.XXXXXX") &&
-		/usr/bin/printf 'ro\n' >"$ka_tmp" && /bin/chmod 0644 "$ka_tmp" && /bin/mv -f "$ka_tmp" "$ka_dir/automount-mode"; then
+		/usr/bin/printf 'ro\n' >"$ka_tmp" && /bin/chmod 0644 "$ka_tmp" && /bin/mv -f -h "$ka_tmp" "$ka_dir/automount-mode"; then
 		say "kept the read-only automount setting of the earlier plist in $ka_file"
 	else
 		[ -z "$ka_tmp" ] || /bin/rm -f "$ka_tmp"

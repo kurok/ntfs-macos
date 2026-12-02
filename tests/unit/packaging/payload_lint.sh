@@ -690,7 +690,7 @@ fi
 # the only thing written into the new file is the fixed text: one redirection, of printf 'ro\n',
 # into a file made by mktemp at the real path of the state directory (var_real, /private/var)
 # shellcheck disable=SC2016 # the text of the script, not an expansion
-if [ "$(grep -c '>"$ka_tmp"' "$pre")" != 1 ] || ! grep -q "/usr/bin/printf 'ro\\\\n' >\"\$ka_tmp\" && /bin/chmod 0644 \"\$ka_tmp\" && /bin/mv -f \"\$ka_tmp\" \"\$ka_dir/automount-mode\"" "$pre"; then
+if [ "$(grep -c '>"$ka_tmp"' "$pre")" != 1 ] || ! grep -q "/usr/bin/printf 'ro\\\\n' >\"\$ka_tmp\" && /bin/chmod 0644 \"\$ka_tmp\" && /bin/mv -f -h \"\$ka_tmp\" \"\$ka_dir/automount-mode\"" "$pre"; then
 	bad "preinstall does not write exactly the fixed text ro, mode 0644, renamed into place"; am=1
 fi
 # shellcheck disable=SC2016 # the text of the script, not an expansion
@@ -778,7 +778,10 @@ if [ -x /usr/bin/plutil ] && [ -x /usr/bin/readlink ]; then
 		grep -q 'auto, the default; nothing to keep' "$tmp/keep.log" || { bad "keep_automount auto: no log line"; am=1; }
 		ka_case "no extra entry" none "$sdir"
 		[ ! -s "$tmp/keep.log" ] || { bad "keep_automount without an extra entry logs: $(tr '\n' '|' <"$tmp/keep.log")"; am=1; }
-		ka_case "ro with a final newline" none "$sdir" "$(printf -- '--automount-mode=ro\nX')"
+		ka_case "ro with a newline inside" none "$sdir" "$(printf -- '--automount-mode=ro\nX')"
+		# a real final newline (the sentinel keeps it through the command substitution)
+		ka_nl=$(printf -- '--automount-mode=ro\nx')
+		ka_case "ro with a final newline" none "$sdir" "${ka_nl%x}"
 		# a file that is there already is kept as it is
 		ka_plist --automount-mode=ro
 		rm -f "$real" "$tmp/keep.log"

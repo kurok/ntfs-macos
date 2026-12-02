@@ -1772,9 +1772,15 @@ static bool worker_run_ok(const ntfsmac_worker_run *run, const char **leaf)
 	return true;
 }
 
-/* Build the worker vector into `av` and pass it through argv_check(). E_DENIED when either refuses. */
+/*
+ * Build the worker vector into `av` and pass it through argv_check(). E_DENIED when either refuses.
+ * `text_only` checks the text rules only (ntfsmac_argv_check_text()), not the access mode of the
+ * descriptor: the check before the session holds the read-only probe descriptor, and the session
+ * opens the read/write one later. The spawn always runs the full check on the descriptor it passes.
+ */
 static ntfsmac_dmn_status worker_vector(const ntfsmac_spawn_config *cfg, const ntfsmac_worker_run *run,
-					const char *leaf, bool usermapping, ntfsmac_worker_argv *av)
+					const char *leaf, bool usermapping, bool text_only,
+					ntfsmac_worker_argv *av)
 {
 	ntfsmac_options_input in;
 	ntfsmac_argv_expect expect;
@@ -1799,8 +1805,12 @@ static ntfsmac_dmn_status worker_vector(const ntfsmac_spawn_config *cfg, const n
 	expect.decision = decision;
 	expect.console_uid = (uint32_t)run->console_uid;
 	expect.console_gid = (uint32_t)run->console_gid;
-	if (ntfsmac_argv_check(av->argv, NTFSMAC_WORKER_ARGC, &expect) != NTFSMAC_ARGV_OK)
+	if (text_only) {
+		if (ntfsmac_argv_check_text(av->argv, NTFSMAC_WORKER_ARGC, &expect) != NTFSMAC_ARGV_OK)
+			return NTFSMAC_DMN_E_DENIED;
+	} else if (ntfsmac_argv_check(av->argv, NTFSMAC_WORKER_ARGC, &expect) != NTFSMAC_ARGV_OK) {
 		return NTFSMAC_DMN_E_DENIED;
+	}
 	return NTFSMAC_DMN_OK;
 }
 
@@ -1821,7 +1831,7 @@ ntfsmac_dmn_status ntfsmac_spawn_worker_check(const ntfsmac_worker_run *run)
 	if (!privileges_ok(run->console_uid, run->console_gid, &drop))
 		return NTFSMAC_DMN_E_DENIED;
 	cfg.usermapping = false;
-	st = worker_vector(&cfg, run, leaf, false, &av);
+	st = worker_vector(&cfg, run, leaf, false, true, &av);
 	if (st != NTFSMAC_DMN_OK)
 		return st;
 	/* the program and its profile, as the spawn takes them; nothing starts */
@@ -1897,7 +1907,7 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	use_um = cfg.usermapping && usermapping_accept(&cfg, &um);
 rebuild:
 	cfg.usermapping = use_um;
-	if (worker_vector(&cfg, run, leaf, use_um, &av) != NTFSMAC_DMN_OK) {
+	if (worker_vector(&cfg, run, leaf, use_um, false, &av) != NTFSMAC_DMN_OK) {
 		ntfsmac_usermap_file_close(&um);
 		return NTFSMAC_DMN_E_DENIED;
 	}

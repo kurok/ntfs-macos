@@ -219,6 +219,23 @@ ntfsmac_console_plan ntfsmac_console_retry_plan(const ntfsmac_volume *v,
 						bool *automatic, bool *request_ro);
 
 /*
+ * The end of an attach at login that does not attach, or NONE to attach. PASSIVE: reason
+ * PASSIVE_MODE. An automatic attach needs our dissent, as at an appearance (cb_disk_appeared):
+ * without it (`dissent_held` false) there is no attach and the reason is PROBE_FAILED, which
+ * promises nothing and still takes `mount`. A `mount` request keeps its own rules (it goes on
+ * without the dissent, as op_mount_held does). Pure.
+ */
+ntfsmac_vol_reason ntfsmac_console_retry_end(ntfsmac_console_plan plan, bool automatic,
+					     bool dissent_held);
+
+/*
+ * Failed to Failed with another reason in one step: START then PROBE_FAILED(`reason`) on a copy,
+ * kept only if both are accepted, so nobody sees the Probing in between (T-M7-23). For a volume
+ * in Failed (or Appeared) with the disk present; anything else is refused and `v` is unchanged.
+ */
+ntfsmac_vol_result ntfsmac_volume_refail(ntfsmac_volume *v, ntfsmac_vol_reason reason);
+
+/*
  * Reuse of volume records (T-M7-15). The daemon keeps one record per BSD name, in a table of
  * fixed size, and never frees one (queued blocks and control requests hold plain pointers). When
  * the table is full, a new BSD name may take over a record in place, if the record is Gone and

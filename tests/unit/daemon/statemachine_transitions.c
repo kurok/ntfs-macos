@@ -477,12 +477,71 @@ static void t_console_retry_plan(void)
 	CHECK_EQ_INT(ntfsmac_console_retry_plan(NULL, &req_ro, true, NULL, NULL), NTFSMAC_CPLAN_NONE);
 }
 
+/*
+ * U-DMN-SM-04, the end of an attach at login (T-M7-23 second review). An automatic attach needs
+ * our dissent, as at an appearance; without it there is no attach and the reason is PROBE_FAILED,
+ * which promises nothing. A request goes on without it (op_mount_held). Passive mode: PASSIVE_MODE.
+ * The Failed-to-Failed step is one change of the record: Probing is never left behind.
+ */
+static bool same_volume(const ntfsmac_volume *a, const ntfsmac_volume *b)
+{
+	return a->state == b->state && a->planned_mode == b->planned_mode && a->mode == b->mode &&
+	       a->reason == b->reason && a->disk_present == b->disk_present;
+}
+
+static void t_console_retry_end(void)
+{
+	ntfsmac_volume v, before;
+	int r;
+
+	CHECK_EQ_INT(ntfsmac_console_retry_end(NTFSMAC_CPLAN_ATTACH, true, true), NTFSMAC_VREASON_NONE);
+	CHECK_EQ_INT(ntfsmac_console_retry_end(NTFSMAC_CPLAN_ATTACH, true, false), NTFSMAC_VREASON_PROBE_FAILED);
+	CHECK_EQ_INT(ntfsmac_console_retry_end(NTFSMAC_CPLAN_ATTACH, false, false), NTFSMAC_VREASON_NONE);
+	CHECK_EQ_INT(ntfsmac_console_retry_end(NTFSMAC_CPLAN_ATTACH, false, true), NTFSMAC_VREASON_NONE);
+	CHECK_EQ_INT(ntfsmac_console_retry_end(NTFSMAC_CPLAN_PASSIVE, true, true), NTFSMAC_VREASON_PASSIVE_MODE);
+	CHECK_EQ_INT(ntfsmac_console_retry_end(NTFSMAC_CPLAN_PASSIVE, false, false), NTFSMAC_VREASON_PASSIVE_MODE);
+	CHECK_EQ_INT(ntfsmac_console_retry_end(NTFSMAC_CPLAN_NONE, true, false), NTFSMAC_VREASON_NONE);
+
+	/* refail: Failed NO_CONSOLE_USER to Failed with the end's reason, nothing else changes */
+	for (r = 1; r < (int)NTFSMAC_VREASON_COUNT_; r++) {
+		v = volume_in(S(FAILED), NOMODE, false);
+		v.reason = NTFSMAC_VREASON_NO_CONSOLE_USER;
+		CHECK_EQ_INT(ntfsmac_volume_refail(&v, (ntfsmac_vol_reason)r), NTFSMAC_VRES_OK);
+		CHECK_EQ_INT(v.state, S(FAILED));
+		CHECK_EQ_INT(v.reason, r);
+		CHECK(v.disk_present && v.mode == NOMODE && v.planned_mode == NOMODE);
+	}
+	v = volume_in(S(FAILED), NOMODE, false);
+	v.reason = NTFSMAC_VREASON_NO_CONSOLE_USER;
+	CHECK_EQ_INT(ntfsmac_volume_refail(&v, NTFSMAC_VREASON_PASSIVE_MODE), NTFSMAC_VRES_OK);
+	CHECK(!ntfsmac_volume_retry_on_console(&v));
+	/* refused, record unchanged: NONE or an unknown reason, a gone disk, a state under way */
+	before = v;
+	CHECK_EQ_INT(ntfsmac_volume_refail(&v, NTFSMAC_VREASON_NONE), NTFSMAC_VRES_BAD_ARG);
+	CHECK_EQ_INT(ntfsmac_volume_refail(&v, NTFSMAC_VREASON_COUNT_), NTFSMAC_VRES_BAD_ARG);
+	CHECK(same_volume(&v, &before));
+	v.disk_present = false;
+	before = v;
+	CHECK_EQ_INT(ntfsmac_volume_refail(&v, NTFSMAC_VREASON_PROBE_FAILED), NTFSMAC_VRES_INVALID_TRANSITION);
+	CHECK(same_volume(&v, &before));
+	v = volume_in(S(PROBING), NOMODE, false);
+	before = v;
+	CHECK_EQ_INT(ntfsmac_volume_refail(&v, NTFSMAC_VREASON_PROBE_FAILED), NTFSMAC_VRES_INVALID_TRANSITION);
+	CHECK(same_volume(&v, &before));
+	v = volume_in(S(MOUNTED), RW, false);
+	before = v;
+	CHECK_EQ_INT(ntfsmac_volume_refail(&v, NTFSMAC_VREASON_PROBE_FAILED), NTFSMAC_VRES_INVALID_TRANSITION);
+	CHECK(same_volume(&v, &before));
+	CHECK_EQ_INT(ntfsmac_volume_refail(NULL, NTFSMAC_VREASON_PROBE_FAILED), NTFSMAC_VRES_BAD_ARG);
+}
+
 int main(void)
 {
 	test_exhaustive();
 	t_not_ntfs_is_final();
 	t_retry_on_console();
 	t_console_retry_plan();
+	t_console_retry_end();
 	test_init();
 	t_appeared_start();
 	t_failed_start();

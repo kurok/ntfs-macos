@@ -71,6 +71,10 @@ static void test_tables(void)
 	CHECK(ntfsmac_cli_reason_text("") == NULL);
 	CHECK(ntfsmac_cli_reason_text(NULL) == NULL);
 	CHECK(ntfsmac_cli_reason_text("flag_dirty") == NULL); /* codes are exact */
+	/* T-M7-24: a valid NFC name with a character the probe's tables do not know counts too */
+	CHECK(strcmp(ntfsmac_cli_reason_text("NAMES_NOT_NFC"),
+		     "Some file names are not in Unicode NFC form, or hold characters this version "
+		     "does not know.") == 0);
 
 	for (i = 0; i < NTFSMAC_CTL_REFUSE_COUNT_; i++) {
 		const char *t = ntfsmac_cli_refusal_text(ntfsmac_ctl_refusal_name((ntfsmac_ctl_refusal)i));

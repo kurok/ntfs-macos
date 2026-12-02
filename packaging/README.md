@@ -310,7 +310,21 @@ and `ntfs-macos postinstall:`):
   own preinstall, so installing it over a newer ntfs-macos cannot be refused; the on-disk dirty
   flag set for every read/write session still makes a volume left open mount read-only until
   Windows checks it.
-- An install of ours is upgraded: preinstall first unmounts the NTFS volumes that the running
+- An install of ours is upgraded. The launchd plist is a payload file, so the upgrade replaces it.
+  The read-only automount setting therefore lives in the root-only file
+  `/var/db/ntfs-macos/automount-mode` (content `ro` or `auto`), which is not payload: set it with
+  `echo ro | sudo tee /var/db/ntfs-macos/automount-mode` and restart the daemon with no NTFS volume
+  attached (`sudo launchctl kickstart -k system/org.ntfs-macos.ntfsmacd`); upgrades keep it,
+  `uninstall.sh` keeps it and `uninstall.sh --purge-state` removes it (ARCHITECTURE.md section
+  3.6, owner decision 2026-12-02, T-M7-22). Before the daemon is stopped, preinstall reads the
+  installed plist once, only when it is a regular file owned by root in a root-only directory:
+  an entry of `ProgramArguments` after the program path that is exactly `--automount-mode=ro`
+  (the earlier way to set it) writes the fixed text `ro` into that file when the file is not there
+  yet and `/var/db/ntfs-macos` is root-only (a new file made by `mktemp` in that directory, mode
+  0644, renamed into place; the log line is "kept the read-only automount setting of the earlier
+  plist in /var/db/ntfs-macos/automount-mode"). `--automount-mode=auto` and every other entry are
+  named in the log and not kept. This is the only file that preinstall writes.
+- Then preinstall unmounts the NTFS volumes that the running
   daemon's workers serve, each by a plain unmount (never a forced one), with up to 3 tries 2 s
   apart (T-M7-26). An idle volume is unmounted cleanly and the new daemon mounts it again. After
   each unmount preinstall waits, up to 15 s, until the running daemon has ended the session: the
@@ -508,7 +522,8 @@ link `/usr/local/bin/ntfsmac` under the same rule as postinstall, installs the a
 `org.ntfs-macos.journal-modify`, and loads the job
 `org.ntfs-macos.ntfsmacd`. Running it again installs over the earlier install. Options: `--deps`,
 `--build-dir`, `--jobs`, `--no-build`, `--no-load`, `--job-arg ARG` (a daemon argument in the installed
-plist, for example `--automount-mode=ro`) and, for the VM test drivers only, `--allow-seams` (accept a build with
+plist, for example `--automount-mode=ro`; an argument wins over the file `/var/db/ntfs-macos/automount-mode`)
+and, for the VM test drivers only, `--allow-seams` (accept a build with
 test seams, which the default refuses).
 
 `uninstall.sh` removes exactly the paths of the manifest, boots out the job and removes the right.

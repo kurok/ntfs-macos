@@ -223,6 +223,32 @@ are unmounted before the upgrade and mounted again by the new version.
 
 `diskutil mount` is not routed to this product; use `ntfsmac mount`.
 
+## Read-only automount
+
+By default a clean volume is mounted read/write when you attach it. To have every attached volume
+mounted read-only instead (no journal entry, no dirty flag, nothing written to it) until you run
+`ntfsmac mount` for it, write `ro` into the file `/var/db/ntfs-macos/automount-mode`, then restart
+the daemon with no NTFS volume attached:
+
+```sh
+echo ro | sudo tee /var/db/ntfs-macos/automount-mode
+sudo launchctl kickstart -k system/org.ntfs-macos.ntfsmacd
+```
+
+The daemon reads the file only when it starts. The file must contain exactly `ro` or `auto` (a final
+newline is allowed) and be a regular file owned by root that group and others cannot write (`sudo
+tee` makes it so). A file that is not like that also gives read-only automount, and the daemon log
+`/var/log/ntfsmacd.log` says why. To go back to the default, remove the file
+(`sudo rm /var/db/ntfs-macos/automount-mode`) or write `auto` into it, and restart the daemon the
+same way.
+
+The setting survives upgrades: the file is not part of the package. `uninstall.sh` keeps it;
+`uninstall.sh --purge-state` removes it with the rest of `/var/db/ntfs-macos`. Do not edit
+`/Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist` for this: every upgrade replaces that file.
+An earlier release documented an argument `--automount-mode=ro` in it; when you upgrade an install
+whose plist has that argument, the installer writes `ro` into the file once (if the file is not
+there yet) and says so in `/var/log/install.log`.
+
 ## Uninstall
 
 Use the `uninstall.sh` that came with the release you downloaded, after checking it against the

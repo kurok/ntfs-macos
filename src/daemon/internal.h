@@ -1428,6 +1428,51 @@ void ntfsmac_preflight_ext_forget(void); /* drop the kept answer */
 ntfsmac_preflight_result ntfsmac_preflight_macfuse(const char *fs_dir, ntfsmac_doctor_ext_fn fn,
 						   void *ctx, long uid, uint64_t now_ms);
 
+/* ---- automount mode (config.c, T-M7-22) ---- */
+
+/*
+ * The setting of automount_mode (ARCHITECTURE.md section 3.6, owner decision 2026-12-02): a
+ * root-only file that is not payload, so no upgrade replaces it; `uninstall.sh --purge-state`
+ * removes it with the rest of /var/db/ntfs-macos. Its content is exactly `ro` or `auto`, with an
+ * optional final newline.
+ */
+#define NTFSMAC_CFG_AUTOMOUNT_FILE "/var/db/ntfs-macos/automount-mode"
+#define NTFSMAC_CFG_AUTOMOUNT_MAX 16 /* bytes read at most; a longer file is not valid */
+
+typedef enum ntfsmac_cfg_status {
+	NTFSMAC_CFG_ABSENT = 0, /* no file */
+	NTFSMAC_CFG_OK,         /* a valid file; its value is in *ro */
+	NTFSMAC_CFG_INVALID     /* a file that is there but cannot be trusted or read */
+} ntfsmac_cfg_status;
+
+/*
+ * Reads the automount mode file `path` (opened with O_NOFOLLOW, checked with fstat on the
+ * descriptor, at most NTFSMAC_CFG_AUTOMOUNT_MAX bytes read). ABSENT when it does not exist. OK,
+ * with *ro set, for a regular file owned by `owner` (0 in the daemon; the unit test passes its own
+ * uid), not writable by group or others, whose content is exactly `ro` or `auto` with an optional
+ * final newline. INVALID for anything else: a symbolic link, another type, another owner, a
+ * writable mode, another content, a read error; *why (when not NULL) then names the reason, a
+ * fixed text. *ro is not changed unless OK.
+ */
+ntfsmac_cfg_status ntfsmac_cfg_automount_read(const char *path, uid_t owner, bool *ro,
+					      const char **why);
+
+typedef enum ntfsmac_cfg_source {
+	NTFSMAC_CFG_FROM_ARGUMENT = 0, /* --automount-mode= on the command line */
+	NTFSMAC_CFG_FROM_FILE,         /* the file, OK */
+	NTFSMAC_CFG_FROM_DEFAULT,      /* no file: auto */
+	NTFSMAC_CFG_FROM_INVALID_FILE  /* the file is INVALID: ro */
+} ntfsmac_cfg_source;
+
+/*
+ * Pure. The precedence of section 3.6: an argument given on the command line wins (`arg_ro`);
+ * else the file when OK (`file_ro`); else `auto` when it is ABSENT; else (INVALID) `ro`, the mode
+ * that writes less. Returns true for `ro`; *src (when not NULL) says where the value came from.
+ */
+bool ntfsmac_cfg_automount_pick(bool arg_given, bool arg_ro, ntfsmac_cfg_status st, bool file_ro,
+				ntfsmac_cfg_source *src);
+const char *ntfsmac_cfg_source_name(ntfsmac_cfg_source s);
+
 /* ------------------------------------------------------------------ */
 /* Control socket (ctl.c, T-M4-04)                                     */
 /* ------------------------------------------------------------------ */

@@ -96,6 +96,7 @@
  */
 static struct {
 	bool automount_ro;       /* --automount-mode=ro: attaches are read-only (section 3.6) */
+	bool automount_given;    /* --automount-mode= was given: the file of section 3.6 is not read */
 #if defined(NTFSMAC_TEST_SEAMS)
 	const char *socket_path; /* --socket PATH */
 	const char *journal_dir; /* --journal-dir DIR */
@@ -3195,10 +3196,13 @@ static bool parse_args(int argc, char **argv)
 	for (i = 1; i < argc; i++) {
 		const char *a = argv[i];
 
-		if (strcmp(a, "--automount-mode=ro") == 0)
+		if (strcmp(a, "--automount-mode=ro") == 0) {
 			g_opt.automount_ro = true;
-		else if (strcmp(a, "--automount-mode=auto") == 0)
+			g_opt.automount_given = true;
+		} else if (strcmp(a, "--automount-mode=auto") == 0) {
 			g_opt.automount_ro = false;
+			g_opt.automount_given = true;
+		}
 #if defined(NTFSMAC_TEST_SEAMS)
 		else if (strcmp(a, "--socket") == 0 && i + 1 < argc)
 			g_opt.socket_path = argv[++i];
@@ -3268,6 +3272,33 @@ int main(int argc, char **argv)
 	if (js != NTFSMAC_JOURNAL_OK) {
 		fprintf(stderr, "ntfsmacd: cannot open the journal %s (status %d)\n", JOURNAL_DIR, (int)js);
 		return 1;
+	}
+
+	/*
+	 * The automount mode (section 3.6, owner decision 2026-12-02): the argument wins; else the
+	 * root-only file, which no upgrade replaces; no file is `auto`; a file that is not valid is
+	 * `ro` with a warning.
+	 */
+	{
+		ntfsmac_cfg_status cst = NTFSMAC_CFG_ABSENT;
+		ntfsmac_cfg_source src;
+		const char *why = NULL;
+		bool file_ro = false;
+
+		if (!g_opt.automount_given) {
+			cst = ntfsmac_cfg_automount_read(NTFSMAC_CFG_AUTOMOUNT_FILE, 0, &file_ro, &why);
+			if (cst == NTFSMAC_CFG_INVALID)
+				NTFSMAC_LOGW("the automount mode file %s is not valid (%s; it must be a "
+					     "regular file owned by root, not writable by group or others, "
+					     "that holds ro or auto): automount mode ro",
+					     NTFSMAC_CFG_AUTOMOUNT_FILE, why != NULL ? why : "unknown");
+		}
+		g_opt.automount_ro = ntfsmac_cfg_automount_pick(g_opt.automount_given, g_opt.automount_ro,
+								cst, file_ro, &src);
+		NTFSMAC_LOGI("automount mode %s (source %s, %s)", g_opt.automount_ro ? "ro" : "auto",
+			     ntfsmac_cfg_source_name(src),
+			     src == NTFSMAC_CFG_FROM_ARGUMENT ? "--automount-mode= on the command line"
+							      : NTFSMAC_CFG_AUTOMOUNT_FILE);
 	}
 
 	memset(&g_scfg, 0, sizeof g_scfg);

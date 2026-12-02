@@ -451,7 +451,10 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 		echo "-- I-DMN-29 b: worker: $wline"
 		# shellcheck disable=SC2016 # $1 and $2 are expanded by the inner shell
 		check "I-DMN-29 b: the worker is started with the option ro" sh -c 'printf "%s\n" "$1" | grep -Eq -- "-o (ro|ro,[^ ]*|[^ ]*,ro|[^ ]*,ro,[^ ]*)( |\$)"' sh "$wline"
-		check "I-DMN-29 b: the kernel mount is read-only" sh -c "mount | grep -F '/dev/$bsd' | grep -F macfuse | grep -q read-only"
+		# a macFUSE mount is listed by its mount point, not by /dev/<bsd> (as km= of the ro classes above)
+		i29_km=$(mount | grep -F " on $(mpoint_of "$bsd") (" || true)
+		echo "-- I-DMN-29 b: kernel mount: $i29_km"
+		check "I-DMN-29 b: the kernel mount is read-only" sh -c "echo '$i29_km' | grep -F macfuse | grep -q read-only"
 		eq "I-DMN-29 b: the daemon log shows the earlier request repeated read-only" "$(logcat | grep -c "$bsd: a user is at the console now: attaching (the earlier mount request, read-only)")" 1
 		eq "I-DMN-29 b: exactly one worker" "$(workers)" 1
 		detach_image "$bsd"

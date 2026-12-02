@@ -198,6 +198,10 @@ static void dump(FILE *f, const json_node *n, unsigned depth)
 			    ntfsmac_cli_reason_text(c->text) != NULL) {
 				print_scalar(f, c);
 				fprintf(f, ": %s", ntfsmac_cli_reason_text(c->text));
+			} else if (reason_key && c->type == JSON_STRING &&
+				   ntfsmac_cli_vreason_text(c->text) != NULL) {
+				print_scalar(f, c);
+				fprintf(f, ": %s", ntfsmac_cli_vreason_text(c->text));
 			} else {
 				print_scalar(f, c);
 			}

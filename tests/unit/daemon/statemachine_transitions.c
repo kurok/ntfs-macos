@@ -3,6 +3,7 @@
  * U-DMN-SM-01: one test per transition of the volume state machine
  * (docs/ARCHITECTURE.md section 5, events from sections 4.1 and 4.5), and an
  * exhaustive check that the table holds these transitions and no others.
+ * U-DMN-SM-04 (T-M7-23): which volume waits for a user at the console.
  */
 #include <string.h>
 
@@ -378,10 +379,63 @@ static void t_not_ntfs_is_final(void)
 	CHECK(!ntfsmac_volume_listed(NULL));
 }
 
+/*
+ * U-DMN-SM-04 (T-M7-23): an attach that finds no user at the console ends Failed with its own
+ * reason, NO_CONSOLE_USER, and only such a volume, with the disk present, is attached again when a
+ * user logs in. Every other state, every other reason and a gone disk: no retry.
+ */
+static void t_retry_on_console(void)
+{
+	ntfsmac_volume v;
+	int s, r;
+
+	/* the reason is accepted for PROBE_FAILED, kept in Failed, and START leaves it */
+	ntfsmac_volume_init(&v);
+	CHECK_EQ_INT(apply(&v, E(START), NOMODE, 0), NTFSMAC_VRES_OK);
+	CHECK_EQ_INT(apply(&v, E(PROBE_FAILED), NOMODE, NTFSMAC_VREASON_NO_CONSOLE_USER), NTFSMAC_VRES_OK);
+	CHECK_EQ_INT(v.state, S(FAILED));
+	CHECK_EQ_INT(v.reason, NTFSMAC_VREASON_NO_CONSOLE_USER);
+	CHECK(ntfsmac_volume_retry_on_console(&v));
+	/* a `mount` request still takes it, and the volume is listed */
+	CHECK(ntfsmac_volume_accepts_mount(&v));
+	CHECK(ntfsmac_volume_listed(&v));
+	CHECK_EQ_INT(apply(&v, E(START), NOMODE, 0), NTFSMAC_VRES_OK);
+	CHECK_EQ_INT(v.state, S(PROBING));
+	CHECK(!ntfsmac_volume_retry_on_console(&v)); /* attaching: no second attach */
+	CHECK_EQ_INT(apply(&v, E(PROBE_FAILED), NOMODE, NTFSMAC_VREASON_NO_CONSOLE_USER), NTFSMAC_VRES_OK);
+	CHECK(ntfsmac_volume_retry_on_console(&v)); /* still nobody: waits again */
+	/* the disk goes: Gone, no retry; and a record that says Failed with the disk gone, none */
+	CHECK_EQ_INT(apply(&v, E(DISK_GONE), NOMODE, 0), NTFSMAC_VRES_OK);
+	CHECK_EQ_INT(v.state, S(GONE));
+	CHECK(!ntfsmac_volume_retry_on_console(&v));
+	v = volume_in(S(FAILED), NOMODE, false);
+	v.reason = NTFSMAC_VREASON_NO_CONSOLE_USER;
+	v.disk_present = false;
+	CHECK(!ntfsmac_volume_retry_on_console(&v));
+	/* Failed with every other reason: no retry */
+	for (r = 0; r < (int)NTFSMAC_VREASON_COUNT_; r++) {
+		v = volume_in(S(FAILED), NOMODE, false);
+		v.reason = (ntfsmac_vol_reason)r;
+		CHECK(ntfsmac_volume_retry_on_console(&v) == (r == (int)NTFSMAC_VREASON_NO_CONSOLE_USER));
+	}
+	/* every other state, even with the reason set in the record: no retry */
+	for (s = 0; s < (int)NTFSMAC_VOL_STATE_COUNT_; s++) {
+		if (s == (int)S(FAILED))
+			continue;
+		v = volume_in((ntfsmac_vol_state)s, RW, false);
+		v.reason = NTFSMAC_VREASON_NO_CONSOLE_USER;
+		CHECK(!ntfsmac_volume_retry_on_console(&v));
+		v.disk_present = true;
+		CHECK(!ntfsmac_volume_retry_on_console(&v));
+	}
+	CHECK(!ntfsmac_volume_retry_on_console(NULL));
+}
+
 int main(void)
 {
 	test_exhaustive();
 	t_not_ntfs_is_final();
+	t_retry_on_console();
 	test_init();
 	t_appeared_start();
 	t_failed_start();

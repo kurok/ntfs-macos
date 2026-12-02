@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# T-M4-11: I-DMN-01..08 and I-DMN-23 (T-M7-21, T-M7-50: I-DMN-28) in a macOS guest, as the guest user (passwordless sudo).
+# T-M4-11: I-DMN-01..08 and I-DMN-23 (T-M7-21, T-M7-50: I-DMN-28; T-M7-23: I-DMN-29) in a macOS guest, as the guest user (passwordless sudo).
 # Usage: dmn_classes_guest.sh DIR (see dmn_lib.sh). The real daemon (launchd job), probe, volmark,
 # sandbox and worker; every fixture image is a file attached as a virtual disk with hdiutil
 # -nomount, so the daemon sees a Disk Arbitration event and does the rest.
@@ -22,6 +22,8 @@
 #   I-DMN-28  the attach pre-flight: a) the macFUSE extension not approved (T-M7-21), reason
 #             macfuse; b) /usr/local/lib owned by the guest user (T-M7-50), reason spawn; no
 #             session, the clean image unchanged, no journal entry; restored: the next attach is rw
+#   I-DMN-29  nobody at the console (T-M7-23, seam --console-uid-file): Failed no_console_user, no
+#             worker; a user logs in: Mounted rw within 60 s with no `mount` request, one worker
 [ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo "$0: guest only" >&2; exit 2; }
 set -u
 d=${1:?directory}
@@ -352,6 +354,55 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	rm -f "$img"
 	echo "-- daemon log"
 	logcat | sed -n '1,80p'
+	stop_daemon
+fi
+
+# I-DMN-29 (T-M7-23): a disk attached while nobody is logged in waits, and is attached when a user
+# logs in. The seam --console-uid-file names the console uid, which the daemon reads at every look
+# and watches (it wins over the --console-uid that start_daemon passes when nobody is logged in at
+# the guest's console): empty means nobody. The attach ends Failed with reason no_console_user and
+# no worker; nothing retries while the file stays empty (longer than two polls of 5 s). Then the
+# uid is written twice in a row (two changes, one attach): the volume is mounted rw within 60 s
+# with no `mount` request, by exactly one worker.
+if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
+	echo "== I-DMN-29: a disk attached while nobody is at the console is attached at login"
+	reset_journal
+	cuf=$work/console-uid
+	: >"$cuf"
+	chmod 644 "$cuf"
+	start_daemon --console-uid-file "$cuf"
+	img=$(fresh_image clean-64m-4k)
+	bsd=$(attach_image "$img") || { failf "I-DMN-29: hdiutil attach failed"; bsd=; }
+	if [ -n "$bsd" ]; then
+		wait_for 120 settled_row "$bsd" || true
+		sleep 2
+		echo "-- I-DMN-29 nobody at the console ($bsd): $(row "$bsd")"
+		re=$(reason_of "$bsd")
+		eq "I-DMN-29: with nobody at the console the attach ends Failed" "$(state_of "$bsd")" Failed
+		eq "I-DMN-29: the reason is no_console_user" "${re%%:*}" no_console_user
+		check "I-DMN-29: status says the volume is attached when a user logs in" contains "$re" "attached when a user logs in"
+		check "I-DMN-29: no worker is running" [ "$(workers)" = 0 ]
+		check "I-DMN-29: no journal entry" [ "$(journal_count)" = 0 ]
+		check "I-DMN-29: the daemon log says nobody is at the console" contains "$(logcat)" "no user at the console"
+		note "I-DMN-29: Apple's own mount of the disk while it waits: '$(apple_mounted "$bsd")'"
+		sleep 12
+		eq "I-DMN-29: still waiting 12 s later (no attach without a user)" "$(state_of "$bsd") $(workers)" "Failed 0"
+		printf '%s\n' "$(id -u)" >"$cuf"
+		printf '%s\n' "$(id -u)" >"$cuf"
+		t0=$(date +%s)
+		wait_for 60 has_state "$bsd" Mounted || true
+		echo "-- I-DMN-29 after the login ($bsd, $(($(date +%s) - t0)) s): $(row "$bsd")"
+		mount_diag "$bsd"
+		eq "I-DMN-29: mounted rw within 60 s of the login, with no mount request" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
+		eq "I-DMN-29: exactly one worker" "$(workers)" 1
+		eq "I-DMN-29: the daemon log shows one attach at login" "$(logcat | grep -c "$bsd: a user is at the console now: attaching")" 1
+		check "I-DMN-29: the rw session holds a journal entry" [ "$(journal_count)" = 1 ]
+		detach_image "$bsd"
+		check "I-DMN-29: the journal entry is gone after the clean unmount" [ "$(journal_count)" = 0 ]
+	fi
+	rm -f "$img" "$cuf"
+	echo "-- daemon log"
+	logcat | sed -n '1,60p'
 	stop_daemon
 fi
 finish

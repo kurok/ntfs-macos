@@ -119,6 +119,31 @@ const char *ntfsmac_cli_error_text(const char *code)
 }
 
 /*
+ * Text for the reason of a volume (the `reason` member of a volume in `status` and in the `mount`
+ * reply). Most volume reasons are shown as their token alone; one that needs no action from the
+ * user, only a wait, says so.
+ */
+static const struct {
+	const char *token;
+	const char *text;
+} vreason_text[] = {
+	{"no_console_user", "No user is logged in, so the volume is left to the system; it is attached "
+			    "when a user logs in."},
+};
+
+const char *ntfsmac_cli_vreason_text(const char *token)
+{
+	size_t i;
+
+	if (token == NULL)
+		return NULL;
+	for (i = 0; i < sizeof vreason_text / sizeof vreason_text[0]; i++)
+		if (strcmp(token, vreason_text[i].token) == 0)
+			return vreason_text[i].text;
+	return NULL;
+}
+
+/*
  * Text for the reason of a refused journal_clear or repair: the gate of docs/ARCHITECTURE.md
  * section 3.2 that failed, or a step before it (ctl_journal.c, ntfsmac_priv_gate_name()).
  */

@@ -169,7 +169,7 @@ static void test_doctor(void)
 	CHECK_EQ_INT(ntfsmac_report_doctor(f, 2, buf, 30), 0);
 }
 
-/* U-DMN-RP-05: every token of the three enums has a fixed text; NONE has no token. */
+/* U-DMN-RP-05: every token of the three enums has a fixed text; NONE has no token (T-M7-23: no_console_user). */
 static void test_tokens(void)
 {
 	int i;
@@ -198,6 +198,9 @@ static void test_tokens(void)
 	CHECK(ntfsmac_report_policy_note_token(NTFSMAC_POLICY_NOTE_NONE)[0] == '\0');
 	CHECK(ntfsmac_report_session_reason_token(NTFSMAC_SREASON_NONE)[0] == '\0');
 	CHECK(strstr(ntfsmac_report_reason_text("external_check"), "re-attach") != NULL);
+	/* T-M7-23: no user at the console has a token of its own, not probe_failed, and a text */
+	CHECK(strcmp(ntfsmac_report_vreason_token(NTFSMAC_VREASON_NO_CONSOLE_USER), "no_console_user") == 0);
+	CHECK(strstr(ntfsmac_report_reason_text("no_console_user"), "logs in") != NULL);
 	CHECK(ntfsmac_report_reason_text("nope")[0] == '\0' && ntfsmac_report_reason_text(NULL)[0] == '\0');
 }
 

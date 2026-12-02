@@ -104,6 +104,9 @@ static struct {
 	bool marker_disabled;    /* --no-marker */
 	bool has_console_uid;    /* --console-uid UID: when no one is logged in at the console */
 	uid_t console_uid;
+	const char *console_uid_file; /* --console-uid-file PATH: the console uid, read at every look
+				       * and watched like /dev/console (T-M7-23); empty, missing or
+				       * 0 is "no user" */
 #endif
 } g_opt;
 
@@ -145,6 +148,7 @@ struct vol {
 	bool gone_not_ntfs;                   /* (m) the disk that last went was not NTFS (T-M7-15) */
 	bool recycled;                        /* (m) taken over by `next_bsd`; appeared_run renames it */
 	char next_bsd[32];                    /* (m) the new name while `recycled` */
+	bool console_retry;                   /* (m) an attach for a new console user is queued (T-M7-23) */
 	ntfsmac_unmount_ev uev;               /* (m) this session's evidence of its unmount (rule 3) */
 
 	ntfsmac_mountpoint mp;
@@ -208,7 +212,36 @@ static void copy_str(char *dst, size_t cap, const char *src)
 	snprintf(dst, cap, "%s", src != NULL ? src : "");
 }
 
-/* The user at the console and their group. false when no one is logged in (root owns the node). */
+#if defined(NTFSMAC_TEST_SEAMS)
+/* The uid in the seam file (decimal, an optional newline); 0 for an empty, missing or bad file. */
+static uid_t console_uid_from_file(const char *path)
+{
+	char buf[32], *end;
+	ssize_t n;
+	unsigned long u;
+	int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+
+	if (fd < 0)
+		return 0;
+	n = read(fd, buf, sizeof buf - 1);
+	(void)close(fd);
+	if (n <= 0)
+		return 0;
+	buf[n] = '\0';
+	if (buf[0] < '0' || buf[0] > '9')
+		return 0;
+	errno = 0;
+	u = strtoul(buf, &end, 10);
+	if (errno != 0 || (*end != '\0' && strcmp(end, "\n") != 0) || u > (unsigned long)INT32_MAX)
+		return 0;
+	return (uid_t)u;
+}
+#endif
+
+/*
+ * The user at the console and their group. false when no one is logged in (root owns the node).
+ * Asked again at every attach and by the console watch (T-M7-23), so it is never cached.
+ */
 static bool console_ids(uid_t *uid, gid_t *gid)
 {
 	struct stat sb;
@@ -217,7 +250,9 @@ static bool console_ids(uid_t *uid, gid_t *gid)
 	uid_t u;
 
 #if defined(NTFSMAC_TEST_SEAMS)
-	if (g_opt.has_console_uid)
+	if (g_opt.console_uid_file != NULL)
+		u = console_uid_from_file(g_opt.console_uid_file);
+	else if (g_opt.has_console_uid)
 		u = g_opt.console_uid;
 	else
 #endif
@@ -1636,6 +1671,8 @@ static ntfsmac_vol_reason attach_preflight(const vol *v, uid_t cuid)
 	return NTFSMAC_VREASON_NONE;
 }
 
+static void console_kick(void);
+
 static void attach_run(void *arg)
 {
 	attach_req *rq = arg;
@@ -1680,8 +1717,10 @@ static void attach_run(void *arg)
 		goto out;
 	}
 	if (!console_ids(&cuid, &cgid)) {
-		NTFSMAC_LOGW("%s: no user at the console: the worker cannot run, leaving the disk to the system", v->bsd);
-		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_PROBE_FAILED, NULL);
+		NTFSMAC_LOGW("%s: no user at the console: the worker cannot run, leaving the disk to the "
+			     "system until a user logs in", v->bsd);
+		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NO_CONSOLE_USER, NULL);
+		console_kick(); /* after the state: the watch sees this volume wait (T-M7-23) */
 		goto out;
 	}
 
@@ -2258,6 +2297,224 @@ static void queue_attach(vol *v, bool automatic, bool request_ro, dispatch_semap
 	if (done != NULL)
 		dispatch_retain(done);
 	dispatch_async_f(v->q, rq, attach_run);
+}
+
+/* ------------------------------------------------------------------ */
+/* A user at the console (T-M7-23)                                     */
+/* ------------------------------------------------------------------ */
+
+/*
+ * A disk that appears while nobody is logged in ends Failed with reason NO_CONSOLE_USER (no worker
+ * can run). When a user is at the console again, every such volume gets the normal automatic
+ * attach, queued on its own queue, where the state is checked again: a volume that went, was
+ * mounted by a `mount` request or is attaching already is left alone. Two sources wake the check:
+ * a vnode source on /dev/console (its owner changes at login), opened again when the node is
+ * deleted, renamed or revoked, and a slow poll that runs while at least one volume waits, in case
+ * the source cannot be made or an event is missed. Both exist only while a volume waits, so the
+ * daemon holds nothing of the console otherwise. Everything here runs on g_console_q.
+ */
+#define CONSOLE_POLL_S 5u
+#define CONSOLE_VNODE_MASK                                                                         \
+	(DISPATCH_VNODE_ATTRIB | DISPATCH_VNODE_WRITE | DISPATCH_VNODE_EXTEND | DISPATCH_VNODE_DELETE | \
+	 DISPATCH_VNODE_RENAME | DISPATCH_VNODE_REVOKE)
+#define CONSOLE_VNODE_GONE (DISPATCH_VNODE_DELETE | DISPATCH_VNODE_RENAME | DISPATCH_VNODE_REVOKE)
+
+static dispatch_queue_t g_console_q;
+static dispatch_source_t g_console_src;   /* the vnode source; NULL while there is none */
+static dispatch_source_t g_console_timer; /* the poll; armed while a volume waits */
+static bool g_console_polling;
+static bool g_console_src_warned;
+
+static const char *console_path(void)
+{
+#if defined(NTFSMAC_TEST_SEAMS)
+	if (g_opt.console_uid_file != NULL)
+		return g_opt.console_uid_file;
+#endif
+	return "/dev/console";
+}
+
+/* On the volume's queue: the attach of a volume that waited for a user, if it still waits. */
+static void console_retry_run(void *arg)
+{
+	vol *v = arg;
+	attach_req *rq;
+	bool go, allow;
+
+	pthread_mutex_lock(&g_mu);
+	v->console_retry = false;
+	go = !g_stopping && ntfsmac_volume_retry_on_console(&v->sm);
+	pthread_mutex_unlock(&g_mu);
+	if (go) {
+		/* passive mode applies as at an appearance (cb_disk_appeared) */
+		pthread_mutex_lock(&g_conflict_mu);
+		(void)ntfsmac_conflict_detect(&g_conflict);
+		allow = ntfsmac_passive_allows_dissent(&g_conflict) && ntfsmac_passive_allows_automount(&g_conflict);
+		pthread_mutex_unlock(&g_conflict_mu);
+		if (!allow) {
+			NTFSMAC_LOGI("%s: a user is at the console, but passive mode allows no automatic attach", v->bsd);
+			go = false;
+		}
+	}
+	if (go) {
+		rq = calloc(1, sizeof *rq);
+		if (rq != NULL) {
+			NTFSMAC_LOGI("%s: a user is at the console now: attaching", v->bsd);
+			rq->v = v;
+			rq->automatic = true;
+			attach_run(rq); /* already on the volume's queue; attach_run frees rq */
+		}
+	}
+	vol_release(v); /* the hold of console_check() */
+}
+
+static void console_poll_set(bool on)
+{
+	if (g_console_timer == NULL || on == g_console_polling)
+		return;
+	g_console_polling = on;
+	if (on)
+		dispatch_source_set_timer(g_console_timer,
+					  dispatch_time(DISPATCH_TIME_NOW, (int64_t)CONSOLE_POLL_S * NSEC_PER_SEC),
+					  (uint64_t)CONSOLE_POLL_S * NSEC_PER_SEC, NSEC_PER_SEC / 2);
+	else
+		dispatch_source_set_timer(g_console_timer, DISPATCH_TIME_FOREVER, 0, 0);
+}
+
+static void console_src_cancel_fn(void *ctx)
+{
+	(void)close((int)(intptr_t)ctx);
+}
+
+static void console_check(void);
+
+static void console_src_disarm(void)
+{
+	if (g_console_src != NULL) {
+		dispatch_source_cancel(g_console_src); /* the cancel handler closes the descriptor */
+		dispatch_release(g_console_src);
+		g_console_src = NULL;
+	}
+}
+
+static void console_src_fn(void *ctx)
+{
+	(void)ctx;
+	if (g_console_src == NULL)
+		return;
+	if ((dispatch_source_get_data(g_console_src) & CONSOLE_VNODE_GONE) != 0) {
+		/* another node has the name now, or none: console_check() opens the path again */
+		console_src_disarm();
+	}
+	console_check();
+}
+
+/* The vnode source on the console node, made again when it is gone. O_EVTONLY: no read access. */
+static void console_src_arm(void)
+{
+	dispatch_source_t s;
+	int fd;
+
+	if (g_console_src != NULL)
+		return;
+	fd = open(console_path(), O_EVTONLY | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+	s = fd >= 0 ? dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)fd, CONSOLE_VNODE_MASK,
+					      g_console_q)
+		    : NULL;
+	if (s == NULL) {
+		if (fd >= 0)
+			(void)close(fd);
+		if (!g_console_src_warned)
+			NTFSMAC_LOGW("%s cannot be watched (%s): a volume that waits for a user is polled every %u s",
+				     console_path(), fd < 0 ? strerror(errno) : "no source", CONSOLE_POLL_S);
+		g_console_src_warned = true;
+		return;
+	}
+	dispatch_set_context(s, (void *)(intptr_t)fd);
+	dispatch_source_set_event_handler_f(s, console_src_fn);
+	dispatch_source_set_cancel_handler_f(s, console_src_cancel_fn);
+	dispatch_resume(s);
+	g_console_src = s;
+}
+
+/* True if a volume waits for a user and no attach is queued for it yet. */
+static bool console_waiting(void)
+{
+	bool any = false;
+	vol *v;
+
+	pthread_mutex_lock(&g_mu);
+	for (v = g_vols; v != NULL && !any; v = v->next)
+		any = ntfsmac_volume_retry_on_console(&v->sm) && !v->console_retry;
+	pthread_mutex_unlock(&g_mu);
+	return any;
+}
+
+/*
+ * Queue the attach of every volume that waits, when a user is at the console. The source and the
+ * poll exist only while a volume waits, and the source is armed before the console is read, so a
+ * login between the two is not missed. A volume with an attach of this kind queued already is
+ * skipped, so two changes in a row queue one attach. Each queued volume is held, so that its
+ * record is not taken over by another name meanwhile.
+ */
+static void console_check(void)
+{
+	uid_t cuid;
+	gid_t cgid;
+	vol *v;
+
+	if (g_stopping || !console_waiting()) {
+		console_src_disarm();
+		console_poll_set(false);
+		return;
+	}
+	console_src_arm();
+	if (!console_ids(&cuid, &cgid)) {
+		console_poll_set(true);
+		return;
+	}
+	pthread_mutex_lock(&g_mu);
+	for (v = g_vols; v != NULL; v = v->next) {
+		if (!ntfsmac_volume_retry_on_console(&v->sm) || v->console_retry)
+			continue;
+		v->console_retry = true;
+		v->holds++;
+		dispatch_async_f(v->q, v, console_retry_run);
+	}
+	pthread_mutex_unlock(&g_mu);
+	/* an attach that finds no user again kicks the watch once more (attach_run) */
+	console_src_disarm();
+	console_poll_set(false);
+}
+
+static void console_check_fn(void *p)
+{
+	(void)p;
+	console_check();
+}
+
+/* A volume began to wait (or the daemon started): look now, and keep polling while one waits. */
+static void console_kick(void)
+{
+	if (g_console_q != NULL && !g_stopping)
+		dispatch_async_f(g_console_q, NULL, console_check_fn);
+}
+
+static void console_watch_start(void)
+{
+	g_console_q = dispatch_queue_create("org.ntfs-macos.console", DISPATCH_QUEUE_SERIAL);
+	if (g_console_q == NULL) {
+		NTFSMAC_LOGE("the console watch did not start: a disk attached before login is attached by "
+			     "`ntfsmac mount` or when it is attached again");
+		return;
+	}
+	g_console_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, g_console_q);
+	if (g_console_timer != NULL) {
+		dispatch_source_set_timer(g_console_timer, DISPATCH_TIME_FOREVER, 0, 0);
+		dispatch_source_set_event_handler_f(g_console_timer, console_check_fn);
+		dispatch_resume(g_console_timer);
+	}
+	console_kick();
 }
 
 typedef struct appeared_arg {
@@ -3184,6 +3441,7 @@ static void usage(void)
 	fputs("usage: ntfsmacd [--automount-mode=ro|auto]"
 #if defined(NTFSMAC_TEST_SEAMS)
 	      " [--socket PATH] [--journal-dir DIR] [--child-log FILE] [--no-marker] [--console-uid UID]"
+	      " [--console-uid-file PATH]"
 #endif
 	      "\n",
 	      stderr);
@@ -3215,7 +3473,8 @@ static bool parse_args(int argc, char **argv)
 		else if (strcmp(a, "--console-uid") == 0 && i + 1 < argc) {
 			g_opt.console_uid = (uid_t)strtoul(argv[++i], NULL, 10);
 			g_opt.has_console_uid = true;
-		}
+		} else if (strcmp(a, "--console-uid-file") == 0 && i + 1 < argc)
+			g_opt.console_uid_file = argv[++i];
 #endif
 		else
 			return false;
@@ -3350,6 +3609,7 @@ int main(int argc, char **argv)
 			     NTFSMAC_CTL_XPC_SERVICE, ntfsmac_dmn_status_name(st), NTFSMAC_CTL_REQUIREMENT_FILE);
 
 	mw_start();
+	console_watch_start();
 
 	/* Disk Arbitration last: from here on disks are handled. */
 	memset(&cb, 0, sizeof cb);

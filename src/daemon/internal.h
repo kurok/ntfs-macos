@@ -110,6 +110,8 @@ typedef enum ntfsmac_vol_reason {
 	                                 * no `mount` until the disk appears again (T-M7-11) */
 	NTFSMAC_VREASON_MACFUSE,        /* the pre-flight found macFUSE missing, too old or its extension
 	                                 * not approved: no session, the disk is left to the system (T-M7-21) */
+	NTFSMAC_VREASON_NO_CONSOLE_USER, /* no user at the console, so no worker can run: the disk is left
+	                                  * to the system until a user logs in (T-M7-23) */
 	NTFSMAC_VREASON_COUNT_
 } ntfsmac_vol_reason;
 
@@ -180,6 +182,12 @@ bool ntfsmac_volume_accepts_mount(const ntfsmac_volume *v);
 const char *ntfsmac_volume_mount_refusal(const ntfsmac_volume *v);
 /* False for a disk that is none of our business (Failed, NOT_NTFS): `list` leaves it out. */
 bool ntfsmac_volume_listed(const ntfsmac_volume *v);
+/*
+ * True if the volume waits for a user at the console (T-M7-23): state Failed with reason
+ * NO_CONSOLE_USER while the disk is present. Only such a volume gets the automatic attach again
+ * when a user logs in; no other Failed reason does. Pure.
+ */
+bool ntfsmac_volume_retry_on_console(const ntfsmac_volume *v);
 
 /*
  * Reuse of volume records (T-M7-15). The daemon keeps one record per BSD name, in a table of

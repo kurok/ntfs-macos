@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""I-NAME-01..06 and I-NAME-08: file names on an NTFS volume (T-M3-05, IMPLEMENTATION_PLAN 3.4, U22, R-27).
+"""I-NAME-01..06, I-NAME-08 and I-NAME-09: file names on an NTFS volume (T-M3-05, IMPLEMENTATION_PLAN 3.4, U22, R-27).
 
 I-NAME-01  NFC and NFD forms of one name on the same volume (B: one file; A: two files)
 I-NAME-02  emoji, CJK, RTL, Cyrillic, Greek, combining marks, odd punctuation, in files and directories
@@ -8,6 +8,8 @@ I-NAME-04  windows_names: Windows-invalid names refused with EINVAL, valid look-
 I-NAME-05  control for 04: without windows_names the same names are created and survive a remount
 I-NAME-06  case-only pairs: distinct files, exact lookup, case-only rename
 I-NAME-08  which layer converts: default mount against a `nonfconv` worker, and the worker's debug log
+I-NAME-09  a name with a code point newer than the probe's tables (U+1FAE9, Unicode 16.0): stored, and the
+           probe's verdict on the image (T-M7-24, issue #33)
 
 Environment B lists non-ASCII names in NFD while the bytes on disk are NFC (C-REF-01); name sets
 are therefore compared in NFC (fsops.remount_check nfc=True) and the cases that are about the form
@@ -15,7 +17,10 @@ look at the raw bytes. The A-written pair case is I-NAME-U22 (u22_names.py).
 """
 
 import errno
+import hashlib
+import json
 import os
+import subprocess
 import sys
 import unicodedata
 
@@ -482,3 +487,126 @@ def i_name_08(ctx):
         for b in bad:
             ctx.log("UNEXPECTED " + b)
         raise Fail("%d observations differ from the recorded behaviour, first: %s" % (len(bad), bad[0]))
+
+
+# ---------------------------------------------------------------- I-NAME-09
+
+NEW_CP = "\U0001FAE9"  # FACE WITH BAGS UNDER EYES, Unicode 16.0; no decomposition, combining class 0
+I09_FILE = "notes " + NEW_CP + ".txt"
+I09_DIR = "dir " + NEW_CP
+I09_CHILD = I09_DIR + "/inside.txt"
+INSTALLED_PROBE = "/usr/local/libexec/ntfs-macos/ntfsmac-probe"
+
+
+def _probe_tool():
+    """$NTFSMAC_PROBE, else the guest build of run-env-b.sh (~/ntfsmac/deps/bin) or PATH, else the installed probe."""
+    p = os.environ.get("NTFSMAC_PROBE")
+    if p:
+        return p
+    p = fsops.hv.guest_tool("ntfsmac-probe")
+    if p:
+        return p
+    return INSTALLED_PROBE if os.access(INSTALLED_PROBE, os.X_OK) else None
+
+
+def _file_sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _hex_names(raws):
+    return ["%s (%r)" % (r.hex(), r.decode("utf-8", "surrogateescape")) for r in raws]
+
+
+@case("I-NAME-09", envs=("B",), title="a name with U+1FAE9 (Unicode 16.0) is stored by the product mount and the probe calls the volume clean")
+def i_name_09(ctx):
+    tool = _probe_tool()
+    if not tool:
+        raise Fail("no ntfsmac-probe: set NTFSMAC_PROBE, or run through tests/harness/run-env-b.sh (it builds the probe "
+                   "into ~/ntfsmac/deps/bin), or install the product (%s)" % INSTALLED_PROBE)
+    ver = subprocess.run([tool, "--version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    ctx.log("probe %s --version: %s" % (tool, ver.stdout.decode("utf-8", "replace").strip()))
+    vol = fsops.open_volume(ctx, 64)
+    m = vol.mnt
+    data = blob("name09:file", 4321)
+    child = blob("name09:child", 777)
+    # A read/write product mount (norecover and the other options of fsops.mount in Environment B).
+    fsops.mount(ctx, vol)
+    put(os.path.join(m, I09_FILE), data)
+    os.mkdir(os.path.join(m, I09_DIR))
+    put(os.path.join(m, I09_CHILD), child)
+    live = _bytes_list(m)
+    ctx.log("listing through the product mount: %s" % _hex_names(live))
+    fsops.unmount(ctx, vol)
+
+    # The probe on the unmounted image, as the daemon runs it at the next attach (a read-only descriptor).
+    before = _file_sha(vol.img)
+    fd = os.open(vol.img, os.O_RDONLY)
+    try:
+        r = subprocess.run([tool, "--fd", str(fd)], pass_fds=(fd,), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=60)
+    finally:
+        os.close(fd)
+    after = _file_sha(vol.img)
+    with open(ctx.evidence_file("probe-verdict.json"), "wb") as f:
+        f.write(r.stdout)
+    ctx.log("probe exit %d, stderr %r" % (r.returncode, r.stderr.decode("utf-8", "replace")[-500:]))
+    ctx.log("probe verdict: %s" % r.stdout.decode("utf-8", "replace").strip())
+    try:
+        v = json.loads(r.stdout.decode("utf-8"))
+    except ValueError as e:
+        raise Fail("probe exit %d, no JSON verdict (%s): %r" % (r.returncode, e, r.stdout[:300]))
+    paths = v.get("nonnfc_paths", [])
+    ctx.log("probe nonnfc_paths: %s" % ["%s (%r)" % (p.encode("utf-8", "surrogatepass").hex(), p) for p in paths])
+
+    # The bytes on disk: a read-only nonfconv mount lists them unconverted (I-NAME-08).
+    fsops.mount(ctx, vol, rw=False, extra="nonfconv")
+    try:
+        on_disk = _bytes_list(vol.mnt)
+        on_disk_dir = sorted(os.listdir(os.fsencode(os.path.join(vol.mnt, I09_DIR))))
+    finally:
+        fsops.unmount(ctx, vol)
+    ctx.log("bytes on disk (nonfconv listing): %s; in the directory: %s" % (_hex_names(on_disk), _hex_names(on_disk_dir)))
+    with open(ctx.evidence_file("names.txt"), "w", encoding="utf-8") as f:
+        f.write("# I-NAME-09: names with U+1FAE9 as created, as stored, and as the probe found them (UTF-8 hex)\n")
+        f.write("created:          %s, %s\n" % (I09_FILE.encode().hex(), I09_DIR.encode().hex()))
+        f.write("product listing:  %s\n" % ", ".join(n.hex() for n in live))
+        f.write("on disk:          %s\n" % ", ".join(n.hex() for n in on_disk))
+        f.write("probe version:    %s\n" % ver.stdout.decode("utf-8", "replace").strip())
+        f.write("probe state:      %s, reason_codes %s, nonnfc_count %s\n" % (
+            v.get("state"), v.get("reason_codes"), v.get("nonnfc_count")))
+        f.write("probe paths:      %s\n" % ", ".join(p.encode("utf-8", "surrogatepass").hex() for p in paths))
+    stored = I09_FILE.encode() in on_disk and I09_DIR.encode() in on_disk
+    ctx.add_result_note("stored name %s: %s" % ("unchanged" if stored else "CHANGED",
+                                                ", ".join(n.hex() for n in on_disk)))
+    ctx.add_result_note("probe: state %s, reason_codes %s, nonnfc_count %s" % (
+        v.get("state"), ",".join(v.get("reason_codes", [])) or "none", v.get("nonnfc_count")))
+
+    bad = []
+    if not stored:
+        bad.append("the product mount did not store the names unchanged: on disk %s" % _hex_names(on_disk))
+    if r.returncode != 0:
+        bad.append("probe exit %d" % r.returncode)
+    if before != after:
+        bad.append("the probe changed the image")
+    if "NAMES_NOT_NFC" in v.get("reason_codes", []):
+        bad.append("probe reports NAMES_NOT_NFC (nonnfc_count %s, paths %r)" % (v.get("nonnfc_count"), paths))
+    if v.get("state") != "clean":
+        bad.append("probe state %r, expected clean" % v.get("state"))
+
+    # Remount: ntfsfix -n, read-only tree compare, then a read/write mount reads both back by name.
+    model = {I09_FILE: data, I09_CHILD: child}
+    remount_check(ctx, vol, model_files(model), [I09_DIR], "I-NAME-09", nfc=True)
+    fsops.mount(ctx, vol)
+    try:
+        if slurp(os.path.join(m, I09_FILE)) != data or slurp(os.path.join(m, I09_CHILD)) != child:
+            bad.append("a read/write remount does not read the file or the directory's child back by name")
+    finally:
+        fsops.unmount(ctx, vol)
+    if bad:
+        for b in bad:
+            ctx.log("UNEXPECTED " + b)
+        raise Fail("; ".join(bad))

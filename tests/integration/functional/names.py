@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""I-NAME-01..06, I-NAME-08 and I-NAME-09: file names on an NTFS volume (T-M3-05, IMPLEMENTATION_PLAN 3.4, U22, R-27).
+"""I-NAME-01..06 and I-NAME-08..10: file names on an NTFS volume (T-M3-05, IMPLEMENTATION_PLAN 3.4, U22, R-27).
 
 I-NAME-01  NFC and NFD forms of one name on the same volume (B: one file; A: two files)
 I-NAME-02  emoji, CJK, RTL, Cyrillic, Greek, combining marks, odd punctuation, in files and directories
@@ -10,6 +10,9 @@ I-NAME-06  case-only pairs: distinct files, exact lookup, case-only rename
 I-NAME-08  which layer converts: default mount against a `nonfconv` worker, and the worker's debug log
 I-NAME-09  a name with a code point newer than the probe's tables (U+1FAE9, Unicode 16.0): stored, and the
            probe's verdict on the image (T-M7-24, issue #33)
+I-NAME-10  observation: a supplementary code point followed by a combining mark (U+10044 U+0323), which
+           CFStringNormalize composes into U+1E0C, beside a file named U+1E0C: what the product mount
+           lists, opens and unlinks (T-M7-58, issue #72)
 
 Environment B lists non-ASCII names in NFD while the bytes on disk are NFC (C-REF-01); name sets
 are therefore compared in NFC (fsops.remount_check nfc=True) and the cases that are about the form
@@ -610,3 +613,171 @@ def i_name_09(ctx):
         for b in bad:
             ctx.log("UNEXPECTED " + b)
         raise Fail("; ".join(bad))
+
+
+# ---------------------------------------------------------------- I-NAME-10
+
+I10_DIR = "data"
+I10_SUPP = "\U00010044\u0323.txt"   # NFC by Unicode; CFStringNormalize gives U+1E0C (low 16 bits 0x0044 'D')
+I10_COMPOSED = "\u1e0c.txt"          # LATIN CAPITAL LETTER D WITH DOT BELOW
+I10_CONTENT = {I10_SUPP.encode(): b"supplementary", I10_COMPOSED.encode(): b"composed"}
+# The assertion of the fix stage of #72 (the probe on this volume answers NAMES_NOT_NFC). Off: on the
+# current code I-NAME-10 only records what happens; the fix stage turns it on.
+I10_REQUIRE_PROBE_NOT_NFC = False
+
+
+def _i10_seed(ctx, vol):
+    """A fresh volume with /data holding both names as exact bytes: written through a nonfconv mount,
+    which stores names as given (I-NAME-08), then checked through a read-only nonfconv listing."""
+    vol.create()
+    fsops.mount(ctx, vol, extra="nonfconv")
+    try:
+        os.mkdir(os.path.join(vol.mnt, I10_DIR))
+        for raw, content in I10_CONTENT.items():
+            put(os.path.join(os.fsencode(vol.mnt), I10_DIR.encode(), raw), content)
+    finally:
+        fsops.unmount(ctx, vol)
+    on_disk = _i10_on_disk(ctx, vol)
+    if sorted(on_disk) != sorted(I10_CONTENT.items()):
+        raise Fail("harness: the nonfconv mount did not store the two names as given: on disk %s"
+                   % [(n.hex(), c) for n, c in on_disk])
+    return on_disk
+
+
+def _i10_on_disk(ctx, vol):
+    """[(name bytes, content or errno string)] of /data, through a read-only nonfconv mount."""
+    fsops.mount(ctx, vol, rw=False, extra="nonfconv")
+    try:
+        d = os.path.join(os.fsencode(vol.mnt), I10_DIR.encode())
+        out = []
+        for n in sorted(os.listdir(d)):
+            try:
+                out.append((n, slurp(os.path.join(d, n))))
+            except OSError as e:
+                out.append((n, "ERRNO%d" % e.errno))
+        return out
+    finally:
+        fsops.unmount(ctx, vol)
+
+
+def _i10_open(path):
+    """What opening path returns: 'supplementary', 'composed', 'other:<hex>' or 'ERRNO<n> (<name>)'."""
+    try:
+        data = slurp(path)
+    except OSError as e:
+        return "ERRNO%d (%s)" % (e.errno, errno.errorcode.get(e.errno, "?"))
+    for content in I10_CONTENT.values():
+        if data == content:
+            return content.decode()
+    return "other:" + data[:32].hex()
+
+
+def _i10_supplementary(raw):
+    return any(ord(c) >= 0x10000 for c in raw.decode("utf-8", "surrogateescape"))
+
+
+@case("I-NAME-10", envs=("B",), title="observation: U+10044 U+0323 beside U+1E0C through the product mount (issue #72)")
+def i_name_10(ctx):
+    vol = fsops.open_volume(ctx, 64)
+    supp, comp = I10_SUPP.encode(), I10_COMPOSED.encode()
+    lines = ["# I-NAME-10 (T-M7-58, issue #72): a supplementary code point followed by a combining mark",
+             "# /data/<U+10044 U+0323>.txt holds 'supplementary', /data/<U+1E0C>.txt holds 'composed'; both",
+             "# written as exact bytes through a nonfconv mount. Names are UTF-8 hex. Observation only: the",
+             "# case fails only on harness errors. Every mount has norecover (fsops.mount).",
+             "created supplementary: %s" % supp.hex(),
+             "created composed:      %s" % comp.hex()]
+
+    # ---- pass 1: read-only product mount (default name conversion)
+    seeded = _i10_seed(ctx, vol)
+    lines.append("pass 1 on disk (nonfconv): %s" % ", ".join("%s=%s" % (n.hex(), c.decode()) for n, c in seeded))
+    fsops.mount(ctx, vol, rw=False)
+    try:
+        d = os.path.join(os.fsencode(vol.mnt), I10_DIR.encode())
+        listed = sorted(os.listdir(d))
+        opened = [(n, _i10_open(os.path.join(d, n))) for n in listed]
+        by_created = [(label, raw, _i10_open(os.path.join(d, raw))) for label, raw in
+                      (("supplementary", supp), ("composed", comp))]
+    finally:
+        fsops.unmount(ctx, vol)
+    reachable = any(r == "supplementary" for _, r in opened) or any(r == "supplementary" for _, _, r in by_created)
+    lines.append("pass 1 product listing (ro): %d entries" % len(listed))
+    for n, r in opened:
+        lines.append("  listed %s -> open: %s" % (n.hex(), r))
+    for label, raw, r in by_created:
+        lines.append("  created %s name %s -> open: %s" % (label, raw.hex(), r))
+    lines.append("pass 1 supplementary file reachable through the product mount: %s" % ("yes" if reachable else "NO"))
+    ctx.log("I-NAME-10 pass 1: listed %s; opened %s; by created name %s" % (
+        _hex_names(listed), [(n.hex(), r) for n, r in opened], [(lb, r) for lb, _, r in by_created]))
+
+    # The probe on the pass-1 image (unmounted), recorded; required only with I10_REQUIRE_PROBE_NOT_NFC.
+    tool = _probe_tool()
+    v = None
+    if tool:
+        before = _file_sha(vol.img)
+        fd = os.open(vol.img, os.O_RDONLY)
+        try:
+            r = subprocess.run([tool, "--fd", str(fd)], pass_fds=(fd,), stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, timeout=60)
+        finally:
+            os.close(fd)
+        if _file_sha(vol.img) != before:
+            raise Fail("the probe changed the image")
+        with open(ctx.evidence_file("probe-verdict.json"), "wb") as f:
+            f.write(r.stdout)
+        try:
+            v = json.loads(r.stdout.decode("utf-8"))
+        except ValueError:
+            v = None
+        lines.append("probe %s: exit %d, state %s, reason_codes %s, nonnfc_count %s, paths %s" % (
+            tool, r.returncode, v and v.get("state"), v and v.get("reason_codes"), v and v.get("nonnfc_count"),
+            v and [p.encode("utf-8", "surrogatepass").hex() for p in v.get("nonnfc_paths", [])]))
+    else:
+        lines.append("probe: not available (NTFSMAC_PROBE, ~/ntfsmac/deps/bin or %s)" % INSTALLED_PROBE)
+
+    # ---- pass 2: read/write product mount on a fresh volume with the same two files
+    _i10_seed(ctx, vol)
+    fsops.mount(ctx, vol)
+    try:
+        d = os.path.join(os.fsencode(vol.mnt), I10_DIR.encode())
+        listed2 = sorted(os.listdir(d))
+        cands = [n for n in listed2 if _i10_supplementary(n)]
+        target, how = (cands[0], "the listed name with a supplementary code point") if cands else \
+            (supp, "the created bytes (no listed name holds a supplementary code point)")
+        try:
+            os.unlink(os.path.join(d, target))
+            unlinked = "ok"
+        except OSError as e:
+            unlinked = "ERRNO%d (%s)" % (e.errno, errno.errorcode.get(e.errno, "?"))
+    finally:
+        fsops.unmount(ctx, vol)
+    remaining = _i10_on_disk(ctx, vol)
+    left = [c for _, c in remaining]
+    lines.append("pass 2 product listing (rw): %s" % ", ".join(n.hex() for n in listed2))
+    lines.append("pass 2 unlink %s (%s) -> %s" % (target.hex(), how, unlinked))
+    lines.append("pass 2 remaining on disk (nonfconv): %s" % (
+        ", ".join("%s=%s" % (n.hex(), c.decode() if isinstance(c, bytes) else c) for n, c in remaining) or "none"))
+    if unlinked == "ok":
+        outcome = ("removed the supplementary file" if left == [b"composed"] else
+                   "removed the COMPOSED file instead" if left == [b"supplementary"] else
+                   "left %r" % left)
+    else:
+        outcome = "unlink failed, %d file(s) left" % len(remaining)
+    lines.append("pass 2 outcome: %s" % outcome)
+
+    with open(ctx.evidence_file("names.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    for ln in lines[4:]:
+        ctx.log(ln)
+    ctx.add_result_note("pass 1: listed %s; supplementary reachable: %s" % (
+        "; ".join("%s->%s" % (n.hex(), r) for n, r in opened), "yes" if reachable else "no"))
+    ctx.add_result_note("pass 2: unlink %s -> %s; %s" % (target.hex(), unlinked, outcome))
+    if v is not None:
+        ctx.add_result_note("probe: state %s, reason_codes %s, nonnfc_count %s" % (
+            v.get("state"), ",".join(v.get("reason_codes", [])) or "none", v.get("nonnfc_count")))
+
+    if I10_REQUIRE_PROBE_NOT_NFC:
+        if v is None:
+            raise Fail("no probe verdict (probe %s)" % (tool or "not available"))
+        if "NAMES_NOT_NFC" not in v.get("reason_codes", []) or v.get("nonnfc_count") != 1:
+            raise Fail("probe on the volume: state %s, reason_codes %s, nonnfc_count %s; expected NAMES_NOT_NFC, 1"
+                       % (v.get("state"), v.get("reason_codes"), v.get("nonnfc_count")))

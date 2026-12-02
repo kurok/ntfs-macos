@@ -29,7 +29,8 @@
 #define NTFSMAC_NFC_MAX_UNITS 255u
 
 /* Largest full canonical decomposition of one code point is 18; room to spare. */
-#define NTFSMAC_NFC_MAX_CODEPOINTS (NTFSMAC_NFC_MAX_UNITS * 20u)
+#define NTFSMAC_NFC_EXPANSION 20u
+#define NTFSMAC_NFC_MAX_CODEPOINTS (NTFSMAC_NFC_MAX_UNITS * NTFSMAC_NFC_EXPANSION)
 
 /*
  * NFC of u[0..n) as code points. Writes at most cap code points to out (cap
@@ -37,6 +38,16 @@
  * returns the number written, or (size_t)-1 if n or cap is too large.
  */
 NTFSMAC_NFC_LINKAGE size_t ntfsmac_nfc_normalize(const uint16_t *u, size_t n, uint32_t *out, size_t cap);
+
+/*
+ * NFC of the code points cp[0..n), with no limit of a name's length: for nfc_utf8.c, whose
+ * input is not always one name. out must not overlap cp. Writes at most cap code points to out
+ * and returns the number written, or (size_t)-1 if cap is less than n * NTFSMAC_NFC_EXPANSION.
+ * The time is quadratic in the longest run of combining marks (canonical ordering), so the caller
+ * bounds n.
+ */
+NTFSMAC_NFC_LINKAGE size_t ntfsmac_nfc_normalize_codepoints(const uint32_t *cp, size_t n, uint32_t *out,
+							   size_t cap);
 
 /*
  * 1 if u[0..n) equals its NFC form, 0 if not, -1 if n exceeds

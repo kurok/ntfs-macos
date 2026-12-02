@@ -140,16 +140,12 @@ static size_t decode_utf16(const uint16_t *u, size_t n, uint32_t *cp)
 	return k;
 }
 
-NTFSMAC_NFC_LINKAGE size_t ntfsmac_nfc_normalize(const uint16_t *u, size_t n, uint32_t *out, size_t cap)
+/* NFC of src[0..nsrc) into out, which has room for nsrc * NTFSMAC_NFC_EXPANSION code points. */
+static size_t nfc_of_codepoints(const uint32_t *src, size_t nsrc, uint32_t *out)
 {
-	uint32_t src[NTFSMAC_NFC_MAX_UNITS];
-	size_t nsrc, nd = 0, i, j, starter_pos, comp_pos;
+	size_t nd = 0, i, j, starter_pos, comp_pos;
 	uint32_t starter;
 	unsigned last_class;
-
-	if (n > NTFSMAC_NFC_MAX_UNITS || cap < NTFSMAC_NFC_MAX_CODEPOINTS)
-		return (size_t)-1;
-	nsrc = decode_utf16(u, n, src);
 
 	/* Full canonical decomposition into out. */
 	for (i = 0; i < nsrc; i++) {
@@ -213,6 +209,23 @@ NTFSMAC_NFC_LINKAGE size_t ntfsmac_nfc_normalize(const uint16_t *u, size_t n, ui
 		}
 	}
 	return comp_pos;
+}
+
+NTFSMAC_NFC_LINKAGE size_t ntfsmac_nfc_normalize(const uint16_t *u, size_t n, uint32_t *out, size_t cap)
+{
+	uint32_t src[NTFSMAC_NFC_MAX_UNITS];
+
+	if (n > NTFSMAC_NFC_MAX_UNITS || cap < NTFSMAC_NFC_MAX_CODEPOINTS)
+		return (size_t)-1;
+	return nfc_of_codepoints(src, decode_utf16(u, n, src), out);
+}
+
+NTFSMAC_NFC_LINKAGE size_t ntfsmac_nfc_normalize_codepoints(const uint32_t *cp, size_t n, uint32_t *out,
+							   size_t cap)
+{
+	if (n > cap / NTFSMAC_NFC_EXPANSION)
+		return (size_t)-1;
+	return nfc_of_codepoints(cp, n, out);
 }
 
 NTFSMAC_NFC_LINKAGE int ntfsmac_nfc_is_normalized(const uint16_t *u, size_t n)

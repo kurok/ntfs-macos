@@ -186,6 +186,90 @@ static void test_unassigned_and_gaps(void)
 	expect_same("private use U+F0000 U+0301", pua);
 }
 
+/* units of a code point list in UTF-16 */
+static size_t units(const uint32_t *cp)
+{
+	size_t n = 0;
+
+	for (; *cp != END; cp++)
+		n += *cp >= 0x10000 ? 2 : 1;
+	return n;
+}
+
+/*
+ * A name in NFD may have more than 255 UTF-16 units and fit after NFC; it must be normalised (it
+ * was by CFStringNormalize before patch 0017). Inputs up to NTFSMAC_NFC_UTF8_MAX_BYTES bytes are
+ * normalised, longer ones are returned unchanged.
+ */
+static void test_long_nfd(void)
+{
+	static uint32_t in[NTFSMAC_NFC_UTF8_MAX_BYTES + 8], want[NTFSMAC_NFC_UTF8_MAX_BYTES + 8];
+	static char a[4 * (NTFSMAC_NFC_UTF8_MAX_BYTES + 8) + 1], b[4 * (NTFSMAC_NFC_UTF8_MAX_BYTES + 8) + 1];
+	size_t i, n, m;
+	char *got;
+
+	/* e U+0301 x 130, U+1F600, ".txt": 266 units in, 136 after NFC (e-acute x 130). */
+	n = m = 0;
+	for (i = 0; i < 130; i++) {
+		in[n++] = 0x65;
+		in[n++] = 0x0301;
+		want[m++] = 0xE9;
+	}
+	in[n++] = want[m++] = 0x1F600;
+	in[n++] = want[m++] = 0x2E;
+	in[n++] = want[m++] = 0x74;
+	in[n++] = want[m++] = 0x78;
+	in[n++] = want[m++] = 0x74;
+	in[n] = want[m] = END;
+	CHECK(units(in) == 266 && units(want) == 136);
+	encode(in, a);
+	encode(want, b);
+	expect_bytes("e U+0301 x 130 + emoji: 266 units in, 136 out", a, b);
+
+	/* Hangul jamo L V T x 100 (300 units, 900 bytes), U+1F600: 302 units in, 102 out. */
+	n = m = 0;
+	for (i = 0; i < 100; i++) {
+		in[n++] = 0x1100 + (uint32_t)(i % 19);
+		in[n++] = 0x1161 + (uint32_t)(i % 21);
+		in[n++] = 0x11A8 + (uint32_t)(i % 27);
+		want[m++] = 0xAC00 + ((uint32_t)(i % 19) * 21 + (uint32_t)(i % 21)) * 28 + 1 + (uint32_t)(i % 27);
+	}
+	in[n++] = want[m++] = 0x1F600;
+	in[n] = want[m] = END;
+	CHECK(units(in) == 302 && units(want) == 102);
+	encode(in, a);
+	encode(want, b);
+	expect_bytes("Hangul jamo x 300 + emoji: 302 units in, 102 out", a, b);
+
+	/* Exactly NTFSMAC_NFC_UTF8_MAX_BYTES bytes: U+1F600, then e U+0301 (3 bytes), then x to fill. */
+	n = m = 0;
+	in[n++] = want[m++] = 0x1F600;
+	for (i = 4; i + 3 <= NTFSMAC_NFC_UTF8_MAX_BYTES; i += 3) {
+		in[n++] = 0x65;
+		in[n++] = 0x0301;
+		want[m++] = 0xE9;
+	}
+	for (; i < NTFSMAC_NFC_UTF8_MAX_BYTES; i++)
+		in[n++] = want[m++] = 0x78;
+	in[n] = want[m] = END;
+	CHECK(encode(in, a) == NTFSMAC_NFC_UTF8_MAX_BYTES);
+	encode(want, b);
+	expect_bytes("NTFSMAC_NFC_UTF8_MAX_BYTES bytes: normalised", a, b);
+
+	/* One byte more: returned unchanged, as a new string. */
+	in[n++] = 0x78;
+	in[n] = END;
+	CHECK(encode(in, a) == NTFSMAC_NFC_UTF8_MAX_BYTES + 1);
+	expect_bytes("NTFSMAC_NFC_UTF8_MAX_BYTES + 1 bytes: unchanged", a, a);
+	got = NULL;
+	CHECK(ntfsmac_nfc_utf8(a, &got) == (int)strlen(a) && got != NULL && got != a);
+	free(got);
+
+	/* Above the cap and invalid as well: unchanged. */
+	strcat(a, "\xC0\x80");
+	expect_bytes("above the cap, invalid: unchanged", a, a);
+}
+
 static void test_invalid_and_long(void)
 {
 	static const char *const bad[] = {
@@ -224,13 +308,22 @@ static void test_invalid_and_long(void)
 		want[127] = END;
 		expect("254 units", big, want);
 	}
-	/* 127 x U+1F600 then A U+0300: 256 units, more than a name can have: unchanged. */
+	/* 127 x U+1F600 then A U+0300: 256 units in and out; too long for a name, but NTFS-3G checks that. */
 	for (i = 0; i < 127; i++)
 		big[i] = 0x1F600;
 	big[127] = 0x41;
 	big[128] = 0x0300;
 	big[129] = END;
-	expect_same("256 units: unchanged", big);
+	{
+		static uint32_t want[130];
+
+		memcpy(want, big, sizeof(uint32_t) * 127);
+		want[127] = 0xC0;
+		want[128] = END;
+		expect("256 units", big, want);
+	}
+
+	test_long_nfd();
 
 	/* The returned string is a new allocation also for an unchanged input. */
 	got = NULL;
@@ -244,7 +337,12 @@ static void test_has_supplementary(void)
 	CHECK(ntfsmac_utf8_has_supplementary("abc.txt") == 0);
 	CHECK(ntfsmac_utf8_has_supplementary("caf\xC3\xA9") == 0);
 	CHECK(ntfsmac_utf8_has_supplementary("e\xCC\x81\xE4\xB8\xAD\xEF\xBF\xBF") == 0); /* up to U+FFFF */
-	CHECK(ntfsmac_utf8_has_supplementary("\xED\xA0\x80") == 0); /* encoded surrogate: CF path, as before */
+	/*
+	 * Encoded surrogates (CESU-8 of U+10044 U+0323) have no byte 0xF0: CF path, as before, on purpose.
+	 * CFStringCreateWithCString refuses them (measured, macOS 27.2), so NTFS-3G keeps the name as given.
+	 */
+	CHECK(ntfsmac_utf8_has_supplementary("\xED\xA0\x80") == 0);
+	CHECK(ntfsmac_utf8_has_supplementary("\xED\xA0\x80\xED\xB1\x84\xCC\xA3") == 0);
 	CHECK(ntfsmac_utf8_has_supplementary("x\xF0\x90\x81\x84\xCC\xA3") == 1);
 	CHECK(ntfsmac_utf8_has_supplementary("\xF0\x9F\x98\x80") == 1);
 	CHECK(ntfsmac_utf8_has_supplementary("\xF5") == 1); /* invalid either way: input kept */

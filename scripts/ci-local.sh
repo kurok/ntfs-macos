@@ -30,7 +30,8 @@
 #                      package           scripts/release-local.sh --no-ci --unsigned: unsigned package built in a golden-VM
 #                                        clone and installed in a second clone (takes a VM slot)
 #                      B                 scripts/test-all.sh --env B    (macOS VM; takes a VM slot lock)
-#                    Result files go to --results-dir (default tests/results): one per test-all run
+#                    Result files go to --results-dir (default tests/results, or a directory outside the
+#                    checkout: one inside it but outside tests/results makes the tree dirty, and the run fails): one per test-all run
 #                    (<date>-<sha>-<env>.json) and <date>-<sha>-<env>-ci.json for the stages that ci-local
 #                    itself runs (env host: bootstrap, tsan, static-analysis; env A: linux-build-test, fuzz-short;
 #                    env B: package). Afterwards every file is checked with --verify-result --pre-commit

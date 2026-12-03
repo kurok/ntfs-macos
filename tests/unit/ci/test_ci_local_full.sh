@@ -805,7 +805,7 @@ uhead=$(git -C "$work/u" rev-parse HEAD)
 useam() {
 	rc=0
 	(
-		for _v in $(env | sed -n 's/^\(CI_LOCAL_TEST_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
+		for _v in $(awk 'BEGIN { for (k in ENVIRON) if (k ~ /^CI_LOCAL_TEST_/) print k }' </dev/null); do unset "$_v"; done
 		while [ "$1" != -- ]; do export "${1?}"; shift; done
 		shift
 		exec "$work/u/scripts/ci-local.sh" "$@"

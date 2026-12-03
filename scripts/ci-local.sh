@@ -271,7 +271,9 @@ fi
 # (--dry-run included) and --verify-result refuse them anywhere else, before test_all is used
 test_copy_marker=$root/.ntfsmac-ci-test-copy
 if [ "$quick" -eq 0 ] && [ ! -e "$test_copy_marker" ]; then
-	_seams=$(env | LC_ALL=C sed -n 's/^\(CI_LOCAL_TEST_[A-Za-z0-9_]*\)=..*$/\1/p' | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//')
+	# names from the environment itself (not from `env` output, which a multi-line value can fake or hide)
+	_seams=$(awk 'BEGIN { for (k in ENVIRON) if (k ~ /^CI_LOCAL_TEST_/ && ENVIRON[k] != "") print k }' </dev/null |
+		LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//')
 	[ -z "$_seams" ] || die "$_seams: test seam, refused outside a test copy (unset it)"
 fi
 

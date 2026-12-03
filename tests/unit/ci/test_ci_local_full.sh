@@ -766,9 +766,25 @@ want = {"host": ["STAGE-HOST-BOOTSTRAP", "STAGE-HOST-TSAN", "STAGE-HOST-STATIC-A
 for e, cs in want.items():
     for c in cs:
         assert c in ids[e] and ids[e][c]["status"] == "pass", (e, c)
-assert ids["A"]["STAGE-A-FUZZ-SHORT"]["note"] == "stub stage fuzz-short", ids["A"]["STAGE-A-FUZZ-SHORT"]
+assert ids["A"]["STAGE-A-FUZZ-SHORT"]["note"] == "params: fuzz-seconds=300; stub stage fuzz-short", ids["A"]["STAGE-A-FUZZ-SHORT"]
 PY
 check "the -ci files hold the right STAGE cases per environment, with the stage note" "$r"
+python3 -B - "$work/resall" <<'PY' && r=0 || r=1
+import glob, json, sys
+c = [c for f in glob.glob(sys.argv[1] + "/*-A-ci.json") for c in json.load(open(f))["cases"] if c["id"] == "STAGE-A-FUZZ-SHORT"]
+assert len(c) == 1 and c[0]["note"].startswith("params: fuzz-seconds=300; "), c
+PY
+check "P1: the fuzz budget is in the note" "$r"
+python3 -B - "$work/resall" <<'PY' && r=0 || r=1
+import glob, json, sys
+fs = glob.glob(sys.argv[1] + "/*-ci.json")
+assert len(fs) == 3, fs
+for f in fs:
+    d = json.load(open(f))
+    assert d["dirty_tree"] is False, f
+    assert not [c["id"] for c in d["cases"] if c["id"].endswith("-TREE-STATE")], f
+PY
+check "P5: an unchanged tree is not marked" "$r"
 
 CI_LOCAL_TEST_OWN_FAIL=fuzz-short full --results-dir "$work/resfz"
 expect "a failing own stage fails the run and verify-result rejects its -ci file" 1 'REJECTED .*A-ci.json: .*failed or errored: STAGE-A-FUZZ-SHORT'
@@ -957,6 +973,63 @@ full --results-dir "$work/rescl"
 if grep -q 'WARNING: CI_LOCAL_DOCKER_CPUS=64 is more than the 8 CPUs of Docker: using 8' "$work/out" && grep -qx 'cpus fuzz-short 8' "$ev"; then r=0; else r=1; cat "$ev" | tr '\n' ';'; fi
 check "G8: CI_LOCAL_DOCKER_CPUS above the CPUs of Docker is clamped with a warning" "$r"
 unset CI_LOCAL_TEST_OWN_EVENTS CI_LOCAL_DOCKER_CPUS CI_LOCAL_TEST_DOCKER_NCPU
+
+# ---- T-M7-25: the fuzz budget and the tree state at the end of the own stages ------------------------
+full --fuzz-seconds 1 --results-dir "$work/resfs"
+r=1
+if [ "$rc" -eq 1 ] && grep -q 'WARNING: --fuzz-seconds 1 is below 300' "$work/out" &&
+	python3 -B - "$work/resfs" <<'PY'
+import glob, json, sys
+ids = [c["id"] for f in glob.glob(sys.argv[1] + "/*-A-ci.json") for c in json.load(open(f))["cases"]]
+assert "STAGE-A-FUZZ-SHORT-SHORT" in ids and "STAGE-A-FUZZ-SHORT" not in ids, ids
+PY
+then r=0; else sed 's/^/    | /' "$work/out" | tail -15; fi
+check "P2: a short fuzz budget is not a gate pass (run exits 1, case STAGE-A-FUZZ-SHORT-SHORT)" "$r"
+if [ "$r" -eq 0 ]; then
+	ci --verify-result "$(ls "$work"/resfs/*-A.json)" --verify-result "$(ls "$work"/resfs/*-A-ci.json)" --pre-commit --require-env A
+	expect "P2: ... and --verify-result --require-env A rejects it and names the shortened case" 1 'REJECTED .*A-ci.json: STAGE-A-FUZZ-SHORT-SHORT is a shortened run of fuzz-short (params: fuzz-seconds=1)'
+else
+	check "P2: ... and --verify-result --require-env A rejects it and names the shortened case" 1
+fi
+ci --verify-result "$(ls "$work"/resfs/*-A-ci.json)" --pre-commit
+expect "P2: ... outside gate mode the shortened -ci file is valid" 0 'ok .*env A'
+
+# own_bg DIR: the run of P3 and P4 in the background (tsan sleeps 3 s); waits for "start tsan", sets bgpid
+own_bg() {
+	: >"$work/ev25"
+	: >"$STUB_LOG"
+	CI_LOCAL_TEST_OWN=1 CI_LOCAL_TEST_OWN_SLEEP="tsan:3" CI_LOCAL_TEST_OWN_EVENTS="$work/ev25" \
+		"$work/r/scripts/ci-local.sh" --only bootstrap,host,tsan --serial --results-dir "$1" >"$work/out" 2>&1 &
+	bgpid=$!
+	_i=0
+	while ! grep -qx 'start tsan' "$work/ev25" && [ "$_i" -lt 300 ]; do sleep 0.1; _i=$((_i + 1)); done
+	sleep 1
+}
+# tree_marked DIR: the host -ci file is dirty and holds STAGE-HOST-TREE-STATE
+tree_marked() {
+	python3 -B - "$1" <<'PY'
+import glob, json, sys
+fs = glob.glob(sys.argv[1] + "/*-host-ci.json")
+assert len(fs) == 1, fs
+d = json.load(open(fs[0]))
+assert d["dirty_tree"] is True, d
+assert [c for c in d["cases"] if c["id"] == "STAGE-HOST-TREE-STATE" and c["status"] == "pass"], d["cases"]
+PY
+}
+own_bg "$work/resp3"
+printf 'edited\n' >>"$work/r/src/a.c"
+rc=0; wait "$bgpid" || rc=$?
+g checkout -q -- src/a.c
+if [ "$rc" -eq 1 ] && tree_marked "$work/resp3" && grep -q 'became dirty during the run' "$work"/resp3/*-host-ci.json; then r=0; else r=1; sed 's/^/    | /' "$work/out" | tail -15; fi
+check "P3: an edit during an own stage marks the -ci file dirty (exit 1, STAGE-HOST-TREE-STATE)" "$r"
+
+own_bg "$work/resp4"
+printf 'p4\n' >>"$work/r/CHECKPOINT.md"
+g commit -q -a -m "checkpoint during the run"
+rc=0; wait "$bgpid" || rc=$?
+if [ "$rc" -eq 1 ] && tree_marked "$work/resp4" && grep -q 'HEAD moved' "$work"/resp4/*-host-ci.json &&
+	grep -q "\"git_sha\": \"$(g rev-parse HEAD~1)\"" "$work"/resp4/*-host-ci.json; then r=0; else r=1; sed 's/^/    | /' "$work/out" | tail -15; fi
+check "P4: a moved HEAD marks the -ci file dirty (exit 1, STAGE-HOST-TREE-STATE, git_sha of the start)" "$r"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASSED"; exit 0; fi
 echo "$fails FAILED"; exit 1

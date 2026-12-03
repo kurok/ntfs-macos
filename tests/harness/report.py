@@ -380,6 +380,9 @@ def _copy_scrubbed(src, dst, repo):
 # runs it first, so a gate result without STAGE-HOST-BOOTSTRAP (M5-F12) is one from a run that skipped it.
 OWN_STAGES = (("host", "bootstrap"), ("host", "tsan"), ("host", "static-analysis"), ("A", "linux-build-test"), ("A", "fuzz-short"),
               ("B", "package"))
+# An own stage run with weaker parameters than the gate's (fuzz-short below 300 s per target) is recorded with this
+# suffix (STAGE-A-FUZZ-SHORT-SHORT): it belongs in a -ci file, but no gate accepts it (`ci-local.sh --verify-result`).
+OWN_STAGE_SHORT_SUFFIX = "-SHORT"
 
 
 # `report.py aggregate` exit status: 0 everything passed on a clean tree, 1 a case or stage failed or nothing passed,

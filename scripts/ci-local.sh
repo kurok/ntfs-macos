@@ -23,7 +23,10 @@
 #                                        (-Wall -Wextra -Werror is part of every build, cmake/NtfsmacFlags.cmake)
 #                      A                 scripts/test-all.sh --env A    (container: Linux suites, crash sweep)
 #                      linux-build-test  project build and ctest in the container (presets linux and asan)
-#                      fuzz-short        tests/fuzz/{image,sanitize}/run.sh --known-ok, --fuzz-seconds each (default 300)
+#                      fuzz-short        tests/fuzz/{image,sanitize}/run.sh --known-ok, --fuzz-seconds each (default 300).
+#                                        The note of the stage starts with "params: fuzz-seconds=N; ". A budget
+#                                        below 300 is recorded as STAGE-A-FUZZ-SHORT-SHORT, which no gate accepts
+#                                        (ci-local warns at the start: the run cannot pass the gate)
 #                      package           scripts/release-local.sh --no-ci --unsigned: unsigned package built in a golden-VM
 #                                        clone and installed in a second clone (takes a VM slot)
 #                      B                 scripts/test-all.sh --env B    (macOS VM; takes a VM slot lock)
@@ -33,6 +36,9 @@
 #                    env B: package). Afterwards every file is checked with --verify-result --pre-commit
 #                    against HEAD, requiring the environments of the selected stages. A dirty tree is
 #                    refused (--allow-dirty: the results are then marked dirty and cannot satisfy a gate).
+#                    The tree is read again after the last stage: if HEAD moved (or cannot be read) or the
+#                    tree became dirty, every -ci file gets the case STAGE-<ENV>-TREE-STATE and is marked
+#                    dirty (git_sha stays the commit of the start), so the final verification rejects it.
 #   --only LIST      comma-separated subset of the stage names above
 #   --dry-run        print the plan (with each test-all plan) and exit; nothing runs
 #   --verify-result  TEST_STRATEGY.md section 10, "result for the exact commit". Repeatable. FILE is
@@ -143,6 +149,7 @@ own_implied=1
 pre_commit=0
 only=
 fuzz_seconds=300
+fuzz_seconds_gate=300 # the budget of fuzz-short that a gate accepts (TEST_STRATEGY.md section 9)
 results_dir=
 slot_dir=
 fixtures=
@@ -524,8 +531,10 @@ if not bad and (require or req_cases):
         for c in d["cases"]:
             occ.setdefault(c["id"], []).append(c)
     own_ids = {}  # env -> case ids of the stages ci-local runs itself
+    own_short = {}  # case id of a shortened own stage -> the stage name
     for e, n in report.OWN_STAGES:
         own_ids.setdefault(e, set()).add(report.stage_case_id(e, n))
+        own_short[report.stage_case_id(e, n) + report.OWN_STAGE_SHORT_SUFFIX] = n
 
     def describe(cs):
         return ", ".join("%s%s" % (c["status"], " (%s)" % c["note"] if c.get("note") else "") for c in cs)
@@ -553,10 +562,18 @@ if not bad and (require or req_cases):
             if modes[0]["status"] != "pass" or mnote != "full":
                 bad += 1
                 print("verify-result: REJECTED %s: not a full run (%s: %s)" % (f, mode_id, describe(modes)))
-        elif not all(c["id"] in own_ids.get(env, ()) for c in d["cases"]):
+        elif not all(c["id"] in own_ids.get(env, ()) or c["id"] in own_short for c in d["cases"]):
             bad += 1
             print("verify-result: REJECTED %s: no run-mode record (%s) and not a -ci file of own stages or an adopted "
                   "criterion run: a standalone result cannot show that the run was a full one (M5-F05)" % (f, mode_id))
+        # a shortened own stage (fuzz-short below the gate's budget) is never a gate pass; the parameters are in
+        # its note ("params: ...; "). The note of the plain case is not read: older results have no params.
+        for c in d["cases"]:
+            if c["id"] in own_short:
+                pm = re.match(r"^(params: [^;]*);", c.get("note") or "")
+                bad += 1
+                print("verify-result: REJECTED %s: %s is a shortened run of %s (%s)"
+                      % (f, c["id"], own_short[c["id"]], pm.group(1) if pm else "no params recorded"))
     present = sorted({d["env"] for d in accepted})
     plans = {}
     for env in dict.fromkeys([e for e in require.split(",") if e] + present):
@@ -676,6 +693,9 @@ if [ "$quick" -eq 0 ]; then
 	case $fixtures in '' | /*) ;; *) fixtures=$(pwd)/$fixtures ;; esac
 	if [ -n "$fixtures" ]; then
 		printf 'ci-local: WARNING: --fixtures %s: the B result records the skip "reusing ..." for the fixtures, which the gate rejects. test-all.sh also refuses a directory whose images are not stamped for this checkout (M5-F07). This run cannot pass the gate.\n' "$fixtures" >&2
+	fi
+	if want fuzz-short && [ "$fuzz_seconds" -lt "$fuzz_seconds_gate" ]; then
+		printf 'ci-local: WARNING: --fuzz-seconds %s is below %s: fuzz-short is recorded as the shortened case STAGE-A-FUZZ-SHORT-SHORT, which the gate rejects. This run cannot pass the gate.\n' "$fuzz_seconds" "$fuzz_seconds_gate" >&2
 	fi
 	[ -n "$slot_dir" ] || slot_dir=${NTFSMAC_VM_SLOT_DIR:-${TMPDIR:-/tmp}/ntfsmac-vm-slots}
 
@@ -811,7 +831,10 @@ if [ "$quick" -eq 0 ]; then
 	}
 
 	# own_stage ENV NAME CMD...: a stage ci-local runs itself; recorded like a test-all stage. The note is
-	# the last line "NOTE: ..." of its output (the last line on failure).
+	# the last line "NOTE: ..." of its output (the last line on failure). fuzz-short records its budget at the
+	# start of the note ("params: fuzz-seconds=N; "), and a budget below fuzz_seconds_gate is recorded as the
+	# stage fuzz-short-short (case STAGE-A-FUZZ-SHORT-SHORT), which the gate rejects; the summary line and the
+	# log keep the name fuzz-short. This is done here, not in fuzz_short, so that the stubs record it too.
 	own_stage() {
 		_oe=$1; _on=$2; shift 2
 		printf '\n== ci-local stage %s ==\n' "$_on"
@@ -828,12 +851,18 @@ if [ "$quick" -eq 0 ]; then
 		case $_rc in '' | *[!0-9]*) _rc=255 ;; esac
 		_t1=$(date +%s)
 		_note=$(grep '^NOTE: ' "$_log" | tail -n 1 | cut -c7-300 | tr '\t' ' ' || true)
+		_rn=$_on
+		_params=
+		if [ "$_on" = fuzz-short ]; then
+			_params="params: fuzz-seconds=$fuzz_seconds; "
+			[ "$fuzz_seconds" -ge "$fuzz_seconds_gate" ] || _rn=fuzz-short-short
+		fi
 		if [ "$_rc" -eq 0 ]; then
-			printf '%s\tpass\t%s\t%s\tlogs/%s.log\n' "$_on" "$((_t1 - _t0))" "$_note" "$_on" >>"$work/$_oe/stages.tsv"
+			printf '%s\tpass\t%s\t%s%s\tlogs/%s.log\n' "$_rn" "$((_t1 - _t0))" "$_params" "$_note" "$_on" >>"$work/$_oe/stages.tsv"
 			note_result "$_on" ok "$((_t1 - _t0))"
 		else
 			[ -n "$_note" ] || _note=$(grep . "$_log" | tail -n 1 | tr '\t' ' ' | cut -c1-300 || true)
-			printf '%s\tfail\t%s\texit %s; %s\tlogs/%s.log\n' "$_on" "$((_t1 - _t0))" "$_rc" "$_note" "$_on" >>"$work/$_oe/stages.tsv"
+			printf '%s\tfail\t%s\t%sexit %s; %s\tlogs/%s.log\n' "$_rn" "$((_t1 - _t0))" "$_params" "$_rc" "$_note" "$_on" >>"$work/$_oe/stages.tsv"
 			note_result "$_on" FAIL "$((_t1 - _t0))"
 		fi
 	}
@@ -1337,6 +1366,24 @@ CLEAN
 		printf '\n== summary ==\n%s' "$summary"
 		printf 'ci-local: INTERRUPTED\n'
 		exit 130
+	fi
+	# the tree must still be what the run started with, as test-all.sh checks at its end (M5-F12): read it once
+	# more after the last stage; a moved HEAD, an unreadable state or a tree that became dirty adds the case
+	# tree-state to every -ci file and marks them dirty (git_sha stays the one of the start)
+	_tree_note=
+	_gi=$("$py" -B "$root/tests/harness/report.py" git-info 2>/dev/null) || _gi=
+	set -- $_gi
+	if [ "${1:-}" != "$git_sha" ]; then
+		_tree_note="HEAD moved or could not be read during the run: result marked dirty"
+	elif [ "${2:-}" = true ] && [ "$git_dirty" != true ]; then
+		_tree_note="the working tree became dirty during the run: result marked dirty"
+	fi
+	if [ -n "$_tree_note" ]; then
+		git_dirty=true
+		for _e in host A B; do
+			[ -s "$work/$_e/stages.tsv" ] || continue
+			printf 'tree-state\tpass\t0\t%s\t\n' "$_tree_note" >>"$work/$_e/stages.tsv"
+		done
 	fi
 	aggregate_own host
 	aggregate_own A

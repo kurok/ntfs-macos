@@ -76,7 +76,13 @@
 #                    full run: each required environment still needs its full test-all result. A standalone
 #                    result that is not adopted is not accepted. --pre-commit checks a freshly
 #                    written result before it is committed (skips the path and committed-content checks;
-#                    never use it for a gate). Every rejection prints its reason.
+#                    never use it for a gate). Every rejection prints its reason. In gate mode without
+#                    --pre-commit the rules come from this checkout, so they must be those of the commit under
+#                    verification (HEAD or --commit REV): the rule files scripts/ci-local.sh,
+#                    scripts/test-all.sh, vm/macos/run-suite.sh, tests/harness/report.py, tests/gate/ and
+#                    tests/stress/*/{ENVS,run.sh} must equal those of REV in the working tree (no change, no
+#                    untracked file), else it exits 2 and names them without judging any file: run the check
+#                    from a checkout of REV, for example `git worktree add --detach DIR REV` (T-M7-54).
 #   --require-case   CASE-ID that must be present and pass in the accepted files (repeatable; a skip,
 #                    an absent case or a failed one rejects). Any case id, not only STAGE-* ones.
 #   --milestone NAME the cases listed in tests/gate/NAME.cases (one id per line, # comments) are
@@ -103,7 +109,9 @@
 #                    tests/fixtures/gen --export) with this checkout's key, and records the key and a
 #                    manifest of the images in the stage note and evidence (M5-F07).
 #   gate command:    scripts/ci-local.sh --verify-result tests/results/<file>.json ... \
-#                        --require-env host,A,B --milestone M5
+#                        [--commit G] --require-env host,A,B --milestone M5
+#                    one --verify-result per file, run from a checkout of G (or of a later commit whose rule
+#                    files, listed under --verify-result, equal those of G; any other checkout exits 2)
 #
 # Exit:  0 all stages passed / result accepted, 1 a stage failed / result rejected,
 #        2 usage error, an option that does not apply to the mode, or unreadable input.
@@ -372,6 +380,29 @@ if rc != 0:
     sys.stderr.write("ci-local: cannot resolve the commit to verify: %s\n" % (rev or "HEAD"))
     sys.exit(2)
 target = out.strip()
+
+# The gate rules are read from this checkout: the stage plans (test-all.sh --dry-run, which prints the plan of
+# run-suite.sh for env B and registers the stress stages from tests/stress/*/ENVS and run.sh), OWN_STAGES and
+# CRITERION_SUITES (report.py), the milestone case lists (tests/gate) and the verifier itself (this script: the
+# skips by design, the kinds of file). A gate is judged only from a checkout whose rule files equal those of the
+# commit under verification (TEST_STRATEGY.md section 10, T-M7-54): elsewhere the tool refuses with exit 2 instead
+# of judging the commit by later rules. Committed gate mode only: --pre-commit checks results this tree has just
+# written, and the CI_LOCAL_TEST_ALL seam (a test copy only, T-M7-52) replaces the plan by a stub by design.
+GATE_RULE_PATHS = ("scripts/ci-local.sh", "scripts/test-all.sh", "vm/macos/run-suite.sh", "tests/harness/report.py",
+                   "tests/gate", ":(glob)tests/stress/*/ENVS", ":(glob)tests/stress/*/run.sh")
+if (require or req_cases) and not pre_commit and not os.environ.get("CI_LOCAL_TEST_ALL"):
+    rc, out = git("diff", "--name-only", "--no-renames", "-z", target, "--", *GATE_RULE_PATHS, raw=True)
+    urc, uout = git("ls-files", "--others", "-z", "--", *GATE_RULE_PATHS, raw=True)
+    if rc != 0 or urc != 0:
+        sys.stderr.write("ci-local: cannot compare the gate rules of this checkout with %s (git diff or git ls-files "
+                         "failed)\n" % target[:12])
+        sys.exit(2)
+    differ = list(dict.fromkeys(p.decode("utf-8", "surrogateescape") for p in (out + uout).split(b"\0") if p))
+    if differ:
+        sys.stderr.write("ci-local: the gate rules of this checkout differ from %s: %s; run the check from a checkout "
+                         "of %s (for example a git worktree)\n" % (target[:12], ", ".join(differ), target[:12]))
+        sys.exit(2)
+
 bad = 0
 accepted = []
 

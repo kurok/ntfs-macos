@@ -5,6 +5,7 @@
 # scripts/ci-local.sh and tests/harness, full mode runs against a stub of test-all.sh
 # (CI_LOCAL_TEST_ALL) and the stages ci-local runs itself are replaced by stubs (CI_LOCAL_TEST_OWN). That
 # repository holds the marker file .ntfsmac-ci-test-copy, without which the seams are refused (T-M7-52, SEAM*).
+# The RULES* checks (T-M7-54) use a repository of their own that commits a stub as scripts/test-all.sh.
 # Registered with CTest as ci.local_full (tests/unit/ci/CMakeLists.txt). It needs a git binary, not a .git of
 # the source tree.
 # Usage: tests/unit/ci/test_ci_local_full.sh   (exit 0 = all pass, 77 = skipped with the reason printed)
@@ -1109,6 +1110,112 @@ bgpid=
 if [ "$bgwait" -eq 0 ] && [ "$rc" -eq 1 ] && tree_marked "$work/resp4" && grep -q 'HEAD moved' "$work"/resp4/*-host-ci.json &&
 	grep -q "\"git_sha\": \"$(g rev-parse HEAD~1)\"" "$work"/resp4/*-host-ci.json; then r=0; else r=1; sed 's/^/    | /' "$work/out" | tail -15; fi
 check "P4: a moved HEAD marks the -ci file dirty (exit 1, STAGE-HOST-TREE-STATE, git_sha of the start)" "$r"
+
+# ---- T-M7-54: the gate rules of the checkout must be those of the commit under verification ------------
+# A third throw-away repository, without the marker file and with no CI_LOCAL_TEST_* variable set: the plan is the
+# committed stub scripts/test-all.sh (env A, the stages named on its plan= line), not a seam. Commit T has the
+# plan "x y"; G adds the results for T under tests/results/; H, H2 and H3 are children of G.
+mkdir -p "$work/v/scripts" "$work/v/tests/results"
+cp "$repo/scripts/ci-local.sh" "$work/v/scripts/"
+cp -R "$repo/tests/harness" "$work/v/tests/harness"
+rm -rf "$work/v/tests/harness/__pycache__"
+printf '__pycache__/\n' >"$work/v/.gitignore"
+printf 'a\n' >"$work/v/CHECKPOINT.md"
+cat >"$work/v/scripts/test-all.sh" <<'STUB'
+#!/bin/sh
+# stub of scripts/test-all.sh (ci.local_full, RULES*): --env A --dry-run prints the plan; --env A --out FILE
+# writes a full result of the plan for HEAD, without the case of stage STUB_DROP when that is set
+plan="x y"
+env=; out=; dry=0
+while [ $# -gt 0 ]; do
+	case $1 in
+	--env) env=$2; shift ;;
+	--out) out=$2; shift ;;
+	--dry-run) dry=1 ;;
+	esac
+	shift
+done
+[ "$env" = A ] || exit 2
+if [ $dry = 1 ]; then
+	n=0
+	for s in $plan; do n=$((n + 1)); printf '%2d  %-22s stub stage\n' "$n" "$s"; done
+	exit 0
+fi
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+python3 -B - "$out" "$(git -C "$root" rev-parse HEAD)" "$plan" "${STUB_DROP:-}" <<'PY'
+import json, sys
+out, sha, plan, drop = sys.argv[1:5]
+cases = [{"id": "STAGE-A-" + n.upper(), "status": "pass", "duration_s": 1, "evidence": [], "note": None}
+         for n in plan.split() if n != drop]
+cases.append({"id": "STAGE-A-MODE", "status": "pass", "duration_s": 0, "evidence": [], "note": "full"})
+json.dump({"schema": "ntfsmac-test-result/1", "git_sha": sha, "dirty_tree": False, "env": "A", "host_os": "macOS",
+           "guest_os": None, "macfuse_version": None, "ntfs3g_version": None, "started": "2026-11-20T10:00:00Z",
+           "finished": "2026-11-20T10:00:01Z", "cases": cases}, open(out, "w"))
+PY
+STUB
+gv() { git -C "$work/v" -c user.name=t -c user.email=t@example.invalid "$@"; }
+gv init -q
+gv add -A
+gv commit -q -m T
+vt=$(gv rev-parse HEAD)
+vt7=$(printf '%.7s' "$vt")
+vres=$work/v/tests/results
+sh "$work/v/scripts/test-all.sh" --env A --out "$vres/2026-11-20-$vt7-A.json"
+STUB_DROP=y sh "$work/v/scripts/test-all.sh" --env A --out "$vres/2026-11-20-$vt7-A-noy.json"
+mk "$vres" "$vt" false A -ci STAGE-A-LINUX-BUILD-TEST:pass STAGE-A-FUZZ-SHORT:pass
+gv add -A
+gv commit -q -m "G: results for T"
+vg=$(gv rev-parse HEAD)
+# H: a stage added to the plan; H2: stage y removed; H3: only CHECKPOINT.md changed (each a child of G)
+vchild() { # MESSAGE: commit the edits made in the work tree as a child of G, print its sha, go back to G
+	gv add -A
+	gv commit -q -m "$1"
+	gv rev-parse HEAD
+	gv checkout -q --detach "$vg"
+}
+gv checkout -q --detach "$vg"
+sed 's/^plan="x y"$/plan="x y z"/' "$work/v/scripts/test-all.sh" >"$work/ta" && cat "$work/ta" >"$work/v/scripts/test-all.sh"
+vh=$(vchild "H: stage z added")
+sed 's/^plan="x y"$/plan="x"/' "$work/v/scripts/test-all.sh" >"$work/ta" && cat "$work/ta" >"$work/v/scripts/test-all.sh"
+vh2=$(vchild "H2: stage y removed")
+printf 'b\n' >>"$work/v/CHECKPOINT.md"
+vh3=$(vchild "H3: checkpoint")
+# vgate CHECKOUT FILE-SUFFIX: at a detached checkout of CHECKOUT, the gate check of the A result with that suffix
+# and the -ci file, --commit G --require-env A, every CI_LOCAL_TEST_* variable unset
+vgate() {
+	gv checkout -q --detach "$1"
+	rc=0
+	(
+		for _v in $(awk 'BEGIN { for (k in ENVIRON) if (k ~ /^CI_LOCAL_TEST_/) print k }' </dev/null); do unset "$_v"; done
+		exec "$work/v/scripts/ci-local.sh" --verify-result "$vres/2026-11-20-$vt7-A$2.json" \
+			--verify-result "$vres/2026-11-20-$vt7-A-ci.json" --commit "$vg" --require-env A
+	) >"$work/out" 2>&1 || rc=$?
+}
+# refused DESCRIPTION PATH: exit 2 with the message naming PATH, and no REJECTED or PASSED line
+refused() {
+	if [ "$rc" -eq 2 ] && grep -q "ci-local: the gate rules of this checkout differ from $(printf '%.12s' "$vg"): .*$2.*; run the check from a checkout of $(printf '%.12s' "$vg")" "$work/out" &&
+		! grep -q 'REJECTED' "$work/out" && ! grep -q 'PASSED' "$work/out"; then r=0; else r=1; sed 's/^/    | /' "$work/out" | head -15; fi
+	check "$1" "$r"
+}
+vgate "$vg" ""
+expect "RULES1: the gate commit verifies from its own checkout" 0 'verify-result: PASSED'
+vgate "$vh" ""
+refused "RULES2: a later plan change refuses (exit 2, names scripts/test-all.sh), it does not reject" scripts/test-all.sh
+vgate "$vg" -noy
+expect "RULES3: at checkout G a result without the stage y is rejected" 1 'lacks the stage case.*STAGE-A-Y'
+vgate "$vh2" -noy
+refused "RULES3: a plan that lost a stage does not accept an older commit (exit 2)" scripts/test-all.sh
+vgate "$vh3" ""
+expect "RULES4: a change outside the rule files does not refuse" 0 'verify-result: PASSED'
+mkdir -p "$work/v/tests/stress/new"
+printf 'exit 0\n' >"$work/v/tests/stress/new/run.sh"
+vgate "$vg" ""
+refused "RULES5: an untracked rule file (tests/stress/*/run.sh) refuses too" tests/stress/new/run.sh
+rm -rf "$work/v/tests/stress"
+printf '# edited\n' >>"$work/v/scripts/ci-local.sh"
+vgate "$vg" ""
+refused "RULES5: an uncommitted change of the verifier itself refuses" scripts/ci-local.sh
+gv checkout -q -- scripts/ci-local.sh
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASSED"; exit 0; fi
 echo "$fails FAILED"; exit 1

@@ -117,8 +117,12 @@
 # CI_LOCAL_TEST_OWN_CLEANUP="NAME:SECONDS ..." makes the stub of NAME trap TERM, write to its output and
 # take that long to clean up before it ends; CI_LOCAL_TEST_FORK_DELAY=SECONDS waits between the start of the
 # two groups; CI_LOCAL_TEST_OWN_TAKE_SLOT="NAME ..." makes those stubs take a VM slot like package_stage;
-# CI_LOCAL_TEST_DOCKER_NCPU=N stands for the CPU count of `docker info`. It is refused in full mode (exit 2) unless
-# CI_LOCAL_TEST_OWN is set: a gate run must look where the documentation says.
+# CI_LOCAL_TEST_DOCKER_NCPU=N stands for the CPU count of `docker info`. CI_LOCAL_LLVM_DIRS is refused in full
+# mode (exit 2): a gate run must look where the documentation says. The CI_LOCAL_TEST_* seams work only in a test
+# copy, a checkout that holds the marker file .ntfsmac-ci-test-copy in its root (the tests create it in their
+# throw-away repository; it never exists in the real tree and is not in .gitignore). Anywhere else, full mode
+# (--dry-run included) and --verify-result exit 2 when any CI_LOCAL_TEST_* variable is set to a non-empty value,
+# and --verify-result rejects a result with a stage case whose note is a stub note ("stub stage NAME").
 #
 # ThreadSanitizer: `scripts/ci-local.sh --quick --preset tsan` builds and runs every test with
 # -fsanitize=thread (in build/tsan); the full-mode stage `tsan` runs only the U-TSAN-* drivers.
@@ -263,10 +267,18 @@ if [ -n "$milestone" ]; then
 	require_cases="${require_cases:+$require_cases,}$(printf '%s\n' "$_ml" | tr '\n' ',' | sed 's/,$//')"
 fi
 
+# the CI_LOCAL_TEST_* seams work only in a test copy, a checkout that holds the marker file (T-M7-52); full mode
+# (--dry-run included) and --verify-result refuse them anywhere else, before test_all is used
+test_copy_marker=$root/.ntfsmac-ci-test-copy
+if [ "$quick" -eq 0 ] && [ ! -e "$test_copy_marker" ]; then
+	_seams=$(env | LC_ALL=C sed -n 's/^\(CI_LOCAL_TEST_[A-Za-z0-9_]*\)=..*$/\1/p' | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//')
+	[ -z "$_seams" ] || die "$_seams: test seam, refused outside a test copy (unset it)"
+fi
+
 test_all=${CI_LOCAL_TEST_ALL:-$here/test-all.sh}
 
 # the clang-tidy search path override is a test seam: refuse it when full mode would run the gate stages
-if [ -n "${CI_LOCAL_LLVM_DIRS:-}" ] && [ "$quick" -eq 0 ] && [ -z "$verify_files" ] && [ -z "${CI_LOCAL_TEST_OWN:-}" ]; then
+if [ -n "${CI_LOCAL_LLVM_DIRS:-}" ] && [ "$quick" -eq 0 ] && [ -z "$verify_files" ]; then
 	die "CI_LOCAL_LLVM_DIRS is a test seam and is refused in full mode (unset it)"
 fi
 
@@ -296,6 +308,11 @@ import report  # noqa: E402
 SKIP_BY_DESIGN_ENV = "host"
 SKIP_BY_DESIGN_STAGES = ("harness", "stress")
 NAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-([0-9a-f]{7})-(host|A|B)(-[A-Za-z0-9._-]+)?\.json$")
+# The note that stub_own (the CI_LOCAL_TEST_OWN stub of an own stage) prints, "NOTE: stub stage NAME". own_stage may
+# put "params: ...; " before it (fuzz-short). Such a result is accepted only in a test copy (T-M7-52).
+STUB_NOTE = "stub stage "
+STUB_NOTE_RE = re.compile(r"^(params: [^;]*; )?" + re.escape(STUB_NOTE))
+TEST_COPY = os.path.exists(os.path.join(root, ".ntfsmac-ci-test-copy"))
 
 
 def git(*a, raw=False):
@@ -440,6 +457,10 @@ for f in files:
     foreign = [c["id"] for c in cases if c["id"].startswith("STAGE-") and not c["id"].startswith(own)]
     if foreign:
         reject(f, "case(s) of another environment in an env %s result: %s" % (doc["env"], listed(foreign)))
+        continue
+    stub = [c["id"] for c in cases if c["id"].startswith("STAGE-") and STUB_NOTE_RE.match(c.get("note") or "")]
+    if stub and not TEST_COPY:
+        reject(f, "%s was written by a test stub (CI_LOCAL_TEST_OWN)" % stub[0])
         continue
     tested = doc["git_sha"]
     m = NAME_RE.match(os.path.basename(f))
@@ -868,6 +889,8 @@ if [ "$quick" -eq 0 ]; then
 		fi
 	}
 
+	# stub_own: the CI_LOCAL_TEST_OWN stub of an own stage; --verify-result rejects its note (STUB_NOTE) outside a
+	# test copy, so keep the two in step
 	stub_own() {
 		[ -z "${CI_LOCAL_TEST_OWN_EVENTS:-}" ] || echo "start $_on" >>"$CI_LOCAL_TEST_OWN_EVENTS"
 		[ -z "${CI_LOCAL_TEST_OWN_EVENTS:-}" ] || echo "cpus $_on ${NTFS_LINUX_CPUS:-none}" >>"$CI_LOCAL_TEST_OWN_EVENTS"

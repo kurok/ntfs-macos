@@ -15,9 +15,11 @@
 #             I-DMN-28 (the attach pre-flight: the macFUSE extension not approved, T-M7-21, and a
 #             user-owned /usr/local/lib, T-M7-50: no session, image unchanged)
 #   kill      I-DMN-14 (SIGKILL of the worker and of the daemon), I-DMN-16 (force-detach during a
-#             write), I-DMN-15 (restart reconciliation)
+#             write), I-DMN-15 (restart reconciliation), I-DMN-30a (T-M7-27, observation: how long the
+#             row of a killed worker's mount stays listed after a forced unmount)
 #   unmount   I-DMN-10..13 (the four unmount paths), I-DMN-17 (passive mode)
-#   labels    I-DMN-18 (the hostile-label images of TEST_STRATEGY.md section 3.3)
+#   labels    I-DMN-18 (the hostile-label images of TEST_STRATEGY.md section 3.3), I-DMN-33 (T-M7-32:
+#             the daemon's mount point directory descriptors over 20 cycles; expected to fail before the fix)
 #   priv      I-DMN-19..22, I-DMN-25 b, I-DMN-27 at daemon level: peers over XPC, the evidence
 #             rule, `repair`, the marker, the disk mounted by another driver, notification text
 #   slow      the mount_timeout regression: a probe that answers 12 s late

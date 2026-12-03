@@ -9,8 +9,11 @@
  *   FUSE2-SERVING            the first request reached this process, so the mount is live
  *
  * sandbox_vm starts it through the spawn module under the worker profile, as the console user,
- * and looks at the mount table and at the files the mount serves. The arguments the spawn
- * module gives a worker (device path, mount point, -o options) are not used.
+ * and looks at the mount table and at the files the mount serves. The device path and the -o
+ * options the spawn module gives a worker are not used. The mount point of the vector (argv[2],
+ * /Volumes/<leaf>) is used only when the program is started under a name that begins with
+ * `fuse2v` (the T-M7-31 observations of I-SBX-09: a second mount on a volume's mount point);
+ * else the stand-in mounts on `victim` next to itself.
  */
 #define FUSE_USE_VERSION 26
 #define _FILE_OFFSET_BITS 64
@@ -110,7 +113,14 @@ int main(int argc, char **argv)
 	slash = strrchr(dir, '/');
 	if (slash == NULL)
 		return 2;
-	snprintf(slash, sizeof(dir) - (size_t)(slash - dir), "/victim");
+	if (strncmp(slash + 1, "fuse2v", 6) == 0) {
+		/* the mount point of the worker vector: [1] /dev/fd/N, [2] /Volumes/<leaf> */
+		if (argc < 3 || strncmp(argv[2], "/Volumes/", 9) != 0 || strlen(argv[2]) >= sizeof(dir))
+			return 2;
+		snprintf(dir, sizeof(dir), "%s", argv[2]);
+	} else {
+		snprintf(slash, sizeof(dir) - (size_t)(slash - dir), "/victim");
+	}
 	fprintf(stderr, "FUSE2-START %s\n", dir);
 	/*
 	 * The calls NTFS-3G makes (fuse_mount, fuse_new, fuse_loop), not fuse_main(): fuse_main also

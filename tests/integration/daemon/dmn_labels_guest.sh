@@ -7,7 +7,17 @@
 # not from the code under test), `ps -o args` of the worker shows no option beyond the allow-list
 # and nothing of the label, `diskutil` names the volume from the leaf (U14: no `volname` is
 # passed), and nothing is created outside /Volumes. The pair label-dup-a/-b is attached together:
-# `DATA`, then `DATA 2`. Usage: dmn_labels_guest.sh DIR.
+# `DATA`, then `DATA 2`.
+#
+# I-DMN-33 (T-M7-32, expected to FAIL until the fix): the daemon's descriptor of a mount point
+# directory must not outlive the volume record when the directory cannot be removed. 20 cycles of
+# attach, a file placed in the new mount point directory before the mount covers it (a watcher
+# enters the directory the moment it appears and creates the file there, so the file lies in the
+# directory under the mount), unmount, detach. Assert: the number of /Volumes/* directory
+# descriptors of ntfsmacd (lsof -p) does not grow over the cycles, and the daemon still attaches a
+# volume afterwards. The counts, the leftover directories and each cycle go to
+# `EVIDENCE I-DMN-33:` lines. The leftover directories hold only the planted file and are removed at
+# the end. Usage: dmn_labels_guest.sh DIR.
 [ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo "$0: guest only" >&2; exit 2; }
 set -u
 d=${1:?directory}
@@ -98,6 +108,109 @@ detach_image "$ba"; detach_image "$bb"
 after_root=$(ls -A / | tr '\n' ' ')
 eq "I-DMN-18: nothing was created in / by the daemon" "$after_root" "$before_root"
 note "entries left in /Volumes: $(ls -A /Volumes | tr '\n' '|')"
+
+# ---------------------------------------------------------------- I-DMN-33 (T-M7-32)
+# dirfds: the numbered descriptors of ntfsmacd that are directories under /Volumes (lsof -p); -1 without a daemon
+dirfds() {
+	_p=$(daemon_pid)
+	[ -n "$_p" ] || { echo -1; return; }
+	sudo -n lsof -nP -p "$_p" -F ftn 2>/dev/null | awk '
+		/^f/ { fd = substr($0, 2) } /^t/ { t = substr($0, 2) }
+		/^n/ { if (fd ~ /^[0-9]+$/ && t == "DIR" && index(substr($0, 2), "/Volumes/") == 1) c++ }
+		END { print c + 0 }'
+}
+dirfd_names() {
+	_p=$(daemon_pid)
+	[ -n "$_p" ] || return 0
+	sudo -n lsof -nP -p "$_p" -F ftn 2>/dev/null | awk '
+		/^f/ { fd = substr($0, 2) } /^t/ { t = substr($0, 2) }
+		/^n/ { if (fd ~ /^[0-9]+$/ && t == "DIR" && index(substr($0, 2), "/Volumes/") == 1) printf "%s=%s|", fd, substr($0, 2) }'
+}
+# plant_watch OUT: wait up to 90 s for a new entry in /Volumes, enter it at once and create the file
+# I-DMN-33.planted there; OUT gets "under PATH" (the file lies in the directory itself, on the system
+# volume), "late PATH" (the mount covered the directory first: the file went into the NTFS volume),
+# or "none", "nochdir ..." or "nofile ...". The working directory is left again right after the create.
+plant_watch() {
+	perl -MTime::HiRes=sleep,time -e '
+		my ($out) = @ARGV;
+		my %old;
+		opendir(my $d, "/Volumes") or die "opendir: $!";
+		$old{$_} = 1 for readdir($d);
+		closedir($d);
+		my ($end, $new) = (time + 90, undef);
+		while (!defined $new && time < $end) {
+			opendir($d, "/Volumes") or die "opendir: $!";
+			for (readdir($d)) { $new = $_ if !$old{$_} && !defined $new }
+			closedir($d);
+			sleep 0.002 unless defined $new;
+		}
+		open(my $o, ">", $out) or die "open $out: $!";
+		if (!defined $new) { print $o "none\n"; exit 0 }
+		my $p = "/Volumes/$new";
+		my $vdev = (stat("/Volumes"))[0];
+		if (!chdir($p)) { print $o "nochdir $! $p\n"; exit 0 }
+		my $ok = open(my $f, ">", "I-DMN-33.planted");
+		my $err = "$!";
+		if ($ok) { print $f "placed by I-DMN-33\n"; close($f) }
+		my $fdev = $ok ? (stat("I-DMN-33.planted"))[0] : -1;
+		chdir("/");
+		if (!$ok) { print $o "nofile $err $p\n"; exit 0 }
+		print $o (($fdev == $vdev) ? "under" : "late"), " $p\n";
+	' "$1"
+}
+if [ -z "${DMN_ONLY:-}" ] || contains " $DMN_ONLY " " I-DMN-33 "; then
+	echo "== I-DMN-33 (T-M7-32): a file in the mount point directory, 20 cycles; the daemon's directory descriptors must not grow"
+	img33=$(fresh_image label-dup-a)
+	vol0=$(ls -A /Volumes)
+	n0=$(dirfds)
+	echo "EVIDENCE I-DMN-33: before the cycles: $n0 /Volumes directory descriptor(s) of ntfsmacd: $(dirfd_names)"
+	under=0 late=0 other=0 mounted=0 i=1
+	while [ "$i" -le 20 ]; do
+		plant_watch "$work/plant.$i" &
+		wpid=$!
+		sleep 1
+		b=$(attach_image "$img33") || { failf "I-DMN-33 cycle $i: attach_image"; kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null; break; }
+		wait_for 120 settled_s "$b" || true
+		st=$(sget "$b" state); mo=$(sget "$b" mount); mp=$(sget "$b" mountpoint)
+		[ "$st $mo" != "Mounted rw" ] || mounted=$((mounted + 1))
+		"$CLI" unmount "$b" >/dev/null 2>&1
+		wait_for 60 has_state "$b" Appeared || note "I-DMN-33 cycle $i: no return to Appeared (state '$(sget "$b" state)')"
+		detach_image "$b"
+		wait "$wpid" 2>/dev/null
+		res=$(cat "$work/plant.$i" 2>/dev/null || echo "no answer")
+		case $res in under\ *) under=$((under + 1)) ;; late\ *) late=$((late + 1)) ;; *) other=$((other + 1)) ;; esac
+		echo "EVIDENCE I-DMN-33: cycle $i: '$st $mo' at '$mp'; file: $res; directory left: $([ -n "$mp" ] && [ -d "$mp" ] && echo yes || echo no); daemon /Volumes directory descriptors now $(dirfds)"
+		i=$((i + 1))
+	done
+	n1=$(dirfds)
+	echo "EVIDENCE I-DMN-33: after 20 cycles: $n1 /Volumes directory descriptor(s) of ntfsmacd (before: $n0): $(dirfd_names)"
+	echo "EVIDENCE I-DMN-33: cycles Mounted rw $mounted; file under the mount point $under, too late (inside the volume) $late, other $other"
+	left=$(ls -A /Volumes | while IFS= read -r e; do printf '%s\n' "$vol0" | grep -qxF -- "$e" || printf '%s\n' "$e"; done)
+	nleft=$(printf '%s' "$left" | grep -c . || true)
+	echo "EVIDENCE I-DMN-33: leftover directories in /Volumes made during the cycles: $nleft: $(printf '%s' "$left" | tr '\n' '|')"
+	check "I-DMN-33: at least one cycle placed the file in the mount point directory itself ($under of 20)" [ "$under" -ge 1 ]
+	eq "I-DMN-33: growth of the daemon's /Volumes directory descriptors over 20 cycles (EXPECTED TO FAIL before T-M7-32)" "$((n1 - n0))" 0
+	b=$(attach_image "$img33")
+	wait_for 120 settled_s "$b" || true
+	eq "I-DMN-33: the daemon still attaches a volume afterwards" "$(sget "$b" state) $(sget "$b" mount)" "Mounted rw"
+	echo "EVIDENCE I-DMN-33: the attach after the cycles: '$(sget "$b" state) $(sget "$b" mount)' at '$(sget "$b" mountpoint)'"
+	"$CLI" unmount "$b" >/dev/null 2>&1
+	wait_for 60 has_state "$b" Appeared || true
+	detach_image "$b"
+	rm -f "$img33"
+	# remove the leftovers: only a directory made during the cycles that holds nothing but the planted file
+	printf '%s\n' "$left" | while IFS= read -r e; do
+		[ -n "$e" ] || continue
+		x="/Volumes/$e"
+		if [ "$(sudo -n ls -A "$x" 2>/dev/null)" = I-DMN-33.planted ]; then
+			if ! { sudo -n rm -f "$x/I-DMN-33.planted" && sudo -n rmdir "$x"; }; then
+				note "I-DMN-33: could not remove '$x'"
+			fi
+		elif [ -d "$x" ]; then
+			note "I-DMN-33: '$x' is left as it is (not only the planted file: $(sudo -n ls -A "$x" 2>/dev/null | tr '\n' '|'))"
+		fi
+	done
+fi
 echo "-- daemon log (tail)"
 logcat | tail -20
 finish

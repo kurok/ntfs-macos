@@ -11,14 +11,20 @@
 # the guest, with norecover.
 #
 # The case fuse2 starts a program that serves a second file system with libfuse (sandbox_fuse.c),
-# on a directory in the work directory, and takes the mount away again with a forced unmount.
+# on a directory in the work directory, and takes the mount away again with a forced unmount. Then,
+# observation only (T-M7-31, I-SBX-09 extended), the same stand-in asks for a mount on
+# /Volumes/sbx09b while the real worker (NTFS-3G, the daemon's fixed options with norecover) has
+# its volume mounted there, and on the new, empty /Volumes/sbx09c before the real worker starts on
+# it; each on an image file of its own (fuse2-b.img, fuse2-c.img). The facts are printed as
+# `EVIDENCE I-SBX-09:` lines; with --out FILE they are also written to the evidence file
+# DIR/I-SBX-09-evidence.txt next to FILE (DIR is the directory of FILE), or to --evidence FILE.
 #
 # In the guest the script also registers a launchd job that owns the Mach service of the
 # privileged requests (the name of ctl_proto.h), so that the look-up is refused by the profile
 # and not by a missing service, and removes it at the end. sandbox_vm.c makes the control
 # socket, a TCP listener and the UserMapping files and removes them.
 #
-# Usage: tests/integration/daemon/sandbox_vm.sh [--out FILE] [CASE]
+# Usage: tests/integration/daemon/sandbox_vm.sh [--out FILE] [--evidence FILE] [CASE]
 #   CASE  probe, volmark, worker, worker-um, desc, desc-broad, tree, broad, fail, fuse2
 #                                                   (sandbox_vm: I-SBX-01 to I-SBX-05 and I-SBX-08 to I-SBX-12)
 #         rw, ro, priv                              (spawn_vm --sandbox: I-SBX-06, the real worker
@@ -33,11 +39,13 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 name=ntfsmac-sandbox-$$
 out=
+evidence=
 case_name=
 
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--out) [ $# -ge 2 ] || { echo "sandbox_vm: --out needs a file" >&2; exit 2; }; out=$2; shift 2 ;;
+	--evidence) [ $# -ge 2 ] || { echo "sandbox_vm: --evidence needs a file" >&2; exit 2; }; evidence=$2; shift 2 ;;
 	-*) echo "sandbox_vm: unknown option $1" >&2; exit 2 ;;
 	*) case_name=$1; shift ;;
 	esac
@@ -73,7 +81,8 @@ echo "sandbox_vm: copying the sources" >&2
 (cd "$root" && tar -cf - include integration/sandbox src/daemon/spawn.c src/daemon/spawn_config.h \
 	src/daemon/spawn_holder.c src/daemon/spawn_holder.h src/daemon/usermap.c src/daemon/usermap.h \
 	src/daemon/usermap_file.c src/daemon/usermap_file.h src/daemon/internal.h src/daemon/status.c \
-	src/options src/sanitize src/common src/policy \
+	src/daemon/mountwatch.c src/daemon/mountwatch.h src/daemon/unmount.c src/daemon/unmount_impl.h \
+	src/daemon/reconcile.c src/journal src/options src/sanitize src/common src/policy \
 	src/probe src/volmark tests/integration/daemon tests/unit/spawn/spawn_stub.c) |
 	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/sbx && mkdir -p ~/ntfsmac/sbx && tar -xf - -C ~/ntfsmac/sbx'
 
@@ -89,6 +98,10 @@ cleanup() {
 	sudo -n /bin/launchctl bootout system/$label >/dev/null 2>&1 || true
 	sudo -n /usr/bin/pkill -9 -f "$work/" >/dev/null 2>&1 || true
 	sudo -n rm -rf "$work"
+	# the mount points of fuse2 (T-M7-31), if a run died before its clean-up: only when nothing is mounted there
+	for v in sbx09b sbx09c; do
+		/sbin/mount | grep -qF " on /Volumes/$v (" || sudo -n rmdir "/Volumes/$v" >/dev/null 2>&1 || true
+	done
 }
 trap cleanup EXIT
 cd "$d"
@@ -101,7 +114,7 @@ cc $cflags -o "$work/sandbox_vm" tests/integration/daemon/sandbox_vm.c src/daemo
 	src/daemon/spawn_holder.c src/daemon/usermap.c src/daemon/usermap_file.c src/daemon/status.c \
 	src/options/options.c src/options/argv_check.c src/sanitize/label.c src/sanitize/display.c \
 	src/sanitize/leaf.c src/sanitize/verdict.c src/common/label_cp.c src/common/log.c src/policy/policy.c src/probe/state.c \
-	src/common/state_rank.c
+	src/common/state_rank.c src/daemon/mountwatch.c src/daemon/unmount.c src/daemon/reconcile.c src/journal/journal.c
 cc $cflags -o "$work/sandbox_stub" tests/integration/daemon/sandbox_stub.c
 cc -std=c17 -Wall -Wextra -Werror -O2 $(pkg-config --cflags fuse) -o "$work/sandbox_fuse" tests/integration/daemon/sandbox_fuse.c $(pkg-config --libs fuse)
 cc -std=c17 -Wall -Wextra -Werror -O2 -o "$work/spawn_stub" tests/unit/spawn/spawn_stub.c
@@ -117,6 +130,12 @@ img=$work/ntfs.img
 truncate -s 64m "$img"
 "$HOME/ntfsmac/deps/sbin/mkntfs" -F -Q -L sandboxvm "$img" >/dev/null 2>&1 || { echo "mkntfs failed"; exit 2; }
 chmod 000 "$img"
+# fuse2 (T-M7-31): one image file per observation, so that a forced unmount in one cannot touch the other
+for v in b c; do
+	truncate -s 64m "$work/fuse2-$v.img"
+	"$HOME/ntfsmac/deps/sbin/mkntfs" -F -Q -L fuse2$v "$work/fuse2-$v.img" >/dev/null 2>&1 || { echo "mkntfs failed"; exit 2; }
+	chmod 000 "$work/fuse2-$v.img"
+done
 
 # The profiles go into a root-owned directory, as the spawn module requires.
 sbx=$work/sandbox
@@ -144,19 +163,34 @@ run_sbx() {
 run_spawn() {
 	sudo -n "$work/spawn_vm" --sandbox "$sbx" "$img" "$work/ntfsmac-worker" "$work/spawn_stub" "$uid" "$gid" "$work" "$1" || rc=$?
 }
+fuse2() {
+	echo "EVIDENCE I-SBX-09: guest macOS $(sw_vers -productVersion) $(uname -m), macFUSE $(defaults read /Library/Filesystems/macfuse.fs/Contents/Info CFBundleShortVersionString 2>/dev/null || echo unknown), NTFS-3G $("$work/ntfsmac-worker" --help 2>&1 | head -1)"
+	run_sbx fuse2 "$work/sandbox_fuse" "$work/ntfsmac-worker" "$work/fuse2-b.img" "$work/fuse2-c.img"
+}
 case "${CASE:-}" in
-"") run_sbx; run_sbx fuse2 "$work/sandbox_fuse"; run_spawn priv; run_spawn rw; run_spawn ro; run_sbx real "$work/ntfsmac-probe" "$work/ntfsmac-volmark" "$img" ;;
+"") run_sbx; fuse2; run_spawn priv; run_spawn rw; run_spawn ro; run_sbx real "$work/ntfsmac-probe" "$work/ntfsmac-volmark" "$img" ;;
 probe | volmark | worker | worker-um | desc | desc-broad | tree | broad | fail) run_sbx "$CASE" ;;
-fuse2) run_sbx fuse2 "$work/sandbox_fuse" ;;
+fuse2) fuse2 ;;
 rw | ro | priv) run_spawn "$CASE" ;;
 real) run_sbx real "$work/ntfsmac-probe" "$work/ntfsmac-volmark" "$img" ;;
 esac
 exit $rc'
 
 rc=0
+# --evidence without --out: the full output goes next to the evidence file
+[ -n "$out" ] || [ -z "$evidence" ] || out=${evidence%.txt}.out.txt
 if [ -n "$out" ]; then
 	"$tart_sh" exec "$name" -- "CASE=$case_name; SERVICE=$service; export CASE SERVICE; $guest" >"$out" 2>&1 || rc=$?
 	cat "$out"
+	[ -n "$evidence" ] || evidence=$(dirname -- "$out")/I-SBX-09-evidence.txt
+	# The T-M7-31 facts of fuse2 (observation; the case passes whatever they say)
+	if grep -q '^EVIDENCE I-SBX-09: ' "$out"; then
+		{
+			echo "# I-SBX-09 extended (T-M7-31 'Not verified' (a)-(d) and step 5), $(date -u +%Y-%m-%dT%H:%M:%SZ), commit $(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo nogit)"
+			sed -n 's/^EVIDENCE I-SBX-09: //p' "$out"
+		} >"$evidence"
+		echo "sandbox_vm: T-M7-31 evidence in $evidence" >&2
+	fi
 else
 	"$tart_sh" exec "$name" -- "CASE=$case_name; SERVICE=$service; export CASE SERVICE; $guest" || rc=$?
 fi

@@ -1216,6 +1216,20 @@ printf '# edited\n' >>"$work/v/scripts/ci-local.sh"
 vgate "$vg" ""
 refused "RULES5: an uncommitted change of the verifier itself refuses" scripts/ci-local.sh
 gv checkout -q -- scripts/ci-local.sh
+mkdir -p "$work/v/tests/gate"
+: >"$work/v/tests/gate/.DS_Store"
+vgate "$vg" ""
+expect "RULES6: a file under tests/gate that is not a .cases list does not refuse" 0 'verify-result: PASSED'
+rm -rf "$work/v/tests/gate"
+gv checkout -q --detach "$vh"
+rc=0
+(
+	for _v in $(awk 'BEGIN { for (k in ENVIRON) if (k ~ /^CI_LOCAL_TEST_/) print k }' </dev/null); do unset "$_v"; done
+	exec "$work/v/scripts/ci-local.sh" --verify-result "$vres/2026-11-20-$vt7-A.json" \
+		--verify-result "$vres/2026-11-20-$vt7-A-ci.json" --commit "$vg"
+) >"$work/out" 2>&1 || rc=$?
+if [ "$rc" -eq 0 ] && grep -q 'verify-result: PASSED' "$work/out" && ! grep -q 'gate rules' "$work/out"; then r=0; else r=1; sed 's/^/    | /' "$work/out" | head -15; fi
+check "RULES7: outside gate mode the rule files are not compared (checkout H, no --require-env)" "$r"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASSED"; exit 0; fi
 echo "$fails FAILED"; exit 1

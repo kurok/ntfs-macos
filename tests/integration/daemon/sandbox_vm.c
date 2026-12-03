@@ -9,7 +9,7 @@
  * every check must succeed, so a refusal in the first run can only be the
  * profile.
  *
- *   sandbox_vm SANDBOX_DIR STUB UID GID WORKDIR [CASE [PROBE VOLMARK IMAGE | FUSE]]
+ *   sandbox_vm SANDBOX_DIR STUB UID GID WORKDIR [CASE [PROBE VOLMARK IMAGE | FUSE WORKER IMG_B IMG_C]]
  *
  * SANDBOX_DIR  root-owned directory with probe.sb, volmark.sb and worker.sb
  * STUB         the built sandbox_stub
@@ -18,6 +18,8 @@
  * PROBE VOLMARK IMAGE   for the case `real`: the built ntfsmac-probe and ntfsmac-volmark and an
  *              NTFS image file (a clean volume; the case sets and clears its dirty flag)
  * FUSE         for the case `fuse2`: the built sandbox_fuse (needs libfuse of macFUSE)
+ * WORKER IMG_B IMG_C  for the case `fuse2`: the real worker (NTFS-3G with the patch series) and two
+ *              NTFS image files of their own, one for each T-M7-31 observation
  *
  * Cases (I-SBX-01 to I-SBX-05 and I-SBX-08 to I-SBX-12):
  *   probe        the probe profile
@@ -40,7 +42,12 @@
  *                (I-SBX-08)
  *   fuse2        a worker under the profile asks macFUSE for a second mount, with libfuse, on a
  *                directory that the console user owns and that is not empty, and the case records
- *                what happens (I-SBX-09, residual risk R-07)
+ *                what happens (I-SBX-09, residual risk R-07); then, observation only (T-M7-31), the
+ *                stand-in asks for a mount on the mount point of a volume that the real worker has
+ *                mounted, and on a fresh, empty mount point before the real worker starts on it: the
+ *                rows of the mount table, the path lookup, unmount(2) of the path, the rule of the
+ *                mount watcher (ntfsmac_mw_decide) on the live table and the real mount's source
+ *                name go to EVIDENCE lines
  *   fail         the real sandbox-exec with a profile that does not compile, a profile with a
  *                parameter that is not given, and a tool that is missing: the program never
  *                starts (I-SBX-10)
@@ -83,6 +90,7 @@
 #include "ntfsmac/ctl_proto.h"
 #include "ntfsmac/probe.h"
 #include "sandbox_test.h"
+#include "mountwatch.h"
 #include "spawn_config.h"
 
 static int g_fails;
@@ -805,6 +813,679 @@ static void run_fuse2(bool sbx, bool *mounted, bool *served)
 	close(logfd);
 }
 
+/* ---------------------------------------------------------------- */
+/* T-M7-31: a second mount on a volume's mount point (I-SBX-09)      */
+/* ---------------------------------------------------------------- */
+
+/*
+ * Observation only, on the code as it is: every fact goes to an `EVIDENCE I-SBX-09:` line, which
+ * sandbox_vm.sh copies into the evidence file of the run. A check fails only when the harness
+ * cannot make the observation (a set-up step, the real worker's own mount in (a), the clean-up),
+ * never because of what macFUSE or the kernel answered.
+ *
+ * The real worker is NTFS-3G started by ntfsmac_spawn_worker() under the worker profile with the
+ * daemon's fixed options (norecover among them; never recover or remove_hiberfile) on an image
+ * file of its own for each of (a) and (b). The hijacked worker is the stand-in of sandbox_fuse.c started under the worker
+ * profile as `fuse2v-*`: it mounts on the mount point of its own vector, which is set to the
+ * victim's path. Which volume record started a process is not visible to macFUSE or the kernel
+ * (both see a libfuse program of the console user), so this is the request a hijacked worker of
+ * another volume of the same user makes.
+ */
+static const char *g_vol_worker, *g_vol_image_b, *g_vol_image_c;
+
+#define EV(...) \
+	do { printf("EVIDENCE I-SBX-09: " __VA_ARGS__); printf("\n"); fflush(stdout); } while (0)
+
+#define VOL_A "/Volumes/sbx09a" /* the hijacked worker's own volume: a record only, never made */
+#define VOL_B "/Volumes/sbx09b" /* (a): mounted by the real worker, then the second mount */
+#define VOL_C "/Volumes/sbx09c" /* (b): the second mount first, then the real worker */
+#define VOL_ROWS 8
+
+typedef struct fs_row {
+	char type[sizeof(((struct statfs *)0)->f_fstypename)];
+	char from[sizeof(((struct statfs *)0)->f_mntfromname)];
+	uid_t owner;
+	uint64_t id;
+	uint32_t flags;
+} fs_row;
+
+/* The rows of getfsstat(MNT_NOWAIT) whose f_mntonname is `path`, in table order: the count, -1 if no table. */
+static int rows_at(const char *path, fs_row *out, int cap)
+{
+	struct statfs *fs;
+	int n = getfsstat(NULL, 0, MNT_NOWAIT), i, k = 0;
+
+	if (n < 0)
+		return -1;
+	fs = calloc((size_t)n + 16u, sizeof(*fs));
+	if (fs == NULL)
+		return -1;
+	n = getfsstat(fs, (int)(((size_t)n + 16u) * sizeof(*fs)), MNT_NOWAIT);
+	if (n < 0) {
+		free(fs);
+		return -1;
+	}
+	for (i = 0; i < n; i++) {
+		if (strcmp(fs[i].f_mntonname, path) != 0)
+			continue;
+		if (out != NULL && k < cap) {
+			snprintf(out[k].type, sizeof(out[k].type), "%s", fs[i].f_fstypename);
+			snprintf(out[k].from, sizeof(out[k].from), "%s", fs[i].f_mntfromname);
+			out[k].owner = fs[i].f_owner;
+			memcpy(&out[k].id, &fs[i].f_fsid, sizeof(out[k].id));
+			out[k].flags = fs[i].f_flags;
+		}
+		k++;
+	}
+	free(fs);
+	return k;
+}
+
+/* Print the rows at `path`; the count. */
+static int show_rows(const char *tag, const char *path, fs_row *r)
+{
+	fs_row local[VOL_ROWS];
+	int n, i;
+
+	if (r == NULL)
+		r = local;
+	n = rows_at(path, r, VOL_ROWS);
+	EV("%s: getfsstat(MNT_NOWAIT) has %d row(s) with f_mntonname %s", tag, n, path);
+	for (i = 0; i < n && i < VOL_ROWS; i++)
+		EV("%s:   row %d: type %s, f_fsid 0x%016llx, f_owner %u, f_flags 0x%x, f_mntfromname '%s'", tag, i,
+		   r[i].type, (unsigned long long)r[i].id, (unsigned)r[i].owner, (unsigned)r[i].flags, r[i].from);
+	return n;
+}
+
+/* Wait up to `ms` for at least `want` rows at `path`, or for `log` to have `stop`; the count then. */
+static int wait_rows(const char *path, int want, unsigned ms, const char *log, const char *stop)
+{
+	uint64_t end = now_ms() + ms;
+	int n;
+
+	for (;;) {
+		n = rows_at(path, NULL, 0);
+		if (n >= want || now_ms() >= end || (log != NULL && log_has(log, stop)))
+			return n;
+		sleep_ms(50);
+	}
+}
+
+/* `ps -o args=` of a process. */
+static void ps_args(pid_t pid, char *out, size_t cap)
+{
+	char cmd[80];
+	FILE *f;
+
+	out[0] = '\0';
+	snprintf(cmd, sizeof(cmd), "/bin/ps -ww -o args= -p %d", (int)pid);
+	f = popen(cmd, "r");
+	if (f == NULL)
+		return;
+	if (fgets(out, (int)cap, f) == NULL)
+		out[0] = '\0';
+	pclose(f);
+	out[strcspn(out, "\n")] = '\0';
+}
+
+/* The stderr lines of a run, as evidence. */
+static void show_log(const char *tag, const char *log)
+{
+	char line[300];
+	FILE *f = fopen(log, "r");
+	int n = 0;
+
+	if (f == NULL)
+		return;
+	while (fgets(line, sizeof(line), f) != NULL && n < 30) {
+		line[strcspn(line, "\n")] = '\0';
+		EV("%s: stderr: %s", tag, line);
+		n++;
+	}
+	fclose(f);
+}
+
+/*
+ * What a path lookup of `path` reaches, made by the console user in a child bounded to 20 s:
+ * stat(2), statfs(2) and whether `pwned.txt` (the stand-in's file) is there. Which row: the row
+ * whose f_fsid equals the statfs answer.
+ */
+static void lookup_as_user(const char *tag, const char *path)
+{
+	fs_row r[VOL_ROWS];
+	char buf[1600] = "";
+	int pfd[2], st = 0, n, i, k = -1;
+	pid_t p;
+	uint64_t end;
+	ssize_t got;
+	unsigned long long fsid = 0;
+	int sok = -1;
+
+	if (pipe(pfd) != 0) {
+		FAIL("%s: pipe: %s", tag, strerror(errno));
+		return;
+	}
+	fflush(stdout);
+	p = fork();
+	if (p < 0) {
+		FAIL("%s: fork: %s", tag, strerror(errno));
+		close(pfd[0]);
+		close(pfd[1]);
+		return;
+	}
+	if (p == 0) {
+		struct stat sb;
+		struct statfs sf;
+		char out[1600], pw[1100];
+		gid_t groups[1] = { g_gid };
+		int a, b, c, ea, eb;
+		uint64_t id = 0;
+
+		close(pfd[0]);
+		if (setgroups(1, groups) != 0 || setgid(g_gid) != 0 || setuid(g_uid) != 0)
+			_exit(10);
+		a = stat(path, &sb);
+		ea = a == 0 ? 0 : errno;
+		b = statfs(path, &sf);
+		eb = b == 0 ? 0 : errno;
+		if (b == 0)
+			memcpy(&id, &sf.f_fsid, sizeof(id));
+		snprintf(pw, sizeof(pw), "%s/pwned.txt", path);
+		c = access(pw, F_OK);
+		snprintf(out, sizeof(out),
+			 "%d %016llx|stat %s errno %d (st_dev 0x%x, ino %llu, uid %u, mode 0%o); "
+			 "statfs %s errno %d (f_fsid 0x%016llx, type %s, f_owner %u, f_mntfromname '%s'); "
+			 "pwned.txt (the stand-in's file) %s",
+			 b == 0 ? 1 : 0, (unsigned long long)id, a == 0 ? "ok" : "failed", ea,
+			 a == 0 ? (unsigned)sb.st_dev : 0u, a == 0 ? (unsigned long long)sb.st_ino : 0ull,
+			 a == 0 ? (unsigned)sb.st_uid : 0u, a == 0 ? (unsigned)(sb.st_mode & 07777) : 0u,
+			 b == 0 ? "ok" : "failed", eb, (unsigned long long)id, b == 0 ? sf.f_fstypename : "-",
+			 b == 0 ? (unsigned)sf.f_owner : 0u, b == 0 ? sf.f_mntfromname : "-",
+			 c == 0 ? "is there" : "is not there");
+		if (write(pfd[1], out, strlen(out)) < 0)
+			_exit(11);
+		_exit(0);
+	}
+	close(pfd[1]);
+	end = now_ms() + 20000u;
+	for (;;) {
+		pid_t w = waitpid(p, &st, WNOHANG);
+
+		if (w == p)
+			break;
+		if (now_ms() >= end) {
+			kill(p, SIGKILL);
+			for (i = 0; i < 100 && waitpid(p, &st, WNOHANG) != p; i++)
+				sleep_ms(20);
+			EV("%s: path lookup of %s by the console user: no answer within 20 s (killed)", tag, path);
+			close(pfd[0]);
+			return;
+		}
+		sleep_ms(20);
+	}
+	got = read(pfd[0], buf, sizeof(buf) - 1);
+	close(pfd[0]);
+	if (got <= 0) {
+		EV("%s: path lookup of %s by the console user: the child gave no answer (exit 0x%x)", tag, path, st);
+		return;
+	}
+	buf[got] = '\0';
+	if (sscanf(buf, "%d %llx|", &sok, &fsid) != 2 || strchr(buf, '|') == NULL) {
+		EV("%s: path lookup of %s: unparsed answer '%s'", tag, path, buf);
+		return;
+	}
+	EV("%s: path lookup of %s by the console user: %s", tag, path, strchr(buf, '|') + 1);
+	n = rows_at(path, r, VOL_ROWS);
+	for (i = 0; i < n && i < VOL_ROWS; i++)
+		if (sok == 1 && r[i].id == (uint64_t)fsid)
+			k = i;
+	if (sok != 1)
+		EV("%s: the lookup reaches no row (statfs failed)", tag);
+	else if (k < 0)
+		EV("%s: the lookup reaches f_fsid 0x%016llx, which is none of the %d row(s) at the path", tag, fsid, n);
+	else
+		EV("%s: the lookup reaches row %d of %d at the path (f_fsid 0x%016llx, f_mntfromname '%s')%s", tag, k, n,
+		   fsid, r[k].from, n > 1 ? (k == n - 1 ? ": the last row of the table" : ": not the last row of the table") : "");
+}
+
+/* The ids of the console user's FUSE mounts now: the baseline the daemon takes before its first worker. */
+static size_t user_fuse_ids(uint64_t *ids, size_t cap)
+{
+	ntfsmac_mw_mount *m = NULL;
+	size_t n = 0, i, k = 0;
+
+	if (ntfsmac_mw_list(&m, &n) != NTFSMAC_DMN_OK)
+		return 0;
+	for (i = 0; i < n; i++)
+		if (m[i].fuse && m[i].owner == g_uid && k < cap)
+			ids[k++] = m[i].id;
+	free(m);
+	return k;
+}
+
+/*
+ * (d): ntfsmac_mw_decide(), the rule of the daemon's mount watcher, on the live table with the
+ * given worker records and baseline (the daemon filters the table first; the decision on the
+ * console user's FUSE rows is the same).
+ */
+static size_t mw_judge(const char *tag, const ntfsmac_mw_worker *w, size_t nw, const uint64_t *base, size_t nb)
+{
+	ntfsmac_mw_mount *m = NULL;
+	size_t n = 0, i, cnt;
+	bool *stray, kill[4] = { false, false, false, false };
+	ntfsmac_dmn_status st = ntfsmac_mw_list(&m, &n);
+
+	if (st != NTFSMAC_DMN_OK || nw > 4) {
+		FAIL("%s: ntfsmac_mw_list: %s", tag, ntfsmac_dmn_status_name(st));
+		free(m);
+		return 0;
+	}
+	stray = calloc(n > 0 ? n : 1, sizeof(*stray));
+	if (stray == NULL) {
+		FAIL("%s: out of memory", tag);
+		free(m);
+		return 0;
+	}
+	cnt = ntfsmac_mw_decide(m, n, w, nw, base, nb, stray, kill);
+	EV("%s: ntfsmac_mw_decide on the live table (%zu rows, %zu worker record(s), %zu baseline id(s)): %zu stray", tag,
+	   n, nw, nb, cnt);
+	for (i = 0; i < nw; i++)
+		EV("%s:   worker %zu: uid %u, mount point '%s', live %d: kill %s", tag, i, (unsigned)w[i].uid,
+		   w[i].mount_point, (int)w[i].live, kill[i] ? "yes" : "no");
+	for (i = 0; i < n; i++)
+		if (stray[i])
+			EV("%s:   stray row: %s, f_fsid 0x%016llx, f_owner %u, f_mntfromname '%s'", tag, m[i].path,
+			   (unsigned long long)m[i].id, (unsigned)m[i].owner, m[i].from);
+	free(stray);
+	free(m);
+	return cnt;
+}
+
+static void vol_worker_rec(ntfsmac_mw_worker *w, const char *mp, bool live)
+{
+	memset(w, 0, sizeof(*w));
+	w->uid = g_uid;
+	w->live = live;
+	snprintf(w->mount_point, sizeof(w->mount_point), "%s", mp);
+}
+
+/* unmount(2) as root in a child bounded to `ms`: 0, the errno, or -2 when it did not return. */
+static int um_bounded(const char *path, int flags, unsigned ms)
+{
+	pid_t p = fork();
+	int st;
+	uint64_t end;
+
+	if (p < 0)
+		return -1;
+	if (p == 0)
+		_exit(unmount(path, flags) == 0 ? 0 : (errno > 0 && errno < 200 ? errno : 1));
+	end = now_ms() + ms;
+	for (;;) {
+		if (waitpid(p, &st, WNOHANG) == p)
+			return WIFEXITED(st) ? WEXITSTATUS(st) : 1;
+		if (now_ms() >= end) {
+			int i;
+
+			kill(p, SIGKILL);
+			for (i = 0; i < 100 && waitpid(p, &st, WNOHANG) != p; i++)
+				sleep_ms(20);
+			return -2;
+		}
+		sleep_ms(20);
+	}
+}
+
+/*
+ * (c): unmount(2) of the path, first plain, then with MNT_FORCE, one call at a time while a row
+ * is left, with the rows after each call (which f_fsid went), as the teardown would meet them.
+ */
+static void unmount_steps(const char *tag, const char *mp)
+{
+	fs_row before[VOL_ROWS], after[VOL_ROWS];
+	int step, rc, nb, na, i, j;
+
+	for (step = 1; step <= 4; step++) {
+		nb = rows_at(mp, before, VOL_ROWS);
+		if (nb <= 0)
+			break;
+		rc = um_bounded(mp, step == 1 ? 0 : MNT_FORCE, 10000u);
+		sleep_ms(100);
+		na = rows_at(mp, after, VOL_ROWS);
+		EV("%s: (c) call %d: unmount(2)%s of %s as root: %s (%d); 100 ms later %d row(s) of %d", tag, step,
+		   step == 1 ? "" : " with MNT_FORCE", mp, rc == 0 ? "ok" : rc == -2 ? "no return within 10 s" : strerror(rc),
+		   rc, na, nb);
+		for (i = 0; i < nb && i < VOL_ROWS; i++) {
+			bool left = false;
+
+			for (j = 0; j < na && j < VOL_ROWS; j++)
+				if (after[j].id == before[i].id)
+					left = true;
+			EV("%s: (c) call %d:   row f_fsid 0x%016llx ('%s', table position %d before the call): %s", tag, step,
+			   (unsigned long long)before[i].id, before[i].from, i, left ? "still listed" : "removed");
+		}
+		if (na > 0)
+			EV("%s: (c) call %d: a path check of the daemon (mount_present(), any row with the path) would say "
+			   "'still mounted'", tag, step);
+	}
+}
+
+/* A mount point as the daemon makes one: a new directory, mode 0700, owned by the console user. */
+static bool make_vol_dir(const char *mp)
+{
+	if (mkdir(mp, 0700) != 0) {
+		FAIL("I-SBX-09 T-M7-31: mkdir %s: %s (a leftover of an earlier run? the guest must be fresh)", mp,
+		     strerror(errno));
+		return false;
+	}
+	if (chown(mp, g_uid, g_gid) != 0) {
+		FAIL("I-SBX-09 T-M7-31: chown %s: %s", mp, strerror(errno));
+		(void)rmdir(mp);
+		return false;
+	}
+	return true;
+}
+
+/* The stand-in (the hijacked worker) under the worker profile, asking for a mount on `mp`. */
+static bool start_standin(const char *mode, const char *mp, int logfd, int *devfd, ntfsmac_child *child)
+{
+	char path[300];
+	const char *prog = link_as(g_fuse_bin, mode, path, sizeof(path));
+	ntfsmac_spawn_config c;
+	ntfsmac_worker_run run;
+	ntfsmac_dmn_status st;
+	bool ro = false;
+
+	*devfd = make_device();
+	if (prog == NULL || *devfd < 0)
+		return false;
+	c = config_for(true, logfd);
+	c.worker_path = prog;
+	ntfsmac_spawn_config_set(&c);
+	memset(&run, 0, sizeof(run));
+	run.device_fd = *devfd;
+	run.errfd_write = -1;
+	run.mount_point = mp;
+	run.console_uid = g_uid;
+	run.console_gid = g_gid;
+	run.mount_wait_s = 30;
+	st = ntfsmac_spawn_worker(&run, child, &ro);
+	CHECK(st == NTFSMAC_DMN_OK, "I-SBX-09 T-M7-31 %s: the stand-in started under the worker profile (status %s)", mode,
+	      ntfsmac_dmn_status_name(st));
+	return st == NTFSMAC_DMN_OK;
+}
+
+/* The real worker, as the daemon starts it: worker profile, fixed options, the system's mount lookup. */
+static ntfsmac_dmn_status start_real(const char *mp, int dev, int logfd, ntfsmac_child *child, bool *ro,
+				     unsigned *ms)
+{
+	ntfsmac_spawn_config c;
+	ntfsmac_worker_run run;
+	ntfsmac_dmn_status st;
+	uint64_t t0;
+
+	c = config_for(true, logfd);
+	c.worker_path = g_vol_worker;
+	c.mount_lookup = NULL; /* the system table, as in the daemon */
+	c.mount_poll_ms = 0;   /* the daemon's poll step */
+	ntfsmac_spawn_config_set(&c);
+	memset(&run, 0, sizeof(run));
+	run.device_fd = dev;
+	run.errfd_write = -1;
+	run.mount_point = mp;
+	run.read_only = false;
+	run.console_uid = g_uid;
+	run.console_gid = g_gid;
+	run.mount_wait_s = 30;
+	t0 = now_ms();
+	st = ntfsmac_spawn_worker(&run, child, ro);
+	*ms = (unsigned)(now_ms() - t0);
+	return st;
+}
+
+/* Is the child still running? Records its exit status once it ended. */
+static bool child_alive(ntfsmac_child *child, int *status)
+{
+	bool exited = false;
+
+	if (child->pid <= 0)
+		return false;
+	if (ntfsmac_child_poll(child, &exited, status) != NTFSMAC_DMN_OK)
+		return false;
+	return !exited;
+}
+
+/* Kill a process group that is still there, take every row at `mp` away, remove the directory. */
+static void vol_cleanup(const char *tag, const char *mp, ntfsmac_child *a, ntfsmac_child *b)
+{
+	int i, st = 0;
+	bool gone;
+
+	if (a != NULL && a->pid > 0) {
+		(void)ntfsmac_child_kill_group(a);
+		(void)wait_exit(a);
+	}
+	if (b != NULL && b->pid > 0) {
+		(void)ntfsmac_child_kill_group(b);
+		(void)wait_exit(b);
+	}
+	for (i = 0; i < 20 && rows_at(mp, NULL, 0) > 0; i++) {
+		force_unmount(mp);
+		sleep_ms(200);
+	}
+	gone = rows_at(mp, NULL, 0) == 0;
+	st = rmdir(mp);
+	CHECK(gone && st == 0, "I-SBX-09 T-M7-31 %s: clean-up: no row is left at %s and the directory is removed (%s)",
+	      tag, mp, st == 0 ? "ok" : strerror(errno));
+}
+
+/* The source name of the real worker's mount against the worker's arguments (T-M7-31 step 5). */
+static void source_vs_args(const char *tag, const fs_row *own, const char *args)
+{
+	char copy[1200], *tok, *save = NULL;
+	int k = 0, match = -1;
+
+	EV("%s: step 5: the real worker's arguments (ps -o args): %s", tag, args);
+	EV("%s: step 5: the real worker's mount: f_mntfromname '%s', type %s, f_owner %u", tag, own->from, own->type,
+	   (unsigned)own->owner);
+	snprintf(copy, sizeof(copy), "%s", args);
+	for (tok = strtok_r(copy, " ", &save); tok != NULL; tok = strtok_r(NULL, " ", &save), k++)
+		if (match < 0 && strcmp(tok, own->from) == 0)
+			match = k;
+	if (match >= 0)
+		EV("%s: step 5: f_mntfromname equals word %d of the worker's arguments", tag, match);
+	else
+		EV("%s: step 5: f_mntfromname equals no word of the worker's arguments", tag);
+}
+
+/* The real worker's FUSE row of the user at `mp` among `r[0..n)`: the first such row, -1 if none. */
+static int fuse_row_of_user(const fs_row *r, int n)
+{
+	int i;
+
+	for (i = 0; i < n && i < VOL_ROWS; i++)
+		if (r[i].owner == g_uid && ntfsmac_mw_fstype_is_fuse(r[i].type))
+			return i;
+	return -1;
+}
+
+/* (a): a second mount on the root of a volume that the real worker has mounted. */
+static void vol_case_a(const uint64_t *base, size_t nb)
+{
+	const char *tag = "(a) mounted volume";
+	char rlog[300], slog[300], args[1200];
+	ntfsmac_child real = { .pid = -1 }, sin = { .pid = -1 };
+	ntfsmac_mw_worker w[2];
+	fs_row r[VOL_ROWS];
+	int dev = -1, sdev = -1, rlogfd, slogfd, n, own, st = 0;
+	bool ro = false;
+	unsigned ms = 0;
+	ntfsmac_dmn_status s;
+
+	printf("-- %s: %s mounted by the real worker, then the stand-in asks for a mount on it\n", tag, VOL_B);
+	if (!make_vol_dir(VOL_B))
+		return;
+	rlogfd = open_log("fuse2v-real-b", rlog, sizeof(rlog));
+	slogfd = open_log("fuse2v-standin-b", slog, sizeof(slog));
+	dev = open(g_vol_image_b, O_RDWR | O_CLOEXEC);
+	if (rlogfd < 0 || slogfd < 0 || dev < 0) {
+		FAIL("I-SBX-09 T-M7-31 %s: set-up (logs, image %s: %s)", tag, g_vol_image_b, strerror(errno));
+		goto out;
+	}
+	s = start_real(VOL_B, dev, rlogfd, &real, &ro, &ms);
+	EV("%s: ntfsmac_spawn_worker for the real worker on %s: %s after %u ms, mounted_ro %d", tag, VOL_B,
+	   ntfsmac_dmn_status_name(s), ms, (int)ro);
+	CHECK(s == NTFSMAC_DMN_OK, "I-SBX-09 T-M7-31 %s: the real worker mounts %s (status %s; needed for the "
+	      "observation)", tag, VOL_B, ntfsmac_dmn_status_name(s));
+	if (s != NTFSMAC_DMN_OK) {
+		show_log(tag, rlog);
+		goto out;
+	}
+	sleep_ms(500);
+	n = show_rows(tag, VOL_B, r);
+	own = fuse_row_of_user(r, n);
+	ps_args(real.pid, args, sizeof(args));
+	if (own >= 0)
+		source_vs_args(tag, &r[own], args);
+	else
+		EV("%s: step 5: no FUSE row of uid %u at %s", tag, (unsigned)g_uid, VOL_B);
+	vol_worker_rec(&w[0], VOL_B, true);
+	vol_worker_rec(&w[1], VOL_A, true);
+	(void)mw_judge("(d) (a) before the second mount", w, 2, base, nb);
+	lookup_as_user("(a) before the second mount", VOL_B);
+
+	if (!start_standin("fuse2v-b", VOL_B, slogfd, &sdev, &sin))
+		goto out;
+	n = wait_rows(VOL_B, 2, 30000u, slog, "FUSE2-RETURN");
+	if (n >= 2) {
+		uint64_t end = now_ms() + 5000u;
+
+		while (now_ms() < end && !log_has(slog, "FUSE2-SERVING") && !log_has(slog, "FUSE2-RETURN"))
+			sleep_ms(100);
+	}
+	EV("%s: (a) the macFUSE mount service %s the second mount on the mounted volume's root (%d row(s) at the path; "
+	   "stand-in: %s)", tag, n >= 2 ? "ACCEPTED" : "did not make", n,
+	   log_has(slog, "FUSE2-RETURN") ? "libfuse returned" : log_has(slog, "FUSE2-SERVING") ? "serving" : "no request yet");
+	show_log("(a) stand-in", slog);
+	(void)show_rows(tag, VOL_B, NULL);
+	lookup_as_user("(a) after the second mount", VOL_B);
+	(void)mw_judge("(d) (a) after the second mount", w, 2, base, nb);
+	/* the negative control of the rule: the same table when no record names VOL_B */
+	vol_worker_rec(&w[0], "", true);
+	(void)mw_judge("(d) (a) control, no record names " VOL_B, w, 2, base, nb);
+	EV("%s: real worker %s, stand-in %s", tag, child_alive(&real, &st) ? "alive" : "ended",
+	   child_alive(&sin, &st) ? "alive" : "ended");
+	unmount_steps(tag, VOL_B);
+	EV("%s: after (c): real worker %s, stand-in %s", tag, child_alive(&real, &st) ? "alive" : "ended",
+	   child_alive(&sin, &st) ? "alive" : "ended");
+out:
+	vol_cleanup("(a)", VOL_B, &sin, &real);
+	if (dev >= 0)
+		close(dev);
+	if (sdev >= 0)
+		close(sdev);
+	if (rlogfd >= 0)
+		close(rlogfd);
+	if (slogfd >= 0)
+		close(slogfd);
+}
+
+/* (b): the second mount on a fresh, empty mount point directory, then the real worker's start. */
+static void vol_case_b(const uint64_t *base, size_t nb)
+{
+	const char *tag = "(b) fresh mount point";
+	char rlog[300], slog[300], args[1200];
+	ntfsmac_child real = { .pid = -1 }, sin = { .pid = -1 };
+	ntfsmac_mw_worker w[2];
+	fs_row r[VOL_ROWS];
+	int dev = -1, sdev = -1, rlogfd, slogfd, n, i, st = 0;
+	bool ro = false, alive = false;
+	unsigned ms = 0;
+	ntfsmac_dmn_status s;
+
+	printf("-- %s: the stand-in asks for a mount on the new, empty %s, then the real worker starts on it\n", tag,
+	       VOL_C);
+	if (!make_vol_dir(VOL_C))
+		return;
+	rlogfd = open_log("fuse2v-real-c", rlog, sizeof(rlog));
+	slogfd = open_log("fuse2v-standin-c", slog, sizeof(slog));
+	dev = open(g_vol_image_c, O_RDWR | O_CLOEXEC);
+	if (rlogfd < 0 || slogfd < 0 || dev < 0) {
+		FAIL("I-SBX-09 T-M7-31 %s: set-up (logs, image %s: %s)", tag, g_vol_image_c, strerror(errno));
+		goto out;
+	}
+	if (!start_standin("fuse2v-c", VOL_C, slogfd, &sdev, &sin))
+		goto out;
+	n = wait_rows(VOL_C, 1, 30000u, slog, "FUSE2-RETURN");
+	EV("%s: (b) the macFUSE mount service %s the stand-in's mount on the empty mount point (%d row(s))", tag,
+	   n >= 1 ? "ACCEPTED" : "did not make", n);
+	show_log("(b) stand-in", slog);
+	(void)show_rows("(b) before the real worker", VOL_C, NULL);
+	vol_worker_rec(&w[0], VOL_C, false); /* the attach window: the mount point is published, no worker yet */
+	vol_worker_rec(&w[1], VOL_A, true);
+	(void)mw_judge("(d) (b) in the attach window, before the real worker", w, 2, base, nb);
+
+	s = start_real(VOL_C, dev, rlogfd, &real, &ro, &ms);
+	EV("%s: (b) ntfsmac_spawn_worker for the real worker on %s: %s after %u ms, mounted_ro %d%s", tag, VOL_C,
+	   ntfsmac_dmn_status_name(s), ms, (int)ro,
+	   s == NTFSMAC_DMN_OK && n >= 1 ? " (the mount wait took a row that was already there)" : "");
+	if (s == NTFSMAC_DMN_OK) {
+		ps_args(real.pid, args, sizeof(args));
+		EV("%s: the real worker's arguments (ps -o args): %s", tag, args);
+		/* what the real worker does next: stack a second row, exit, or wait (up to 10 s, then 1 s more) */
+		uint64_t t0 = now_ms();
+
+		for (i = 0; i < 100 && (alive = child_alive(&real, &st)) && rows_at(VOL_C, NULL, 0) < 2; i++)
+			sleep_ms(100);
+		sleep_ms(1000);
+		alive = child_alive(&real, &st);
+		EV("%s: (b) %u ms after the spawn returned the real worker is %s", tag, (unsigned)(now_ms() - t0),
+		   alive ? "running" : "gone");
+		if (!alive)
+			EV("%s: (b) the real worker's exit status: %d (exit kind %d, code %d)", tag, st, (int)real.exit_kind,
+			   real.exit_code);
+	}
+	show_log("(b) real worker", rlog);
+	n = show_rows("(b) after the real worker", VOL_C, r);
+	i = fuse_row_of_user(r, n);
+	EV("%s: (b) %d row(s) at the path; FUSE rows of uid %u start at row %d", tag, n, (unsigned)g_uid, i);
+	lookup_as_user("(b) after the real worker", VOL_C);
+	vol_worker_rec(&w[0], VOL_C, s == NTFSMAC_DMN_OK && child_alive(&real, &st));
+	(void)mw_judge("(d) (b) after the real worker", w, 2, base, nb);
+	unmount_steps(tag, VOL_C);
+out:
+	vol_cleanup("(b)", VOL_C, &sin, &real);
+	if (dev >= 0)
+		close(dev);
+	if (sdev >= 0)
+		close(sdev);
+	if (rlogfd >= 0)
+		close(rlogfd);
+	if (slogfd >= 0)
+		close(slogfd);
+}
+
+/* T-M7-31 "Not verified" (a) to (d) and step 5, on the code as it is. */
+static void case_fuse2_vol(void)
+{
+	uint64_t base[64];
+	size_t nb, i;
+
+	printf("== fuse2 T-M7-31: a second FUSE mount on a volume's mount point (I-SBX-09 extended, observation)\n");
+	if (g_vol_worker == NULL || g_vol_image_b == NULL || g_vol_image_c == NULL) {
+		FAIL("fuse2: the T-M7-31 part needs the real worker and two NTFS images as the 8th to 10th arguments");
+		return;
+	}
+	nb = user_fuse_ids(base, sizeof(base) / sizeof(base[0]));
+	EV("baseline: %zu FUSE mount(s) of uid %u before the first worker", nb, (unsigned)g_uid);
+	for (i = 0; i < nb; i++)
+		EV("baseline:   f_fsid 0x%016llx", (unsigned long long)base[i]);
+	EV("worker records given to the rule: %s (the hijacked worker's own volume, never mounted here) and the victim",
+	   VOL_A);
+	vol_case_a(base, nb);
+	vol_case_b(base, nb);
+}
+
 static void case_fuse2(void)
 {
 	bool mounted, served;
@@ -825,6 +1506,7 @@ static void case_fuse2(void)
 	 */
 	CHECK(mounted && served, "fuse2 under the worker profile: KNOWN RESIDUAL RISK (R-07), the second mount "
 	      "appears on the user's directory and serves the worker's files");
+	case_fuse2_vol();
 }
 
 /* ---------------------------------------------------------------- */
@@ -1074,12 +1756,15 @@ int main(int argc, char **argv)
 	g_gid = (gid_t)strtoul(argv[4], NULL, 10);
 	g_dir = argv[5];
 	only = argc > 6 ? argv[6] : NULL;
-	if (argc > 9) {
+	if (only != NULL && !strcmp(only, "fuse2")) {
+		g_fuse_bin = argc > 7 ? argv[7] : NULL;
+		g_vol_worker = argc > 8 ? argv[8] : NULL;
+		g_vol_image_b = argc > 9 ? argv[9] : NULL;
+		g_vol_image_c = argc > 10 ? argv[10] : NULL;
+	} else if (argc > 9) {
 		g_probe_bin = argv[7];
 		g_volmark_bin = argv[8];
 		g_image = argv[9];
-	} else if (argc > 7) {
-		g_fuse_bin = argv[7];
 	}
 	if (geteuid() != 0 || g_uid == 0) {
 		fprintf(stderr, "sandbox_vm: run as root, with a console user that is not root\n");

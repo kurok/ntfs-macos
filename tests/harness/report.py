@@ -821,7 +821,12 @@ def load_results(results_dir, is_ancestor=None):
 
 
 def is_short_case(cid):
-    """A shortened stress or perf run writes `<criterion id>-SHORT` (M5-F04): not a criterion result."""
+    """A shortened stress or perf run writes `<criterion id>-SHORT` (M5-F04): not a criterion result.
+
+    Note: the full-budget own stage `STAGE-A-FUZZ-SHORT` also ends in `-SHORT` and counts as short here.
+    Only the README table uses this function and no features.json pattern matches `STAGE-A-*`; the gate
+    (`--verify-result`) uses exact ids. Adjust this before a feature pattern takes `STAGE-A-*` cases.
+    """
     return cid.endswith("-SHORT")
 
 

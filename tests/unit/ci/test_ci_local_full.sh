@@ -16,7 +16,8 @@ skip() { echo "SKIP: $1"; exit 77; }
 command -v git >/dev/null 2>&1 || skip "git is not installed"
 command -v python3 >/dev/null 2>&1 || skip "python3 is not installed"
 work=$(mktemp -d "${TMPDIR:-/tmp}/ci-local-full-test.XXXXXX")
-trap 'rm -rf "$work"' EXIT INT TERM
+bgpid=
+trap '[ -z "$bgpid" ] || { kill "$bgpid" 2>/dev/null; wait "$bgpid" 2>/dev/null; }; rm -rf "$work"' EXIT INT TERM
 
 fails=0
 check() { # description, condition-exit-code
@@ -994,15 +995,18 @@ fi
 ci --verify-result "$(ls "$work"/resfs/*-A-ci.json)" --pre-commit
 expect "P2: ... outside gate mode the shortened -ci file is valid" 0 'ok .*env A'
 
-# own_bg DIR: the run of P3 and P4 in the background (tsan sleeps 3 s); waits for "start tsan", sets bgpid
+# own_bg DIR: the run of P3 and P4 in the background (tsan sleeps 6 s); waits for "start tsan", sets bgpid;
+# bgwait is 1 when "start tsan" never came (the check then fails: it would run off its path)
 own_bg() {
 	: >"$work/ev25"
 	: >"$STUB_LOG"
-	CI_LOCAL_TEST_OWN=1 CI_LOCAL_TEST_OWN_SLEEP="tsan:3" CI_LOCAL_TEST_OWN_EVENTS="$work/ev25" \
+	CI_LOCAL_TEST_OWN=1 CI_LOCAL_TEST_OWN_SLEEP="tsan:6" CI_LOCAL_TEST_OWN_EVENTS="$work/ev25" \
 		"$work/r/scripts/ci-local.sh" --only bootstrap,host,tsan --serial --results-dir "$1" >"$work/out" 2>&1 &
 	bgpid=$!
 	_i=0
 	while ! grep -qx 'start tsan' "$work/ev25" && [ "$_i" -lt 300 ]; do sleep 0.1; _i=$((_i + 1)); done
+	bgwait=0
+	grep -qx 'start tsan' "$work/ev25" || bgwait=1
 	sleep 1
 }
 # tree_marked DIR: the host -ci file is dirty and holds STAGE-HOST-TREE-STATE
@@ -1019,15 +1023,17 @@ PY
 own_bg "$work/resp3"
 printf 'edited\n' >>"$work/r/src/a.c"
 rc=0; wait "$bgpid" || rc=$?
+bgpid=
 g checkout -q -- src/a.c
-if [ "$rc" -eq 1 ] && tree_marked "$work/resp3" && grep -q 'became dirty during the run' "$work"/resp3/*-host-ci.json; then r=0; else r=1; sed 's/^/    | /' "$work/out" | tail -15; fi
+if [ "$bgwait" -eq 0 ] && [ "$rc" -eq 1 ] && tree_marked "$work/resp3" && grep -q 'became dirty during the run' "$work"/resp3/*-host-ci.json; then r=0; else r=1; sed 's/^/    | /' "$work/out" | tail -15; fi
 check "P3: an edit during an own stage marks the -ci file dirty (exit 1, STAGE-HOST-TREE-STATE)" "$r"
 
 own_bg "$work/resp4"
 printf 'p4\n' >>"$work/r/CHECKPOINT.md"
 g commit -q -a -m "checkpoint during the run"
 rc=0; wait "$bgpid" || rc=$?
-if [ "$rc" -eq 1 ] && tree_marked "$work/resp4" && grep -q 'HEAD moved' "$work"/resp4/*-host-ci.json &&
+bgpid=
+if [ "$bgwait" -eq 0 ] && [ "$rc" -eq 1 ] && tree_marked "$work/resp4" && grep -q 'HEAD moved' "$work"/resp4/*-host-ci.json &&
 	grep -q "\"git_sha\": \"$(g rev-parse HEAD~1)\"" "$work"/resp4/*-host-ci.json; then r=0; else r=1; sed 's/^/    | /' "$work/out" | tail -15; fi
 check "P4: a moved HEAD marks the -ci file dirty (exit 1, STAGE-HOST-TREE-STATE, git_sha of the start)" "$r"
 

@@ -159,41 +159,62 @@ plant_watch() {
 	' "$1"
 }
 if [ -z "${DMN_ONLY:-}" ] || contains " $DMN_ONLY " " I-DMN-33 "; then
-	echo "== I-DMN-33 (T-M7-32): a file in the mount point directory, 20 cycles; the daemon's directory descriptors must not grow"
+	# The cycle counter has a name of its own: wait_for (dmn_lib.sh) uses `i`, so a loop on `i` restarted after every
+	# wait (the 507caa8 run). Bounded by DMN33_CYCLES cycles, DMN33_MINUTES minutes in all and a floor of free space.
+	DMN33_CYCLES=20 DMN33_MINUTES=20 DMN33_FREE_MB=2048
+	echo "== I-DMN-33 (T-M7-32): a file in the mount point directory, $DMN33_CYCLES cycles; the daemon's directory descriptors must not grow"
 	img33=$(fresh_image label-dup-a)
 	vol0=$(ls -A /Volumes)
 	n0=$(dirfds)
-	echo "EVIDENCE I-DMN-33: before the cycles: $n0 /Volumes directory descriptor(s) of ntfsmacd: $(dirfd_names)"
-	under=0 late=0 other=0 mounted=0 i=1
-	while [ "$i" -le 20 ]; do
-		plant_watch "$work/plant.$i" &
+	echo "EVIDENCE I-DMN-33: before the cycles: $n0 /Volumes directory descriptor(s) of ntfsmacd: $(dirfd_names); free space $(free_mb) MiB"
+	under=0 late=0 other=0 mounted=0 c33=1
+	c33_end=$(($(date +%s) + DMN33_MINUTES * 60))
+	while [ "$c33" -le "$DMN33_CYCLES" ]; do
+		if [ "$(date +%s)" -ge "$c33_end" ]; then
+			note "I-DMN-33: stopped before cycle $c33: the bound of $DMN33_MINUTES minutes is reached"
+			break
+		fi
+		if [ "$(free_mb)" -lt "$DMN33_FREE_MB" ]; then
+			note "I-DMN-33: stopped before cycle $c33: less than $DMN33_FREE_MB MiB free ($(free_mb) MiB)"
+			break
+		fi
+		plant_watch "$work/plant.$c33" &
 		wpid=$!
 		sleep 1
-		b=$(attach_image "$img33") || { failf "I-DMN-33 cycle $i: attach_image"; kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null; break; }
+		b=$(attach_image "$img33") || { failf "I-DMN-33 cycle $c33: attach_image"; kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null; break; }
 		wait_for 120 settled_s "$b" || true
 		st=$(sget "$b" state); mo=$(sget "$b" mount); mp=$(sget "$b" mountpoint)
 		[ "$st $mo" != "Mounted rw" ] || mounted=$((mounted + 1))
 		"$CLI" unmount "$b" >/dev/null 2>&1
-		wait_for 60 has_state "$b" Appeared || note "I-DMN-33 cycle $i: no return to Appeared (state '$(sget "$b" state)')"
+		wait_for 60 has_state "$b" Appeared || note "I-DMN-33 cycle $c33: no return to Appeared (state '$(sget "$b" state)')"
 		detach_image "$b"
 		wait "$wpid" 2>/dev/null
-		res=$(cat "$work/plant.$i" 2>/dev/null || echo "no answer")
+		res=$(cat "$work/plant.$c33" 2>/dev/null || echo "no answer")
 		case $res in under\ *) under=$((under + 1)) ;; late\ *) late=$((late + 1)) ;; *) other=$((other + 1)) ;; esac
-		echo "EVIDENCE I-DMN-33: cycle $i: '$st $mo' at '$mp'; file: $res; directory left: $([ -n "$mp" ] && [ -d "$mp" ] && echo yes || echo no); daemon /Volumes directory descriptors now $(dirfds)"
-		i=$((i + 1))
+		echo "EVIDENCE I-DMN-33: cycle $c33: '$st $mo' at '$mp'; file: $res; directory left: $([ -n "$mp" ] && [ -d "$mp" ] && echo yes || echo no); daemon /Volumes directory descriptors now $(dirfds)"
+		c33=$((c33 + 1))
 	done
+	ncyc=$((c33 - 1))
 	n1=$(dirfds)
-	echo "EVIDENCE I-DMN-33: after 20 cycles: $n1 /Volumes directory descriptor(s) of ntfsmacd (before: $n0): $(dirfd_names)"
+	echo "EVIDENCE I-DMN-33: after $ncyc cycles: $n1 /Volumes directory descriptor(s) of ntfsmacd (before: $n0): $(dirfd_names); free space $(free_mb) MiB"
 	echo "EVIDENCE I-DMN-33: cycles Mounted rw $mounted; file under the mount point $under, too late (inside the volume) $late, other $other"
 	left=$(ls -A /Volumes | while IFS= read -r e; do printf '%s\n' "$vol0" | grep -qxF -- "$e" || printf '%s\n' "$e"; done)
 	nleft=$(printf '%s' "$left" | grep -c . || true)
 	echo "EVIDENCE I-DMN-33: leftover directories in /Volumes made during the cycles: $nleft: $(printf '%s' "$left" | tr '\n' '|')"
-	check "I-DMN-33: at least one cycle placed the file in the mount point directory itself ($under of 20)" [ "$under" -ge 1 ]
-	eq "I-DMN-33: growth of the daemon's /Volumes directory descriptors over 20 cycles (EXPECTED TO FAIL before T-M7-32)" "$((n1 - n0))" 0
+	check "I-DMN-33: all $DMN33_CYCLES cycles ran, no more ($ncyc)" [ "$ncyc" -eq "$DMN33_CYCLES" ]
+	check "I-DMN-33: at least one cycle placed the file in the mount point directory itself ($under of $ncyc)" [ "$under" -ge 1 ]
+	eq "I-DMN-33: growth of the daemon's /Volumes directory descriptors over $ncyc cycles (EXPECTED TO FAIL before T-M7-32)" "$((n1 - n0))" 0
+	# the attach after the cycles; when it fails, the daemon's lines of that attach say why (recorded as evidence)
+	lb=$(logcat | wc -l | tr -d ' ')
 	b=$(attach_image "$img33")
 	wait_for 120 settled_s "$b" || true
-	eq "I-DMN-33: the daemon still attaches a volume afterwards" "$(sget "$b" state) $(sget "$b" mount)" "Mounted rw"
-	echo "EVIDENCE I-DMN-33: the attach after the cycles: '$(sget "$b" state) $(sget "$b" mount)' at '$(sget "$b" mountpoint)'"
+	fs=$(sget "$b" state) fm=$(sget "$b" mount) fr=$(sget "$b" reason) fp=$(sget "$b" mountpoint)
+	eq "I-DMN-33: the daemon still attaches a volume afterwards" "$fs $fm" "Mounted rw"
+	echo "EVIDENCE I-DMN-33: the attach after the cycles: '$fs $fm' reason '$fr' at '$fp' (leftover directories $nleft of the 99 names of a label; free space $(free_mb) MiB)"
+	if [ "$fs $fm" != "Mounted rw" ]; then
+		logcat | tail -n +"$((lb + 1))" | sed 's/^/EVIDENCE I-DMN-33: the attach after the cycles, daemon log: /'
+		sudo -n tail -n 8 "$CLOG" 2>/dev/null | sed 's/^/EVIDENCE I-DMN-33: the attach after the cycles, children log: /'
+	fi
 	"$CLI" unmount "$b" >/dev/null 2>&1
 	wait_for 60 has_state "$b" Appeared || true
 	detach_image "$b"
@@ -210,6 +231,11 @@ if [ -z "${DMN_ONLY:-}" ] || contains " $DMN_ONLY " " I-DMN-33 "; then
 			note "I-DMN-33: '$x' is left as it is (not only the planted file: $(sudo -n ls -A "$x" 2>/dev/null | tr '\n' '|'))"
 		fi
 	done
+	# the guest as it was found: no image of the run attached, /Volumes as before, the journal empty
+	for x in $(our_images); do tmo 60 hdiutil detach "$x" -force >/dev/null 2>&1 || true; done
+	reset_journal
+	check "I-DMN-33: the guest is left as found (no image of the run attached, /Volumes as before, journal empty)" \
+		sh -c '[ -z "$1" ] && [ "$2" = "$3" ] && [ "$4" = 0 ]' _ "$(our_images)" "$vol0" "$(ls -A /Volumes)" "$(journal_count)"
 fi
 echo "-- daemon log (tail)"
 logcat | tail -20

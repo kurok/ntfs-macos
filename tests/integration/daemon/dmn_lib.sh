@@ -210,6 +210,12 @@ check_no_device_holder() {
 	} | sed 's/^/NOTE: /'
 	return 1
 }
+# our_images: the virtual disks of this run's work directory that are still attached (one /dev/diskN per line)
+our_images() {
+	hdiutil info 2>/dev/null | awk -v w="$work/" '/^image-path/ { p = $3 } /^\/dev\/disk[0-9]+[[:space:]]/ { if (index(p, w) == 1) print $1 }'
+}
+# free_mb: free space in MiB of the volume that holds the work directories (/private/tmp)
+free_mb() { df -k /private/tmp | awk 'NR == 2 { print int($4 / 1024) }'; }
 # every virtual disk of this run is detached at the end
 detach_all() {
 	hdiutil info 2>/dev/null | awk -v w="$work/" '/^image-path/ { p = $3 } /^\/dev\/disk[0-9]+[[:space:]]/ { if (index(p, w) == 1) print $1 }' |

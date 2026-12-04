@@ -1274,9 +1274,13 @@ static void vol_cleanup(const char *tag, const char *mp, ntfsmac_child *a, ntfsm
 		sleep_ms(200);
 	}
 	gone = rows_at(mp, NULL, 0) == 0;
-	st = rmdir(mp);
-	CHECK(gone && st == 0, "I-SBX-09 T-M7-31 %s: clean-up: no row is left at %s and the directory is removed (%s)",
-	      tag, mp, st == 0 ? "ok" : strerror(errno));
+	/* macFUSE (FSKit) may remove the mount point directory itself at the unmount: absent counts as removed */
+	st = rmdir(mp) == 0 ? 0 : errno;
+	EV("%s: at the clean-up the mount point directory %s", tag,
+	   st == 0 ? "was still there and is now removed" : st == ENOENT ? "was already gone (removed at the unmount)" : "could not be removed");
+	CHECK(gone && (st == 0 || st == ENOENT),
+	      "I-SBX-09 T-M7-31 %s: clean-up: no row is left at %s and the directory is removed (%s)", tag, mp,
+	      st == 0 ? "removed now" : st == ENOENT ? "already gone" : strerror(st));
 }
 
 /* The source name of the real worker's mount against the worker's arguments (T-M7-31 step 5). */
@@ -1430,13 +1434,17 @@ static void vol_case_b(const uint64_t *base, size_t nb)
 	   ntfsmac_dmn_status_name(s), ms, (int)ro,
 	   s == NTFSMAC_DMN_OK && n >= 1 ? " (the mount wait took a row that was already there)" : "");
 	if (s == NTFSMAC_DMN_OK) {
-		ps_args(real.pid, args, sizeof(args));
-		EV("%s: the real worker's arguments (ps -o args): %s", tag, args);
 		/* what the real worker does next: stack a second row, exit, or wait (up to 10 s, then 1 s more) */
 		uint64_t t0 = now_ms();
 
-		for (i = 0; i < 100 && (alive = child_alive(&real, &st)) && rows_at(VOL_C, NULL, 0) < 2; i++)
+		for (i = 0; i < 100 && (alive = child_alive(&real, &st)) && rows_at(VOL_C, NULL, 0) < 2; i++) {
+			if (i == 5) {
+				/* after 0.5 s: by then sandbox-exec has started the worker program itself */
+				ps_args(real.pid, args, sizeof(args));
+				EV("%s: the real worker's arguments 0.5 s after the spawn (ps -o args): %s", tag, args);
+			}
 			sleep_ms(100);
+		}
 		sleep_ms(1000);
 		alive = child_alive(&real, &st);
 		EV("%s: (b) %u ms after the spawn returned the real worker is %s", tag, (unsigned)(now_ms() - t0),

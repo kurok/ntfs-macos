@@ -9,7 +9,8 @@
 # (silence is never success), the next attach is read-only with a reason, the data that was
 # synced before the failure is intact, and the image is not changed by the read-only session.
 #
-# I-DMN-30a (T-M7-27 "Not verified" (a), observation only: it passes whatever it measures): 20 runs
+# I-DMN-30a (T-M7-27 "Not verified" (a), observation only: it passes whatever it measures): up to 20 runs
+# (bounded also to 15 minutes and by the free space)
 # of a rw volume whose worker gets SIGKILL followed at once by unmount(2) with MNT_FORCE of its mount
 # point (tests/integration/daemon/dmn_umount_time.c); each run records how long the row stays in
 # getfsstat(MNT_NOWAIT) after the call returned, and whether it is still listed at the first look
@@ -186,13 +187,28 @@ next_attach_ro "I-DMN-16" "$img" keep.txt synced-before-the-detach
 rm -f "$img"
 
 # ---------------------------------------------------------------- I-DMN-30a (T-M7-27, observation)
-echo "== I-DMN-30a (T-M7-27, observation): SIGKILL of a rw worker and a forced unmount at once; time until the row leaves getfsstat, 20 runs"
+# The run counter has a name of its own: wait_for (dmn_lib.sh) uses `i` and `t`, and rw_mount calls it, so a loop on
+# `i` restarted after every wait (the 507caa8 run made 3,627 runs and filled the guest's disk). Bounded by
+# DMN30A_RUNS runs, DMN30A_MINUTES minutes in all, and a floor of free space on the system volume.
+DMN30A_RUNS=20 DMN30A_MINUTES=15 DMN30A_FREE_MB=2048
+echo "== I-DMN-30a (T-M7-27, observation): SIGKILL of a rw worker and a forced unmount at once; time until the row leaves getfsstat, at most $DMN30A_RUNS runs, $DMN30A_MINUTES min"
 sudo -n sh -c "rm -f $JDIR/*" 2>/dev/null
+v30_before=$(ls -A /Volumes)
+echo "EVIDENCE I-DMN-30a: before: free space $(free_mb) MiB; attached images of this run: $(our_images | tr '\n' ' ')"
 if cc -std=c17 -Wall -Wextra -O2 -o "$work/bin/dmn_umount_time" tests/integration/daemon/dmn_umount_time.c; then
 	: >"$work/umt.txt"
-	i=1
-	while [ "$i" -le 20 ]; do
-		img=$(fresh_image clean-64m-4k)
+	r30=1
+	r30_end=$(($(date +%s) + DMN30A_MINUTES * 60))
+	while [ "$r30" -le "$DMN30A_RUNS" ]; do
+		if [ "$(date +%s)" -ge "$r30_end" ]; then
+			note "I-DMN-30a: stopped before run $r30: the bound of $DMN30A_MINUTES minutes is reached"
+			break
+		fi
+		if [ "$(free_mb)" -lt "$DMN30A_FREE_MB" ]; then
+			note "I-DMN-30a: stopped before run $r30: less than $DMN30A_FREE_MB MiB free ($(free_mb) MiB)"
+			break
+		fi
+		img=$(fresh_image clean-64m-4k) || { note "I-DMN-30a run $r30: no copy of the image"; break; }
 		reset_journal
 		bsd=$(rw_mount "$img")
 		sm="$(state_of "$bsd") $(mount_of "$bsd")"
@@ -200,18 +216,20 @@ if cc -std=c17 -Wall -Wextra -O2 -o "$work/bin/dmn_umount_time" tests/integratio
 			mp=$(mpoint_of "$bsd")
 			wp=$(worker_pids | head -1)
 			r=$(tmo 30 sudo -n "$work/bin/dmn_umount_time" "$mp" "${wp:-0}" 2>&1)
-			echo "EVIDENCE I-DMN-30a: run $i: $r"
+			echo "EVIDENCE I-DMN-30a: run $r30: $r"
 			case $r in UMT\ *) echo "$r" >>"$work/umt.txt" ;; esac
-			wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(state_of $bsd)\" != Mounted ]" || note "I-DMN-30a run $i: the volume is still Mounted after 60 s"
-			wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(workers)\" = 0 ]" || note "I-DMN-30a run $i: a worker is left after 60 s"
-			wait_for 60 no_fuse_mounts || note "I-DMN-30a run $i: a macfuse mount is left after 60 s"
-			echo "EVIDENCE I-DMN-30a: run $i: the daemon's line: $(logcat | grep -i 'forced unmount' | tail -1)"
+			wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(state_of $bsd)\" != Mounted ]" || note "I-DMN-30a run $r30: the volume is still Mounted after 60 s"
+			wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(workers)\" = 0 ]" || note "I-DMN-30a run $r30: a worker is left after 60 s"
+			wait_for 60 no_fuse_mounts || note "I-DMN-30a run $r30: a macfuse mount is left after 60 s"
+			echo "EVIDENCE I-DMN-30a: run $r30: the daemon's line: $(logcat | grep -i 'forced unmount' | tail -1)"
 		else
-			note "I-DMN-30a run $i: the volume did not mount rw ('$sm'); not measured"
+			note "I-DMN-30a run $r30: the volume did not mount rw ('$sm'); not measured"
 		fi
-		detach_image "$bsd"
+		[ -z "$bsd" ] || detach_image "$bsd"
+		# an image file removed while attached keeps its space until the detach
+		if our_images | grep -q .; then note "I-DMN-30a run $r30: an image of the run is still attached: $(our_images | tr '\n' ' ')"; fi
 		rm -f "$img"
-		i=$((i + 1))
+		r30=$((r30 + 1))
 	done
 	awk '
 		{ for (k = 2; k <= NF; k++) { split($k, kv, "="); v[kv[1]] = kv[2] } }
@@ -227,11 +245,18 @@ if cc -std=c17 -Wall -Wextra -O2 -o "$work/bin/dmn_umount_time" tests/integratio
 			printf "\n"
 		}' "$work/umt.txt"
 	nm=$(grep -c '^UMT ' "$work/umt.txt" || true)
-	check "I-DMN-30a: the measurement ran ($nm of 20 runs gave a line; observation, the times are in the EVIDENCE lines)" [ "$nm" -ge 1 ]
+	check "I-DMN-30a: the measurement ran ($nm of $DMN30A_RUNS runs gave a line; observation, the times are in the EVIDENCE lines)" [ "$nm" -ge 1 ]
+	check "I-DMN-30a: no more than $DMN30A_RUNS runs were made ($((r30 - 1)))" [ "$((r30 - 1))" -le "$DMN30A_RUNS" ]
 else
 	failf "I-DMN-30a: the timing helper did not build"
 fi
-sudo -n sh -c "rm -f $JDIR/*" 2>/dev/null
+# the guest as it was found: no image of the run attached, /Volumes unchanged, the journal empty
+for x in $(our_images); do tmo 60 hdiutil detach "$x" -force >/dev/null 2>&1 || true; done
+reset_journal
+v30_after=$(ls -A /Volumes)
+echo "EVIDENCE I-DMN-30a: after: free space $(free_mb) MiB; attached images of this run: $(our_images | tr '\n' ' '); journal entries $(journal_count)"
+check "I-DMN-30a: the guest is left as found (no image of the run attached, /Volumes unchanged, journal empty)" \
+	sh -c '[ -z "$1" ] && [ "$2" = "$3" ] && [ "$4" = 0 ]' _ "$(our_images)" "$v30_before" "$v30_after" "$(journal_count)"
 
 echo "-- daemon log"
 logcat | sed -n '1,100p'

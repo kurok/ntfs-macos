@@ -369,6 +369,13 @@ void ntfsmac_devbusy_reset(bool *busy);
 /* What attach_finish() passes to ntfsmac_claim_finish(): this attach's proof AND not busy. */
 bool ntfsmac_devbusy_free(bool busy, bool this_attach_free);
 /*
+ * T-M7-33: a worker that was not reaped in time was handed to the list of unreaped children
+ * (ntfsmac_child_abandon()) and its pid kept in the volume record. True once that pid has left
+ * the list (`still_pending` false: reaped, or never listed): the device is then checked once more
+ * and the busy state revised with ntfsmac_devbusy_note(). False for a pid of 1 or less. Pure.
+ */
+bool ntfsmac_devbusy_recheck_due(pid_t unreaped_pid, bool still_pending);
+/*
  * What attach_finish() passes to ntfsmac_claim_finish(): ntfsmac_devbusy_free(busy,
  * this_attach_free), and no volmark that may hold the device (`volmark_held`). Pure.
  */
@@ -545,6 +552,16 @@ ntfsmac_dmn_status ntfsmac_child_poll(ntfsmac_child *child, bool *exited,
  * search repeats until a round finds no new one, at most 16 rounds.
  */
 ntfsmac_dmn_status ntfsmac_child_kill_group(ntfsmac_child *child);
+
+/*
+ * T-M7-33: let go of a child that got SIGKILL and was not reaped in time (the handle still has its
+ * pid). A pid above 1 is handed to the list of unreaped children (ntfsmac_mw_track_unreaped()),
+ * which reaps it by pid later; the handle's pid becomes -1 in every case. The worker's user and
+ * device stay in the handle, so ntfsmac_child_device_check() still works. Only for a pid that is
+ * a child of this process and not reaped yet: a pid that is gone already must not be handed over,
+ * since the list could then reap a later child that has the same number.
+ */
+void ntfsmac_child_abandon(ntfsmac_child *child);
 
 /*
  * To be called after the worker is gone and before the volume is reported detached: no process

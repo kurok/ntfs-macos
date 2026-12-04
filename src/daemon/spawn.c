@@ -313,6 +313,21 @@ static bool reap_bounded(pid_t pid, int *status, unsigned ms)
 	}
 }
 
+/*
+ * The bounded reap of a worker or volmark that just got SIGKILL. With the test seams, a test may
+ * replace it (cfg->reap) to make a child that is not reaped in time (T-M7-33).
+ */
+static bool reap_killed(const ntfsmac_spawn_config *cfg, pid_t pid, int *status)
+{
+#if defined(NTFSMAC_TEST_SEAMS)
+	if (cfg->reap != NULL)
+		return cfg->reap(pid, status, REAP_WAIT_MS);
+#else
+	(void)cfg;
+#endif
+	return reap_bounded(pid, status, REAP_WAIT_MS);
+}
+
 /* ------------------------------------------------------------------ */
 /* Process tree and open descriptors (T-M4-06, audit M1)               */
 /* ------------------------------------------------------------------ */
@@ -1549,7 +1564,7 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 		}
 	}
 	kill_group_of(pid);
-	if (!reap_bounded(pid, &wst, REAP_WAIT_MS)) {
+	if (!reap_killed(&cfg, pid, &wst)) {
 		/*
 		 * Still not gone after SIGKILL: a process that may yet write to the device. It is reaped
 		 * later from the list of unreaped children (T-M7-30), so that it does not stay a zombie.
@@ -2085,8 +2100,8 @@ rebuild:
 				NTFSMAC_LOGE("%s: %zu mount(s) at the mount point, not one new FUSE mount of uid %u: "
 					     "the worker is stopped", run->mount_point, nrows, (unsigned)run->console_uid);
 				kill_group_of(pid);
-				if (!reap_bounded(pid, &wst, REAP_WAIT_MS))
-					child->pid = pid; /* stuck: the caller keeps polling */
+				if (!reap_killed(&cfg, pid, &wst))
+					child->pid = pid; /* stuck: the caller hands it to the unreaped list */
 				else
 					worker_gone(child, -1);
 				return NTFSMAC_DMN_E_BUSY;
@@ -2106,18 +2121,20 @@ rebuild:
 			bool reaped;
 
 			kill_group_of(pid);
-			reaped = reap_bounded(pid, &wst, REAP_WAIT_MS);
+			reaped = reap_killed(&cfg, pid, &wst);
 			worker_gone(child, reaped ? -1 : pid);
 			if (reaped)
 				child_note_exit(child, wst);
+			else
+				ntfsmac_mw_track_unreaped(pid); /* T-M7-33: E_IO leaves no pid in the handle */
 			return NTFSMAC_DMN_E_IO;
 		}
 		if (now_ms() >= deadline) {
 			int wst;
 
 			kill_group_of(pid);
-			if (!reap_bounded(pid, &wst, REAP_WAIT_MS))
-				child->pid = pid; /* stuck: the caller keeps polling */
+			if (!reap_killed(&cfg, pid, &wst))
+				child->pid = pid; /* stuck: the caller hands it to the unreaped list (T-M7-33) */
 			else
 				worker_gone(child, -1); /* reaped: its pid may be reused */
 			return NTFSMAC_DMN_E_TIMEOUT;
@@ -2177,6 +2194,15 @@ ntfsmac_dmn_status ntfsmac_child_kill_group(ntfsmac_child *child)
 	if (kill(-child->pid, SIGKILL) != 0 && errno != ESRCH && errno != EPERM)
 		return NTFSMAC_DMN_E_IO;
 	return NTFSMAC_DMN_OK;
+}
+
+void ntfsmac_child_abandon(ntfsmac_child *child)
+{
+	if (child == NULL)
+		return;
+	if (child->pid > 1)
+		ntfsmac_mw_track_unreaped(child->pid);
+	child->pid = -1;
 }
 
 ntfsmac_dmn_status ntfsmac_child_device_check(const ntfsmac_child *child, unsigned *killed)

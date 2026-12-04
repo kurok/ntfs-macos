@@ -2,9 +2,9 @@
 /*
  * The list of unreaped children (unreaped.h): children that got SIGKILL and were not reaped within
  * their bound (stuck inside a file system call or a device write, in the kernel, where the signal
- * waits): a bounded run of the mount-table watcher (mountwatch.c) and a volmark (T-M7-30). Each
- * is reaped later by pid with waitpid(WNOHANG): at the next bounded run, and from the mount-table
- * check. Nothing in the daemon waits for -1, so
+ * waits): a bounded run of the mount-table watcher (mountwatch.c), a volmark (T-M7-30) and a
+ * worker (ntfsmac_child_abandon(), T-M7-33). Each is reaped later by pid with waitpid(WNOHANG):
+ * at the next bounded run, and from the mount-table check. Nothing in the daemon waits for -1, so
  * these pids cannot be taken by another reaper and the daemon's other waitpid() calls name their
  * own pid. Kept apart from mountwatch.c so that the spawn module needs nothing else of the watcher.
  */
@@ -37,6 +37,18 @@ void ntfsmac_mw_track_unreaped(pid_t pid)
 		g_pend[g_npend++] = pid;
 	/* A full list means 64 children stuck at once: the 65th stays unreaped, the daemon goes on. */
 	pthread_mutex_unlock(&g_pend_mu);
+}
+
+bool ntfsmac_mw_pending_has(pid_t pid)
+{
+	unsigned i;
+	bool found = false;
+
+	pthread_mutex_lock(&g_pend_mu);
+	for (i = 0; i < g_npend && !found; i++)
+		found = g_pend[i] == pid;
+	pthread_mutex_unlock(&g_pend_mu);
+	return found;
 }
 
 unsigned ntfsmac_mw_reap_pending(void)

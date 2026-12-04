@@ -29,6 +29,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "unreaped.h"
 #include "spawn_config.h"
 
 static char g_dir[256];
@@ -1110,6 +1111,104 @@ static void test_worker(void)
 	close(dev);
 }
 
+/*
+ * U-SPN-43 (T-M7-33; the volmark part is T-M7-30's): a child that got SIGKILL and was not reaped in
+ * time is not dropped. The reap seam answers "not reaped" and reaps nothing, so the killed child
+ * stays an unreaped zombie, as a child held in the kernel would. A worker that never mounts is
+ * killed at its deadline and the handle keeps its pid (E_TIMEOUT); ntfsmac_child_abandon() hands
+ * it to the list of unreaped children, which reaps it. A volmark that is not reaped is E_BUSY with
+ * code -4 and is in that list too. At the end the test process has no child left.
+ */
+static pid_t g_unreaped_pid = -1;
+
+static bool reap_never(pid_t pid, int *status, unsigned ms)
+{
+	(void)status;
+	(void)ms;
+	g_unreaped_pid = pid;
+	return false;
+}
+
+/* ntfsmac_mw_reap_pending() until the list is empty (at most 5 s); then `pid` is no child of ours. */
+static bool reaped_from_list(pid_t pid)
+{
+	uint64_t end = now_ms() + 5000u;
+
+	while (ntfsmac_mw_reap_pending() != 0 && now_ms() < end)
+		usleep(10000);
+	errno = 0;
+	return waitpid(pid, NULL, WNOHANG) == -1 && errno == ECHILD;
+}
+
+static void test_unreaped(void)
+{
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_volmark_run vrun;
+	ntfsmac_child child;
+	int dev, ep[2], code = 0;
+	bool ro = true;
+	pid_t pid;
+
+	link_as("worker-hang");
+	link_as("volmark-hang");
+	dev = open_device(O_RDWR);
+	if (pipe(ep) != 0)
+		exit(2);
+	fcntl(ep[0], F_SETFD, FD_CLOEXEC);
+	fcntl(ep[1], F_SETFD, FD_CLOEXEC);
+
+	/* the worker: killed at the deadline, not reaped, handed over, reaped from the list */
+	c.worker_path = path_of("worker-hang");
+	c.reap = reap_never;
+	ntfsmac_spawn_config_set(&c);
+	g_unreaped_pid = -1;
+	g_polls = 0;
+	g_polls_until_mount = -1;
+	run = worker_run(dev, ep[1], false, 1);
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_TIMEOUT);
+	pid = child.pid;
+	CHECK(pid > 1 && pid == g_unreaped_pid);
+	if (pid > 1) {
+		ntfsmac_child_abandon(&child);
+		CHECK_EQ_INT(child.pid, -1);
+		CHECK(child.dev_known); /* the device check still has the worker's device */
+		CHECK(ntfsmac_mw_pending_has(pid));
+		CHECK(reaped_from_list(pid));
+		CHECK(!ntfsmac_mw_pending_has(pid));
+	}
+	ntfsmac_child_abandon(&child); /* pid -1: nothing is handed over */
+	CHECK_EQ_INT(child.pid, -1);
+	CHECK(!ntfsmac_mw_pending_has(-1));
+	ntfsmac_child_abandon(NULL);
+
+	/* volmark: killed at its deadline, not reaped: E_BUSY, -4, and in the list */
+	c.volmark_path = path_of("volmark-hang");
+	ntfsmac_spawn_config_set(&c);
+	memset(&vrun, 0, sizeof vrun);
+	vrun.device_fd = dev;
+	vrun.serial = 0x12AB;
+	vrun.total_sectors = 2048;
+	vrun.timeout_s = 1;
+	g_unreaped_pid = -1;
+	CHECK_EQ_INT(ntfsmac_spawn_volmark(&vrun, true, &code), NTFSMAC_DMN_E_BUSY);
+	CHECK_EQ_INT(code, -4);
+	pid = g_unreaped_pid;
+	CHECK(pid > 1 && ntfsmac_mw_pending_has(pid));
+	if (pid > 1)
+		CHECK(reaped_from_list(pid));
+
+	/* no child of the test process is left, zombie or not */
+	errno = 0;
+	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+
+	c.reap = NULL;
+	ntfsmac_spawn_config_set(&c);
+	close(ep[0]);
+	close(ep[1]);
+	close(dev);
+}
+
 int main(void)
 {
 	const char *tmp = getenv("TMPDIR");
@@ -1130,6 +1229,7 @@ int main(void)
 	test_probe();
 	test_volmark();
 	test_worker();
+	test_unreaped();
 
 	snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_dir);
 	if (system(cmd) != 0)

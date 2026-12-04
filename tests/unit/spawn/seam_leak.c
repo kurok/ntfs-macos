@@ -15,5 +15,6 @@ int main(void)
 	c.sandbox_exec_path = "/bin/true";
 	c.sandbox_owner = 1;
 	c.after_check_hook = NULL;
+	c.reap = NULL;
 	return 0;
 }

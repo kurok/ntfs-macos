@@ -11,9 +11,23 @@
  * cached table, no call into any file system) on every mount-table notification and on a slow
  * poll, and acts on this rule:
  *
- *   A FUSE mount that is owned by the uid of a live worker, that is not the mount point of
- *   any volume of the daemon (live or being torn down), and that was not already there before
- *   that uid's first worker was started, is a stray mount.
+ *   A FUSE mount that is owned by the uid of a live worker, that is not the recorded mount of
+ *   a volume of the daemon (live, being torn down, or kept because its mount outlived the
+ *   teardown), and that was not already there before that uid's first worker was started, is a
+ *   stray mount.
+ *
+ * The daemon's own mount is known by identity, not by path (T-M7-31): once the worker's mount
+ * appeared, the volume records its f_fsid (and owner). A FUSE row at a volume's mount point is
+ * that volume's only if its f_fsid is the recorded one; every other row at the path is judged
+ * like any other mount, so a second mount stacked on /Volumes/<leaf> is stray. While no f_fsid is
+ * recorded yet (the attach window), a row at the mount point is the volume's only if it is the
+ * only FUSE row at that path. The source name (f_mntfromname) cannot tell the mounts apart: under
+ * macFUSE FSKit it is a /dev/diskN node that macFUSE makes, not a word of the worker's arguments,
+ * and a mount made by another libfuse program of the same user had the same type, owner and
+ * source name (I-SBX-09, macOS 27.2, macFUSE 5.5.0). The attach window itself is closed by the
+ * attach (main.c, section 6 of ARCHITECTURE.md): nothing may be mounted at the mount point when
+ * the worker is spawned, and the mount wait takes only one new FUSE row of the worker's uid after
+ * the worker's own `S` record.
  *
  * The decision is a pure function over lists (ntfsmac_mw_decide), tested on every host. What
  * the daemon does about a stray mount is in main.c: kill every live worker of that uid with
@@ -56,11 +70,16 @@ typedef struct ntfsmac_mw_worker {
 	uid_t uid;                                  /* the user the worker runs as */
 	char mount_point[NTFSMAC_MW_MOUNT_POINT_MAX]; /* /Volumes/<leaf>, "" if none yet */
 	bool live;                                  /* the worker process is running */
+	bool has_id;                                /* the worker's mount appeared and `id` is its f_fsid */
+	uint64_t id;                                /* T-M7-31: the recorded mount of the volume */
 } ntfsmac_mw_worker;
 
 /*
  * Pure decision. For `mounts[0..n_mounts)`, `workers[0..n_workers)` and the ids of mounts that
- * were there before (`baseline[0..n_baseline)`, may be NULL with 0):
+ * were there before (`baseline[0..n_baseline)`, may be NULL with 0). A FUSE row whose path is a
+ * worker's mount point is that volume's own when the worker has a recorded id equal to the row's
+ * f_fsid, or, with no id recorded, when it is the only FUSE row of `mounts` at that path; any
+ * other row at the path is judged as stray or not like every other row (T-M7-31):
  *   stray[i]  set to true for each mount i that is a stray mount, false for the others
  *   kill[j]   set to true for each live worker j whose uid owns a stray mount, false for the
  *             others (a dead worker is never marked)
@@ -149,7 +168,8 @@ typedef struct ntfsmac_mw_step_out {
  * mounts fails closed at once for itself alone: its live workers are marked in kill[] and its rows
  * are not judged. The rest is decided (ntfsmac_mw_decide), and with `uid_to_baseline` >= 0 every
  * FUSE mount of that user that is neither stray, nor a volume of the daemon, nor known is added to
- * the baseline. `stray` must have `n_mounts` elements (only the first `out->kept` are meaningful)
+ * the baseline. A row at a worker's mount point is never added (T-M7-31): it is the volume's own
+ * mount by the test of ntfsmac_mw_decide(), or it is judged at every check. `stray` must have `n_mounts` elements (only the first `out->kept` are meaningful)
  * and `kill` `n_workers`. Returns true when the check was judged, `uid_to_baseline` did not
  * overflow and the baseline had room: the caller may start a worker.
  */

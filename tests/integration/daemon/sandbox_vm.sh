@@ -11,11 +11,13 @@
 # the guest, with norecover.
 #
 # The case fuse2 starts a program that serves a second file system with libfuse (sandbox_fuse.c),
-# on a directory in the work directory, and takes the mount away again with a forced unmount. Then,
-# observation only (T-M7-31, I-SBX-09 extended), the same stand-in asks for a mount on
-# /Volumes/sbx09b while the real worker (NTFS-3G, the daemon's fixed options with norecover) has
-# its volume mounted there, and on the new, empty /Volumes/sbx09c before the real worker starts on
-# it; each on an image file of its own (fuse2-b.img, fuse2-c.img). The facts are printed as
+# on a directory in the work directory, and takes the mount away again with a forced unmount. Then
+# (T-M7-31, I-SBX-09 extended) the same stand-in asks for a mount on /Volumes/sbx09b while the real
+# worker (NTFS-3G, the daemon's fixed options with norecover, its session channel as the daemon
+# gives it) has its volume mounted there, and on the new, empty /Volumes/sbx09c before the real
+# worker starts on it; each on an image file of its own (fuse2-b.img, fuse2-c.img). The daemon's
+# rules of T-M7-31 are asserted (the second mount is stray; nothing is started on a taken mount
+# point; the mount wait does not take the foreign mount). The facts are printed as
 # `EVIDENCE I-SBX-09:` lines; with --out FILE they are also written to the evidence file
 # DIR/I-SBX-09-evidence.txt next to FILE (DIR is the directory of FILE), or to --evidence FILE.
 #
@@ -81,6 +83,7 @@ echo "sandbox_vm: copying the sources" >&2
 (cd "$root" && tar -cf - include integration/sandbox src/daemon/spawn.c src/daemon/spawn_config.h \
 	src/daemon/spawn_holder.c src/daemon/spawn_holder.h src/daemon/usermap.c src/daemon/usermap.h \
 	src/daemon/usermap_file.c src/daemon/usermap_file.h src/daemon/internal.h src/daemon/status.c \
+	src/daemon/errwatch.c src/daemon/errwatch_io.c \
 	src/daemon/mountwatch.c src/daemon/mountwatch.h src/daemon/unmount.c src/daemon/unmount_impl.h \
 	src/daemon/reconcile.c src/journal src/options src/sanitize src/common src/policy \
 	src/probe src/volmark tests/integration/daemon tests/unit/spawn/spawn_stub.c) |
@@ -108,10 +111,12 @@ cd "$d"
 cflags="-std=c17 -Wall -Wextra -Werror -O2 -DNTFSMAC_TEST_SEAMS -I include -I src/daemon -I src/sanitize -I tests/integration/daemon"
 cc $cflags -o "$work/spawn_vm" tests/integration/daemon/spawn_vm.c src/daemon/spawn.c \
 	src/daemon/spawn_holder.c src/daemon/usermap.c src/daemon/usermap_file.c src/daemon/status.c \
+	src/daemon/errwatch.c src/daemon/errwatch_io.c \
 	src/options/options.c src/options/argv_check.c src/sanitize/label.c src/sanitize/display.c \
 	src/sanitize/leaf.c src/sanitize/verdict.c src/common/label_cp.c src/common/log.c src/policy/policy.c
 cc $cflags -o "$work/sandbox_vm" tests/integration/daemon/sandbox_vm.c src/daemon/spawn.c \
 	src/daemon/spawn_holder.c src/daemon/usermap.c src/daemon/usermap_file.c src/daemon/status.c \
+	src/daemon/errwatch.c src/daemon/errwatch_io.c \
 	src/options/options.c src/options/argv_check.c src/sanitize/label.c src/sanitize/display.c \
 	src/sanitize/leaf.c src/sanitize/verdict.c src/common/label_cp.c src/common/log.c src/policy/policy.c src/probe/state.c \
 	src/common/state_rank.c src/daemon/mountwatch.c src/daemon/unmount.c src/daemon/reconcile.c src/journal/journal.c
@@ -183,7 +188,7 @@ if [ -n "$out" ]; then
 	"$tart_sh" exec "$name" -- "CASE=$case_name; SERVICE=$service; export CASE SERVICE; $guest" >"$out" 2>&1 || rc=$?
 	cat "$out"
 	[ -n "$evidence" ] || evidence=$(dirname -- "$out")/I-SBX-09-evidence.txt
-	# The T-M7-31 facts of fuse2 (observation; the case passes whatever they say)
+	# The T-M7-31 facts of fuse2 (what macFUSE and the real worker did; the rules are checked in the run itself)
 	if grep -q '^EVIDENCE I-SBX-09: ' "$out"; then
 		{
 			echo "# I-SBX-09 extended (T-M7-31 'Not verified' (a)-(d) and step 5), $(date -u +%Y-%m-%dT%H:%M:%SZ), commit $(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo nogit)"

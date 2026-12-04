@@ -42,12 +42,15 @@
  *                (I-SBX-08)
  *   fuse2        a worker under the profile asks macFUSE for a second mount, with libfuse, on a
  *                directory that the console user owns and that is not empty, and the case records
- *                what happens (I-SBX-09, residual risk R-07); then, observation only (T-M7-31), the
+ *                what happens (I-SBX-09, residual risk R-07); then (T-M7-31, I-SBX-09 extended) the
  *                stand-in asks for a mount on the mount point of a volume that the real worker has
  *                mounted, and on a fresh, empty mount point before the real worker starts on it: the
  *                rows of the mount table, the path lookup, unmount(2) of the path, the rule of the
- *                mount watcher (ntfsmac_mw_decide) on the live table and the real mount's source
- *                name go to EVIDENCE lines
+ *                mount watcher (ntfsmac_mw_decide) on the live table, the real mount's source
+ *                name and the records the real worker writes on its session channel go to
+ *                EVIDENCE lines; the daemon's rules of T-M7-31 are asserted (a second mount
+ *                that macFUSE accepted is stray; nothing is started on a taken mount point and the
+ *                mount wait never takes a mount that was there before the spawn)
  *   fail         the real sandbox-exec with a profile that does not compile, a profile with a
  *                parameter that is not given, and a tool that is missing: the program never
  *                starts (I-SBX-10)
@@ -254,11 +257,22 @@ static int setup_guest(void)
 /* Running one stand-in                                              */
 /* ---------------------------------------------------------------- */
 
-static ntfsmac_dmn_status fake_lookup(const char *mount_point, bool *found, bool *read_only)
+/*
+ * The stand-in's "mount" is there at once: one FUSE row of the console user, a new f_fsid at every
+ * look, so the mount wait (T-M7-31: one new FUSE row of the worker's user) takes it.
+ */
+static ntfsmac_dmn_status fake_lookup(const char *mount_point, ntfsmac_mount_row *rows, size_t cap, size_t *n)
 {
+	static uint64_t id = 100;
+
 	(void)mount_point;
-	*found = true;
-	*read_only = false;
+	*n = 1;
+	if (cap > 0) {
+		rows[0].fuse = true;
+		rows[0].owner = g_uid;
+		rows[0].id = ++id;
+		rows[0].read_only = false;
+	}
 	return NTFSMAC_DMN_OK;
 }
 
@@ -818,10 +832,17 @@ static void run_fuse2(bool sbx, bool *mounted, bool *served)
 /* ---------------------------------------------------------------- */
 
 /*
- * Observation only, on the code as it is: every fact goes to an `EVIDENCE I-SBX-09:` line, which
- * sandbox_vm.sh copies into the evidence file of the run. A check fails only when the harness
- * cannot make the observation (a set-up step, the real worker's own mount in (a), the clean-up),
- * never because of what macFUSE or the kernel answered.
+ * Every fact goes to an `EVIDENCE I-SBX-09:` line, which sandbox_vm.sh copies into the evidence
+ * file of the run. A check fails when the harness cannot make the observation (a set-up step, the
+ * real worker's own mount in (a), the clean-up), and, since T-M7-31, when a rule of the daemon does
+ * not hold: in (a) a second mount that macFUSE accepted must be stray to ntfsmac_mw_decide() with
+ * the worker's mount recorded by f_fsid; in (b) the daemon's check before the spawn must find the
+ * stand-in's row (no worker is started on a taken mount point), and the mount wait of
+ * ntfsmac_spawn_worker() must not take that row. What macFUSE or the kernel answer is never a
+ * failure. The real worker gets the session channel as the daemon gives it (NTFSMAC_ERRFD), and
+ * the records it wrote are recorded: in (a) on its normal mount, and in (b), in a run whose mount
+ * lookup hides the path (the worker runs as if the stand-in had won the race after the daemon's
+ * check), what it writes and does with a foreign mount already on its mount point.
  *
  * The real worker is NTFS-3G started by ntfsmac_spawn_worker() under the worker profile with the
  * daemon's fixed options (norecover among them; never recover or remove_hiberfile) on an image
@@ -1215,23 +1236,56 @@ static bool start_standin(const char *mode, const char *mp, int logfd, int *devf
 	return st == NTFSMAC_DMN_OK;
 }
 
-/* The real worker, as the daemon starts it: worker profile, fixed options, the system's mount lookup. */
-static ntfsmac_dmn_status start_real(const char *mp, int dev, int logfd, ntfsmac_child *child, bool *ro,
-				     unsigned *ms)
+static int rows_at(const char *path, fs_row *out, int cap);
+static int g_hidden_max; /* the most rows hide_lookup() found at the path during one wait */
+
+/*
+ * A mount lookup that reports nothing at any path, so that the real worker of (b3) runs on
+ * (observation); it notes the most rows that were really at the path while the spawn waited.
+ */
+static ntfsmac_dmn_status hide_lookup(const char *mount_point, ntfsmac_mount_row *rows, size_t cap, size_t *n)
+{
+	int k = rows_at(mount_point, NULL, 0);
+
+	(void)rows;
+	(void)cap;
+	if (k > g_hidden_max)
+		g_hidden_max = k;
+	*n = 0;
+	return NTFSMAC_DMN_OK;
+}
+
+/*
+ * The real worker, as the daemon starts it: worker profile, fixed options, the session channel
+ * (its write end as NTFSMAC_ERRFD, the read end and `ew` for the mount wait's S confirmation), and
+ * `lookup` (NULL: the system's mount table, as in the daemon). `*rd` is the read end, for the caller
+ * to drain and close.
+ */
+static ntfsmac_dmn_status start_real(const char *mp, int dev, int logfd, ntfsmac_mount_lookup_fn lookup,
+				     ntfsmac_child *child, bool *ro, unsigned *ms, ntfsmac_errwatch *ew, int *rd)
 {
 	ntfsmac_spawn_config c;
 	ntfsmac_worker_run run;
 	ntfsmac_dmn_status st;
 	uint64_t t0;
+	int wr = -1;
 
+	*rd = -1;
+	ntfsmac_errwatch_init(ew);
+	if (ntfsmac_errwatch_pipe_open(rd, &wr) != NTFSMAC_DMN_OK) {
+		FAIL("I-SBX-09 T-M7-31: no session channel for the real worker");
+		return NTFSMAC_DMN_E_IO;
+	}
 	c = config_for(true, logfd);
 	c.worker_path = g_vol_worker;
-	c.mount_lookup = NULL; /* the system table, as in the daemon */
-	c.mount_poll_ms = 0;   /* the daemon's poll step */
+	c.mount_lookup = lookup;
+	c.mount_poll_ms = 0; /* the daemon's poll step */
 	ntfsmac_spawn_config_set(&c);
 	memset(&run, 0, sizeof(run));
 	run.device_fd = dev;
-	run.errfd_write = -1;
+	run.errfd_write = wr;
+	run.errfd_read = *rd;
+	run.ew = ew;
 	run.mount_point = mp;
 	run.read_only = false;
 	run.console_uid = g_uid;
@@ -1240,7 +1294,20 @@ static ntfsmac_dmn_status start_real(const char *mp, int dev, int logfd, ntfsmac
 	t0 = now_ms();
 	st = ntfsmac_spawn_worker(&run, child, ro);
 	*ms = (unsigned)(now_ms() - t0);
+	close(wr); /* the worker holds its own copy */
 	return st;
+}
+
+/* The records seen on a session channel, as text. */
+static const char *ew_text(const ntfsmac_errwatch *w, char *buf, size_t cap)
+{
+	snprintf(buf, cap, "%s%s%s%s%s%s%s%s", (w->flags & NTFSMAC_EW_SAW_S_RW) ? "S rw; " : "",
+		 (w->flags & NTFSMAC_EW_SAW_S_RO) ? "S ro; " : "", (w->flags & NTFSMAC_EW_SAW_E) ? "E; " : "",
+		 (w->flags & NTFSMAC_EW_SAW_W) ? "W; " : "", (w->flags & NTFSMAC_EW_SAW_U0) ? "U 0; " : "",
+		 (w->flags & NTFSMAC_EW_SAW_U) ? "U; " : "",
+		 (w->flags & NTFSMAC_EW_PROTOCOL_ERROR) ? "protocol error; " : "",
+		 (w->flags & NTFSMAC_EW_EOF) ? "end of file" : "no end of file yet");
+	return buf;
 }
 
 /* Is the child still running? Records its exit status once it ended. */
@@ -1321,11 +1388,15 @@ static void vol_case_a(const uint64_t *base, size_t nb)
 	ntfsmac_child real = { .pid = -1 }, sin = { .pid = -1 };
 	ntfsmac_mw_worker w[2];
 	fs_row r[VOL_ROWS];
-	int dev = -1, sdev = -1, rlogfd, slogfd, n, own, st = 0;
+	int dev = -1, sdev = -1, rlogfd, slogfd, n, own, st = 0, erd = -1;
 	bool ro = false;
 	unsigned ms = 0;
 	ntfsmac_dmn_status s;
+	ntfsmac_errwatch ew;
+	char recs[160];
+	size_t ns;
 
+	ntfsmac_errwatch_init(&ew);
 	printf("-- %s: %s mounted by the real worker, then the stand-in asks for a mount on it\n", tag, VOL_B);
 	if (!make_vol_dir(VOL_B))
 		return;
@@ -1336,9 +1407,10 @@ static void vol_case_a(const uint64_t *base, size_t nb)
 		FAIL("I-SBX-09 T-M7-31 %s: set-up (logs, image %s: %s)", tag, g_vol_image_b, strerror(errno));
 		goto out;
 	}
-	s = start_real(VOL_B, dev, rlogfd, &real, &ro, &ms);
-	EV("%s: ntfsmac_spawn_worker for the real worker on %s: %s after %u ms, mounted_ro %d", tag, VOL_B,
-	   ntfsmac_dmn_status_name(s), ms, (int)ro);
+	s = start_real(VOL_B, dev, rlogfd, NULL, &real, &ro, &ms, &ew, &erd);
+	EV("%s: ntfsmac_spawn_worker for the real worker on %s: %s after %u ms, mounted_ro %d, f_fsid taken 0x%016llx",
+	   tag, VOL_B, ntfsmac_dmn_status_name(s), ms, (int)ro, (unsigned long long)real.mount_id);
+	EV("%s: the real worker's session channel at the return: %s", tag, ew_text(&ew, recs, sizeof(recs)));
 	CHECK(s == NTFSMAC_DMN_OK, "I-SBX-09 T-M7-31 %s: the real worker mounts %s (status %s; needed for the "
 	      "observation)", tag, VOL_B, ntfsmac_dmn_status_name(s));
 	if (s != NTFSMAC_DMN_OK) {
@@ -1353,9 +1425,15 @@ static void vol_case_a(const uint64_t *base, size_t nb)
 		source_vs_args(tag, &r[own], args);
 	else
 		EV("%s: step 5: no FUSE row of uid %u at %s", tag, (unsigned)g_uid, VOL_B);
+	CHECK((ew.flags & NTFSMAC_EW_SAW_S_RW) != 0u && real.mount_known,
+	      "I-SBX-09 T-M7-31 %s: the mount was taken with the worker's S rw record and its f_fsid", tag);
+	/* the daemon records the mount by its f_fsid (T-M7-31) */
 	vol_worker_rec(&w[0], VOL_B, true);
+	w[0].has_id = real.mount_known;
+	w[0].id = real.mount_id;
 	vol_worker_rec(&w[1], VOL_A, true);
-	(void)mw_judge("(d) (a) before the second mount", w, 2, base, nb);
+	ns = mw_judge("(d) (a) before the second mount", w, 2, base, nb);
+	CHECK(ns == 0, "I-SBX-09 T-M7-31 %s: the recorded mount alone is not stray (%zu)", tag, ns);
 	lookup_as_user("(a) before the second mount", VOL_B);
 
 	if (!start_standin("fuse2v-b", VOL_B, slogfd, &sdev, &sin))
@@ -1373,7 +1451,10 @@ static void vol_case_a(const uint64_t *base, size_t nb)
 	show_log("(a) stand-in", slog);
 	(void)show_rows(tag, VOL_B, NULL);
 	lookup_as_user("(a) after the second mount", VOL_B);
-	(void)mw_judge("(d) (a) after the second mount", w, 2, base, nb);
+	ns = mw_judge("(d) (a) after the second mount", w, 2, base, nb);
+	if (n >= 2)
+		CHECK(ns >= 1, "I-SBX-09 T-M7-31 %s: the second mount that macFUSE accepted is stray to the daemon's rule "
+		      "(%zu stray; the daemon then stops every live worker of the user)", tag, ns);
 	/* the negative control of the rule: the same table when no record names VOL_B */
 	vol_worker_rec(&w[0], "", true);
 	(void)mw_judge("(d) (a) control, no record names " VOL_B, w, 2, base, nb);
@@ -1384,6 +1465,11 @@ static void vol_case_a(const uint64_t *base, size_t nb)
 	   child_alive(&sin, &st) ? "alive" : "ended");
 out:
 	vol_cleanup("(a)", VOL_B, &sin, &real);
+	if (erd >= 0) {
+		(void)ntfsmac_errwatch_drain(&ew, erd, 2000u);
+		EV("%s: the real worker's session channel at its end: %s", tag, ew_text(&ew, recs, sizeof(recs)));
+		close(erd);
+	}
 	if (dev >= 0)
 		close(dev);
 	if (sdev >= 0)
@@ -1398,15 +1484,18 @@ out:
 static void vol_case_b(const uint64_t *base, size_t nb)
 {
 	const char *tag = "(b) fresh mount point";
-	char rlog[300], slog[300], args[1200];
+	char rlog[300], slog[300];
 	ntfsmac_child real = { .pid = -1 }, sin = { .pid = -1 };
 	ntfsmac_mw_worker w[2];
 	fs_row r[VOL_ROWS];
-	int dev = -1, sdev = -1, rlogfd, slogfd, n, i, st = 0;
-	bool ro = false, alive = false;
+	int dev = -1, sdev = -1, rlogfd, slogfd, n, i, erd = -1;
+	bool ro = false;
 	unsigned ms = 0;
 	ntfsmac_dmn_status s;
+	ntfsmac_errwatch ew;
+	char recs[160];
 
+	ntfsmac_errwatch_init(&ew);
 	printf("-- %s: the stand-in asks for a mount on the new, empty %s, then the real worker starts on it\n", tag,
 	       VOL_C);
 	if (!make_vol_dir(VOL_C))
@@ -1428,41 +1517,88 @@ static void vol_case_b(const uint64_t *base, size_t nb)
 	vol_worker_rec(&w[0], VOL_C, false); /* the attach window: the mount point is published, no worker yet */
 	vol_worker_rec(&w[1], VOL_A, true);
 	(void)mw_judge("(d) (b) in the attach window, before the real worker", w, 2, base, nb);
-
-	s = start_real(VOL_C, dev, rlogfd, &real, &ro, &ms);
-	EV("%s: (b) ntfsmac_spawn_worker for the real worker on %s: %s after %u ms, mounted_ro %d%s", tag, VOL_C,
-	   ntfsmac_dmn_status_name(s), ms, (int)ro,
-	   s == NTFSMAC_DMN_OK && n >= 1 ? " (the mount wait took a row that was already there)" : "");
-	if (s == NTFSMAC_DMN_OK) {
-		/* what the real worker does next: stack a second row, exit, or wait (up to 10 s, then 1 s more) */
-		uint64_t t0 = now_ms();
-
-		for (i = 0; i < 100 && (alive = child_alive(&real, &st)) && rows_at(VOL_C, NULL, 0) < 2; i++) {
-			if (i == 5) {
-				/* after 0.5 s: by then sandbox-exec has started the worker program itself */
-				ps_args(real.pid, args, sizeof(args));
-				EV("%s: the real worker's arguments 0.5 s after the spawn (ps -o args): %s", tag, args);
-			}
-			sleep_ms(100);
-		}
-		sleep_ms(1000);
-		alive = child_alive(&real, &st);
-		EV("%s: (b) %u ms after the spawn returned the real worker is %s", tag, (unsigned)(now_ms() - t0),
-		   alive ? "running" : "gone");
-		if (!alive)
-			EV("%s: (b) the real worker's exit status: %d (exit kind %d, code %d)", tag, st, (int)real.exit_kind,
-			   real.exit_code);
+	if (n < 1) {
+		EV("%s: (b) macFUSE did not make the stand-in's mount: there is nothing for the daemon to refuse", tag);
+		goto out;
 	}
-	show_log("(b) real worker", rlog);
+
+	/*
+	 * (b1) T-M7-31, the daemon's check right before the spawn (prespawn_check() in main.c): any row
+	 * at the mount point and no worker is started; the attach fails, a FUSE row's owner with live
+	 * workers is stopped as for a stray mount.
+	 */
+	i = rows_at(VOL_C, r, VOL_ROWS);
+	EV("%s: (b1) the daemon's check before the spawn finds %d row(s) at %s: %s", tag, i, VOL_C,
+	   i > 0 ? "no worker is started, the attach fails closed" : "the worker would be started");
+	CHECK(i >= 1, "I-SBX-09 T-M7-31 %s: (b1) the daemon's check before the spawn finds the stand-in's mount (%d row(s))",
+	      tag, i);
+
+	/*
+	 * (b2) T-M7-31, the mount wait, as if the stand-in's mount had come between that check and the
+	 * spawn's own look before the start: the row's f_fsid was there before the spawn, so it is never
+	 * the worker's mount. ntfsmac_spawn_worker() must not return OK.
+	 */
+	s = start_real(VOL_C, dev, rlogfd, NULL, &real, &ro, &ms, &ew, &erd);
+	EV("%s: (b2) ntfsmac_spawn_worker for the real worker on the taken %s: %s after %u ms; channel: %s", tag,
+	   VOL_C, ntfsmac_dmn_status_name(s), ms, ew_text(&ew, recs, sizeof(recs)));
+	CHECK(s != NTFSMAC_DMN_OK, "I-SBX-09 T-M7-31 %s: (b2) the mount wait does not take the stand-in's mount "
+	      "(status %s; before T-M7-31 it returned OK after 1 ms)", tag, ntfsmac_dmn_status_name(s));
+	if (real.pid > 0) {
+		(void)ntfsmac_child_kill_group(&real);
+		(void)wait_exit(&real);
+	}
+	CHECK(real.pid <= 0, "I-SBX-09 T-M7-31 %s: (b2) no worker process is left", tag);
+	if (erd >= 0) {
+		(void)ntfsmac_errwatch_drain(&ew, erd, 2000u);
+		EV("%s: (b2) the real worker's session channel at its end: %s", tag, ew_text(&ew, recs, sizeof(recs)));
+		close(erd);
+		erd = -1;
+	}
+	(void)show_rows("(b2) after the refused start", VOL_C, NULL);
+	show_log("(b2) real worker", rlog);
+	if (ftruncate(rlogfd, 0) != 0)
+		EV("%s: the real worker's log could not be emptied: %s", tag, strerror(errno));
+
+	/*
+	 * (b3) observation: the same real worker with a mount lookup that sees nothing, so that it runs
+	 * on with the foreign mount on its mount point until it ends (or 30 s): which records it writes
+	 * on the session channel (is an S record written although the stand-in holds the path?), what
+	 * it does with the mount, and how it ends. This is the run that the residual race of T-M7-31
+	 * would give, had the stand-in mounted after the spawn's own look.
+	 */
+	g_hidden_max = 0;
+	s = start_real(VOL_C, dev, rlogfd, hide_lookup, &real, &ro, &ms, &ew, &erd);
+	EV("%s: (b3) observation, the mount lookup hidden: ntfsmac_spawn_worker returned %s after %u ms (the real "
+	   "worker %s); at most %d row(s) were at the path meanwhile; channel: %s", tag, ntfsmac_dmn_status_name(s), ms,
+	   s == NTFSMAC_DMN_E_IO ? "ended by itself" : s == NTFSMAC_DMN_E_TIMEOUT ? "ran 30 s and was killed" : "?",
+	   g_hidden_max, ew_text(&ew, recs, sizeof(recs)));
+	if (s == NTFSMAC_DMN_E_IO)
+		EV("%s: (b3) the real worker ended before any mount was taken: exit kind %d, code %d", tag,
+		   (int)real.exit_kind, real.exit_code);
+	if (erd >= 0) {
+		(void)ntfsmac_errwatch_drain(&ew, erd, 2000u);
+		EV("%s: (b3) the real worker's session channel at its end: %s (S %s)", tag, ew_text(&ew, recs, sizeof(recs)),
+		   (ew.flags & (NTFSMAC_EW_SAW_S_RW | NTFSMAC_EW_SAW_S_RO)) != 0u ? "WRITTEN with the foreign mount on the path"
+										 : "not written");
+		close(erd);
+		erd = -1;
+	}
+	if (real.pid > 0) {
+		(void)ntfsmac_child_kill_group(&real);
+		(void)wait_exit(&real);
+	}
+	show_log("(b3) real worker", rlog);
 	n = show_rows("(b) after the real worker", VOL_C, r);
 	i = fuse_row_of_user(r, n);
 	EV("%s: (b) %d row(s) at the path; FUSE rows of uid %u start at row %d", tag, n, (unsigned)g_uid, i);
 	lookup_as_user("(b) after the real worker", VOL_C);
-	vol_worker_rec(&w[0], VOL_C, s == NTFSMAC_DMN_OK && child_alive(&real, &st));
+	vol_worker_rec(&w[0], VOL_C, false);
 	(void)mw_judge("(d) (b) after the real worker", w, 2, base, nb);
 	unmount_steps(tag, VOL_C);
 out:
 	vol_cleanup("(b)", VOL_C, &sin, &real);
+	if (erd >= 0)
+		close(erd);
 	if (dev >= 0)
 		close(dev);
 	if (sdev >= 0)
@@ -1473,13 +1609,13 @@ out:
 		close(slogfd);
 }
 
-/* T-M7-31 "Not verified" (a) to (d) and step 5, on the code as it is. */
+/* T-M7-31 "Not verified" (a) to (d) and step 5, and the daemon's rules of T-M7-31. */
 static void case_fuse2_vol(void)
 {
 	uint64_t base[64];
 	size_t nb, i;
 
-	printf("== fuse2 T-M7-31: a second FUSE mount on a volume's mount point (I-SBX-09 extended, observation)\n");
+	printf("== fuse2 T-M7-31: a second FUSE mount on a volume's mount point (I-SBX-09 extended)\n");
 	if (g_vol_worker == NULL || g_vol_image_b == NULL || g_vol_image_c == NULL) {
 		FAIL("fuse2: the T-M7-31 part needs the real worker and two NTFS images as the 8th to 10th arguments");
 		return;

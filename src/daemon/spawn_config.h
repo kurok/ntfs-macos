@@ -48,7 +48,11 @@
  *                child may still hold the device.
  *
  *   ntfsmac_spawn_worker
- *     OK         the mount appeared; `child` is live, `*mounted_ro` is set.
+ *     OK         the worker's mount appeared (T-M7-31): exactly one row has the mount point,
+ *                it is a FUSE mount owned by the worker's user and its f_fsid was not at the
+ *                mount point before the spawn; with a session channel to read (`run->ew`), the
+ *                worker has also written its `S` record. `child` is live, `*mounted_ro` is set
+ *                and `child->mount_id` is the f_fsid of that row.
  *     INVAL      bad argument.
  *     DENIED     the option builder or `argv_check()` refused. Nothing was
  *                started. (A `usermapping` file the daemon does not accept is not
@@ -56,10 +60,16 @@
  *     IO         could not start, or the worker exited before the mount
  *                appeared. The process group was killed and reaped and
  *                `child->pid` is -1.
- *     TIMEOUT    the mount did not appear within `mount_wait_s`. The process
- *                group got SIGKILL. `child->pid` is -1 once the leader is
- *                reaped; if it could not be reaped in 5 s it stays set and the
- *                caller keeps calling ntfsmac_child_poll().
+ *     TIMEOUT    the mount did not appear (or was not confirmed by the `S`
+ *                record) within `mount_wait_s`. The process group got SIGKILL.
+ *                `child->pid` is -1 once the leader is reaped; if it could not
+ *                be reaped in 5 s it stays set and the caller keeps calling
+ *                ntfsmac_child_poll().
+ *     BUSY       T-M7-31: a mount at the mount point is not the worker's: more
+ *                than one row has the path, a row is not FUSE or is owned by
+ *                another user, or its f_fsid was there before the spawn. The
+ *                process group got SIGKILL, as for TIMEOUT. The caller fails
+ *                the attach closed.
  *
  * Teardown of a worker (audit M1): every kill of a worker (the failures above,
  * ntfsmac_child_kill_group()) also kills its descendants that left the process
@@ -70,6 +80,8 @@
  */
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #include "internal.h"
 #include "ntfsmac/options.h"
@@ -97,13 +109,26 @@ extern "C" {
 /* Further wait for volmark after it printed `w` (ARCHITECTURE.md section 3.6). */
 #define NTFSMAC_VOLMARK_WRITE_WAIT_S 120u
 
+/* One row of the mount table at a mount point, as the mount wait judges it (T-M7-31). */
+typedef struct ntfsmac_mount_row {
+	bool fuse;      /* f_fstypename is a macFUSE type (the list of ntfsmac_mw_fstype_is_fuse) */
+	uid_t owner;    /* f_owner: the user that made the mount */
+	uint64_t id;    /* f_fsid */
+	bool read_only; /* MNT_RDONLY */
+} ntfsmac_mount_row;
+
+/* The rows the mount wait keeps of one path; more rows at the path are counted, not kept. */
+#define NTFSMAC_MOUNT_ROWS_MAX 4u
+
 /*
- * Is `mount_point` in the mount table? Sets `*found` and, if found,
- * `*read_only`. The default asks getfsstat(MNT_NOWAIT) on macOS, which does
- * not call into the file system. Tests replace it.
+ * The rows of the mount table whose mount point is `mount_point`: `*n` is their number (also when
+ * it is larger than `cap`) and `rows[0..min(*n, cap))` the first of them in table order. The
+ * default asks getfsstat(MNT_NOWAIT) on macOS, which does not call into the file system; the
+ * source name (f_mntfromname) is not reported, because it cannot tell the worker's mount from
+ * another libfuse mount of the same user (ARCHITECTURE.md section 6). Tests replace it.
  */
-typedef ntfsmac_dmn_status (*ntfsmac_mount_lookup_fn)(const char *mount_point,
-						       bool *found, bool *read_only);
+typedef ntfsmac_dmn_status (*ntfsmac_mount_lookup_fn)(const char *mount_point, ntfsmac_mount_row *rows,
+						       size_t cap, size_t *n);
 
 /* Test seam (NTFSMAC_TEST_SEAMS): called after `argv_check()` accepted the vector, may change it. */
 typedef void (*ntfsmac_vector_hook_fn)(ntfsmac_worker_argv *av);

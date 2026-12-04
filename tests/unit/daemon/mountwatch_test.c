@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-MW-01..17: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
+ * U-DMN-MW-01..18: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
  * The decision is a pure function over lists; the bounded child runs real processes but touches
  * no mount. The real mount table and the force-unmount are covered by the VM driver.
  */
@@ -603,6 +603,88 @@ static void test_step_stray(void)
 	CHECK_EQ_INT((int)s.nbase, 0);
 }
 
+static void wrk_id(ntfsmac_mw_worker *w, uid_t uid, const char *mp, bool live, uint64_t id)
+{
+	wrk(w, uid, mp, live);
+	w->has_id = true;
+	w->id = id;
+}
+
+/*
+ * U-DMN-MW-18 (T-M7-31): the daemon's own mount is known by identity, not by path. A second FUSE
+ * row stacked on a volume's mount point is stray and marks the live workers of its uid; with no
+ * id recorded yet (the attach window) a row at the mount point is own only while it is the only
+ * FUSE row there. A row at a mount point never enters the baseline. Before T-M7-31 every case
+ * below gave 0 stray (any row at a mount point path was exempt).
+ */
+static void test_identity(void)
+{
+	ntfsmac_mw_mount m[4];
+	ntfsmac_mw_worker w[2];
+	bool stray[4], kill_w[2];
+	ntfsmac_mw_watch s;
+	ntfsmac_mw_step_out o;
+	size_t i;
+
+	/* ids recorded: A (10) and B (11); a second row on /Volumes/B (12) */
+	wrk_id(&w[0], UID_A, "/Volumes/A", true, 10);
+	wrk_id(&w[1], UID_A, "/Volumes/B", true, 11);
+	mnt(&m[0], "/Volumes/A", UID_A, true, 10);
+	mnt(&m[1], "/Volumes/B", UID_A, true, 11);
+	mnt(&m[2], "/Volumes/B", UID_A, true, 12);
+	CHECK_EQ_INT(ntfsmac_mw_decide(m, 3, w, 2, NULL, 0, stray, kill_w), 1);
+	CHECK(!stray[0] && !stray[1] && stray[2]);
+	CHECK(kill_w[0] && kill_w[1]);
+	/* the same with the second row on the worker's own /Volumes/A, listed before the own row */
+	mnt(&m[0], "/Volumes/A", UID_A, true, 13);
+	mnt(&m[1], "/Volumes/A", UID_A, true, 10);
+	mnt(&m[2], "/Volumes/B", UID_A, true, 11);
+	CHECK_EQ_INT(ntfsmac_mw_decide(m, 3, w, 2, NULL, 0, stray, kill_w), 1);
+	CHECK(stray[0] && !stray[1] && !stray[2]);
+	CHECK(kill_w[0] && kill_w[1]);
+	/* the recorded mount alone at each path: nothing stray */
+	CHECK_EQ_INT(ntfsmac_mw_decide(&m[1], 2, w, 2, NULL, 0, stray, kill_w), 0);
+	CHECK(!kill_w[0] && !kill_w[1]);
+	/* a row with the right path and another id, alone: not the recorded mount, stray */
+	mnt(&m[0], "/Volumes/B", UID_A, true, 14);
+	CHECK_EQ_INT(ntfsmac_mw_decide(m, 1, w, 2, NULL, 0, stray, kill_w), 1);
+	CHECK(stray[0] && kill_w[0] && kill_w[1]);
+
+	/* no id recorded yet (attach window), one row at the path: own */
+	wrk(&w[1], UID_A, "/Volumes/B", true);
+	mnt(&m[0], "/Volumes/B", UID_A, true, 20);
+	CHECK_EQ_INT(ntfsmac_mw_decide(m, 1, w, 2, NULL, 0, stray, kill_w), 0);
+	CHECK(!kill_w[0] && !kill_w[1]);
+	/* the same with two FUSE rows at the path: both stray, the workers marked */
+	mnt(&m[1], "/Volumes/B", UID_A, true, 21);
+	CHECK_EQ_INT(ntfsmac_mw_decide(m, 2, w, 2, NULL, 0, stray, kill_w), 2);
+	CHECK(stray[0] && stray[1] && kill_w[0] && kill_w[1]);
+	/* a row of another type at the path does not count as a second FUSE row */
+	mnt(&m[1], "/Volumes/B", UID_A, false, 22);
+	CHECK_EQ_INT(ntfsmac_mw_decide(m, 2, w, 2, NULL, 0, stray, kill_w), 0);
+
+	/*
+	 * The baseline loop uses the same test: before the first worker of the user is live, a foreign
+	 * row stacked on a volume's mount point is not taken in as known, so it is stray once the
+	 * worker is live. The recorded mount is not taken in either.
+	 */
+	memset(&s, 0, sizeof s);
+	wrk_id(&w[0], UID_A, "/Volumes/B", false, 11);
+	mnt(&m[0], "/Volumes/B", UID_A, true, 11);
+	mnt(&m[1], "/Volumes/B", UID_A, true, 12);
+	mnt(&m[2], "/Users/u/sshfs", UID_A, true, 77);
+	CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, m, 3, w, 1, (long)UID_A, 0, stray, kill_w, &o));
+	CHECK_EQ_INT((int)s.nbase, 1);
+	for (i = 0; i < s.nbase; i++)
+		CHECK(s.base[i] == 77);
+	w[0].live = true;
+	mnt(&m[0], "/Volumes/B", UID_A, true, 11);
+	mnt(&m[1], "/Volumes/B", UID_A, true, 12);
+	mnt(&m[2], "/Users/u/sshfs", UID_A, true, 77);
+	CHECK_EQ_INT(ntfsmac_mw_decide(m, 3, w, 1, s.base, s.nbase, stray, kill_w), 1);
+	CHECK(!stray[0] && stray[1] && !stray[2] && kill_w[0]);
+}
+
 int main(void)
 {
 	test_basic();
@@ -623,6 +705,7 @@ int main(void)
 	test_step_stray();
 	test_self_found();
 	test_too_big();
+	test_identity();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

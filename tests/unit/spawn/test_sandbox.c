@@ -80,11 +80,19 @@ static const char *ctl_real_param(void)
 	return out;
 }
 
-static ntfsmac_dmn_status fake_lookup(const char *mp, bool *found, bool *ro)
+/* The worker's mount is there at once: one FUSE row of the test user, a new f_fsid at every look (T-M7-31). */
+static ntfsmac_dmn_status fake_lookup(const char *mp, ntfsmac_mount_row *rows, size_t cap, size_t *n)
 {
+	static uint64_t id = 100;
+
 	(void)mp;
-	*found = true;
-	*ro = false;
+	*n = 1;
+	if (cap > 0) {
+		rows[0].fuse = true;
+		rows[0].owner = getuid();
+		rows[0].id = ++id;
+		rows[0].read_only = false;
+	}
 	return NTFSMAC_DMN_OK;
 }
 

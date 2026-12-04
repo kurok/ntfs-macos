@@ -133,6 +133,8 @@ struct vol {
 	ntfsmac_volume sm;                    /* (m) */
 	char label[NTFSMAC_LABEL_PART_SIZE];  /* (m) sanitised */
 	char mountpoint[128];                 /* (m) while a mount point exists */
+	bool mnt_has_id;                      /* (m) the worker's mount appeared: `mnt_id` is its f_fsid */
+	uint64_t mnt_id;                      /* (m) T-M7-31: the volume's own mount, for the watcher */
 	uint64_t session_id;                  /* (m) 0 without an entry */
 	char reason_token[32];                /* (m) why ro, or why Failed */
 	ntfsmac_volrec rec;                   /* (m) this disk's last verdict (T-M7-16) */
@@ -757,6 +759,8 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 		w[nw].uid = v->wk_uid;
 		copy_str(w[nw].mount_point, sizeof w[nw].mount_point, v->mountpoint);
 		w[nw].live = v->wk_live;
+		w[nw].has_id = v->mnt_has_id; /* T-M7-31: the own mount by identity, not by path */
+		w[nw].id = v->mnt_id;
 		wv[nw++] = v;
 	}
 	pthread_mutex_unlock(&g_mu);
@@ -881,6 +885,102 @@ static void mw_start(void)
 			NTFSMAC_LOGW("kqueue VFS events are not available; polling only");
 		}
 	}
+}
+
+/*
+ * T-M7-31: a FUSE mount owned by `uid` sits at the mount point `path` of `except`, where only the
+ * worker of `except` may mount. Every live worker of that user on another volume is treated as the
+ * stray rule treats the owner of a stray mount: its volume is torn down with the kill first, the
+ * mount is force-unmounted as the user, the session is marked failed and the user is told
+ * (stray_run). Returns the number of workers marked.
+ */
+static size_t stray_for_uid(vol *except, uid_t uid, const char *path)
+{
+	vol *list[MAX_VOLS];
+	gid_t gids[MAX_VOLS];
+	size_t k = 0, i;
+	vol *o;
+
+	pthread_mutex_lock(&g_mu);
+	for (o = g_vols; o != NULL && k < MAX_VOLS; o = o->next)
+		if (o != except && o->wk_live && o->wk_uid == uid && !o->stray_pending) {
+			o->stray_pending = true;
+			gids[k] = o->wk_gid;
+			list[k++] = o;
+		}
+	pthread_mutex_unlock(&g_mu);
+	for (i = 0; i < k; i++) {
+		stray_arg *sa = calloc(1, sizeof *sa);
+
+		if (sa == NULL) {
+			pthread_mutex_lock(&g_mu);
+			list[i]->stray_pending = false;
+			pthread_mutex_unlock(&g_mu);
+			continue;
+		}
+		sa->v = list[i];
+		sa->uid = uid;
+		sa->gid = gids[i];
+		copy_str(sa->paths[0], sizeof sa->paths[0], path);
+		sa->npaths = 1;
+		NTFSMAC_LOGE("%s: a FUSE mount owned by the user of the worker is not a volume of this daemon "
+			     "(it is at the mount point of %s); stopping the worker", list[i]->bsd, except->bsd);
+		dispatch_async_f(list[i]->q, sa, stray_run);
+	}
+	return k;
+}
+
+/*
+ * T-M7-31: the rows of the mount table at the mount point of `v` when none of them can be its
+ * worker's (before the spawn, or after the mount wait refused them). Each row is logged; a FUSE
+ * row marks the live workers of its owner on other volumes (stray_for_uid). Returns the number of
+ * rows at the path (any type), -1 when the table cannot be read; `*marked` counts the workers
+ * marked.
+ */
+static long foreign_at_mount_point(vol *v, const char *when, size_t *marked)
+{
+	ntfsmac_mw_mount *m = NULL;
+	size_t n = 0, i;
+	long rows = 0;
+
+	*marked = 0;
+	if (!v->mp_valid || ntfsmac_mw_list(&m, &n) != NTFSMAC_DMN_OK)
+		return -1;
+	for (i = 0; i < n; i++) {
+		if (strcmp(m[i].path, v->mp.path) != 0)
+			continue;
+		rows++;
+		NTFSMAC_LOGE("%s: %s, %s is mounted already (%s, owner %u, f_fsid %016llx): not the worker's mount",
+			     v->bsd, when, v->mp.path, m[i].fuse ? "FUSE" : "not FUSE", (unsigned)m[i].owner,
+			     (unsigned long long)m[i].id);
+		if (m[i].fuse)
+			*marked += stray_for_uid(v, m[i].owner, v->mp.path);
+	}
+	free(m);
+	return rows;
+}
+
+/*
+ * T-M7-31, section 4.1 step 8: right before the worker is spawned nothing may be mounted at its
+ * mount point, which the daemon has just made and published. Anything there is not the worker's
+ * (it has not started): the attach fails closed and no worker is spawned. NONE when the path is
+ * free; otherwise the reason: STRAY_MOUNT when a FUSE mount there belongs to a user with live
+ * workers (they are stopped as for a stray mount), MOUNT_POINT for any other row, SPAWN when the
+ * table cannot be read.
+ */
+static ntfsmac_vol_reason prespawn_check(vol *v)
+{
+	size_t marked = 0;
+	long rows = foreign_at_mount_point(v, "before the worker is spawned", &marked);
+
+	if (rows == 0)
+		return NTFSMAC_VREASON_NONE;
+	if (rows < 0) {
+		NTFSMAC_LOGE("%s: the mount table could not be read before the worker's start; no worker is "
+			     "started", v->bsd);
+		return NTFSMAC_VREASON_SPAWN;
+	}
+	return marked > 0 ? NTFSMAC_VREASON_STRAY_MOUNT : NTFSMAC_VREASON_MOUNT_POINT;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1219,6 +1319,7 @@ static void vol_teardown(vol *v, const td_args *a)
 		v->mp_valid = false;
 		pthread_mutex_lock(&g_mu);
 		v->mountpoint[0] = '\0';
+		v->mnt_has_id = false;
 		pthread_mutex_unlock(&g_mu);
 	}
 	if (v->errrd >= 0) {
@@ -1433,6 +1534,7 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
 	v->session_id = 0;
 	v->wk_live = false;
 	v->mountpoint[0] = '\0';
+	v->mnt_has_id = false;
 	pthread_mutex_unlock(&g_mu);
 	v->worker.pid = -1;
 	if (v->mp_valid) {
@@ -1475,8 +1577,21 @@ static bool settle_unstarted(vol *v, const ntfsmac_child *child, int rd, int wr)
 	v->session_id = 0;
 	v->wk_live = false;
 	v->mountpoint[0] = '\0';
+	v->mnt_has_id = false;
 	pthread_mutex_unlock(&g_mu);
 	v->worker.pid = -1;
+	/*
+	 * T-M7-31: a mount that another program put on the mount point before the worker's start
+	 * (prespawn_check) is removed by force: the path is /Volumes/<leaf>, which the daemon made for
+	 * this attach in a root-owned parent, so root unmounts nothing but what covers that directory
+	 * (the rule of section 4.5 for the daemon's own mount points).
+	 */
+	if (v->mp_valid && mount_present(v->mp.path)) {
+		ntfsmac_dmn_status fu = ntfsmac_mw_force_unmount(v->mp.path, FORCE_UNMOUNT_MS);
+
+		NTFSMAC_LOGW("%s: forced unmount of the mount at the mount point: %s", v->bsd,
+			     ntfsmac_dmn_status_name(fu));
+	}
 	if (v->mp_valid) {
 		(void)ntfsmac_mountpoint_remove(&v->mp);
 		ntfsmac_mountpoint_release(&v->mp); /* T-M7-32 */
@@ -1572,29 +1687,40 @@ static void notify_refused(vol *v, const ntfsmac_probe_verdict *pv, ntfsmac_poli
 }
 
 /*
- * T-M7-12: once the worker's mount is there, the journal entry of a rw session records what the
- * mount table says about it (owner, f_fsid, f_mntfromname), so that a restart can tell this mount
- * from another one with the same name. Exactly one FUSE mount of the worker's user at the mount
- * point, or nothing is recorded (and a restart then leaves the mount alone).
+ * T-M7-31: once the worker's mount is there, exactly one FUSE mount is at the mount point, owned by
+ * the worker's user, and it is the mount that the mount wait took (`id`, recorded for the volume
+ * before this call, for every session). Anything else fails closed: false, and the caller tears the
+ * volume down as for a stray mount. A table that cannot be read fails nothing here (the watcher
+ * judges the next one). T-M7-12: the journal entry of a session that has one records the mount
+ * (owner, f_fsid, f_mntfromname), so that a restart can tell it from another mount at the path.
  */
-static void note_mount_identity(vol *v, uid_t uid)
+static bool mount_identity_check(vol *v, uid_t uid, uint64_t id)
 {
 	ntfsmac_mw_mount *m = NULL;
-	size_t n = 0, i, hit = 0, found = 0;
+	size_t n = 0, i, hit = 0, found = 0, mine = 0;
 	jq_mount_arg a;
 
-	if (!ntfsmac_session_owns_entry(v->session) || !v->mp_valid)
-		return;
+	if (!v->mp_valid)
+		return true;
 	if (ntfsmac_mw_list(&m, &n) != NTFSMAC_DMN_OK) {
 		NTFSMAC_LOGW("%s: the mount table could not be read; the mount is not recorded", v->bsd);
-		return;
+		return true;
 	}
 	for (i = 0; i < n; i++)
-		if (m[i].fuse && m[i].owner == uid && strcmp(m[i].path, v->mp.path) == 0) {
-			hit = i;
+		if (m[i].fuse && strcmp(m[i].path, v->mp.path) == 0) {
 			found++;
+			if (m[i].owner == uid && m[i].id == id) {
+				hit = i;
+				mine++;
+			}
 		}
-	if (found == 1) {
+	if (found != 1 || mine != 1) {
+		NTFSMAC_LOGE("%s: %zu FUSE mount(s) at the mount point, %zu of them the worker's (f_fsid %016llx): "
+			     "failing closed", v->bsd, found, mine, (unsigned long long)id);
+		free(m);
+		return false;
+	}
+	if (ntfsmac_session_owns_entry(v->session)) {
 		memset(&a, 0, sizeof a);
 		a.sess = v->session;
 		a.m = &m[hit];
@@ -1602,10 +1728,9 @@ static void note_mount_identity(vol *v, uid_t uid)
 		if (a.st != NTFSMAC_DMN_OK)
 			NTFSMAC_LOGW("%s: the mount was not recorded in the journal (%s)", v->bsd,
 				     ntfsmac_dmn_status_name(a.st));
-	} else {
-		NTFSMAC_LOGW("%s: %zu mounts of the worker at the mount point; none recorded", v->bsd, found);
 	}
 	free(m);
+	return true;
 }
 
 /* The claim of section 4.1 step 3 (claim.c) on the real Disk Arbitration session. */
@@ -2008,6 +2133,20 @@ static void attach_run(void *arg)
 	ntfsmac_errwatch_init(&v->ew);
 	wrun.device_fd = ntfsmac_session_device_fd(v->session);
 	wrun.read_only = mode == NTFSMAC_VMODE_RO;
+	/* T-M7-31: the mount counts only with the worker's own S record on this channel */
+	wrun.ew = &v->ew;
+	wrun.errfd_read = rd;
+	memset(&child, 0, sizeof child);
+	child.pid = -1;
+	child.status_fd = -1;
+	why = prespawn_check(v);
+	if (why != NTFSMAC_VREASON_NONE) {
+		/* nothing was started: the session ends the clean way, the foreign mount is removed */
+		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
+		device_free = settle_unstarted(v, &child, rd, wr);
+		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+		goto out;
+	}
 	st = ntfsmac_spawn_worker(&wrun, &child, &mounted_ro);
 	if (st != NTFSMAC_DMN_OK && !child.ran) {
 		/* T-M7-21: no worker process existed, so the session ends the clean way */
@@ -2033,7 +2172,7 @@ static void attach_run(void *arg)
 		close(wr);
 		close(rd);
 		sleep_ms(WORKER_RETRY_DELAY_MS);
-		if (g_stopping || (v->mp_valid && mount_present(v->mp.path))) {
+		if (g_stopping || prespawn_check(v) != NTFSMAC_VREASON_NONE) {
 			NTFSMAC_LOGW("%s: the retry is dropped (daemon stopping or a mount appeared)", v->bsd);
 			(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
 			v->worker = child;
@@ -2052,6 +2191,7 @@ static void attach_run(void *arg)
 		}
 		ntfsmac_errwatch_init(&v->ew);
 		wrun.errfd_write = wr;
+		wrun.errfd_read = rd;
 		st = ntfsmac_spawn_worker(&wrun, &child, &mounted_ro);
 		if (st == NTFSMAC_DMN_OK)
 			NTFSMAC_LOGI("%s: the worker mounted on the retry", v->bsd);
@@ -2060,6 +2200,23 @@ static void attach_run(void *arg)
 			if (st == NTFSMAC_DMN_E_IO)
 				log_worker_exit(v, &child);
 		}
+	}
+	if (st == NTFSMAC_DMN_E_BUSY) {
+		/*
+		 * T-M7-31: the mount wait found a mount at the mount point that is not the worker's (the
+		 * worker group is killed). The owners of FUSE rows there that have live workers are
+		 * stopped as for a stray mount; the attach fails closed.
+		 */
+		size_t marked = 0;
+
+		(void)foreign_at_mount_point(v, "in the mount wait", &marked);
+		NTFSMAC_LOGE("%s: the worker did not mount: another mount is at the mount point", v->bsd);
+		why = marked > 0 ? NTFSMAC_VREASON_STRAY_MOUNT : NTFSMAC_VREASON_MOUNT_POINT;
+		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
+		v->worker = child;
+		device_free = settle_failed_spawn(v, rd, wr);
+		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+		goto out;
 	}
 	if (st != NTFSMAC_DMN_OK) {
 		why = st == NTFSMAC_DMN_E_DENIED    ? NTFSMAC_VREASON_ARGV_REJECTED
@@ -2076,6 +2233,11 @@ static void attach_run(void *arg)
 	wr = -1;
 	v->worker = child;
 	v->errrd = rd;
+	/* T-M7-31: the volume's own mount, by identity, for the watcher (every session, ro included) */
+	pthread_mutex_lock(&g_mu);
+	v->mnt_has_id = child.mount_known;
+	v->mnt_id = child.mount_id;
+	pthread_mutex_unlock(&g_mu);
 	v->started = time(NULL);
 	v->write_error_noted = false;
 
@@ -2108,7 +2270,17 @@ static void attach_run(void *arg)
 	}
 	(void)sm_apply(v, NTFSMAC_VEV_MOUNTED, ro_final ? NTFSMAC_VMODE_RO : NTFSMAC_VMODE_RW,
 		       NTFSMAC_VREASON_NONE, ro_final ? ro_token : "");
-	note_mount_identity(v, cuid);
+	if (!mount_identity_check(v, cuid, child.mount_id)) {
+		/* T-M7-31: a second mount at the mount point (or the worker's own gone): fail closed */
+		td_args a;
+
+		memset(&a, 0, sizeof a);
+		a.kill_first = true;
+		a.stray = true;
+		vol_teardown(v, &a);
+		(void)mw_check(-1, NULL, NULL); /* the owner of a stacked mount, on another volume, too */
+		goto out;
+	}
 	timer_start(v);
 
 	/* Step 9: say it. */

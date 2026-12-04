@@ -77,6 +77,40 @@ static bool in_baseline(const uint64_t *baseline, size_t n, uint64_t id)
 	return false;
 }
 
+/* FUSE rows of m[0..n) whose path is `path`. */
+static size_t fuse_rows_at(const ntfsmac_mw_mount *m, size_t n, const char *path)
+{
+	size_t i, c = 0;
+
+	for (i = 0; i < n; i++)
+		c += m[i].fuse && strcmp(m[i].path, path) == 0;
+	return c;
+}
+
+/*
+ * T-M7-31: is the FUSE row m[i] the recorded mount of a volume of the daemon? `*at_mp` is set when
+ * its path is the mount point of some worker, own or not. By identity: the recorded f_fsid; with
+ * none recorded yet (the attach window), only the one FUSE row at the path. Both strings end in a
+ * NUL: the mount point is shorter than its field.
+ */
+static bool own_row(const ntfsmac_mw_mount *m, size_t n, size_t i, const ntfsmac_mw_worker *workers,
+		    size_t n_workers, bool *at_mp)
+{
+	size_t j;
+	bool own = false;
+
+	*at_mp = false;
+	for (j = 0; j < n_workers; j++) {
+		if (workers[j].mount_point[0] == '\0' ||
+		    strncmp(workers[j].mount_point, m[i].path, NTFSMAC_MW_MOUNT_POINT_MAX) != 0)
+			continue;
+		*at_mp = true;
+		if (workers[j].has_id ? workers[j].id == m[i].id : fuse_rows_at(m, n, m[i].path) == 1)
+			own = true;
+	}
+	return own;
+}
+
 static bool uid_wanted(uid_t uid, const ntfsmac_mw_worker *workers, size_t n_workers, long extra_uid)
 {
 	size_t j;
@@ -262,15 +296,13 @@ bool ntfsmac_mw_step(ntfsmac_mw_watch *s, ntfsmac_mw_read rd, ntfsmac_mw_mount *
 	if (uid_to_baseline < 0)
 		return true;
 	for (i = 0; i < kept; i++) {
-		bool own = false;
+		bool at_mp = false;
 
 		if (!m[i].fuse || stray[i] || (long)m[i].owner != uid_to_baseline)
 			continue;
-		for (j = 0; j < n_workers; j++)
-			if (workers[j].mount_point[0] != '\0' &&
-			    strncmp(workers[j].mount_point, m[i].path, NTFSMAC_MW_MOUNT_POINT_MAX) == 0)
-				own = true;
-		if (own || in_baseline(s->base, s->nbase, m[i].id))
+		/* T-M7-31: a row at a volume's mount point is own (by identity) or judged, never known */
+		(void)own_row(m, kept, i, workers, n_workers, &at_mp);
+		if (at_mp || in_baseline(s->base, s->nbase, m[i].id))
 			continue;
 		if (s->nbase >= NTFSMAC_MW_BASELINE_MAX) {
 			out->base_full = true;
@@ -305,20 +337,15 @@ size_t ntfsmac_mw_decide(const ntfsmac_mw_mount *mounts, size_t n_mounts,
 		kill[j] = false;
 
 	for (i = 0; i < n_mounts; i++) {
-		bool owner_live = false, own_path = false;
+		bool owner_live = false, at_mp;
 
 		if (!mounts[i].fuse)
 			continue;
-		for (j = 0; j < n_workers; j++) {
+		for (j = 0; j < n_workers; j++)
 			if (workers[j].live && workers[j].uid == mounts[i].owner)
 				owner_live = true;
-			/* Both strings end in a NUL: the mount point is shorter than its field. */
-			if (workers[j].mount_point[0] != '\0' &&
-			    strncmp(workers[j].mount_point, mounts[i].path,
-				    NTFSMAC_MW_MOUNT_POINT_MAX) == 0)
-				own_path = true;
-		}
-		if (!owner_live || own_path || in_baseline(baseline, n_baseline, mounts[i].id))
+		if (!owner_live || own_row(mounts, n_mounts, i, workers, n_workers, &at_mp) ||
+		    in_baseline(baseline, n_baseline, mounts[i].id))
 			continue;
 		stray[i] = true;
 		count++;

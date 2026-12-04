@@ -395,6 +395,12 @@ typedef struct ntfsmac_child {
 	 * have opened the volume read/write.
 	 */
 	bool ran;
+	/*
+	 * Worker only (T-M7-31). Set when ntfsmac_spawn_worker() returned OK: the f_fsid of the one
+	 * mount row it took as the worker's mount, the identity the daemon records for the volume.
+	 */
+	bool mount_known;
+	uint64_t mount_id;
 } ntfsmac_child;
 
 typedef enum ntfsmac_child_exit_kind {
@@ -460,9 +466,20 @@ typedef enum ntfsmac_volmark_op {
 ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 					    ntfsmac_volmark_op op, int *exit_code);
 
+struct ntfsmac_errwatch;
+
 typedef struct ntfsmac_worker_run {
 	int device_fd;            /* A for ro, B for rw */
 	int errfd_write;          /* write end of the session channel (section 7) */
+	/*
+	 * T-M7-31: the read end of the same channel (non-blocking, as ntfsmac_errwatch_pipe_open()
+	 * makes it) and the parser state the records go to. With `ew` set, the mount wait reads the
+	 * channel and takes the mount only after the worker's `S rw|ro` record (written right after
+	 * its mount_fuse() succeeded); the caller keeps `ew` and the read end for the session. The
+	 * daemon always sets both; NULL (no confirmation) is for tests and the guest harnesses.
+	 */
+	struct ntfsmac_errwatch *ew;
+	int errfd_read;
 	const char *mount_point;  /* absolute, created by mountpoint.c */
 	bool read_only;
 	uid_t console_uid;
@@ -474,7 +491,8 @@ typedef struct ntfsmac_worker_run {
  * Build the vector, run `argv_check()`, spawn the worker in its own process
  * group with POSIX_SPAWN_CLOEXEC_DEFAULT, wait for the mount. On the
  * deadline the process group gets SIGKILL and the status is E_TIMEOUT.
- * `mounted_ro` is the MNT_RDONLY flag of the mount that appeared.
+ * `mounted_ro` is the MNT_RDONLY flag of the mount that appeared. Which
+ * mount counts as the worker's (T-M7-31) is in spawn_config.h.
  */
 ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 					ntfsmac_child *child, bool *mounted_ro);

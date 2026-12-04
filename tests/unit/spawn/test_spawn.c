@@ -77,13 +77,34 @@ static const char *path_of(const char *name)
 	return b;
 }
 
-/* Fake mount table: the mount "appears" after g_polls_until_mount calls. */
-static ntfsmac_dmn_status fake_lookup(const char *mp, bool *found, bool *ro)
+/*
+ * What the fake table shows at the mount point once the mount "appeared" (U-SPN-42, T-M7-31):
+ * the worker's mount (one FUSE row of the test user with a new f_fsid at every look), a row that
+ * is not FUSE, a FUSE row of another user, two FUSE rows of the test user, or one row that was
+ * there before the spawn (the same f_fsid at every look).
+ */
+enum { ROWS_OWN, ROWS_NOT_FUSE, ROWS_OTHER_UID, ROWS_TWO, ROWS_STALE };
+static int g_rows = ROWS_OWN;
+static uint64_t g_last_id;
+
+/* Fake mount table: the mount "appears" after g_polls_until_mount calls (the look before the start included). */
+static ntfsmac_dmn_status fake_lookup(const char *mp, ntfsmac_mount_row *rows, size_t cap, size_t *n)
 {
+	size_t i;
+
 	(void)mp;
 	g_polls++;
-	*found = g_polls_until_mount >= 0 && g_polls > g_polls_until_mount;
-	*ro = g_mount_ro;
+	*n = 0;
+	if (g_polls_until_mount < 0 || g_polls <= g_polls_until_mount)
+		return NTFSMAC_DMN_OK;
+	*n = g_rows == ROWS_TWO ? 2u : 1u;
+	for (i = 0; i < *n && i < cap; i++) {
+		rows[i].fuse = g_rows != ROWS_NOT_FUSE;
+		rows[i].owner = g_rows == ROWS_OTHER_UID ? getuid() + 1 : getuid();
+		rows[i].read_only = g_mount_ro;
+		rows[i].id = g_rows == ROWS_STALE ? 4242u : 1000u + (uint64_t)g_polls * 4u + i;
+	}
+	g_last_id = rows[0].id;
 	return NTFSMAC_DMN_OK;
 }
 
@@ -955,6 +976,120 @@ static void test_worker(void)
 			c.after_check_hook = NULL;
 			ntfsmac_spawn_config_set(&c);
 		}
+	}
+
+	/*
+	 * U-SPN-42 (T-M7-31; U-SPN-41 is T-M7-21's): the mount wait takes only the worker's own mount.
+	 * A row at the mount point that is not FUSE, a FUSE row of another user, two FUSE rows of the
+	 * worker's user, or a row whose f_fsid was there before the spawn: not OK (BUSY) and no process
+	 * of the worker is left. One new FUSE row of the worker's user is OK, as in U-SPN-20, and gives
+	 * the row's f_fsid. With the session channel to read (`ew`), the mount counts only after the
+	 * worker's S record: a worker that never writes it runs into the deadline and is killed.
+	 */
+	{
+		static const int bad[] = { ROWS_NOT_FUSE, ROWS_OTHER_UID, ROWS_TWO, ROWS_STALE };
+		ntfsmac_errwatch ew;
+		int crd = -1, cwr = -1;
+		size_t k;
+
+		c.worker_path = path_of("worker-ok");
+		for (k = 0; k < sizeof bad / sizeof bad[0]; k++) {
+			new_err_file();
+			c.child_stderr_fd = g_err_fd;
+			ntfsmac_spawn_config_set(&c);
+			g_rows = bad[k];
+			g_polls = 0;
+			/* the stale row is there at the look before the start; the others appear after
+			 * about 300 ms, when the stand-in has reported its pids */
+			g_polls_until_mount = bad[k] == ROWS_STALE ? 0 : 30;
+			run = worker_run(dev, ep[1], false, 5);
+			p1 = p2 = 0;
+			CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_BUSY);
+			CHECK_EQ_INT(child.pid, -1);
+			CHECK(!child.mount_known);
+			CHECK(child.ran);
+			if (bad[k] == ROWS_STALE) {
+				/* refused at the first look after the start; the stand-in may not have run yet */
+			} else if (read_pids(g_err_path, &p1, &p2)) {
+				CHECK(gone(p1));
+				CHECK(gone(p2));
+			} else {
+				CHECK(0 && "U-SPN-42: no pids reported");
+			}
+		}
+		/* the worker's own mount: OK, and its f_fsid is what the daemon records */
+		g_rows = ROWS_OWN;
+		g_polls = 0;
+		g_polls_until_mount = 1;
+		g_mount_ro = false;
+		run = worker_run(dev, ep[1], false, 5);
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
+		CHECK(child.mount_known);
+		CHECK(child.mount_id == g_last_id);
+		if (child.pid > 1) {
+			exited = false;
+			CHECK_EQ_INT(ntfsmac_child_kill_group(&child), NTFSMAC_DMN_OK);
+			for (i = 0; i < 200 && !exited; i++) {
+				(void)ntfsmac_child_poll(&child, &exited, &status);
+				usleep(10000);
+			}
+			CHECK(exited);
+		}
+
+		/* the confirmation by the S record, on a channel of its own */
+		CHECK_EQ_INT(ntfsmac_errwatch_pipe_open(&crd, &cwr), NTFSMAC_DMN_OK);
+		ntfsmac_errwatch_init(&ew);
+		run = worker_run(dev, cwr, false, 5);
+		run.ew = &ew;
+		run.errfd_read = crd;
+		g_polls = 0;
+		g_polls_until_mount = 1;
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
+		CHECK((ew.flags & NTFSMAC_EW_SAW_S_RW) != 0u);
+		if (child.pid > 1) {
+			exited = false;
+			CHECK_EQ_INT(ntfsmac_child_kill_group(&child), NTFSMAC_DMN_OK);
+			for (i = 0; i < 200 && !exited; i++) {
+				(void)ntfsmac_child_poll(&child, &exited, &status);
+				usleep(10000);
+			}
+			CHECK(exited);
+		}
+		close(crd);
+		close(cwr);
+		/* no S record: the mount is there, the worker never confirms it, the deadline ends it */
+		link_as("worker-nos");
+		new_err_file();
+		c.child_stderr_fd = g_err_fd;
+		c.worker_path = path_of("worker-nos");
+		ntfsmac_spawn_config_set(&c);
+		CHECK_EQ_INT(ntfsmac_errwatch_pipe_open(&crd, &cwr), NTFSMAC_DMN_OK);
+		ntfsmac_errwatch_init(&ew);
+		run = worker_run(dev, cwr, false, 1);
+		run.ew = &ew;
+		run.errfd_read = crd;
+		g_polls = 0;
+		g_polls_until_mount = 1;
+		p1 = p2 = 0;
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_TIMEOUT);
+		CHECK_EQ_INT(child.pid, -1);
+		CHECK((ew.flags & (NTFSMAC_EW_SAW_S_RW | NTFSMAC_EW_SAW_S_RO)) == 0u);
+		if (read_pids(g_err_path, &p1, &p2)) {
+			CHECK(gone(p1));
+			CHECK(gone(p2));
+		} else {
+			CHECK(0 && "U-SPN-42: no pids reported by worker-nos");
+		}
+		/* the confirmation needs the channel's write end too */
+		run = worker_run(dev, -1, false, 1);
+		run.ew = &ew;
+		run.errfd_read = crd;
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_INVAL);
+		close(crd);
+		close(cwr);
+		c.child_stderr_fd = -1;
+		c.worker_path = path_of("worker-ok");
+		ntfsmac_spawn_config_set(&c);
 	}
 
 	/* U-SPN-28: handle checks never touch pid 0, 1 or a negative number. */

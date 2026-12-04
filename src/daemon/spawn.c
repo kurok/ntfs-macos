@@ -87,8 +87,8 @@ static bool g_cfg_set;
 /* Configuration                                                       */
 /* ------------------------------------------------------------------ */
 
-static ntfsmac_dmn_status mount_lookup_system(const char *mount_point, bool *found,
-					      bool *read_only);
+static ntfsmac_dmn_status mount_lookup_system(const char *mount_point, ntfsmac_mount_row *rows,
+					      size_t cap, size_t *n);
 
 void ntfsmac_spawn_config_default(ntfsmac_spawn_config *cfg)
 {
@@ -1573,15 +1573,30 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark(const ntfsmac_volmark_run *run, bool se
 
 #if defined(__APPLE__)
 
+/*
+ * A macFUSE file system type: the list of ntfsmac_mw_fstype_is_fuse() (mountwatch.c) and of
+ * reconcile.c. It is repeated here because the guest harnesses build spawn.c without
+ * mountwatch.c; U-DMN-MW-08 covers the names.
+ */
+static bool fstype_is_fuse(const char *name)
+{
+	static const char *const prefixes[] = {"macfuse", "osxfuse", "fusefs"};
+	size_t i;
+
+	for (i = 0; i < sizeof prefixes / sizeof prefixes[0]; i++)
+		if (strncmp(name, prefixes[i], strlen(prefixes[i])) == 0)
+			return true;
+	return false;
+}
+
 /* getfsstat(MNT_NOWAIT) returns the kernel's cached table; it does not call the file system. */
-static ntfsmac_dmn_status mount_lookup_system(const char *mount_point, bool *found,
-					      bool *read_only)
+static ntfsmac_dmn_status mount_lookup_system(const char *mount_point, ntfsmac_mount_row *rows,
+					      size_t cap, size_t *nrows)
 {
 	struct statfs *fs;
 	int n, i, tries;
 
-	*found = false;
-	*read_only = false;
+	*nrows = 0;
 	for (tries = 0; tries < 3; tries++) {
 		int cnt = getfsstat(NULL, 0, MNT_NOWAIT);
 
@@ -1600,11 +1615,17 @@ static ntfsmac_dmn_status mount_lookup_system(const char *mount_point, bool *fou
 			continue;
 		}
 		for (i = 0; i < n; i++) {
-			if (strcmp(fs[i].f_mntonname, mount_point) == 0) {
-				*found = true;
-				*read_only = (fs[i].f_flags & MNT_RDONLY) != 0;
-				break;
+			if (strcmp(fs[i].f_mntonname, mount_point) != 0)
+				continue;
+			if (*nrows < cap) {
+				ntfsmac_mount_row *r = &rows[*nrows];
+
+				r->fuse = fstype_is_fuse(fs[i].f_fstypename);
+				r->owner = fs[i].f_owner;
+				memcpy(&r->id, &fs[i].f_fsid, sizeof r->id);
+				r->read_only = (fs[i].f_flags & MNT_RDONLY) != 0;
 			}
+			(*nrows)++;
 		}
 		free(fs);
 		return NTFSMAC_DMN_OK;
@@ -1631,14 +1652,17 @@ static void unescape_octal(char *s)
 	*o = '\0';
 }
 
-static ntfsmac_dmn_status mount_lookup_system(const char *mount_point, bool *found,
-					      bool *read_only)
+/*
+ * mountinfo names no owner: the rows have owner (uid_t)-1, which is never a worker's user, so no
+ * mount is taken here; the Linux build only serves tests of the portable parts, with a fake.
+ */
+static ntfsmac_dmn_status mount_lookup_system(const char *mount_point, ntfsmac_mount_row *rows,
+					      size_t cap, size_t *nrows)
 {
 	FILE *f = fopen("/proc/self/mountinfo", "r");
 	char line[4096];
 
-	*found = false;
-	*read_only = false;
+	*nrows = 0;
 	if (f == NULL)
 		return NTFSMAC_DMN_E_IO;
 	while (fgets(line, sizeof(line), f) != NULL) {
@@ -1655,13 +1679,19 @@ static ntfsmac_dmn_status mount_lookup_system(const char *mount_point, bool *fou
 		unescape_octal(field[4]);
 		if (strcmp(field[4], mount_point) == 0) {
 			char *opts = field[5], *tok;
+			bool ro = false;
 
-			*found = true;
 			while ((tok = strsep(&opts, ",")) != NULL) {
 				if (strcmp(tok, "ro") == 0)
-					*read_only = true;
+					ro = true;
 			}
-			/* Keep scanning: the last entry for a path is the visible one. */
+			if (*nrows < cap) {
+				memset(&rows[*nrows], 0, sizeof rows[*nrows]);
+				rows[*nrows].owner = (uid_t)-1;
+				rows[*nrows].read_only = ro;
+				rows[*nrows].id = (uint64_t)strtoull(field[0], NULL, 10);
+			}
+			(*nrows)++;
 		}
 	}
 	fclose(f);
@@ -1766,6 +1796,10 @@ static bool worker_run_ok(const ntfsmac_worker_run *run, const char **leaf)
 	    || run->errfd_write == run->device_fd || run->errfd_write < -1
 	    || (run->errfd_write >= 0 && (run->errfd_write < 3 || run->errfd_write > MAX_FD)))
 		return false;
+	/* T-M7-31: the confirmation reads the other end of the worker's own channel */
+	if (run->ew != NULL && (run->errfd_write < 0 || run->errfd_read < 3 || run->errfd_read > MAX_FD ||
+				run->errfd_read == run->errfd_write || run->errfd_read == run->device_fd))
+		return false;
 	if (strncmp(run->mount_point, NTFSMAC_VOLUMES_PREFIX, sizeof(NTFSMAC_VOLUMES_PREFIX) - 1u) != 0)
 		return false;
 	*leaf = run->mount_point + (sizeof(NTFSMAC_VOLUMES_PREFIX) - 1u);
@@ -1848,6 +1882,35 @@ ntfsmac_dmn_status ntfsmac_spawn_worker_check(const ntfsmac_worker_run *run)
 	return st == NTFSMAC_DMN_OK ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 }
 
+/*
+ * T-M7-31: is the mount at the mount point the worker's? Exactly one row, a FUSE mount, owned by
+ * the worker's user, and an f_fsid that was not at the path before the spawn (`before`). A mount
+ * that another libfuse program of the same user made has the same type and owner (and source
+ * name), so the f_fsid taken before the spawn, the caller's check that nothing is mounted there
+ * at all, and the worker's own `S` record are what tell them apart.
+ */
+static bool mount_is_workers(const ntfsmac_mount_row *rows, size_t n, uid_t uid, const uint64_t *before,
+			     size_t nbefore)
+{
+	size_t i;
+
+	if (n != 1 || !rows[0].fuse || rows[0].owner != uid)
+		return false;
+	for (i = 0; i < nbefore; i++)
+		if (before[i] == rows[0].id)
+			return false;
+	return true;
+}
+
+/* The worker's `S` record has been read from its channel (always true without `run->ew`). */
+static bool worker_confirmed(const ntfsmac_worker_run *run)
+{
+	if (run->ew == NULL)
+		return true;
+	(void)ntfsmac_errwatch_pump(run->ew, run->errfd_read);
+	return (run->ew->flags & (NTFSMAC_EW_SAW_S_RW | NTFSMAC_EW_SAW_S_RO)) != 0u;
+}
+
 ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 					ntfsmac_child *child, bool *mounted_ro)
 {
@@ -1867,6 +1930,9 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	uint64_t deadline;
 	ntfsmac_usermap_file um;
 	bool use_um;
+	ntfsmac_mount_row rows[NTFSMAC_MOUNT_ROWS_MAX];
+	uint64_t before[NTFSMAC_MOUNT_ROWS_MAX];
+	size_t nrows = 0, nbefore = 0;
 
 	if (child == NULL || mounted_ro == NULL)
 		return NTFSMAC_DMN_E_INVAL;
@@ -1880,6 +1946,8 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	child->exit_kind = NTFSMAC_CHILD_EXIT_UNKNOWN;
 	child->exit_code = 0;
 	child->ran = false;
+	child->mount_known = false;
+	child->mount_id = 0;
 	*mounted_ro = false;
 	if (!worker_run_ok(run, &leaf))
 		return NTFSMAC_DMN_E_INVAL;
@@ -1958,6 +2026,19 @@ rebuild:
 			goto rebuild;
 		}
 	}
+	/*
+	 * T-M7-31: the mounts at the mount point now, the last step before the start: none of them
+	 * can be the worker's. The caller has checked that there is none at all (the daemon refuses
+	 * the attach otherwise); a table that cannot be read, or more rows than can be kept, starts
+	 * nothing.
+	 */
+	if (cfg.mount_lookup(run->mount_point, rows, NTFSMAC_MOUNT_ROWS_MAX, &nrows) != NTFSMAC_DMN_OK)
+		return NTFSMAC_DMN_E_IO;
+	if (nrows > NTFSMAC_MOUNT_ROWS_MAX)
+		return NTFSMAC_DMN_E_BUSY;
+	for (nbefore = 0; nbefore < nrows; nbefore++)
+		before[nbefore] = rows[nbefore].id;
+
 	memset(&ls, 0, sizeof(ls));
 	ls.path = sb.path;
 	ls.argv = sb.argv;
@@ -1988,12 +2069,30 @@ rebuild:
 	 */
 	deadline = now_ms() + (uint64_t)run->mount_wait_s * 1000u;
 	for (;;) {
-		bool found = false, ro = false;
+		bool confirmed = worker_confirmed(run);
 
-		if (cfg.mount_lookup(run->mount_point, &found, &ro) == NTFSMAC_DMN_OK && found) {
-			child->pid = pid;
-			*mounted_ro = ro;
-			return NTFSMAC_DMN_OK;
+		nrows = 0;
+		if (cfg.mount_lookup(run->mount_point, rows, NTFSMAC_MOUNT_ROWS_MAX, &nrows) == NTFSMAC_DMN_OK &&
+		    nrows > 0) {
+			if (!mount_is_workers(rows, nrows, run->console_uid, before, nbefore)) {
+				int wst;
+
+				NTFSMAC_LOGE("%s: %zu mount(s) at the mount point, not one new FUSE mount of uid %u: "
+					     "the worker is stopped", run->mount_point, nrows, (unsigned)run->console_uid);
+				kill_group_of(pid);
+				if (!reap_bounded(pid, &wst, REAP_WAIT_MS))
+					child->pid = pid; /* stuck: the caller keeps polling */
+				else
+					worker_gone(child, -1);
+				return NTFSMAC_DMN_E_BUSY;
+			}
+			if (confirmed) {
+				child->pid = pid;
+				child->mount_known = true;
+				child->mount_id = rows[0].id;
+				*mounted_ro = rows[0].read_only;
+				return NTFSMAC_DMN_OK;
+			}
 		}
 		/* Has the worker exited? Peek without reaping, so that the group is
 		 * still named by a live (zombie) leader when the kill goes out. */

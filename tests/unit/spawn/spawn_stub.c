@@ -296,6 +296,12 @@ static int do_worker(int argc, char **argv, const char *mode)
 		return 21;
 	if (!strcmp(mode, "worker-exit7"))
 		return 7;
+	if (!strcmp(mode, "worker-nos")) {
+		/* U-SPN-42 (T-M7-31): runs, never writes its S record */
+		spawn_grandchild();
+		for (;;)
+			sleep(60);
+	}
 	if (ef >= 0 && write(ef, "S rw\n", 5) != 5)
 		return 4;
 	if (!strcmp(mode, "worker-tree")) {

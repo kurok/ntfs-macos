@@ -156,6 +156,8 @@ struct vol {
 	pid_t unreaped_pid;                   /* (m) the worker handed to the list of unreaped children;
 					       * its device is checked again once it is reaped (T-M7-33) */
 	unsigned unreaped_gen;                /* (m) +1 at each such hand-over: a pid can be reused */
+	unsigned claim_req_gen;               /* (m) +1 when a `mount` request takes the dissent outside
+					       * the volume's queue: a `keep` read before is stale */
 	bool recheck_queued;                  /* (m) that re-check is queued or runs on the volume's queue */
 	bool wk_live;                         /* (m) a worker process is running */
 	uid_t wk_uid;                         /* (m) the user it runs as */
@@ -2079,6 +2081,7 @@ static void attach_finish(vol *v, bool device_free)
 	bool we_unmounted, released;
 	ntfsmac_vol_state end;
 	ntfsmac_claim_keep keep;
+	unsigned req_gen;
 
 	pthread_mutex_lock(&g_mu);
 	we_unmounted = v->rec.we_unmounted;
@@ -2089,6 +2092,7 @@ static void attach_finish(vol *v, bool device_free)
 	 */
 	device_free = ntfsmac_claim_device_free(v->device_busy, v->volmark_held, device_free);
 	keep = v->keep;
+	req_gen = v->claim_req_gen;
 	pthread_mutex_unlock(&g_mu);
 	if (!device_free)
 		NTFSMAC_LOGW("%s: the device is not proven free: the claim stays, nothing is mounted", v->bsd);
@@ -2097,7 +2101,9 @@ static void attach_finish(vol *v, bool device_free)
 	/* T-M7-33: `keep` says what a later re-check of the device may release (devbusy_recheck_run) */
 	released = ntfsmac_claim_end(&g_claim_ops, v->bsd, end, we_unmounted, device_free, &keep);
 	pthread_mutex_lock(&g_mu);
-	v->keep = keep;
+	/* a `mount` request since the read (op_mount_held) cleared `keep.busy`: not written back over it */
+	if (v->claim_req_gen == req_gen)
+		v->keep = keep;
 	if (released)
 		v->dissent = false;
 	pthread_mutex_unlock(&g_mu);
@@ -2121,8 +2127,9 @@ static void devbusy_recheck_run(void *p)
 {
 	recheck_job *j = p;
 	vol *v = j->v;
-	bool mine, gone, active, applied = false, busy = true, kept, dev_free, released, asked;
+	bool mine, gone, active, applied = false, busy = true, kept, dev_free, released, asked, stale;
 	bool mount_left = false;
+	unsigned req_gen;
 	unsigned killed = 0;
 	ntfsmac_dmn_status dc;
 	ntfsmac_vol_state s;
@@ -2165,11 +2172,25 @@ static void devbusy_recheck_run(void *p)
 	pthread_mutex_lock(&g_mu);
 	kept = v->keep.busy;
 	keep = v->keep;
+	req_gen = v->claim_req_gen;
 	dev_free = ntfsmac_claim_device_free(v->device_busy, v->volmark_held, true);
 	if (kept && dev_free)
 		v->keep.busy = false;
 	pthread_mutex_unlock(&g_mu);
 	if (!kept || !dev_free)
+		goto done;
+	/*
+	 * Last look before the release: a `mount` request that took the dissent since the read above
+	 * (op_mount_held bumps `claim_req_gen` first) keeps it; its attach decides about the claim. g_mu
+	 * is not held across the Disk Arbitration call (no slow call under g_mu), so a request that
+	 * comes between this look and the release can still lose its dissent; its attach then takes it
+	 * again (claim_again) and removes a mount the system made meanwhile: a needless mount and
+	 * unmount, nothing worse.
+	 */
+	pthread_mutex_lock(&g_mu);
+	stale = v->claim_req_gen != req_gen;
+	pthread_mutex_unlock(&g_mu);
+	if (stale)
 		goto done;
 	asked = keep.we_unmounted;
 	released = ntfsmac_claim_end(&g_claim_ops, v->bsd, s, false, true, &keep);
@@ -3777,6 +3798,7 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 	 */
 	pthread_mutex_lock(&g_mu);
 	v->keep.busy = false;
+	v->claim_req_gen++; /* a `keep` read before this, by attach_finish() or the re-check, is stale */
 	pthread_mutex_unlock(&g_mu);
 	/* A request is not an automatic attach (section 3.2, `automatic` false). Our dissent stays. */
 	(void)ntfsmac_da_dissent(g_da, bsd);

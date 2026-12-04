@@ -1170,17 +1170,17 @@ static void test_unreaped(void)
 	pid = child.pid;
 	CHECK(pid > 1 && pid == g_unreaped_pid);
 	if (pid > 1) {
-		ntfsmac_child_abandon(&child);
+		CHECK(ntfsmac_child_abandon(&child));
 		CHECK_EQ_INT(child.pid, -1);
 		CHECK(child.dev_known); /* the device check still has the worker's device */
 		CHECK(ntfsmac_mw_pending_has(pid));
 		CHECK(reaped_from_list(pid));
 		CHECK(!ntfsmac_mw_pending_has(pid));
 	}
-	ntfsmac_child_abandon(&child); /* pid -1: nothing is handed over */
+	CHECK(!ntfsmac_child_abandon(&child)); /* pid -1: nothing is handed over */
 	CHECK_EQ_INT(child.pid, -1);
 	CHECK(!ntfsmac_mw_pending_has(-1));
-	ntfsmac_child_abandon(NULL);
+	CHECK(!ntfsmac_child_abandon(NULL));
 
 	/* volmark: killed at its deadline, not reaped: E_BUSY, -4, and in the list */
 	c.volmark_path = path_of("volmark-hang");

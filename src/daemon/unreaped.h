@@ -17,9 +17,11 @@ extern "C" {
 /*
  * Hand a child that was killed and not yet reaped to the list that ntfsmac_mw_reap_pending() reaps:
  * the stuck children of run_bounded, a volmark (T-M7-30) and a worker (ntfsmac_child_abandon(),
- * T-M7-33). `pid` must be a child of this process that is not reaped yet. A full list drops it.
+ * T-M7-33). `pid` must be a child of this process that is not reaped yet. True when it was taken;
+ * false when the list is full (64 children stuck at once): the pid is then dropped and logged, it
+ * stays unreaped, and the daemon goes on.
  */
-void ntfsmac_mw_track_unreaped(pid_t pid);
+bool ntfsmac_mw_track_unreaped(pid_t pid);
 
 /* T-M7-33: is `pid` still in the list of unreaped children (not reaped yet, and not dropped)? */
 bool ntfsmac_mw_pending_has(pid_t pid);

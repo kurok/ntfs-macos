@@ -26,8 +26,10 @@
  * and a mount made by another libfuse program of the same user had the same type, owner and
  * source name (I-SBX-09, macOS 27.2, macFUSE 5.5.0). The attach window itself is closed by the
  * attach (main.c, section 6 of ARCHITECTURE.md): nothing may be mounted at the mount point when
- * the worker is spawned, and the mount wait takes only one new FUSE row of the worker's uid after
- * the worker's own `S` record.
+ * the worker is spawned, and the mount wait takes only one new FUSE row of the worker's uid once
+ * the worker's own `S` record has been read. `S` is no proof of the worker's own mount: the real
+ * worker writes it also when a foreign mount holds the path (I-SBX-09 (b3)), so a mount made after
+ * the spawn's last look stays a residual race (ARCHITECTURE.md section 6, rule 5).
  *
  * The decision is a pure function over lists (ntfsmac_mw_decide), tested on every host. What
  * the daemon does about a stray mount is in main.c: kill every live worker of that uid with
@@ -200,16 +202,37 @@ ntfsmac_vol_reason ntfsmac_mw_prespawn_reason(long rows, size_t marked);
  * T-M7-31: what the attach does with FUSE rows at the mount point when the mount wait ended without
  * the worker's mount (`st` E_IO: the worker ended; E_TIMEOUT: the 30 s ran out). `mount_known`: the
  * wait took a mount (never for these results today); `saw_s`: the worker wrote its S record;
- * `fuse_rows`: FUSE rows at the path now (before the forced unmount of the failed start).
+ * `fuse_rows`: FUSE rows at the path now (before the forced unmount of the failed start);
+ * `exit21`: the worker ended by itself with status 21 (ntfs-3g's NTFS_VOLUME_FUSE_ERROR: its
+ * mount_fuse() failed, possibly after the mount request went through, so a late FSKit completion
+ * can leave a dead row of its own; owner decision 2026-12-04: log only).
  */
 typedef enum ntfsmac_mw_nos {
 	NTFSMAC_MW_NOS_NONE = 0, /* settle as a failed start (nothing there, or the worker said it mounted) */
 	NTFSMAC_MW_NOS_FOREIGN,  /* the worker ended without S and a FUSE mount is there: not the worker's,
 				  * its owner's workers on other volumes are stopped as for a stray mount */
-	NTFSMAC_MW_NOS_LOG       /* the wait ran out without S and a FUSE mount is there: log it only; the
+	NTFSMAC_MW_NOS_LOG,      /* the wait ran out without S and a FUSE mount is there: log it only; the
 				  * worker's own mount may just be slow, so no other volume is stopped */
+	NTFSMAC_MW_NOS_LOG_EXIT21 /* the worker ended with exit 21 without S and a FUSE mount is there:
+				   * log it only; it may be the worker's own dead row */
 } ntfsmac_mw_nos;
-ntfsmac_mw_nos ntfsmac_mw_failed_start(ntfsmac_dmn_status st, bool mount_known, bool saw_s, size_t fuse_rows);
+ntfsmac_mw_nos ntfsmac_mw_failed_start(ntfsmac_dmn_status st, bool mount_known, bool saw_s, size_t fuse_rows,
+				       bool exit21);
+
+/*
+ * T-M7-31: the mount table right after the mount wait took the worker's mount (`id`, owned by
+ * `uid`) at `path`. OK: exactly one FUSE row there and it is that one (`*hit` its index). STRAY:
+ * FUSE rows there, but not exactly that one alone (a mount stacked on it, or another in its place).
+ * GONE: no FUSE row there (the worker's mount vanished, for example a crash in FUSE init): a failed
+ * start, not a stray mount. Pure.
+ */
+typedef enum ntfsmac_mw_identity {
+	NTFSMAC_MW_ID_OK = 0,
+	NTFSMAC_MW_ID_STRAY,
+	NTFSMAC_MW_ID_GONE
+} ntfsmac_mw_identity;
+ntfsmac_mw_identity ntfsmac_mw_identity_at(const ntfsmac_mw_mount *m, size_t n, const char *path, uid_t uid,
+					   uint64_t id, size_t *hit);
 
 /* Monotonic milliseconds, the clock of ntfsmac_mw_step(). */
 uint64_t ntfsmac_mw_now_ms(void);

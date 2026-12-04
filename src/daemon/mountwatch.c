@@ -157,15 +157,37 @@ ntfsmac_vol_reason ntfsmac_mw_prespawn_reason(long rows, size_t marked)
 	return marked > 0 ? NTFSMAC_VREASON_STRAY_MOUNT : NTFSMAC_VREASON_MOUNT_POINT;
 }
 
-ntfsmac_mw_nos ntfsmac_mw_failed_start(ntfsmac_dmn_status st, bool mount_known, bool saw_s, size_t fuse_rows)
+ntfsmac_mw_nos ntfsmac_mw_failed_start(ntfsmac_dmn_status st, bool mount_known, bool saw_s, size_t fuse_rows,
+				       bool exit21)
 {
 	if (mount_known || saw_s || fuse_rows == 0)
 		return NTFSMAC_MW_NOS_NONE;
 	if (st == NTFSMAC_DMN_E_IO)
-		return NTFSMAC_MW_NOS_FOREIGN;
+		return exit21 ? NTFSMAC_MW_NOS_LOG_EXIT21 : NTFSMAC_MW_NOS_FOREIGN;
 	if (st == NTFSMAC_DMN_E_TIMEOUT)
 		return NTFSMAC_MW_NOS_LOG;
 	return NTFSMAC_MW_NOS_NONE;
+}
+
+ntfsmac_mw_identity ntfsmac_mw_identity_at(const ntfsmac_mw_mount *m, size_t n, const char *path, uid_t uid,
+					   uint64_t id, size_t *hit)
+{
+	size_t i, found = 0, mine = 0;
+
+	if (m == NULL || path == NULL)
+		return NTFSMAC_MW_ID_GONE;
+	for (i = 0; i < n; i++)
+		if (m[i].fuse && strcmp(m[i].path, path) == 0) {
+			found++;
+			if (m[i].owner == uid && m[i].id == id) {
+				mine++;
+				if (hit != NULL)
+					*hit = i;
+			}
+		}
+	if (found == 0)
+		return NTFSMAC_MW_ID_GONE;
+	return found == 1 && mine == 1 ? NTFSMAC_MW_ID_OK : NTFSMAC_MW_ID_STRAY;
 }
 
 uint64_t ntfsmac_mw_now_ms(void)

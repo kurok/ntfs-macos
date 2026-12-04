@@ -16,7 +16,8 @@
 #             user-owned /usr/local/lib, T-M7-50: no session, image unchanged)
 #   kill      I-DMN-14 (SIGKILL of the worker and of the daemon), I-DMN-16 (force-detach during a
 #             write), I-DMN-15 (restart reconciliation), I-DMN-30a (T-M7-27, observation: how long the
-#             row of a killed worker's mount stays listed after a forced unmount)
+#             row of a killed worker's mount stays listed after a forced unmount), I-DMN-30 (T-M7-27:
+#             a mount left by one volume's teardown does not stop another volume of the user)
 #   unmount   I-DMN-10..13 (the four unmount paths), I-DMN-17 (passive mode)
 #   labels    I-DMN-18 (the hostile-label images of TEST_STRATEGY.md section 3.3), I-DMN-33 (T-M7-32:
 #             the daemon's mount point directory descriptors do not grow over 20 cycles)

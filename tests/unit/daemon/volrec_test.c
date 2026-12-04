@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * U-DMN-REC-01..02 (T-M7-16): the part of a volume record that describes one disk (volrec.c).
+ * U-DMN-REC-03 (T-M7-27): what the record keeps of its mount point after a teardown.
  * Disk A is probed and goes; disk B appears under the same BSD name and its attach stops before
  * the probe. `status` for the name must show nothing of A, a record without a verdict is never
  * reported clean, and B is a candidate that accepts a mount whatever A was.
@@ -110,10 +111,21 @@ static void test_helpers(void)
 	ntfsmac_volrec_reset(&r);
 }
 
+/*
+ * U-DMN-REC-03 (T-M7-27): the record keeps its mount point (and the mount's identity) while the
+ * mount is still present after the teardown or a failed start, and forgets it once it is gone.
+ */
+static void test_keep_mount(void)
+{
+	CHECK(ntfsmac_volrec_keep_mount(true));
+	CHECK(!ntfsmac_volrec_keep_mount(false));
+}
+
 int main(void)
 {
 	test_name_reuse();
 	test_helpers();
+	test_keep_mount();
 	if (g_failures != 0) {
 		fprintf(stderr, "volrec_test: %d failure(s)\n", g_failures);
 		return 1;

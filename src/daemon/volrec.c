@@ -57,3 +57,9 @@ const ntfsmac_probe_verdict *ntfsmac_volrec_verdict(const ntfsmac_volrec *r)
 {
 	return r != NULL ? r->verdict : NULL;
 }
+
+bool ntfsmac_volrec_keep_mount(bool still_mounted)
+{
+	/* A mount that is still there stays this volume's own: forgetting it would make it stray. */
+	return still_mounted;
+}

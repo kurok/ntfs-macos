@@ -85,6 +85,14 @@ ntfsmac_dmn_status ntfsmac_mountpoint_create_in(const char *parent, uid_t parent
 
 	dfd = openat(pfd, leaf, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 	if (dfd < 0) {
+		/*
+		 * T-M7-32: mkdirat made the directory and gave its device and inode (EMFILE here, for
+		 * example): take it back under the same proof as the fchmod failure below, so that no
+		 * directory is left behind.
+		 */
+		if (fstatat(pfd, leaf, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(st.st_mode) &&
+		    st.st_dev == dev && st.st_ino == ino)
+			(void)unlinkat(pfd, leaf, AT_REMOVEDIR);
 		close(pfd);
 		return NTFSMAC_DMN_E_IO;
 	}
@@ -127,6 +135,15 @@ ntfsmac_dmn_status ntfsmac_mountpoint_create(const char *label, size_t label_len
 					    console_uid, console_gid, mp);
 }
 
+void ntfsmac_mountpoint_release(ntfsmac_mountpoint *mp)
+{
+	if (mp == NULL)
+		return;
+	if (mp->dirfd >= 0)
+		close(mp->dirfd);
+	mp->dirfd = -1;
+}
+
 /*
  * Called after the volume is unmounted and the worker is gone, so the name
  * no longer leads into a file system served by the worker. Even so, the
@@ -135,7 +152,9 @@ ntfsmac_dmn_status ntfsmac_mountpoint_create(const char *label, size_t label_len
  *
  * Results: OK (removed, or already gone), E_BUSY (not empty or still a mount
  * point; the record stays so the call can be repeated), E_DENIED (the name
- * is not the directory we made; never removed), E_IO, E_INVAL.
+ * is not the directory we made; never removed), E_IO, E_INVAL. The
+ * descriptor is not needed: the directory is proven by device and inode
+ * through the parent, so this works after ntfsmac_mountpoint_release().
  */
 ntfsmac_dmn_status ntfsmac_mountpoint_remove(ntfsmac_mountpoint *mp)
 {

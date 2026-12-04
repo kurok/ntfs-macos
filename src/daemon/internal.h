@@ -615,6 +615,13 @@ ntfsmac_dmn_status ntfsmac_mountpoint_create(const char *label, size_t label_len
 					     gid_t console_gid, ntfsmac_mountpoint *mp);
 /* Removes the directory only if device and inode match and it is empty. */
 ntfsmac_dmn_status ntfsmac_mountpoint_remove(ntfsmac_mountpoint *mp);
+/*
+ * T-M7-32: close the descriptor of the directory (if open) and set it to -1. Nothing is removed;
+ * `path`, `dev` and `ino` stay, so ntfsmac_mountpoint_remove() still works. The daemon releases
+ * the descriptor as soon as the record is stored and on every path that gives the record up
+ * without a successful removal, so that no descriptor outlives the record.
+ */
+void ntfsmac_mountpoint_release(ntfsmac_mountpoint *mp);
 
 typedef struct ntfsmac_unmount_opts {
 	bool force;               /* explicit forced eject or the worker is gone */

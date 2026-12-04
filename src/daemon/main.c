@@ -1215,6 +1215,7 @@ static void vol_teardown(vol *v, const td_args *a)
 				NTFSMAC_LOGW("%s: the mount point directory was left: %s", v->bsd,
 					     ntfsmac_dmn_status_name(st));
 		}
+		ntfsmac_mountpoint_release(&v->mp); /* T-M7-32: no descriptor outlives the record */
 		v->mp_valid = false;
 		pthread_mutex_lock(&g_mu);
 		v->mountpoint[0] = '\0';
@@ -1437,6 +1438,7 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
 	if (v->mp_valid) {
 		if (!mount_present(v->mp.path))
 			(void)ntfsmac_mountpoint_remove(&v->mp);
+		ntfsmac_mountpoint_release(&v->mp); /* T-M7-32 */
 		v->mp_valid = false;
 	}
 	return free_now;
@@ -1477,6 +1479,7 @@ static bool settle_unstarted(vol *v, const ntfsmac_child *child, int rd, int wr)
 	v->worker.pid = -1;
 	if (v->mp_valid) {
 		(void)ntfsmac_mountpoint_remove(&v->mp);
+		ntfsmac_mountpoint_release(&v->mp); /* T-M7-32 */
 		v->mp_valid = false;
 	}
 	return dc == NTFSMAC_DMN_OK || dc == NTFSMAC_DMN_E_STATE;
@@ -1950,6 +1953,7 @@ static void attach_run(void *arg)
 		if (rd >= 0)
 			close(rd);
 		(void)ntfsmac_mountpoint_remove(&mp);
+		ntfsmac_mountpoint_release(&mp); /* T-M7-32: also when the directory was left */
 		g_real.sys.close_fd(g_real.sys.ctx, fd);
 		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
 		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
@@ -1970,6 +1974,7 @@ static void attach_run(void *arg)
 		close(wr);
 		close(rd);
 		(void)ntfsmac_mountpoint_remove(&mp);
+		ntfsmac_mountpoint_release(&mp); /* T-M7-32: also when the directory was left */
 		why = ba.res.failed != NTFSMAC_VREASON_NONE ? ba.res.failed : NTFSMAC_VREASON_BINDING;
 		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
 		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
@@ -1978,6 +1983,11 @@ static void attach_run(void *arg)
 	v->session = ba.sess;
 	v->mp = mp;
 	v->mp_valid = true;
+	/*
+	 * T-M7-32: nothing reads the directory's descriptor after this point (the removal proves the
+	 * directory by device and inode through the parent), so it is not held for the session.
+	 */
+	ntfsmac_mountpoint_release(&v->mp);
 	mode = ba.res.mode == NTFSMAC_VMODE_RW ? NTFSMAC_VMODE_RW : NTFSMAC_VMODE_RO;
 	if (ba.res.reason != NTFSMAC_SREASON_NONE)
 		copy_str(ro_token, sizeof ro_token, ntfsmac_report_session_reason_token(ba.res.reason));

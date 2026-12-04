@@ -2101,9 +2101,15 @@ static void attach_finish(vol *v, bool device_free)
 	/* T-M7-33: `keep` says what a later re-check of the device may release (devbusy_recheck_run) */
 	released = ntfsmac_claim_end(&g_claim_ops, v->bsd, end, we_unmounted, device_free, &keep);
 	pthread_mutex_lock(&g_mu);
-	/* a `mount` request since the read (op_mount_held) cleared `keep.busy`: not written back over it */
+	/*
+	 * A `mount` request since the read (op_mount_held) cleared `keep.busy`: not written back over
+	 * it. A kept end still hands on that the system's mount was removed, so that the release at
+	 * the request's end asks for it again.
+	 */
 	if (v->claim_req_gen == req_gen)
 		v->keep = keep;
+	else if (!released)
+		v->keep.we_unmounted = v->keep.we_unmounted || keep.we_unmounted;
 	if (released)
 		v->dissent = false;
 	pthread_mutex_unlock(&g_mu);

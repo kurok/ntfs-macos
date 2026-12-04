@@ -164,7 +164,7 @@ run_spawn() {
 	sudo -n "$work/spawn_vm" --sandbox "$sbx" "$img" "$work/ntfsmac-worker" "$work/spawn_stub" "$uid" "$gid" "$work" "$1" || rc=$?
 }
 fuse2() {
-	echo "EVIDENCE I-SBX-09: guest macOS $(sw_vers -productVersion) $(uname -m), macFUSE $(defaults read /Library/Filesystems/macfuse.fs/Contents/Info CFBundleShortVersionString 2>/dev/null || echo unknown), NTFS-3G $("$work/ntfsmac-worker" --help 2>&1 | head -1)"
+	echo "EVIDENCE I-SBX-09: guest macOS $(sw_vers -productVersion) $(uname -m), macFUSE $(defaults read /Library/Filesystems/macfuse.fs/Contents/Info CFBundleShortVersionString 2>/dev/null || echo unknown), NTFS-3G $("$work/ntfsmac-worker" --help 2>&1 | grep -m 1 .)"
 	run_sbx fuse2 "$work/sandbox_fuse" "$work/ntfsmac-worker" "$work/fuse2-b.img" "$work/fuse2-c.img"
 }
 case "${CASE:-}" in

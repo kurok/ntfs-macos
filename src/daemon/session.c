@@ -647,6 +647,7 @@ ntfsmac_dmn_status ntfsmac_session_begin(const ntfsmac_session_sys *sys,
 			ntfsmac_session_free(s);
 			res->mode = NTFSMAC_VMODE_NONE;
 			res->failed = NTFSMAC_VREASON_SPAWN;
+			res->device_held = true; /* T-M7-30: the caller keeps the claim */
 			return NTFSMAC_DMN_E_DENIED;
 		}
 		if (st != NTFSMAC_DMN_OK || exit_code != 0) {
@@ -769,6 +770,8 @@ static ntfsmac_dmn_status end_settle(ntfsmac_session *s, bool saw_w, ntfsmac_ses
 			/* The flag stays on the disk and the entry stays: next attach is ro. */
 			res->report = NTFSMAC_SREPORT_CLEAR_FAILED;
 			res->clear_interrupted = st == NTFSMAC_DMN_E_TIMEOUT && exit_code == -2;
+			/* T-M7-30: killed and not reaped, it may still hold the device: the caller keeps the claim */
+			res->device_held = st == NTFSMAC_DMN_E_BUSY && exit_code == -4;
 			sess_close(s);
 			return NTFSMAC_DMN_OK;
 		}

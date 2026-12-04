@@ -529,49 +529,6 @@ static int wait_until(pid_t pid, uint64_t deadline, int *st)
 }
 
 /*
- * Children that got SIGKILL and were not reaped within the grace second (stuck inside a file
- * system call, in the kernel, where the signal waits). Each is reaped later by pid with
- * waitpid(WNOHANG): at the next bounded run, and from ntfsmac_mw_reap_pending(). Nothing in the
- * daemon waits for -1, so these pids cannot be taken by another reaper and the daemon's other
- * waitpid() calls name their own pid.
- */
-#define MW_PENDING_MAX 64
-
-static pthread_mutex_t g_pend_mu = PTHREAD_MUTEX_INITIALIZER;
-static pid_t g_pend[MW_PENDING_MAX];
-static unsigned g_npend;
-
-void ntfsmac_mw_track_unreaped(pid_t pid)
-{
-	pthread_mutex_lock(&g_pend_mu);
-	if (g_npend < MW_PENDING_MAX)
-		g_pend[g_npend++] = pid;
-	/* A full list means 64 children stuck at once: the 65th stays unreaped, the daemon goes on. */
-	pthread_mutex_unlock(&g_pend_mu);
-}
-
-unsigned ntfsmac_mw_reap_pending(void)
-{
-	unsigned i = 0, left;
-	int st;
-
-	pthread_mutex_lock(&g_pend_mu);
-	while (i < g_npend) {
-		pid_t r = waitpid(g_pend[i], &st, WNOHANG);
-
-		if (r == 0 || (r < 0 && errno == EINTR)) {
-			i++;
-			continue;
-		}
-		/* Reaped, or not our child (any more): drop it. */
-		g_pend[i] = g_pend[--g_npend];
-	}
-	left = g_npend;
-	pthread_mutex_unlock(&g_pend_mu);
-	return left;
-}
-
-/*
  * In the child, after fork(). The daemon has threads, and the child holds a copy of every
  * descriptor of the daemon (O_CLOEXEC only acts at exec, and the child never execs): a session's
  * block device descriptor in it keeps the disk busy for as long as the child lives, for example

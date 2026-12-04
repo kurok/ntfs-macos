@@ -37,6 +37,7 @@
 
 #include "spawn_config.h"
 #include "spawn_holder.h"
+#include "unreaped.h"
 #include "usermap_file.h"
 #include "ntfsmac/log.h"
 
@@ -1549,7 +1550,11 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	}
 	kill_group_of(pid);
 	if (!reap_bounded(pid, &wst, REAP_WAIT_MS)) {
-		/* Still not gone after SIGKILL: a process that may yet write to the device. */
+		/*
+		 * Still not gone after SIGKILL: a process that may yet write to the device. It is reaped
+		 * later from the list of unreaped children (T-M7-30), so that it does not stay a zombie.
+		 */
+		ntfsmac_mw_track_unreaped(pid);
 		*exit_code = -4;
 		return NTFSMAC_DMN_E_BUSY;
 	}

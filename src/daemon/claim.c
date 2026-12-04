@@ -109,3 +109,18 @@ bool ntfsmac_devbusy_free(bool busy, bool this_attach_free)
 {
 	return this_attach_free && !busy;
 }
+
+bool ntfsmac_claim_device_free(bool busy, bool volmark_held, bool this_attach_free)
+{
+	return ntfsmac_devbusy_free(busy, this_attach_free) && !volmark_held;
+}
+
+bool ntfsmac_session_device_free(const ntfsmac_session_start *res)
+{
+	return res != NULL && !res->device_held;
+}
+
+bool ntfsmac_session_end_device_free(const ntfsmac_session_end_result *res)
+{
+	return res != NULL && !res->device_held;
+}

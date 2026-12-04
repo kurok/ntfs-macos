@@ -1,0 +1,61 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * The list of unreaped children (unreaped.h): children that got SIGKILL and were not reaped within
+ * their bound (stuck inside a file system call or a device write, in the kernel, where the signal
+ * waits): a bounded run of the mount-table watcher (mountwatch.c) and a volmark (T-M7-30). Each
+ * is reaped later by pid with waitpid(WNOHANG): at the next bounded run, and from the mount-table
+ * check. Nothing in the daemon waits for -1, so
+ * these pids cannot be taken by another reaper and the daemon's other waitpid() calls name their
+ * own pid. Kept apart from mountwatch.c so that the spawn module needs nothing else of the watcher.
+ */
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1
+#endif
+
+#include "unreaped.h"
+
+#include <errno.h>
+#include <pthread.h>
+#include <sys/wait.h>
+
+#define MW_PENDING_MAX 64
+
+static pthread_mutex_t g_pend_mu = PTHREAD_MUTEX_INITIALIZER;
+static pid_t g_pend[MW_PENDING_MAX];
+static unsigned g_npend;
+
+void ntfsmac_mw_track_unreaped(pid_t pid)
+{
+	pthread_mutex_lock(&g_pend_mu);
+	if (g_npend < MW_PENDING_MAX)
+		g_pend[g_npend++] = pid;
+	/* A full list means 64 children stuck at once: the 65th stays unreaped, the daemon goes on. */
+	pthread_mutex_unlock(&g_pend_mu);
+}
+
+unsigned ntfsmac_mw_reap_pending(void)
+{
+	unsigned i = 0, left;
+	int st;
+
+	pthread_mutex_lock(&g_pend_mu);
+	while (i < g_npend) {
+		pid_t r = waitpid(g_pend[i], &st, WNOHANG);
+
+		if (r == 0 || (r < 0 && errno == EINTR)) {
+			i++;
+			continue;
+		}
+		/* Reaped, or not our child (any more): drop it. */
+		g_pend[i] = g_pend[--g_npend];
+	}
+	left = g_npend;
+	pthread_mutex_unlock(&g_pend_mu);
+	return left;
+}

@@ -141,6 +141,7 @@ struct vol {
 	char mountpoint[128];                 /* (m) while a mount point exists */
 	bool mnt_has_id;                      /* (m) the worker's mount appeared: `mnt_id` is its f_fsid */
 	uint64_t mnt_id;                      /* (m) T-M7-31: the volume's own mount, for the watcher */
+	bool mp_kept;                         /* (m) T-M7-27: the mount point outlived the teardown */
 	uint64_t session_id;                  /* (m) 0 without an entry */
 	char reason_token[32];                /* (m) why ro, or why Failed */
 	ntfsmac_volrec rec;                   /* (m) this disk's last verdict (T-M7-16) */
@@ -340,7 +341,8 @@ static vol *vol_reuse_locked(const char *bsd)
 		slots[n].worker_live = v->wk_live;
 		/* T-M7-27: a record that still has a mount point (a mount left after its teardown) is
 		 * pending: the watcher knows that mount as this record's own */
-		slots[n].pending = v->holds != 0 || v->stray_pending || v->recycled || v->mountpoint[0] != '\0';
+		slots[n].pending = v->holds != 0 || v->stray_pending || v->recycled || v->mountpoint[0] != '\0' ||
+				   v->mp_kept;
 		slots[n].not_ntfs = v->gone_not_ntfs;
 		slots[n].gone_seq = v->gone_seq;
 		recs[n++] = v;
@@ -777,6 +779,33 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 
 	ok = ntfsmac_mw_step(&g_mw, rd, m, nm, w, nw, uid_to_baseline, ntfsmac_mw_now_ms(), stray,
 			     kill_w, &so);
+	/*
+	 * A mount kept after its teardown (T-M7-27) that is no longer in the table: the record forgets
+	 * its f_fsid and stops naming the path to the watcher (f_fsid values are reused, so a later
+	 * mount there is judged like any other); the directory goes at the next clean-up.
+	 */
+	for (i = 0; so.judged && so.overflow_uids == 0 && i < nw; i++) {
+		size_t k;
+		bool there = false, forgot = false;
+
+		if (w[i].live || !w[i].has_id)
+			continue;
+		for (k = 0; k < so.kept && !there; k++)
+			there = m[k].fuse && m[k].id == w[i].id &&
+				strncmp(m[k].path, w[i].mount_point, NTFSMAC_MW_MOUNT_POINT_MAX) == 0;
+		if (there)
+			continue;
+		pthread_mutex_lock(&g_mu);
+		if (wv[i]->mp_kept && !wv[i]->wk_live && wv[i]->mnt_has_id && wv[i]->mnt_id == w[i].id) {
+			wv[i]->mnt_has_id = false;
+			wv[i]->mountpoint[0] = '\0';
+			forgot = true;
+		}
+		pthread_mutex_unlock(&g_mu);
+		if (forgot)
+			NTFSMAC_LOGI("%s: the mount kept after the teardown is gone from the table: its identity is "
+				     "forgotten", wv[i]->bsd);
+	}
 	if (so.too_big)
 		NTFSMAC_LOGE("the mount table has more than %u rows: failing closed, every live worker is "
 			     "stopped and no new worker starts", NTFSMAC_MW_LIST_ROWS_MAX);
@@ -983,14 +1012,23 @@ static ntfsmac_vol_reason prespawn_check(vol *v)
 	size_t marked = 0;
 	long rows = foreign_at_mount_point(v, "before the worker is spawned", &marked);
 
-	if (rows == 0)
-		return NTFSMAC_VREASON_NONE;
-	if (rows < 0) {
+	if (rows < 0)
 		NTFSMAC_LOGE("%s: the mount table could not be read before the worker's start; no worker is "
 			     "started", v->bsd);
-		return NTFSMAC_VREASON_SPAWN;
-	}
-	return marked > 0 ? NTFSMAC_VREASON_STRAY_MOUNT : NTFSMAC_VREASON_MOUNT_POINT;
+	return ntfsmac_mw_prespawn_reason(rows, marked);
+}
+
+/* FUSE rows at `path` in the mount table now; 0 when it cannot be read. */
+static size_t fuse_rows_now(const char *path)
+{
+	ntfsmac_mw_mount *m = NULL;
+	size_t n = 0, r;
+
+	if (ntfsmac_mw_list(&m, &n) != NTFSMAC_DMN_OK)
+		return 0;
+	r = ntfsmac_mw_fuse_rows_at(m, n, path);
+	free(m);
+	return r;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1088,6 +1126,7 @@ static void mp_clear(vol *v)
 	pthread_mutex_lock(&g_mu);
 	v->mountpoint[0] = '\0';
 	v->mnt_has_id = false;
+	v->mp_kept = false;
 	pthread_mutex_unlock(&g_mu);
 	v->keep_tries = 0;
 	v->keep_gen++; /* a retry still queued finds nothing to do */
@@ -1113,6 +1152,9 @@ static void mp_finish(vol *v, bool still_mounted)
 	if (ntfsmac_volrec_keep_mount(still_mounted)) {
 		NTFSMAC_LOGW("%s: %s is still mounted: the record keeps it, and the forced unmount is tried "
 			     "again every %u s, at most %u times", v->bsd, v->mp.path, KEEP_RETRY_S, KEEP_RETRY_MAX);
+		pthread_mutex_lock(&g_mu);
+		v->mp_kept = true;
+		pthread_mutex_unlock(&g_mu);
 		v->keep_tries = 0;
 		keep_schedule(v);
 		return;
@@ -2315,12 +2357,14 @@ static void attach_run(void *arg)
 		close(wr);
 		close(rd);
 		sleep_ms(WORKER_RETRY_DELAY_MS);
-		if (g_stopping || prespawn_check(v) != NTFSMAC_VREASON_NONE) {
+		why = g_stopping ? NTFSMAC_VREASON_SPAWN : prespawn_check(v);
+		if (why != NTFSMAC_VREASON_NONE) {
+			/* T-M7-31: a mount found before the second start ends as stray_mount or mount_point */
 			NTFSMAC_LOGW("%s: the retry is dropped (daemon stopping or a mount appeared)", v->bsd);
-			(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
+			(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
 			v->worker = child;
 			device_free = settle_failed_spawn(v, -1, -1);
-			notify_token(v, NTFSMAC_NOTIFY_REFUSED, "spawn");
+			notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
 			goto out;
 		}
 		if (ntfsmac_errwatch_pipe_open(&rd, &wr) != NTFSMAC_DMN_OK) {
@@ -2362,9 +2406,34 @@ static void attach_run(void *arg)
 		goto out;
 	}
 	if (st != NTFSMAC_DMN_OK) {
+		ntfsmac_mw_nos nos = NTFSMAC_MW_NOS_NONE;
+
 		why = st == NTFSMAC_DMN_E_DENIED    ? NTFSMAC_VREASON_ARGV_REJECTED
 		      : st == NTFSMAC_DMN_E_TIMEOUT ? NTFSMAC_VREASON_MOUNT_TIMEOUT
 						    : NTFSMAC_VREASON_SPAWN;
+		/*
+		 * T-M7-31: the worker ended (also with exit 21 and its retry refused) or ran out of time
+		 * without its S record, and a FUSE mount sits at the mount point. Looked at before the
+		 * forced unmount of the failed start removes it.
+		 */
+		if (v->mp_valid && (st == NTFSMAC_DMN_E_IO || st == NTFSMAC_DMN_E_TIMEOUT)) {
+			if (rd >= 0)
+				(void)ntfsmac_errwatch_pump(&v->ew, rd);
+			nos = ntfsmac_mw_failed_start(st, child.mount_known,
+						      (v->ew.flags & (NTFSMAC_EW_SAW_S_RW | NTFSMAC_EW_SAW_S_RO)) != 0u,
+						      fuse_rows_now(v->mp.path));
+		}
+		if (nos == NTFSMAC_MW_NOS_FOREIGN) {
+			size_t marked = 0;
+
+			(void)foreign_at_mount_point(v, "after the worker ended without S", &marked);
+			if (marked > 0)
+				why = NTFSMAC_VREASON_STRAY_MOUNT;
+		} else if (nos == NTFSMAC_MW_NOS_LOG) {
+			NTFSMAC_LOGW("%s: the mount wait ran out with a FUSE mount at %s that the worker never "
+				     "confirmed (no S record); it may be the worker's own slow mount, so no other "
+				     "volume is stopped; it is force-unmounted with the failed start", v->bsd, v->mp.path);
+		}
 		NTFSMAC_LOGE("%s: the worker did not mount (%s)", v->bsd, ntfsmac_dmn_status_name(st));
 		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
 		v->worker = child;
@@ -2383,6 +2452,19 @@ static void attach_run(void *arg)
 	pthread_mutex_unlock(&g_mu);
 	v->started = time(NULL);
 	v->write_error_noted = false;
+
+	/*
+	 * T-M7-31: exactly one FUSE mount at the mount point and it is the recorded one, checked before
+	 * the volume is reported Mounted, so no client sees Mounted for a volume torn down as stray.
+	 */
+	if (!mount_identity_check(v, cuid, child.mount_id)) {
+		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_STRAY_MOUNT, NULL);
+		device_free = settle_failed_spawn(v, v->errrd, -1); /* kills the worker, removes the mount, settles */
+		v->errrd = -1;
+		notify(v, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL);
+		(void)mw_check(-1, NULL, NULL); /* the owner of a stacked mount, on another volume, too */
+		goto out;
+	}
 
 	/* The mode the mount really has: a ro decision with a writable mount is a failure. */
 	ro_final = mounted_ro; /* what the mount really is, from its MNT_RDONLY flag */
@@ -2413,17 +2495,6 @@ static void attach_run(void *arg)
 	}
 	(void)sm_apply(v, NTFSMAC_VEV_MOUNTED, ro_final ? NTFSMAC_VMODE_RO : NTFSMAC_VMODE_RW,
 		       NTFSMAC_VREASON_NONE, ro_final ? ro_token : "");
-	if (!mount_identity_check(v, cuid, child.mount_id)) {
-		/* T-M7-31: a second mount at the mount point (or the worker's own gone): fail closed */
-		td_args a;
-
-		memset(&a, 0, sizeof a);
-		a.kill_first = true;
-		a.stray = true;
-		vol_teardown(v, &a);
-		(void)mw_check(-1, NULL, NULL); /* the owner of a stacked mount, on another volume, too */
-		goto out;
-	}
 	timer_start(v);
 
 	/* Step 9: say it. */

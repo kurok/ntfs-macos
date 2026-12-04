@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-MW-01..19: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
+ * U-DMN-MW-01..20: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
  * The decision is a pure function over lists; the bounded child runs real processes but touches
  * no mount. The real mount table and the force-unmount are covered by the VM driver.
  */
@@ -768,6 +768,40 @@ static void test_kept_mount(void)
 	CHECK(stray[0] && !stray[1] && kill_w[0]); /* w[0] is B now: B's worker would be killed */
 }
 
+/*
+ * U-DMN-MW-20 (T-M7-31 review): the attach's decisions around the spawn. Before the spawn
+ * (ntfsmac_mw_prespawn_reason): a free path starts the worker; no table is SPAWN; a row whose
+ * owner's workers were stopped is STRAY_MOUNT; any other row is MOUNT_POINT. After a mount wait
+ * without the worker's mount (ntfsmac_mw_failed_start): the worker ended without S and a FUSE
+ * mount is at the path: FOREIGN (a hijacked worker of the same user mounted after the spawn's look;
+ * before this rule it was settled as a plain failed start and its owner went free); the wait ran
+ * out instead: LOG only; nothing there, an S record, or a mount the wait took: NONE.
+ */
+static void test_spawn_decisions(void)
+{
+	ntfsmac_mw_mount m[3];
+
+	CHECK_EQ_INT(ntfsmac_mw_prespawn_reason(0, 0), NTFSMAC_VREASON_NONE);
+	CHECK_EQ_INT(ntfsmac_mw_prespawn_reason(-1, 0), NTFSMAC_VREASON_SPAWN);
+	CHECK_EQ_INT(ntfsmac_mw_prespawn_reason(1, 1), NTFSMAC_VREASON_STRAY_MOUNT);
+	CHECK_EQ_INT(ntfsmac_mw_prespawn_reason(2, 0), NTFSMAC_VREASON_MOUNT_POINT);
+
+	mnt(&m[0], "/Volumes/B", UID_A, true, 1);
+	mnt(&m[1], "/Volumes/B", UID_A, false, 2);
+	mnt(&m[2], "/Volumes/BB", UID_A, true, 3);
+	CHECK_EQ_INT((int)ntfsmac_mw_fuse_rows_at(m, 3, "/Volumes/B"), 1);
+	CHECK_EQ_INT((int)ntfsmac_mw_fuse_rows_at(m, 3, "/Volumes/C"), 0);
+	CHECK_EQ_INT((int)ntfsmac_mw_fuse_rows_at(NULL, 3, "/Volumes/B"), 0);
+
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, false, false, 1), NTFSMAC_MW_NOS_FOREIGN);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_TIMEOUT, false, false, 1), NTFSMAC_MW_NOS_LOG);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, false, false, 0), NTFSMAC_MW_NOS_NONE);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_TIMEOUT, false, false, 0), NTFSMAC_MW_NOS_NONE);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, false, true, 1), NTFSMAC_MW_NOS_NONE);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, true, false, 1), NTFSMAC_MW_NOS_NONE);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_DENIED, false, false, 1), NTFSMAC_MW_NOS_NONE);
+}
+
 int main(void)
 {
 	test_basic();
@@ -790,6 +824,7 @@ int main(void)
 	test_too_big();
 	test_identity();
 	test_kept_mount();
+	test_spawn_decisions();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

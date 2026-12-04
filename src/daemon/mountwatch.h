@@ -184,6 +184,33 @@ bool ntfsmac_mw_step(ntfsmac_mw_watch *s, ntfsmac_mw_read rd, ntfsmac_mw_mount *
  */
 bool ntfsmac_mw_self_found(const ntfsmac_mw_step_out *out, bool self_killed);
 
+/* FUSE rows of `m[0..n)` whose mount point is `path` (T-M7-31). Pure. */
+size_t ntfsmac_mw_fuse_rows_at(const ntfsmac_mw_mount *m, size_t n, const char *path);
+
+/*
+ * T-M7-31, section 4.1 step 8: the attach's look right before the worker is spawned. `rows` is the
+ * number of rows of any type at the new mount point (-1: the table could not be read), `marked`
+ * the workers on other volumes that own a FUSE row there and were stopped as for a stray mount.
+ * NONE: the worker may be spawned. Otherwise the reason of the failed attach: SPAWN (no table),
+ * STRAY_MOUNT (marked > 0), MOUNT_POINT (any other row). Pure.
+ */
+ntfsmac_vol_reason ntfsmac_mw_prespawn_reason(long rows, size_t marked);
+
+/*
+ * T-M7-31: what the attach does with FUSE rows at the mount point when the mount wait ended without
+ * the worker's mount (`st` E_IO: the worker ended; E_TIMEOUT: the 30 s ran out). `mount_known`: the
+ * wait took a mount (never for these results today); `saw_s`: the worker wrote its S record;
+ * `fuse_rows`: FUSE rows at the path now (before the forced unmount of the failed start).
+ */
+typedef enum ntfsmac_mw_nos {
+	NTFSMAC_MW_NOS_NONE = 0, /* settle as a failed start (nothing there, or the worker said it mounted) */
+	NTFSMAC_MW_NOS_FOREIGN,  /* the worker ended without S and a FUSE mount is there: not the worker's,
+				  * its owner's workers on other volumes are stopped as for a stray mount */
+	NTFSMAC_MW_NOS_LOG       /* the wait ran out without S and a FUSE mount is there: log it only; the
+				  * worker's own mount may just be slow, so no other volume is stopped */
+} ntfsmac_mw_nos;
+ntfsmac_mw_nos ntfsmac_mw_failed_start(ntfsmac_dmn_status st, bool mount_known, bool saw_s, size_t fuse_rows);
+
 /* Monotonic milliseconds, the clock of ntfsmac_mw_step(). */
 uint64_t ntfsmac_mw_now_ms(void);
 

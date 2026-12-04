@@ -143,6 +143,31 @@ size_t ntfsmac_mw_filter(ntfsmac_mw_mount *m, size_t n, const ntfsmac_mw_worker 
 	return kept;
 }
 
+size_t ntfsmac_mw_fuse_rows_at(const ntfsmac_mw_mount *m, size_t n, const char *path)
+{
+	return m == NULL || path == NULL ? 0 : fuse_rows_at(m, n, path);
+}
+
+ntfsmac_vol_reason ntfsmac_mw_prespawn_reason(long rows, size_t marked)
+{
+	if (rows == 0)
+		return NTFSMAC_VREASON_NONE;
+	if (rows < 0)
+		return NTFSMAC_VREASON_SPAWN;
+	return marked > 0 ? NTFSMAC_VREASON_STRAY_MOUNT : NTFSMAC_VREASON_MOUNT_POINT;
+}
+
+ntfsmac_mw_nos ntfsmac_mw_failed_start(ntfsmac_dmn_status st, bool mount_known, bool saw_s, size_t fuse_rows)
+{
+	if (mount_known || saw_s || fuse_rows == 0)
+		return NTFSMAC_MW_NOS_NONE;
+	if (st == NTFSMAC_DMN_E_IO)
+		return NTFSMAC_MW_NOS_FOREIGN;
+	if (st == NTFSMAC_DMN_E_TIMEOUT)
+		return NTFSMAC_MW_NOS_LOG;
+	return NTFSMAC_MW_NOS_NONE;
+}
+
 uint64_t ntfsmac_mw_now_ms(void)
 {
 	struct timespec ts;

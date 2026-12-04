@@ -1525,7 +1525,10 @@ static void vol_case_b(const uint64_t *base, size_t nb)
 	/*
 	 * (b1) T-M7-31, the daemon's check right before the spawn (prespawn_check() in main.c): any row
 	 * at the mount point and no worker is started; the attach fails, a FUSE row's owner with live
-	 * workers is stopped as for a stray mount.
+	 * workers is stopped as for a stray mount. This only confirms the precondition (the stand-in's
+	 * row is in the table where the daemon looks); the decision itself is
+	 * ntfsmac_mw_prespawn_reason(), tested on the host (U-DMN-MW-20), and the daemon path is
+	 * covered by no guest test here.
 	 */
 	i = rows_at(VOL_C, r, VOL_ROWS);
 	EV("%s: (b1) the daemon's check before the spawn finds %d row(s) at %s: %s", tag, i, VOL_C,

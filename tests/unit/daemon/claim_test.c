@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-CLM-01..09 (T-M7-11): the attach decision about another driver's mount (claim.c) with a
+ * U-DMN-CLM-01..09 (T-M7-11), 10 (T-M7-30): the attach decision about another driver's mount (claim.c) with a
  * fake Disk Arbitration layer. The fake keeps the dissent table of da.c (a BSD name with the flag
  * "a mount was refused"), whether some driver has the disk mounted, and counts the unmounts and
  * the mounts it was asked for. Each case runs the steps of attach_run() in main.c: the dissent of
@@ -214,6 +214,87 @@ static void test_device_busy_sticky(void)
 	ntfsmac_devbusy_reset(NULL);
 }
 
+/*
+ * U-DMN-CLM-10 (T-M7-30): a volmark that was killed and not reaped (the session result says
+ * `device_held`) keeps the claim. The steps are the helper calls of main.c: attach_run() turns a
+ * refused session with the flag into `volmark_held` and a "not free" attach end; attach_finish()
+ * combines the sticky states with ntfsmac_claim_device_free(). The flag is not cleared by a device
+ * check that answers OK (it cannot see a volmark of user `nobody`), nor by a later attach that ends
+ * early; only the reset for a gone disk clears it.
+ */
+static void test_volmark_held(void)
+{
+	fake_da f;
+	ntfsmac_claim_ops ops;
+	ntfsmac_session_start st;
+	ntfsmac_session_end_result er;
+	bool busy = false, vm_held = false, took = false, device_free;
+
+	/* the pure answers */
+	memset(&st, 0, sizeof st);
+	CHECK(ntfsmac_session_device_free(&st));
+	st.device_held = true;
+	CHECK(!ntfsmac_session_device_free(&st));
+	CHECK(!ntfsmac_session_device_free(NULL));
+	memset(&er, 0, sizeof er);
+	er.report = NTFSMAC_SREPORT_CLEAR_FAILED;
+	CHECK(ntfsmac_session_end_device_free(&er));
+	er.device_held = true;
+	CHECK(!ntfsmac_session_end_device_free(&er));
+	CHECK(!ntfsmac_session_end_device_free(NULL));
+	CHECK(ntfsmac_claim_device_free(false, false, true));
+	CHECK(!ntfsmac_claim_device_free(false, true, true));
+	CHECK(!ntfsmac_claim_device_free(true, false, true));
+	CHECK(!ntfsmac_claim_device_free(false, false, false));
+
+	/* attach 1: Apple's mount is removed, then `volmark set` is killed and not reaped */
+	fake_init(&f, &ops, true, false);
+	CHECK_EQ_INT(ntfsmac_claim_take(&ops, BSD, true, "ntfs", &took), NTFSMAC_CLAIM_FREE);
+	CHECK(took);
+	memset(&st, 0, sizeof st);
+	st.failed = NTFSMAC_VREASON_SPAWN;
+	st.device_held = true;
+	device_free = true; /* no worker was started: before T-M7-30 this attach counted as free */
+	if (!ntfsmac_session_device_free(&st)) {
+		vm_held = true;
+		device_free = false;
+	}
+	CHECK(vm_held);
+	CHECK(!ntfsmac_claim_finish(&ops, BSD, NTFSMAC_VOL_FAILED, took,
+				    ntfsmac_claim_device_free(busy, vm_held, device_free)));
+	CHECK(ntfsmac_da_table_contains(&f.dissent, BSD));
+	CHECK_EQ_INT(f.mounts, 0);
+	/* attach 2 ends early (refused while the volmark may hold the device): still held */
+	CHECK(!ntfsmac_claim_finish(&ops, BSD, NTFSMAC_VOL_FAILED, false,
+				    ntfsmac_claim_device_free(busy, vm_held, true)));
+	CHECK(ntfsmac_da_table_contains(&f.dissent, BSD));
+	CHECK_EQ_INT(f.mounts, 0);
+	/* a device check that answers OK does not see the volmark: still held */
+	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_OK, false);
+	CHECK(!busy);
+	CHECK(!ntfsmac_claim_finish(&ops, BSD, NTFSMAC_VOL_FAILED, false,
+				    ntfsmac_claim_device_free(busy, vm_held, true)));
+	CHECK(ntfsmac_da_table_contains(&f.dissent, BSD));
+	CHECK_EQ_INT(f.mounts, 0);
+	/* the end of a session whose `volmark clear` was not reaped holds it the same way */
+	vm_held = false;
+	memset(&er, 0, sizeof er);
+	er.report = NTFSMAC_SREPORT_CLEAR_FAILED;
+	er.device_held = true;
+	if (!ntfsmac_session_end_device_free(&er))
+		vm_held = true;
+	CHECK(!ntfsmac_claim_finish(&ops, BSD, NTFSMAC_VOL_FAILED, false,
+				    ntfsmac_claim_device_free(busy, vm_held, true)));
+	CHECK(ntfsmac_da_table_contains(&f.dissent, BSD));
+	/* the disk goes (reset, as main.c does with ntfsmac_devbusy_reset()): released again */
+	ntfsmac_devbusy_reset(&busy);
+	vm_held = false;
+	CHECK(ntfsmac_claim_finish(&ops, BSD, NTFSMAC_VOL_FAILED, took,
+				   ntfsmac_claim_device_free(busy, vm_held, true)));
+	CHECK(!ntfsmac_da_table_contains(&f.dissent, BSD));
+	CHECK_EQ_INT(f.mounts, 1);
+}
+
 /* U-DMN-CLM-02: a mounted exFAT or FAT disk at daemon start is not unmounted, and is released. */
 static void test_other_fs_at_start(void)
 {
@@ -378,6 +459,7 @@ int main(void)
 	test_kind_from_da();
 	test_device_not_free();
 	test_device_busy_sticky();
+	test_volmark_held();
 	test_other_fs_at_start();
 	test_apple_ntfs_taken_over();
 	test_unmount_fails();

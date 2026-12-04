@@ -50,6 +50,7 @@
 #include <sys/types.h>
 
 #include "internal.h"
+#include "unreaped.h" /* the list of unreaped children that ntfsmac_mw_run_bounded() fills */
 
 #ifdef __cplusplus
 extern "C" {
@@ -261,16 +262,6 @@ ntfsmac_dmn_status ntfsmac_mw_list(ntfsmac_mw_mount **out, size_t *n);
  * nothing but its argument.
  */
 ntfsmac_dmn_status ntfsmac_mw_run_bounded(int (*fn)(void *), void *arg, unsigned timeout_ms);
-
-/* Hand a child that was killed and not yet reaped to the list that ntfsmac_mw_reap_pending() reaps. */
-void ntfsmac_mw_track_unreaped(pid_t pid);
-
-/*
- * Reap, without waiting, the killed children of run_bounded that were still alive after their
- * grace second. Called by every bounded run and by the mount table check. Returns how many are
- * still not reaped.
- */
-unsigned ntfsmac_mw_reap_pending(void);
 
 /*
  * unmount(2) with MNT_FORCE of `path`, in a child process with a time bound, so that a worker

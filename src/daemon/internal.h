@@ -368,6 +368,11 @@ void ntfsmac_devbusy_note(bool *busy, ntfsmac_dmn_status check, bool mount_left)
 void ntfsmac_devbusy_reset(bool *busy);
 /* What attach_finish() passes to ntfsmac_claim_finish(): this attach's proof AND not busy. */
 bool ntfsmac_devbusy_free(bool busy, bool this_attach_free);
+/*
+ * What attach_finish() passes to ntfsmac_claim_finish(): ntfsmac_devbusy_free(busy,
+ * this_attach_free), and no volmark that may hold the device (`volmark_held`). Pure.
+ */
+bool ntfsmac_claim_device_free(bool busy, bool volmark_held, bool this_attach_free);
 
 bool ntfsmac_verdict_not_ntfs(const ntfsmac_probe_verdict *pv);
 
@@ -1045,6 +1050,11 @@ typedef struct ntfsmac_session_start {
 	ntfsmac_vol_reason failed; /* on E_DENIED: NTFSMAC_VREASON_BINDING, or _SPAWN when volmark
 				    * could not be reaped after SIGKILL */
 	uint64_t session_id;       /* 0 for a ro session without an entry */
+	/*
+	 * T-M7-30: `volmark set` was killed and not reaped (E_BUSY, exit code -4): a process that may
+	 * still write to the device. The device is not proven free (ntfsmac_session_device_free()).
+	 */
+	bool device_held;
 } ntfsmac_session_start;
 
 /*
@@ -1103,6 +1113,8 @@ typedef struct ntfsmac_session_end_result {
 	ntfsmac_session_report report;
 	bool entry_removed;
 	bool clear_interrupted; /* volmark clear was cut after `w`: the residual text of section 3.6 */
+	/* T-M7-30: `volmark clear` was killed and not reaped (E_BUSY, exit code -4); see device_held above */
+	bool device_held;
 } ntfsmac_session_end_result;
 
 /*
@@ -1120,6 +1132,16 @@ ntfsmac_dmn_status ntfsmac_session_end(ntfsmac_session *s, const ntfsmac_errwatc
 				       bool unmount_seen_first, int worker_exit_status, bool force_unclean,
 				       ntfsmac_session_end_result *res);
 void ntfsmac_session_free(ntfsmac_session *s); /* closes the descriptor if end() did not */
+
+/*
+ * T-M7-30: a volmark that was killed and not reaped may still hold the device, and no device check
+ * can see it (it runs as `nobody`, not as the worker's user). These give the answer "device free"
+ * of a session result: false when `device_held` is set, and for NULL. The volume record then keeps
+ * a second sticky flag, `volmark_held`, that only the disk going (or a new disk under the name)
+ * clears. Pure (claim.c).
+ */
+bool ntfsmac_session_device_free(const ntfsmac_session_start *res);
+bool ntfsmac_session_end_device_free(const ntfsmac_session_end_result *res);
 /*
  * End a session whose worker never started (T-M7-21): no worker process existed, so only volmark
  * wrote to the volume. The clean path of ntfsmac_session_end() without the proof of section 7:

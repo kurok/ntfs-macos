@@ -45,7 +45,9 @@
  *     TIMEOUT    killed. `*exit_code` is -1 if it never printed `w` (no
  *                write was started) and -2 if it did (a write may be cut).
  *     BUSY       killed but not reaped within the bound (`*exit_code` is -4): the
- *                child may still hold the device.
+ *                child may still hold the device. Its pid is handed to the list
+ *                of unreaped children (ntfsmac_mw_track_unreaped()), which reaps
+ *                it later (T-M7-30).
  *
  *   ntfsmac_spawn_worker
  *     OK         the worker's mount appeared (T-M7-31): exactly one row has the mount point,

@@ -148,6 +148,8 @@ struct vol {
 	bool apple_mounted;                   /* (m) some driver has the disk mounted */
 	bool dissent;                         /* (m) we hold the dissent for this disk */
 	bool device_busy;                     /* (m) not proven free since a clean-up (T-M7-11) */
+	bool volmark_held;                    /* (m) a volmark killed and not reaped may hold the device;
+					       * cleared only when the disk goes (T-M7-30) */
 	bool wk_live;                         /* (m) a worker process is running */
 	uid_t wk_uid;                         /* (m) the user it runs as */
 	gid_t wk_gid;                         /* (m) and its group */
@@ -362,6 +364,7 @@ static vol *vol_reuse_locked(const char *bsd)
 	ntfsmac_volrec_reset(&v->rec); /* the last probe was of another disk (T-M7-16) */
 	v->gone_not_ntfs = false;
 	ntfsmac_devbusy_reset(&v->device_busy);
+	v->volmark_held = false; /* T-M7-30: another disk */
 	worker_forget(v);
 	v->apple_mounted = false;
 	v->dissent = false;
@@ -1383,6 +1386,23 @@ static void wait_unmount_evidence(vol *v)
 }
 
 /*
+ * T-M7-30: the end of a session whose `volmark clear` was killed and not reaped. That volmark may
+ * still hold the device, and no device check can see it (it runs as `nobody`), so the record keeps
+ * the claim until the disk goes (`volmark_held`). True when the result leaves no such volmark.
+ */
+static bool volmark_end_note(vol *v, const ntfsmac_session_end_result *r)
+{
+	if (ntfsmac_session_end_device_free(r))
+		return true;
+	pthread_mutex_lock(&g_mu);
+	v->volmark_held = true;
+	pthread_mutex_unlock(&g_mu);
+	NTFSMAC_LOGE("%s: volmark clear could not be reaped after SIGKILL and may still hold the device: the "
+		     "claim stays until the disk goes", v->bsd);
+	return false;
+}
+
+/*
  * After the worker is gone (or is made to go): section 4.5 steps 2 to 4 and the H1 steps. On the
  * volume's queue. The volume must be Mounted or Unmounting.
  */
@@ -1510,6 +1530,7 @@ static void vol_teardown(vol *v, const td_args *a)
 		ea.note_error_first = stray || device_held;
 		dispatch_sync_f(g_journal_q, &ea, jq_end);
 		session_ok = ea.st == NTFSMAC_DMN_OK;
+		(void)volmark_end_note(v, &ea.res);
 		if (!session_ok)
 			NTFSMAC_LOGE("%s: the session could not be settled (%s)", v->bsd,
 				     ntfsmac_dmn_status_name(ea.st));
@@ -1749,6 +1770,8 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
 	ea.ew = &ew;
 	ea.exit_status = -1;
 	dispatch_sync_f(g_journal_q, &ea, jq_end);
+	if (!volmark_end_note(v, &ea.res))
+		free_now = false;
 	ntfsmac_session_free(v->session);
 	v->session = NULL;
 	pthread_mutex_lock(&g_mu);
@@ -1770,7 +1793,7 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
 static bool settle_unstarted(vol *v, const ntfsmac_child *child, int rd, int wr)
 {
 	unsigned killed = 0;
-	bool mount_left;
+	bool mount_left, vm_free;
 	ntfsmac_dmn_status dc;
 	jq_abort_arg aa;
 
@@ -1781,6 +1804,7 @@ static bool settle_unstarted(vol *v, const ntfsmac_child *child, int rd, int wr)
 	memset(&aa, 0, sizeof aa);
 	aa.sess = v->session;
 	dispatch_sync_f(g_journal_q, &aa, jq_abort);
+	vm_free = volmark_end_note(v, &aa.res);
 	NTFSMAC_LOGI("%s: the worker did not start; the session was ended (%s)", v->bsd,
 		     aa.res.entry_removed ? "marker cleared, entry removed" : "the entry and the marker stay");
 	ntfsmac_session_free(v->session);
@@ -1801,7 +1825,7 @@ static bool settle_unstarted(vol *v, const ntfsmac_child *child, int rd, int wr)
 	pthread_mutex_unlock(&g_mu);
 	v->worker.pid = -1;
 	mp_finish(v, mount_left);
-	return (dc == NTFSMAC_DMN_OK || dc == NTFSMAC_DMN_E_STATE) && !mount_left;
+	return (dc == NTFSMAC_DMN_OK || dc == NTFSMAC_DMN_E_STATE) && !mount_left && vm_free;
 }
 
 #define WORKER_RETRY_DELAY_MS 1500u
@@ -1960,8 +1984,11 @@ static void attach_finish(vol *v, bool device_free)
 	pthread_mutex_lock(&g_mu);
 	we_unmounted = v->rec.we_unmounted;
 	v->rec.we_unmounted = false;
-	/* a device an earlier clean-up could not prove free stays held, on every path (sticky) */
-	device_free = ntfsmac_devbusy_free(v->device_busy, device_free);
+	/*
+	 * a device an earlier clean-up could not prove free stays held, on every path (sticky); so does
+	 * one that a volmark killed and not reaped may hold (T-M7-30)
+	 */
+	device_free = ntfsmac_claim_device_free(v->device_busy, v->volmark_held, device_free);
 	pthread_mutex_unlock(&g_mu);
 	if (!device_free)
 		NTFSMAC_LOGW("%s: the device is not proven free: the claim stays, nothing is mounted", v->bsd);
@@ -2066,7 +2093,7 @@ static void attach_run(void *arg)
 	ntfsmac_policy_decision dec;
 	ntfsmac_vol_result vr;
 	ntfsmac_vol_reason why;
-	bool accepted, device_free = true;
+	bool accepted, device_free = true, vm_held;
 	char label[NTFSMAC_LABEL_PART_SIZE];
 
 	memset(&ba, 0, sizeof ba);
@@ -2091,6 +2118,20 @@ static void attach_run(void *arg)
 			keep_schedule(v);
 		}
 		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_UNMOUNT, NULL);
+		device_free = false;
+		goto out;
+	}
+	/*
+	 * T-M7-30: a volmark of an earlier session of this disk was killed and not reaped, and may still
+	 * hold the device: no new session on it until the disk goes (reason `spawn`).
+	 */
+	pthread_mutex_lock(&g_mu);
+	vm_held = v->volmark_held;
+	pthread_mutex_unlock(&g_mu);
+	if (vm_held) {
+		NTFSMAC_LOGE("%s: a volmark that could not be reaped may still hold the device: no new session "
+			     "until the disk goes", v->bsd);
+		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
 		device_free = false;
 		goto out;
 	}
@@ -2315,6 +2356,15 @@ static void attach_run(void *arg)
 		(void)ntfsmac_mountpoint_remove(&mp);
 		ntfsmac_mountpoint_release(&mp); /* T-M7-32: also when the directory was left */
 		why = ba.res.failed != NTFSMAC_VREASON_NONE ? ba.res.failed : NTFSMAC_VREASON_BINDING;
+		if (!ntfsmac_session_device_free(&ba.res)) {
+			/* T-M7-30: volmark set was killed and not reaped: the claim stays until the disk goes */
+			pthread_mutex_lock(&g_mu);
+			v->volmark_held = true;
+			pthread_mutex_unlock(&g_mu);
+			device_free = false;
+			NTFSMAC_LOGE("%s: volmark set could not be reaped after SIGKILL and may still hold the "
+				     "device: the claim stays until the disk goes", v->bsd);
+		}
 		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
 		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
 		goto out;
@@ -2604,6 +2654,7 @@ static void disk_gone_run(void *arg)
 		v->apple_mounted = false;
 		ntfsmac_volrec_reset(&v->rec);
 		ntfsmac_devbusy_reset(&v->device_busy); /* the disk is gone */
+		v->volmark_held = false;                /* T-M7-30: and the volmark's hold with it */
 	}
 	pthread_mutex_unlock(&g_mu);
 	if (vol_state(v) == NTFSMAC_VOL_GONE)
@@ -3126,6 +3177,7 @@ static void vol_reset_for_appearance(vol *v, const appeared_arg *ap)
 	ntfsmac_volrec_reset(&v->rec);
 	ntfsmac_volrec_set_kind(&v->rec, ap->volume_kind);
 	ntfsmac_devbusy_reset(&v->device_busy); /* a new disk: nothing of the old device */
+	v->volmark_held = false;
 	memset(&v->console_ask, 0, sizeof v->console_ask); /* a new disk: the automatic attach */
 	worker_forget(v);
 }

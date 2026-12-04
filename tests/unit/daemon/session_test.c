@@ -1798,6 +1798,89 @@ static void test_note_mount(void)
 	CHECK_EQ_INT(ntfsmac_session_note_mount(NULL, 501, 1, "x"), NTFSMAC_DMN_E_INVAL);
 }
 
+/*
+ * U-DMN-SESS-HELD (T-M7-30): a volmark that was killed and not reaped (E_BUSY, exit code -4) is
+ * reported to the caller, which then keeps the claim: `device_held` in the start result for `set`
+ * and in the end result for `clear` (also at the end of a session whose worker never started).
+ * Every other volmark failure (time-out before and after `w`, not run, a non-zero exit) leaves it
+ * false: the device check of the caller decides as before.
+ */
+static void test_volmark_held(void)
+{
+	static const struct {
+		ntfsmac_dmn_status st;
+		int code;
+		bool held;
+	} cases[] = {
+		{NTFSMAC_DMN_E_BUSY, -4, true},
+		{NTFSMAC_DMN_E_TIMEOUT, -1, false},
+		{NTFSMAC_DMN_E_TIMEOUT, -2, false},
+		{NTFSMAC_DMN_E_DENIED, -3, false},
+		{NTFSMAC_DMN_E_IO, -3, false},
+		{NTFSMAC_DMN_E_IO, 1, false},
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		fake f;
+		ntfsmac_session_config c = cfg0();
+		ntfsmac_session_end_result r;
+		ntfsmac_errwatch w = channel("S rw\nU 0\n", true);
+		begun b;
+		int k;
+
+		/* volmark set */
+		fake_init(&f);
+		f.vm_status[0] = cases[i].st;
+		f.vm_exit[0] = cases[i].code;
+		b = do_begin(&f, &c, NTFSMAC_POLICY_RW);
+		CHECK(b.res.device_held == cases[i].held);
+		if (cases[i].held)
+			CHECK_EQ_INT(b.st, NTFSMAC_DMN_E_DENIED);
+		else
+			CHECK_EQ_INT(b.res.mode, NTFSMAC_VMODE_RO);
+		ntfsmac_session_free(b.s);
+		fake_done(&f);
+
+		/* volmark clear at the end of a session, and at the end of one whose worker never started */
+		for (k = 0; k < 2; k++) {
+			fake_init(&f);
+			b = rw_session(&f, &c);
+			CHECK(!b.res.device_held);
+			f.vm_status[1] = cases[i].st;
+			f.vm_exit[1] = cases[i].code;
+			memset(&r, 0xff, sizeof r);
+			if (k == 0)
+				CHECK_EQ_INT(ntfsmac_session_end(b.s, &w, true, 0, false, &r), NTFSMAC_DMN_OK);
+			else
+				CHECK_EQ_INT(ntfsmac_session_abort_unstarted(b.s, &r), NTFSMAC_DMN_OK);
+			CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_CLEAR_FAILED);
+			CHECK(r.device_held == cases[i].held);
+			CHECK(!r.entry_removed);
+			CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN));
+			ntfsmac_session_free(b.s);
+			fake_done(&f);
+		}
+	}
+	/* a clean end holds nothing */
+	{
+		fake f;
+		ntfsmac_session_config c = cfg0();
+		ntfsmac_session_end_result r;
+		ntfsmac_errwatch w = channel("S rw\nU 0\n", true);
+		begun b;
+
+		fake_init(&f);
+		b = rw_session(&f, &c);
+		memset(&r, 0xff, sizeof r);
+		CHECK_EQ_INT(ntfsmac_session_end(b.s, &w, true, 0, false, &r), NTFSMAC_DMN_OK);
+		CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_CLEAN);
+		CHECK(!r.device_held);
+		ntfsmac_session_free(b.s);
+		fake_done(&f);
+	}
+}
+
 int main(void)
 {
 	make_dir();
@@ -1812,6 +1895,7 @@ int main(void)
 	test_marker_write();
 	test_volmark_failures();
 	test_sector0_after_volmark();
+	test_volmark_held();
 	test_journal_refusals();
 #if defined(NTFSMAC_TEST_SEAMS)
 	test_marker_disabled();

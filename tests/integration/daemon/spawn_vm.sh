@@ -73,7 +73,7 @@ else
 fi
 
 echo "spawn_vm: copying the sources of the module and the driver" >&2
-(cd "$root" && tar -cf - include src/daemon/spawn.c src/daemon/spawn_config.h src/daemon/internal.h \
+(cd "$root" && tar -cf - include src/daemon/spawn.c src/daemon/unreaped.c src/daemon/unreaped.h src/daemon/spawn_config.h src/daemon/internal.h \
 	src/daemon/spawn_holder.c src/daemon/spawn_holder.h src/daemon/usermap.c src/daemon/usermap.h \
 	src/daemon/usermap_file.c src/daemon/usermap_file.h src/daemon/status.c \
 	src/daemon/errwatch.c src/daemon/errwatch_io.c \
@@ -88,7 +88,7 @@ work=$(cd -P "$(mktemp -d /tmp/spawnvm.XXXXXX)" && pwd) # the real path: a profi
 chmod 755 "$work" # `nobody` must be able to run the stand-ins; the image stays mode 000
 cd "$d"
 cc -std=c17 -Wall -Wextra -Werror -O2 -DNTFSMAC_TEST_SEAMS -I include -I src/daemon -I src/sanitize \
-	-o "$work/spawn_vm" tests/integration/daemon/spawn_vm.c src/daemon/spawn.c \
+	-o "$work/spawn_vm" tests/integration/daemon/spawn_vm.c src/daemon/spawn.c src/daemon/unreaped.c \
 	src/daemon/spawn_holder.c src/daemon/usermap.c src/daemon/usermap_file.c src/daemon/status.c \
 	src/daemon/errwatch.c src/daemon/errwatch_io.c \
 	src/options/options.c src/options/argv_check.c src/sanitize/label.c src/sanitize/display.c \

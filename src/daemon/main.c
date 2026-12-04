@@ -1022,8 +1022,8 @@ static ntfsmac_vol_reason prespawn_check(vol *v, bool mark)
 }
 
 /*
- * T-M7-31: the worker ended by itself after Mounted and its mount point is still listed. If the
- * recorded row is among the rows, say so plainly. Log only (as for exit 21: the row may be the
+ * T-M7-31: the worker ended (not killed first: by itself, or at the daemon's stop) and its mount
+ * point is still listed. If the recorded row is among the rows, say so plainly. Log only (as for exit 21: the row may be the
  * worker's own, left by a crash): no other volume is stopped; the teardown force-unmounts the path.
  */
 static void note_row_after_exit(vol *v)
@@ -1044,7 +1044,7 @@ static void note_row_after_exit(vol *v)
 			listed = true;
 	free(m);
 	if (listed)
-		NTFSMAC_LOGW("%s: the worker ended by itself after Mounted and its recorded mount (f_fsid %016llx) is "
+		NTFSMAC_LOGW("%s: the worker ended (not killed first) and its recorded mount (f_fsid %016llx) is "
 			     "still listed after its exit: logged only, no other volume is stopped; it is "
 			     "force-unmounted now", v->bsd, (unsigned long long)id);
 }

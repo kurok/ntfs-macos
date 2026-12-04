@@ -775,7 +775,9 @@ static void test_kept_mount(void)
  * without the worker's mount (ntfsmac_mw_failed_start): the worker ended without S and a FUSE
  * mount is at the path: FOREIGN (a hijacked worker of the same user mounted after the spawn's look;
  * before this rule it was settled as a plain failed start and its owner went free); the wait ran
- * out instead: LOG only; nothing there, an S record, or a mount the wait took: NONE.
+ * out instead: LOG only; exit 21 is LOG_EXIT21 only (owner decision 2026-12-04: it may be the
+ * worker's own dead row); nothing there, an S record, or a mount the wait took: NONE. Right after
+ * the wait (ntfsmac_mw_identity_at): a stacked mount is STRAY, a vanished one GONE (no stray notice).
  */
 static void test_spawn_decisions(void)
 {
@@ -793,13 +795,53 @@ static void test_spawn_decisions(void)
 	CHECK_EQ_INT((int)ntfsmac_mw_fuse_rows_at(m, 3, "/Volumes/C"), 0);
 	CHECK_EQ_INT((int)ntfsmac_mw_fuse_rows_at(NULL, 3, "/Volumes/B"), 0);
 
-	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, false, false, 1), NTFSMAC_MW_NOS_FOREIGN);
-	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_TIMEOUT, false, false, 1), NTFSMAC_MW_NOS_LOG);
-	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, false, false, 0), NTFSMAC_MW_NOS_NONE);
-	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_TIMEOUT, false, false, 0), NTFSMAC_MW_NOS_NONE);
-	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, false, true, 1), NTFSMAC_MW_NOS_NONE);
-	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, true, false, 1), NTFSMAC_MW_NOS_NONE);
-	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_DENIED, false, false, 1), NTFSMAC_MW_NOS_NONE);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, false, false, 1, false), NTFSMAC_MW_NOS_FOREIGN);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_TIMEOUT, false, false, 1, false), NTFSMAC_MW_NOS_LOG);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, false, false, 0, false), NTFSMAC_MW_NOS_NONE);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_TIMEOUT, false, false, 0, false), NTFSMAC_MW_NOS_NONE);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, false, true, 1, false), NTFSMAC_MW_NOS_NONE);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, true, false, 1, false), NTFSMAC_MW_NOS_NONE);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_DENIED, false, false, 1, false), NTFSMAC_MW_NOS_NONE);
+	/* owner decision 2026-12-04: exit 21 (mount_fuse() failed) with a row and no S is log only */
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, false, false, 1, true), NTFSMAC_MW_NOS_LOG_EXIT21);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, false, false, 0, true), NTFSMAC_MW_NOS_NONE);
+	CHECK_EQ_INT(ntfsmac_mw_failed_start(NTFSMAC_DMN_E_IO, false, true, 1, true), NTFSMAC_MW_NOS_NONE);
+
+	/*
+	 * Right after the mount wait took the worker's mount (f_fsid 10 of UID_A at /Volumes/B):
+	 * alone, OK; a mount stacked on it (12, listed before or after), STRAY; only another row, STRAY;
+	 * nothing there, GONE (a failed start, not a stray mount).
+	 */
+	{
+		ntfsmac_mw_mount t[3];
+		ntfsmac_mw_worker w2[2];
+		bool st2[3], k2[2];
+		size_t hit = 99;
+
+		mnt(&t[0], "/Volumes/B", UID_A, true, 10);
+		CHECK_EQ_INT(ntfsmac_mw_identity_at(t, 1, "/Volumes/B", UID_A, 10, &hit), NTFSMAC_MW_ID_OK);
+		CHECK_EQ_INT((int)hit, 0);
+		mnt(&t[1], "/Volumes/B", UID_A, true, 12);
+		CHECK_EQ_INT(ntfsmac_mw_identity_at(t, 2, "/Volumes/B", UID_A, 10, NULL), NTFSMAC_MW_ID_STRAY);
+		CHECK_EQ_INT(ntfsmac_mw_identity_at(&t[1], 1, "/Volumes/B", UID_A, 10, NULL), NTFSMAC_MW_ID_STRAY);
+		CHECK_EQ_INT(ntfsmac_mw_identity_at(t, 2, "/Volumes/C", UID_A, 10, NULL), NTFSMAC_MW_ID_GONE);
+		mnt(&t[2], "/Volumes/B", UID_A, false, 13); /* not FUSE: does not count */
+		CHECK_EQ_INT(ntfsmac_mw_identity_at(&t[2], 1, "/Volumes/B", UID_A, 10, NULL), NTFSMAC_MW_ID_GONE);
+		/*
+		 * SF1: the stacked case as the watcher judges it when mw_check() runs before the failed
+		 * start is settled: the worker of B is still live with f_fsid 10 recorded, A of the same
+		 * user is live elsewhere; the stacked row 12 is stray and marks A (and B), whichever of
+		 * the two rows a later forced unmount removes.
+		 */
+		wrk_id(&w2[0], UID_A, "/Volumes/B", true, 10);
+		wrk_id(&w2[1], UID_A, "/Volumes/A", true, 30);
+		CHECK_EQ_INT(ntfsmac_mw_decide(t, 2, w2, 2, NULL, 0, st2, k2), 1);
+		CHECK(!st2[0] && st2[1] && k2[0] && k2[1]);
+		mnt(&t[0], "/Volumes/B", UID_A, true, 12); /* stacked first in the table */
+		mnt(&t[1], "/Volumes/B", UID_A, true, 10);
+		CHECK_EQ_INT(ntfsmac_mw_decide(t, 2, w2, 2, NULL, 0, st2, k2), 1);
+		CHECK(st2[0] && !st2[1] && k2[1]);
+	}
 }
 
 int main(void)

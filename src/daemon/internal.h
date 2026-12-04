@@ -287,6 +287,15 @@ const ntfsmac_probe_verdict *ntfsmac_volrec_verdict(const ntfsmac_volrec *r);
 /* Note the DAVolumeKind of the disk (from Disk Arbitration; "" or NULL: none). A kind that does
  * not fit is kept as "?" (unreadable, so never taken for "no kind"). */
 void ntfsmac_volrec_set_kind(ntfsmac_volrec *r, const char *kind);
+/*
+ * T-M7-27: what the record keeps of its mount point after a teardown or a failed start: true (keep
+ * the mount point, the directory's identity and the mount's f_fsid) while the mount is still
+ * present, false (remove the directory, forget the mount point) once it is gone. A kept mount
+ * point is the volume's own to the stray-mount rule, so a mount that outlived the teardown never
+ * stops the user's other volumes. The teardown (section 4.5 step 7) and the end of a failed start
+ * both use it. Pure.
+ */
+bool ntfsmac_volrec_keep_mount(bool still_mounted);
 
 /* ------------------------------------------------------------------ */
 /* Another driver's mount at attach time (claim.c, T-M7-11)            */

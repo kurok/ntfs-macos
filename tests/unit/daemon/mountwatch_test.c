@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-MW-01..18: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
+ * U-DMN-MW-01..19: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
  * The decision is a pure function over lists; the bounded child runs real processes but touches
  * no mount. The real mount table and the force-unmount are covered by the VM driver.
  */
@@ -685,6 +685,89 @@ static void test_identity(void)
 	CHECK(!stray[0] && stray[1] && !stray[2] && kill_w[0]);
 }
 
+/*
+ * U-DMN-MW-19 (T-M7-27): a mount that outlives its volume's teardown must not stop the user's
+ * other volumes. A small registry of two volumes of one uid, built into worker rows the way
+ * mw_check() in main.c does (a record is listed while it has a mount point or a live worker): A's
+ * worker dies and the forced unmount of its teardown leaves the mount (f_fsid 10); B (11) is
+ * mounted and live. The teardown of A goes through ntfsmac_volrec_keep_mount(): with the mount
+ * present it keeps the mount point and the f_fsid, so A's leftover mount is A's own (not live) and
+ * B is not marked. Negative control: the record cleared as main.c did before T-M7-27 gives 1 stray
+ * and B's worker marked.
+ */
+typedef struct reg_vol {
+	uid_t uid;
+	char mp[64];
+	bool live;
+	bool has_id;
+	uint64_t id;
+} reg_vol;
+
+static size_t reg_rows(const reg_vol *r, size_t n, ntfsmac_mw_worker *w)
+{
+	size_t i, nw = 0;
+
+	for (i = 0; i < n; i++) {
+		if (r[i].mp[0] == '\0' && !r[i].live)
+			continue;
+		memset(&w[nw], 0, sizeof w[nw]);
+		w[nw].uid = r[i].uid;
+		snprintf(w[nw].mount_point, sizeof w[nw].mount_point, "%s", r[i].mp);
+		w[nw].live = r[i].live;
+		w[nw].has_id = r[i].has_id;
+		w[nw].id = r[i].id;
+		nw++;
+	}
+	return nw;
+}
+
+/* The end of a teardown for record `r` (section 4.5 step 7), with `keep` the record rule. */
+static void reg_teardown(reg_vol *r, bool still_mounted, bool keep)
+{
+	r->live = false;
+	if (!keep) {
+		r->mp[0] = '\0';
+		r->has_id = false;
+	}
+	(void)still_mounted;
+}
+
+static void test_kept_mount(void)
+{
+	reg_vol reg[2];
+	ntfsmac_mw_worker w[2];
+	ntfsmac_mw_mount m[2];
+	bool stray[2], kill_w[2];
+	size_t nw;
+
+	memset(reg, 0, sizeof reg);
+	reg[0] = (reg_vol){ UID_A, "/Volumes/A", true, true, 10 };
+	reg[1] = (reg_vol){ UID_A, "/Volumes/B", true, true, 11 };
+	mnt(&m[0], "/Volumes/A", UID_A, true, 10); /* A's mount, left by its teardown */
+	mnt(&m[1], "/Volumes/B", UID_A, true, 11);
+
+	/* the teardown of A with the mount still there, through the record rule */
+	reg_teardown(&reg[0], true, ntfsmac_volrec_keep_mount(true));
+	nw = reg_rows(reg, 2, w);
+	CHECK_EQ_INT((int)nw, 2);
+	CHECK_EQ_INT(ntfsmac_mw_decide(m, 2, w, nw, NULL, 0, stray, kill_w), 0);
+	CHECK(!stray[0] && !stray[1]);
+	CHECK(!kill_w[0] && !kill_w[1]); /* B (w[1]) keeps running */
+	/* once the retry unmounted it, the record forgets the mount point: nothing is left to judge */
+	reg_teardown(&reg[0], false, ntfsmac_volrec_keep_mount(false));
+	nw = reg_rows(reg, 2, w);
+	CHECK_EQ_INT((int)nw, 1);
+	CHECK_EQ_INT(ntfsmac_mw_decide(&m[1], 1, w, nw, NULL, 0, stray, kill_w), 0);
+
+	/* negative control: the row built as before T-M7-27 (the record cleared with the mount there) */
+	reg[0] = (reg_vol){ UID_A, "/Volumes/A", true, true, 10 };
+	reg_teardown(&reg[0], true, false);
+	nw = reg_rows(reg, 2, w);
+	CHECK_EQ_INT((int)nw, 1);
+	CHECK_EQ_INT(ntfsmac_mw_decide(m, 2, w, nw, NULL, 0, stray, kill_w), 1);
+	CHECK(stray[0] && !stray[1] && kill_w[0]); /* w[0] is B now: B's worker would be killed */
+}
+
 int main(void)
 {
 	test_basic();
@@ -706,6 +789,7 @@ int main(void)
 	test_self_found();
 	test_too_big();
 	test_identity();
+	test_kept_mount();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

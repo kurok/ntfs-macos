@@ -9,6 +9,10 @@
 # (silence is never success), the next attach is read-only with a reason, the data that was
 # synced before the failure is intact, and the image is not changed by the read-only session.
 #
+# I-DMN-30 (T-M7-27): with the seam --fail-forced-unmount-file the forced unmount of A's teardown
+# fails; B, of the same user, keeps its worker and no stray-mount line appears; once the seam is
+# released, the bounded retry removes A's mount and directory within 70 s.
+#
 # I-DMN-30a (T-M7-27 "Not verified" (a), observation only: it passes whatever it measures): up to 20 runs
 # (bounded also to 15 minutes and by the free space)
 # of a rw volume whose worker gets SIGKILL followed at once by unmount(2) with MNT_FORCE of its mount
@@ -257,6 +261,71 @@ v30_after=$(ls -A /Volumes)
 echo "EVIDENCE I-DMN-30a: after: free space $(free_mb) MiB; attached images of this run: $(our_images | tr '\n' ' '); journal entries $(journal_count)"
 check "I-DMN-30a: the guest is left as found (no image of the run attached, /Volumes unchanged, journal empty)" \
 	sh -c '[ -z "$1" ] && [ "$2" = "$3" ] && [ "$4" = 0 ]' _ "$(our_images)" "$v30_before" "$v30_after" "$(journal_count)"
+
+# ---------------------------------------------------------------- I-DMN-30 (T-M7-27)
+# A mount that outlives its volume's teardown must not stop the user's other volumes. The daemon is
+# started with the seam --fail-forced-unmount-file (NTFSMAC_TEST_SEAMS builds only): while the file
+# holds A's BSD name, the forced unmount of A's mount point reports a failure and unmounts nothing.
+# A's worker gets SIGKILL; B, of the same user, must stay Mounted with the same worker and no
+# stray-mount line may appear; then the file is emptied and A's mount and directory must be gone
+# within 70 s (the retry runs every 10 s, at most 6 times). Before T-M7-27 B's worker was killed.
+echo "== I-DMN-30 (T-M7-27): a mount left by A's teardown does not stop B; the retry removes it later"
+fufile="$work/fail-forced-unmount"
+: >"$fufile"
+chmod 644 "$fufile"
+start_daemon --fail-forced-unmount-file "$fufile"
+reset_journal
+v30b_before=$(ls -A /Volumes)
+ia30=$(fresh_image clean-64m-4k)
+ib30=$(fresh_image label-dup-a)
+ba30=$(rw_mount "$ia30")
+bb30=$(rw_mount "$ib30")
+ma30=$(mpoint_of "$ba30")
+mb30=$(mpoint_of "$bb30")
+eq "I-DMN-30: A is mounted" "$(state_of "$ba30")" Mounted
+eq "I-DMN-30: B is mounted rw" "$(state_of "$bb30") $(mount_of "$bb30")" "Mounted rw"
+# the worker of a mount point: its vector holds "/dev/fd/N <mount point> -o ..."
+wpid_of() { ps -axww -o pid=,args= | awk -v m=" $1 -o " -v c="$INSTALL/ntfsmac-worker" 'index($0, c) && index($0, m) { print $1; exit }'; }
+wa30=$(wpid_of "$ma30")
+wb30=$(wpid_of "$mb30")
+note "I-DMN-30: A $ba30 at '$ma30' (worker ${wa30:-none}), B $bb30 at '$mb30' (worker ${wb30:-none})"
+if [ -n "$wa30" ] && [ -n "$wb30" ] && [ "$wa30" != "$wb30" ]; then
+	printf '%s\n' "$ba30" >"$fufile"
+	l30=$(logcat | wc -l | tr -d ' ')
+	sudo -n kill -9 "$wa30"
+	check "I-DMN-30: A leaves Mounted within 60 s" wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(state_of $ba30)\" != Mounted ]"
+	sleep 10
+	new30=$(logcat | tail -n +"$((l30 + 1))")
+	echo "-- I-DMN-30 after the kill: A: $(row "$ba30"); B: $(row "$bb30")"
+	echo "-- I-DMN-30 mount table: $(mount | grep -F macfuse | tr '\n' '|')"
+	# the precondition: the forced unmount of the teardown was refused by the seam and the mount stayed
+	check "I-DMN-30: precondition: the teardown's forced unmount of A was not made (test seam)" contains "$new30" "test seam: the forced unmount of $ma30 is not made"
+	check "I-DMN-30: precondition: A's mount is still listed 10 s after the kill" sh -c "mount | grep -qF ' on $ma30 ('"
+	check "I-DMN-30: the record keeps A's mount point while the mount is there" contains "$new30" "$ma30 is still mounted: the record keeps it"
+	eq "I-DMN-30: B is still Mounted rw" "$(state_of "$bb30") $(mount_of "$bb30")" "Mounted rw"
+	check "I-DMN-30: B's worker is the same process ($wb30)" sh -c "kill -0 $wb30 2>/dev/null && [ \"\$(ps -o comm= -p $wb30)\" = '$INSTALL/ntfsmac-worker' ]"
+	check "I-DMN-30: no stray-mount line in the daemon log since the kill" lacks "$new30" "is not a volume of this daemon"
+	# the hook released: the retry (every 10 s, at most 6) removes A's mount and its directory
+	: >"$fufile"
+	gone30() { ! mount | grep -qF " on $ma30 (" && [ ! -e "$ma30" ]; }
+	check "I-DMN-30: after the hook is released, A's mount and its directory are gone within 70 s" wait_for 70 gone30
+	echo "-- I-DMN-30 daemon lines since the kill:"
+	logcat | tail -n +"$((l30 + 1))" | grep -E "$ba30|$bb30" | tail -20
+	eq "I-DMN-30: B is still Mounted rw after the clean-up" "$(state_of "$bb30") $(mount_of "$bb30")" "Mounted rw"
+	check "I-DMN-30: B's worker is still the same process after the clean-up" sh -c "kill -0 $wb30 2>/dev/null"
+else
+	failf "I-DMN-30: the workers of A and B were not found (A '${wa30:-}', B '${wb30:-}')"
+fi
+: >"$fufile"
+"$CLI" unmount "$bb30" >/dev/null 2>&1
+wait_for 60 has_state "$bb30" Appeared || note "I-DMN-30: B did not return to Appeared"
+[ -z "$ba30" ] || detach_image "$ba30"
+[ -z "$bb30" ] || detach_image "$bb30"
+rm -f "$ia30" "$ib30"
+for x in $(our_images); do tmo 60 hdiutil detach "$x" -force >/dev/null 2>&1 || true; done
+reset_journal
+check "I-DMN-30: the guest is left as found (no image of the run attached, /Volumes unchanged, journal empty)" \
+	sh -c '[ -z "$1" ] && [ "$2" = "$3" ] && [ "$4" = 0 ]' _ "$(our_images)" "$v30b_before" "$(ls -A /Volumes)" "$(journal_count)"
 
 echo "-- daemon log"
 logcat | sed -n '1,100p'

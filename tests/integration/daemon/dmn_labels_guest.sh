@@ -9,8 +9,9 @@
 # passed), and nothing is created outside /Volumes. The pair label-dup-a/-b is attached together:
 # `DATA`, then `DATA 2`.
 #
-# I-DMN-33 (T-M7-32, expected to FAIL until the fix): the daemon's descriptor of a mount point
-# directory must not outlive the volume record when the directory cannot be removed. 20 cycles of
+# I-DMN-33 (T-M7-32): the daemon's descriptor of a mount point directory must not outlive the
+# volume record when the directory cannot be removed (it failed before the fix: one descriptor more
+# per cycle whose file was placed). 20 cycles of
 # attach, a file placed in the new mount point directory before the mount covers it (a watcher
 # enters the directory the moment it appears and creates the file there, so the file lies in the
 # directory under the mount), unmount, detach. Assert: the number of /Volumes/* directory
@@ -203,7 +204,7 @@ if [ -z "${DMN_ONLY:-}" ] || contains " $DMN_ONLY " " I-DMN-33 "; then
 	echo "EVIDENCE I-DMN-33: leftover directories in /Volumes made during the cycles: $nleft: $(printf '%s' "$left" | tr '\n' '|')"
 	check "I-DMN-33: all $DMN33_CYCLES cycles ran, no more ($ncyc)" [ "$ncyc" -eq "$DMN33_CYCLES" ]
 	check "I-DMN-33: at least one cycle placed the file in the mount point directory itself ($under of $ncyc)" [ "$under" -ge 1 ]
-	eq "I-DMN-33: growth of the daemon's /Volumes directory descriptors over $ncyc cycles (EXPECTED TO FAIL before T-M7-32)" "$((n1 - n0))" 0
+	eq "I-DMN-33: growth of the daemon's /Volumes directory descriptors over $ncyc cycles" "$((n1 - n0))" 0
 	# the attach after the cycles; when it fails, the daemon's lines of that attach say why (recorded as evidence)
 	lb=$(logcat | wc -l | tr -d ' ')
 	b=$(attach_image "$img33")

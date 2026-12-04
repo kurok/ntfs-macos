@@ -133,6 +133,20 @@ These are recorded in the repository and are not part of the table above.
 - **Source.** `docs/TECHNICAL_DECISIONS.md` ADR-011, `docs/IMPLEMENTATION_PLAN.md` criterion 6.4 and
   item H8.
 
+### A mount point folder that is not empty stays in /Volumes (T-M7-32)
+
+- **Behaviour.** When the volume is detached, the daemon removes the folder `/Volumes/<name>` that
+  it made for the volume, but only when the folder is empty. A file that a program put into that
+  folder itself (before the mount covered it, or after the unmount) is never deleted: the folder
+  stays, and the daemon logs "the mount point directory was left". The next attach of a volume with
+  the same name then uses `<name> 2`, `<name> 3` and so on, up to 99 names; when all 99 are taken,
+  the attach ends `Failed` with the reason `mount_point`.
+- **What to do.** Look at the leftover folder, keep what you need, and remove it
+  (`sudo rm -r "/Volumes/<name>"`). The daemon holds no descriptor of the folder, so it needs no
+  restart.
+- **Source.** `src/daemon/mountpoint.c` (`ntfsmac_mountpoint_remove()`, `ntfsmac_mountpoint_release()`),
+  `docs/ARCHITECTURE.md` section 4.5, tests `U-DMN-MP-09` and `I-DMN-33`.
+
 ## Other behaviour that follows from the design
 
 - macFUSE is not part of the package. You install it and approve its file system extension in

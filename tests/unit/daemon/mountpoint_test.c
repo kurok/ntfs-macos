@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-MP-01..08: mount point creation and removal (src/daemon/mountpoint.c)
+ * U-DMN-MP-01..10: mount point creation and removal (src/daemon/mountpoint.c)
  * in a temporary directory. The parent is owned by the test user, so no root
  * is needed; production passes /Volumes and uid 0.
  */
@@ -19,6 +19,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -369,6 +370,99 @@ static void test_production_entry(void)
 	}
 }
 
+/* The open descriptors of this process above 2 (the technique of U-SPN-07). */
+static int count_open_fds(void)
+{
+	int fd, n = 0;
+
+	for (fd = 3; fd < 1024; fd++)
+		if (fcntl(fd, F_GETFD) != -1)
+			n++;
+	return n;
+}
+
+/*
+ * U-DMN-MP-09 (T-M7-32): a directory that cannot be removed (a file in it) does not keep its
+ * descriptor: after ntfsmac_mountpoint_release() the count of open descriptors is what it was
+ * before the create, in each of 300 rounds; and a removal after the release still works once the
+ * directory is emptied (the directory is proven by device and inode, not by the descriptor).
+ */
+static void test_release(void)
+{
+	ntfsmac_mountpoint mp;
+	char label[32], f[256];
+	int before = count_open_fds(), i, grown = 0;
+
+	for (i = 0; i < 300; i++) {
+		snprintf(label, sizeof label, "Leak%d", i);
+		CHECK_EQ_INT(create(label, (uint64_t)i, &mp), NTFSMAC_DMN_OK);
+		CHECK(mp.dirfd >= 0);
+		snprintf(f, sizeof f, "%s/planted", mp.path);
+		CHECK_EQ_INT(close(open(f, O_CREAT | O_WRONLY, 0600)), 0);
+		CHECK_EQ_INT(ntfsmac_mountpoint_remove(&mp), NTFSMAC_DMN_E_BUSY);
+		ntfsmac_mountpoint_release(&mp);
+		CHECK_EQ_INT(mp.dirfd, -1);
+		if (count_open_fds() != before)
+			grown++;
+		CHECK(is_dir(mp.path)); /* the user's file is never deleted by the daemon */
+		CHECK_EQ_INT(unlink(f), 0);
+		CHECK_EQ_INT(ntfsmac_mountpoint_remove(&mp), NTFSMAC_DMN_OK);
+		CHECK(!exists(mp.path));
+	}
+	CHECK_EQ_INT(grown, 0);
+	CHECK_EQ_INT(count_open_fds(), before);
+	/* a second release, and one of a record never opened, change nothing */
+	ntfsmac_mountpoint_release(&mp);
+	ntfsmac_mountpoint_release(NULL);
+	CHECK_EQ_INT(count_open_fds(), before);
+}
+
+/*
+ * U-DMN-MP-10 (T-M7-32): the openat() of the new directory fails (EMFILE: RLIMIT_NOFILE leaves
+ * exactly one descriptor free, which the open of the parent takes) after mkdirat() made it: the
+ * result is E_IO and the directory is taken back, so the parent is empty afterwards.
+ */
+static void test_openat_failure(void)
+{
+	struct rlimit old, low;
+	ntfsmac_mountpoint mp;
+	int fill[1100], nfill = 0, fd, high = 2, before;
+
+	if (getrlimit(RLIMIT_NOFILE, &old) != 0) {
+		CHECK(0 && "getrlimit");
+		return;
+	}
+	for (fd = 3; fd < 1024; fd++)
+		if (fcntl(fd, F_GETFD) != -1)
+			high = fd;
+	before = count_entries(g_root);
+	low = old;
+	low.rlim_cur = (rlim_t)(high + 16 > 64 ? high + 16 : 64);
+	if (old.rlim_cur != RLIM_INFINITY && low.rlim_cur > old.rlim_cur) {
+		CHECK(0 && "the descriptor limit is too low for the test");
+		return;
+	}
+	if (setrlimit(RLIMIT_NOFILE, &low) != 0) {
+		CHECK(0 && "setrlimit");
+		return;
+	}
+	/* every free number below the limit is taken, then exactly one is given back */
+	while (nfill < (int)(sizeof fill / sizeof fill[0]) && (fd = open("/dev/null", O_RDONLY | O_CLOEXEC)) >= 0)
+		fill[nfill++] = fd;
+	CHECK(errno == EMFILE);
+	CHECK(nfill > 0);
+	if (nfill > 0)
+		close(fill[--nfill]);
+	memset(&mp, 0, sizeof mp);
+	CHECK_EQ_INT(create("NoFd", 5, &mp), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(mp.dirfd, -1);
+	while (nfill > 0)
+		close(fill[--nfill]);
+	if (setrlimit(RLIMIT_NOFILE, &old) != 0)
+		CHECK(0 && "setrlimit restore");
+	CHECK_EQ_INT(count_entries(g_root), before); /* no directory was left behind */
+}
+
 int main(void)
 {
 	make_root();
@@ -381,6 +475,8 @@ int main(void)
 	test_remove_identity();
 	test_arguments();
 	test_production_entry();
+	test_release();
+	test_openat_failure();
 	if (rmdir(g_root) != 0)
 		fprintf(stderr, "note: %s not empty\n", g_root);
 	if (g_failures != 0) {

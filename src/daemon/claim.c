@@ -110,6 +110,11 @@ bool ntfsmac_devbusy_free(bool busy, bool this_attach_free)
 	return this_attach_free && !busy;
 }
 
+bool ntfsmac_devbusy_recheck_due(pid_t unreaped_pid, bool still_pending)
+{
+	return unreaped_pid > 1 && !still_pending;
+}
+
 bool ntfsmac_claim_device_free(bool busy, bool volmark_held, bool this_attach_free)
 {
 	return ntfsmac_devbusy_free(busy, this_attach_free) && !volmark_held;

@@ -16,15 +16,19 @@ extern "C" {
 
 /*
  * Hand a child that was killed and not yet reaped to the list that ntfsmac_mw_reap_pending() reaps:
- * the stuck children of run_bounded and a volmark (T-M7-30). `pid` must be a child of this
- * process that is not reaped yet. A full list drops it.
+ * the stuck children of run_bounded, a volmark (T-M7-30) and a worker (ntfsmac_child_abandon(),
+ * T-M7-33). `pid` must be a child of this process that is not reaped yet. A full list drops it.
  */
 void ntfsmac_mw_track_unreaped(pid_t pid);
+
+/* T-M7-33: is `pid` still in the list of unreaped children (not reaped yet, and not dropped)? */
+bool ntfsmac_mw_pending_has(pid_t pid);
 
 /*
  * Reap, without waiting, every child in the list that has ended; a pid that is not our child any
  * more is dropped too. Called by every bounded run and by the mount table check (main.c
- * mw_check()). Returns how many are still not reaped.
+ * mw_check(), which then queues the device re-check of T-M7-33). Returns how many are still not
+ * reaped.
  */
 unsigned ntfsmac_mw_reap_pending(void);
 

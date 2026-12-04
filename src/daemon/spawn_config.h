@@ -65,13 +65,15 @@
  *     TIMEOUT    the mount did not appear (or was not confirmed by the `S`
  *                record) within `mount_wait_s`. The process group got SIGKILL.
  *                `child->pid` is -1 once the leader is reaped; if it could not
- *                be reaped in 5 s it stays set and the caller keeps calling
- *                ntfsmac_child_poll().
+ *                be reaped in 5 s it stays set, and the caller, after its own
+ *                bounded wait, hands the worker to the list of unreaped
+ *                children with ntfsmac_child_abandon() (T-M7-33), which reaps
+ *                it later; it never just drops the pid.
  *     BUSY       T-M7-31: a mount at the mount point is not the worker's: more
  *                than one row has the path, a row is not FUSE or is owned by
  *                another user, or its f_fsid was there before the spawn. The
- *                process group got SIGKILL, as for TIMEOUT. The caller fails
- *                the attach closed.
+ *                process group got SIGKILL, and `child->pid` is as for TIMEOUT.
+ *                The caller fails the attach closed.
  *
  * Teardown of a worker (audit M1): every kill of a worker (the failures above,
  * ntfsmac_child_kill_group()) also kills its descendants that left the process
@@ -143,6 +145,13 @@ typedef void (*ntfsmac_vector_hook_fn)(ntfsmac_worker_argv *av);
 typedef void (*ntfsmac_reap_trace_fn)(pid_t pid, char step);
 
 /*
+ * Test seam (NTFSMAC_TEST_SEAMS, T-M7-33): replaces the bounded reap of a worker or volmark that
+ * got SIGKILL (5 s). True when `pid` was reaped (`*status` is its wait status), false when it was
+ * not reaped in time; a test answers false to make a child that is stuck after SIGKILL.
+ */
+typedef bool (*ntfsmac_reap_fn)(pid_t pid, int *status, unsigned ms);
+
+/*
  * The strings are not copied and must outlive the calls. The daemon sets this
  * once before its first spawn; a call to ntfsmac_spawn_config_set() while a
  * spawn runs on another thread is not supported.
@@ -176,6 +185,7 @@ typedef struct ntfsmac_spawn_config {
 #if defined(NTFSMAC_TEST_SEAMS)
 	ntfsmac_vector_hook_fn after_check_hook;   /* NULL: none */
 	ntfsmac_reap_trace_fn reap_trace;          /* NULL: none */
+	ntfsmac_reap_fn reap;                      /* NULL: the real bounded reap */
 #endif
 } ntfsmac_spawn_config;
 

@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * U-DMN-REC-01..02 (T-M7-16): the part of a volume record that describes one disk (volrec.c).
- * U-DMN-REC-03 (T-M7-27): what the record keeps of its mount point after a teardown.
  * Disk A is probed and goes; disk B appears under the same BSD name and its attach stops before
  * the probe. `status` for the name must show nothing of A, a record without a verdict is never
  * reported clean, and B is a candidate that accepts a mount whatever A was.
+ * U-DMN-REC-03 (T-M7-27): what the record keeps of its mount point after a teardown.
  */
 #include <stdlib.h>
 #include <string.h>

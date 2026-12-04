@@ -356,6 +356,27 @@ ntfsmac_claim_result ntfsmac_claim_take(const ntfsmac_claim_ops *ops, const char
 bool ntfsmac_claim_finish(const ntfsmac_claim_ops *ops, const char *bsd, ntfsmac_vol_state end,
 			  bool we_unmounted, bool device_free);
 
+/*
+ * What the volume record keeps of an attach end that kept the claim only because the device was
+ * not proven free (T-M7-33): `busy` (a later re-check of the device may release it) and
+ * `we_unmounted` (the daemon had removed another driver's mount, so the release must still ask the
+ * system to mount the disk again, though the attach that removed it is over).
+ */
+typedef struct ntfsmac_claim_keep {
+	bool busy;
+	bool we_unmounted;
+} ntfsmac_claim_keep;
+
+/*
+ * ntfsmac_claim_finish() at an attach end, or at the re-check that may release a kept claim, with
+ * the record's `keep`: the removed mount is asked for again if this attach removed it
+ * (`we_unmounted`) or a kept end did. Afterwards `keep` describes this end: kept only when the
+ * claim was not released, the device is not proven free and the state is not ours. True when the
+ * dissent was released. Pure, apart from `ops`.
+ */
+bool ntfsmac_claim_end(const ntfsmac_claim_ops *ops, const char *bsd, ntfsmac_vol_state end,
+		       bool we_unmounted, bool device_free, ntfsmac_claim_keep *keep);
+
 /* True for a verdict that says the volume is not NTFS (and not BitLocker): reason NOT_NTFS. */
 /*
  * The sticky "device busy" of one volume record (T-M7-11 review). A clean-up that could not prove
@@ -559,9 +580,11 @@ ntfsmac_dmn_status ntfsmac_child_kill_group(ntfsmac_child *child);
  * which reaps it by pid later; the handle's pid becomes -1 in every case. The worker's user and
  * device stay in the handle, so ntfsmac_child_device_check() still works. Only for a pid that is
  * a child of this process and not reaped yet: a pid that is gone already must not be handed over,
- * since the list could then reap a later child that has the same number.
+ * since the list could then reap a later child that has the same number. True when a pid was
+ * handed over and the list took it; false without a pid, or when the list was full (the pid is
+ * then dropped, which ntfsmac_mw_track_unreaped() logs).
  */
-void ntfsmac_child_abandon(ntfsmac_child *child);
+bool ntfsmac_child_abandon(ntfsmac_child *child);
 
 /*
  * To be called after the worker is gone and before the volume is reported detached: no process

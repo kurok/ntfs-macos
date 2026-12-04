@@ -150,11 +150,13 @@ struct vol {
 	bool device_busy;                     /* (m) not proven free since a clean-up (T-M7-11) */
 	bool volmark_held;                    /* (m) a volmark killed and not reaped may hold the device;
 					       * cleared only when the disk goes (T-M7-30) */
-	bool claim_kept_busy;                 /* (m) the last attach end kept the dissent only because the
-					       * device was not proven free (T-M7-33) */
+	ntfsmac_claim_keep keep;              /* (m) the last attach end kept the dissent only because the
+					       * device was not proven free, and whether it had removed
+					       * another driver's mount (T-M7-33) */
 	pid_t unreaped_pid;                   /* (m) the worker handed to the list of unreaped children;
 					       * its device is checked again once it is reaped (T-M7-33) */
-	bool recheck_queued;                  /* (m) that re-check is queued on the volume's queue */
+	unsigned unreaped_gen;                /* (m) +1 at each such hand-over: a pid can be reused */
+	bool recheck_queued;                  /* (m) that re-check is queued or runs on the volume's queue */
 	bool wk_live;                         /* (m) a worker process is running */
 	uid_t wk_uid;                         /* (m) the user it runs as */
 	gid_t wk_gid;                         /* (m) and its group */
@@ -322,7 +324,7 @@ static vol *vol_find(const char *bsd)
  */
 static void worker_forget(vol *v)
 {
-	ntfsmac_child_abandon(&v->worker);
+	(void)ntfsmac_child_abandon(&v->worker);
 	v->unreaped_pid = 0;
 	memset(&v->worker, 0, sizeof v->worker);
 	v->worker.pid = -1;
@@ -356,7 +358,7 @@ static vol *vol_reuse_locked(const char *bsd)
 		/* T-M7-27: a record that still has a mount point (a mount left after its teardown) is
 		 * pending: the watcher knows that mount as this record's own */
 		slots[n].pending = v->holds != 0 || v->stray_pending || v->recycled || v->mountpoint[0] != '\0' ||
-				   v->mp_kept;
+				   v->mp_kept || v->recheck_queued; /* T-M7-33: the re-check reads the worker handle */
 		slots[n].not_ntfs = v->gone_not_ntfs;
 		slots[n].gone_seq = v->gone_seq;
 		recs[n++] = v;
@@ -380,7 +382,7 @@ static vol *vol_reuse_locked(const char *bsd)
 	worker_forget(v);
 	v->apple_mounted = false;
 	v->dissent = false;
-	v->claim_kept_busy = false;
+	memset(&v->keep, 0, sizeof v->keep);
 	ntfsmac_uev_reset(&v->uev);
 	v->recycled = true;
 	return v;
@@ -733,7 +735,8 @@ static void stray_run(void *p);
 /* T-M7-33: one re-check of a volume's device after its abandoned worker was reaped. */
 typedef struct recheck_job {
 	vol *v;
-	pid_t pid; /* the record's `unreaped_pid` when the job was queued */
+	pid_t pid;    /* the record's `unreaped_pid` when the job was queued */
+	unsigned gen; /* and its `unreaped_gen`: the same number may be a later worker */
 } recheck_job;
 
 static void devbusy_recheck_run(void *p);
@@ -747,6 +750,7 @@ static void devbusy_recheck_queue(void)
 {
 	vol *vs[MAX_VOLS];
 	pid_t pids[MAX_VOLS];
+	unsigned gens[MAX_VOLS];
 	size_t n = 0, i;
 	vol *v;
 
@@ -754,6 +758,7 @@ static void devbusy_recheck_queue(void)
 	for (v = g_vols; v != NULL && n < MAX_VOLS; v = v->next)
 		if (v->unreaped_pid > 1 && !v->recheck_queued) {
 			vs[n] = v;
+			gens[n] = v->unreaped_gen;
 			pids[n++] = v->unreaped_pid;
 		}
 	pthread_mutex_unlock(&g_mu);
@@ -768,7 +773,7 @@ static void devbusy_recheck_queue(void)
 		if (j == NULL)
 			continue; /* the next check tries again */
 		pthread_mutex_lock(&g_mu);
-		if (vs[i]->unreaped_pid == pids[i] && !vs[i]->recheck_queued) {
+		if (vs[i]->unreaped_pid == pids[i] && vs[i]->unreaped_gen == gens[i] && !vs[i]->recheck_queued) {
 			vs[i]->recheck_queued = true;
 			queue = true;
 		}
@@ -779,6 +784,7 @@ static void devbusy_recheck_queue(void)
 		}
 		j->v = vs[i];
 		j->pid = pids[i];
+		j->gen = gens[i];
 		dispatch_async_f(vs[i]->q, j, devbusy_recheck_run);
 	}
 }
@@ -1482,11 +1488,11 @@ static void worker_abandon(vol *v)
 {
 	pid_t pid = v->worker.pid;
 
-	ntfsmac_child_abandon(&v->worker);
-	if (pid <= 1)
-		return;
+	if (!ntfsmac_child_abandon(&v->worker))
+		return; /* no pid, or the list was full (logged there): no re-check that would come too soon */
 	pthread_mutex_lock(&g_mu);
 	v->unreaped_pid = pid;
+	v->unreaped_gen++;
 	pthread_mutex_unlock(&g_mu);
 	NTFSMAC_LOGW("%s: the worker (pid %d) was not reaped in time: it is reaped later, and the device is "
 		     "checked again then", v->bsd, (int)pid);
@@ -2070,8 +2076,9 @@ static const ntfsmac_claim_ops g_claim_ops = { NULL, claim_unmount, claim_releas
  */
 static void attach_finish(vol *v, bool device_free)
 {
-	bool we_unmounted;
+	bool we_unmounted, released;
 	ntfsmac_vol_state end;
+	ntfsmac_claim_keep keep;
 
 	pthread_mutex_lock(&g_mu);
 	we_unmounted = v->rec.we_unmounted;
@@ -2081,75 +2088,104 @@ static void attach_finish(vol *v, bool device_free)
 	 * one that a volmark killed and not reaped may hold (T-M7-30)
 	 */
 	device_free = ntfsmac_claim_device_free(v->device_busy, v->volmark_held, device_free);
+	keep = v->keep;
 	pthread_mutex_unlock(&g_mu);
 	if (!device_free)
 		NTFSMAC_LOGW("%s: the device is not proven free: the claim stays, nothing is mounted", v->bsd);
+	we_unmounted = we_unmounted || keep.we_unmounted;
 	end = vol_state(v);
+	/* T-M7-33: `keep` says what a later re-check of the device may release (devbusy_recheck_run) */
+	released = ntfsmac_claim_end(&g_claim_ops, v->bsd, end, we_unmounted, device_free, &keep);
 	pthread_mutex_lock(&g_mu);
-	/* T-M7-33: what a later re-check of the device may release (devbusy_recheck_run) */
-	v->claim_kept_busy = !device_free && end != NTFSMAC_VOL_MOUNTING && end != NTFSMAC_VOL_MOUNTED &&
-			     end != NTFSMAC_VOL_UNMOUNTING;
-	pthread_mutex_unlock(&g_mu);
-	if (ntfsmac_claim_finish(&g_claim_ops, v->bsd, end, we_unmounted, device_free)) {
-		pthread_mutex_lock(&g_mu);
+	v->keep = keep;
+	if (released)
 		v->dissent = false;
-		pthread_mutex_unlock(&g_mu);
-		if (we_unmounted)
-			NTFSMAC_LOGI("%s: not mounted here; the system was asked to mount it again", v->bsd);
-	}
+	pthread_mutex_unlock(&g_mu);
+	if (released && we_unmounted)
+		NTFSMAC_LOGI("%s: not mounted here; the system was asked to mount it again", v->bsd);
 }
 
 /*
  * T-M7-33: the re-check of a volume's device once the worker that a teardown or a failed start
  * handed to the list of unreaped children has been reaped (queued by devbusy_recheck_queue). Only
- * while the record still names that worker and no session runs on the device (a session's end
- * makes its own check): the device check and the presence of the volume's mount revise the busy
- * state (ntfsmac_devbusy_note), and when the last attach end kept the dissent only because the
- * device was not proven free and it is free now, the claim is released as that end would have
- * (attach_finish; a volmark that may hold the device still keeps it, T-M7-30).
+ * while the record still names that worker (pid and hand-over count), the disk is still there
+ * (state Gone: an old device identity, nothing is checked or killed) and no session runs on the
+ * device (a session's end makes its own check): the device check and the presence of the volume's
+ * mount revise the busy state (ntfsmac_devbusy_note). When the last attach end kept the dissent
+ * only because the device was not proven free (`keep.busy`) and it is free now, the claim is
+ * released as that end would have released it, and a mount of another driver that the attach had
+ * removed is asked for again (`keep.we_unmounted`). A volmark that may hold the device still keeps
+ * it (T-M7-30). `recheck_queued` stays set until the end, so the record is not taken over meanwhile.
  */
 static void devbusy_recheck_run(void *p)
 {
 	recheck_job *j = p;
 	vol *v = j->v;
-	bool mine, applied = false, busy = true, kept = false, mount_left;
+	bool mine, gone, active, applied = false, busy = true, kept, dev_free, released, asked;
+	bool mount_left = false;
 	unsigned killed = 0;
 	ntfsmac_dmn_status dc;
 	ntfsmac_vol_state s;
+	ntfsmac_claim_keep keep;
 
+	s = vol_state(v);
+	gone = s == NTFSMAC_VOL_GONE;
+	active = v->session != NULL;
 	pthread_mutex_lock(&g_mu);
-	v->recheck_queued = false;
-	mine = v->unreaped_pid == j->pid;
-	if (mine && v->session != NULL)
-		v->unreaped_pid = 0; /* the end of that session checks the device itself */
+	mine = v->unreaped_pid == j->pid && v->unreaped_gen == j->gen;
+	if (mine && (gone || active))
+		v->unreaped_pid = 0; /* gone: nothing to check; a session: its end checks the device itself */
 	pthread_mutex_unlock(&g_mu);
-	if (!mine || v->session != NULL) {
-		free(j);
-		return;
-	}
+	if (!mine || gone || active)
+		goto done;
 	dc = ntfsmac_child_device_check(&v->worker, &killed);
 	mount_left = v->mp_valid && mount_present(v->mp.path);
 	pthread_mutex_lock(&g_mu);
-	if (v->unreaped_pid == j->pid) {
+	if (v->unreaped_pid == j->pid && v->unreaped_gen == j->gen) {
 		ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
 		v->unreaped_pid = 0;
 		applied = true;
 	}
 	busy = v->device_busy;
-	kept = v->claim_kept_busy;
 	pthread_mutex_unlock(&g_mu);
-	if (!applied) {
-		free(j);
-		return;
-	}
+	if (!applied)
+		goto done;
 	NTFSMAC_LOGI("%s: the worker (pid %d) that was not reaped in time is gone; the device check says %s%s%s",
 		     v->bsd, (int)j->pid, ntfsmac_dmn_status_name(dc), mount_left ? ", the mount is still there" : "",
 		     busy ? ": not proven free" : ": free");
 	if (killed > 0)
 		NTFSMAC_LOGW("%s: %u process(es) that held the device were killed", v->bsd, killed);
 	s = vol_state(v);
-	if (!busy && kept && s != NTFSMAC_VOL_MOUNTING && s != NTFSMAC_VOL_MOUNTED && s != NTFSMAC_VOL_UNMOUNTING)
-		attach_finish(v, true);
+	if (busy || s == NTFSMAC_VOL_MOUNTING || s == NTFSMAC_VOL_MOUNTED || s == NTFSMAC_VOL_UNMOUNTING)
+		goto done;
+	/*
+	 * The kept claim is taken here, under g_mu: a `mount` request that took the dissent for its
+	 * attach clears `keep.busy` first (op_mount_held), so it is not released under that attach.
+	 */
+	pthread_mutex_lock(&g_mu);
+	kept = v->keep.busy;
+	keep = v->keep;
+	dev_free = ntfsmac_claim_device_free(v->device_busy, v->volmark_held, true);
+	if (kept && dev_free)
+		v->keep.busy = false;
+	pthread_mutex_unlock(&g_mu);
+	if (!kept || !dev_free)
+		goto done;
+	asked = keep.we_unmounted;
+	released = ntfsmac_claim_end(&g_claim_ops, v->bsd, s, false, true, &keep);
+	pthread_mutex_lock(&g_mu);
+	if (released) {
+		v->dissent = false;
+		v->keep.we_unmounted = false;
+	}
+	pthread_mutex_unlock(&g_mu);
+	if (released)
+		NTFSMAC_LOGI("%s: the device is free now: the claim is released%s", v->bsd,
+			     asked ? "; the system was asked to mount it again" : "");
+done:
+	pthread_mutex_lock(&g_mu);
+	v->recheck_queued = false;
+	pthread_mutex_unlock(&g_mu);
 	free(j);
 }
 
@@ -2803,7 +2839,8 @@ static void disk_gone_run(void *arg)
 		v->label[0] = '\0';
 		v->reason_token[0] = '\0';
 		v->dissent = false;
-		v->claim_kept_busy = false;
+		memset(&v->keep, 0, sizeof v->keep);
+		v->unreaped_pid = 0; /* the disk is gone: its device is never checked again (T-M7-33) */
 		v->apple_mounted = false;
 		ntfsmac_volrec_reset(&v->rec);
 		ntfsmac_devbusy_reset(&v->device_busy); /* the disk is gone */
@@ -3327,7 +3364,7 @@ static void vol_reset_for_appearance(vol *v, const appeared_arg *ap)
 	v->session_id = 0;
 	v->apple_mounted = ap->has_volume_path;
 	v->dissent = ap->dissent;
-	v->claim_kept_busy = false;
+	memset(&v->keep, 0, sizeof v->keep);
 	ntfsmac_volrec_reset(&v->rec);
 	ntfsmac_volrec_set_kind(&v->rec, ap->volume_kind);
 	ntfsmac_devbusy_reset(&v->device_busy); /* a new disk: nothing of the old device */
@@ -3734,6 +3771,13 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 	done = dispatch_semaphore_create(0);
 	if (done == NULL)
 		return NTFSMAC_DMN_E_IO;
+	/*
+	 * T-M7-33: a re-check of the device queued before this attach must not release the dissent
+	 * taken for it; the attach's own end decides about the claim again.
+	 */
+	pthread_mutex_lock(&g_mu);
+	v->keep.busy = false;
+	pthread_mutex_unlock(&g_mu);
 	/* A request is not an automatic attach (section 3.2, `automatic` false). Our dissent stays. */
 	(void)ntfsmac_da_dissent(g_da, bsd);
 	queue_attach(v, false, read_only, done);
@@ -4158,7 +4202,12 @@ settle:
 		int es = -1;
 		ntfsmac_shutdown_step step;
 
-		if (ntfsmac_child_poll(&v->worker, &exited, &es) != NTFSMAC_DMN_OK || exited) {
+		if (ntfsmac_child_poll(&v->worker, &exited, &es) != NTFSMAC_DMN_OK) {
+			/* gone (ESRCH), as in reap_within(): the pid is never handed to the list */
+			v->worker.pid = -1;
+			exited = true;
+		}
+		if (exited) {
 			a.worker_reaped = true;
 			a.exit_status = es;
 		}

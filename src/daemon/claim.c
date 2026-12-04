@@ -83,6 +83,20 @@ bool ntfsmac_claim_finish(const ntfsmac_claim_ops *ops, const char *bsd, ntfsmac
 	return true;
 }
 
+bool ntfsmac_claim_end(const ntfsmac_claim_ops *ops, const char *bsd, ntfsmac_vol_state end,
+		       bool we_unmounted, bool device_free, ntfsmac_claim_keep *keep)
+{
+	bool ours = end == NTFSMAC_VOL_MOUNTING || end == NTFSMAC_VOL_MOUNTED || end == NTFSMAC_VOL_UNMOUNTING;
+	bool unmounted = we_unmounted || (keep != NULL && keep->we_unmounted);
+	bool released = ntfsmac_claim_finish(ops, bsd, end, unmounted, device_free);
+
+	if (keep != NULL) {
+		keep->busy = !released && !device_free && !ours;
+		keep->we_unmounted = keep->busy && unmounted;
+	}
+	return released;
+}
+
 bool ntfsmac_verdict_not_ntfs(const ntfsmac_probe_verdict *pv)
 {
 	return pv != NULL && !pv->is_ntfs && !pv->bitlocker &&

@@ -303,14 +303,16 @@ static void test_volmark_held(void)
  * time has been reaped from the list of unreaped children. The rule ntfsmac_devbusy_recheck_due()
  * on its own and with the real list (a child that exits at once, handed over, then reaped); then
  * the steps of main.c with the fake Disk Arbitration layer: the failed start whose worker was held
- * keeps the claim; the re-check, with a device check of OK and no mount, clears the busy state and
- * the next ntfsmac_claim_finish() releases the dissent; a re-check that still finds a holder, or
- * the volume's mount, keeps it.
+ * keeps the claim and remembers that Apple's mount was removed; the re-check, with a device check
+ * of OK and no mount, clears the busy state and releases the dissent, asking the system to mount the
+ * disk again (review M1); a re-check that still finds a holder, or the volume's mount, keeps it. A
+ * full list refuses a pid (review L3).
  */
 static void test_devbusy_recheck(void)
 {
 	fake_da f;
 	ntfsmac_claim_ops ops;
+	ntfsmac_claim_keep keep;
 	bool busy = false, took = false;
 	pid_t pid;
 	int i;
@@ -339,37 +341,66 @@ static void test_devbusy_recheck(void)
 		CHECK(waitpid(pid, NULL, WNOHANG) == -1); /* reaped by the list, not left a zombie */
 	}
 
-	/* a failed start: the worker was held (device check BUSY), so the claim stays */
+	/*
+	 * A full list (64 children stuck at once) refuses the next pid and says so (review L3): the
+	 * daemon then keeps no pid for a re-check. Pid 1 is never our child, so the reap drops them all.
+	 */
+	(void)ntfsmac_mw_reap_pending();
+	for (i = 0; i < 64; i++)
+		CHECK(ntfsmac_mw_track_unreaped(1));
+	CHECK(!ntfsmac_mw_track_unreaped(1));
+	CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 0);
+	CHECK(ntfsmac_mw_track_unreaped(1));
+	CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 0);
+
+	/*
+	 * A failed start after Apple's mount was removed (took): the worker was held (device check
+	 * BUSY), so the claim stays, and the record keeps "removed" with it (ntfsmac_claim_end, as
+	 * attach_finish() calls it; the record's we_unmounted of that attach is cleared there).
+	 */
 	fake_init(&f, &ops, true, false);
+	memset(&keep, 0, sizeof keep);
 	CHECK_EQ_INT(ntfsmac_claim_take(&ops, BSD, true, "ntfs", &took), NTFSMAC_CLAIM_FREE);
+	CHECK(took);
 	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_E_BUSY, false);
-	CHECK(!ntfsmac_claim_finish(&ops, BSD, NTFSMAC_VOL_FAILED, took,
-				    ntfsmac_claim_device_free(busy, false, false)));
+	CHECK(!ntfsmac_claim_end(&ops, BSD, NTFSMAC_VOL_FAILED, took, ntfsmac_claim_device_free(busy, false, false),
+				 &keep));
+	CHECK(keep.busy && keep.we_unmounted);
 	CHECK(ntfsmac_da_table_contains(&f.dissent, BSD));
 	CHECK_EQ_INT(f.mounts, 0);
-	/* the worker is reaped, but the re-check still finds a holder: kept */
+	/* the worker is reaped, but the re-check still finds a holder: kept, nothing released */
 	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_E_BUSY, false);
 	CHECK(busy);
-	CHECK(!ntfsmac_claim_finish(&ops, BSD, NTFSMAC_VOL_FAILED, false,
-				    ntfsmac_claim_device_free(busy, false, true)));
 	/* no holder, but the volume's mount is still there: kept */
 	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_OK, true);
 	CHECK(busy);
-	CHECK(!ntfsmac_claim_finish(&ops, BSD, NTFSMAC_VOL_FAILED, false,
-				    ntfsmac_claim_device_free(busy, false, true)));
 	CHECK(ntfsmac_da_table_contains(&f.dissent, BSD));
 	CHECK_EQ_INT(f.mounts, 0);
-	/* no holder, no mount: free, and attach_finish(v, true) of the re-check releases the dissent */
+	CHECK(keep.busy);
+	/*
+	 * no holder, no mount: free; the re-check releases the kept claim (devbusy_recheck_run: this
+	 * call has no removed mount of its own) and the system is asked to mount the disk again once
+	 */
 	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_OK, false);
 	CHECK(!busy);
-	CHECK(ntfsmac_claim_finish(&ops, BSD, NTFSMAC_VOL_FAILED, false,
-				   ntfsmac_claim_device_free(busy, false, true)));
+	CHECK(ntfsmac_claim_end(&ops, BSD, NTFSMAC_VOL_FAILED, false, ntfsmac_claim_device_free(busy, false, true),
+				&keep));
 	CHECK(!ntfsmac_da_table_contains(&f.dissent, BSD));
+	CHECK_EQ_INT(f.mounts, 1);
+	CHECK(!keep.busy && !keep.we_unmounted);
+	/* an end in our own state keeps the dissent but nothing for a re-check */
+	fake_init(&f, &ops, false, false);
+	keep.busy = true;
+	keep.we_unmounted = true;
+	CHECK(!ntfsmac_claim_end(&ops, BSD, NTFSMAC_VOL_MOUNTED, false, false, &keep));
+	CHECK(!keep.busy && !keep.we_unmounted);
 	/* a volmark that may hold the device (T-M7-30) still keeps it after a re-check of OK */
 	fake_init(&f, &ops, false, true);
+	memset(&keep, 0, sizeof keep);
 	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_OK, false);
-	CHECK(!ntfsmac_claim_finish(&ops, BSD, NTFSMAC_VOL_FAILED, false,
-				    ntfsmac_claim_device_free(busy, true, true)));
+	CHECK(!ntfsmac_claim_end(&ops, BSD, NTFSMAC_VOL_FAILED, false, ntfsmac_claim_device_free(busy, true, true),
+				 &keep));
+	CHECK(keep.busy);
 	CHECK(ntfsmac_da_table_contains(&f.dissent, BSD));
 	CHECK_EQ_INT(f.mounts, 0);
 }

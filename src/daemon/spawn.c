@@ -2196,13 +2196,16 @@ ntfsmac_dmn_status ntfsmac_child_kill_group(ntfsmac_child *child)
 	return NTFSMAC_DMN_OK;
 }
 
-void ntfsmac_child_abandon(ntfsmac_child *child)
+bool ntfsmac_child_abandon(ntfsmac_child *child)
 {
+	bool taken = false;
+
 	if (child == NULL)
-		return;
+		return false;
 	if (child->pid > 1)
-		ntfsmac_mw_track_unreaped(child->pid);
+		taken = ntfsmac_mw_track_unreaped(child->pid);
 	child->pid = -1;
+	return taken;
 }
 
 ntfsmac_dmn_status ntfsmac_child_device_check(const ntfsmac_child *child, unsigned *killed)

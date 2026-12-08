@@ -652,6 +652,13 @@ typedef struct ntfsmac_da ntfsmac_da; /* opaque */
 
 ntfsmac_dmn_status ntfsmac_da_start(const ntfsmac_da_callbacks *cb, void *ctx,
 				    ntfsmac_da **out);
+/*
+ * Unregister every callback and wait for the ones in flight; the object stays valid (its
+ * calls still work, no callback comes any more). The daemon's stop uses it alone when a
+ * thread may still hold the pointer (T-M7-28): the process exits next, nothing is freed.
+ */
+void ntfsmac_da_quiesce(ntfsmac_da *da);
+/* ntfsmac_da_quiesce(), then free the object: no thread may use `da` after this. */
 void ntfsmac_da_stop(ntfsmac_da *da);
 /* Mount-approval dissenter for one disk (section 4.1 step 3) and its withdrawal. */
 ntfsmac_dmn_status ntfsmac_da_dissent(ntfsmac_da *da, const char *bsd_name);

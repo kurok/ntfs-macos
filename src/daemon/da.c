@@ -7,11 +7,11 @@
  * Threads: one serial dispatch queue ("the DA queue") runs every Disk
  * Arbitration callback, and so every ntfsmac_da_callbacks function. The
  * callbacks must be short and must not call ntfsmac_da_unmount,
- * ntfsmac_da_eject or ntfsmac_da_stop: these wait for the DA queue and would
- * deadlock. The other functions may be called from any thread, also from a
- * callback. ntfsmac_da_dissent, called from inside disk_appeared, takes
- * effect before the mount approval of the same disk, because the approval is
- * answered later on the same queue.
+ * ntfsmac_da_eject, ntfsmac_da_quiesce or ntfsmac_da_stop: these wait for
+ * the DA queue and would deadlock. The other functions may be called from
+ * any thread, also from a callback. ntfsmac_da_dissent, called from inside
+ * disk_appeared, takes effect before the mount approval of the same disk,
+ * because the approval is answered later on the same queue.
  *
  * Dissent: while a BSD name is in the dissent table, the mount-approval
  * callback refuses every mount of it, so Apple's read-only NTFS driver does
@@ -329,7 +329,7 @@ static void noop(void *p)
 	(void)p;
 }
 
-void ntfsmac_da_stop(ntfsmac_da *da)
+void ntfsmac_da_quiesce(ntfsmac_da *da)
 {
 	if (da == NULL)
 		return;
@@ -339,6 +339,13 @@ void ntfsmac_da_stop(ntfsmac_da *da)
 	DAUnregisterCallback(da->session, (void *)on_disappeared, da);
 	DAUnregisterCallback(da->session, (void *)on_changed, da);
 	dispatch_sync_f(da->queue, NULL, noop); /* drain callbacks in flight */
+}
+
+void ntfsmac_da_stop(ntfsmac_da *da)
+{
+	if (da == NULL)
+		return;
+	ntfsmac_da_quiesce(da);
 	CFRelease(da->session);
 	dispatch_release(da->queue);
 	pthread_mutex_destroy(&da->lock);
@@ -582,6 +589,11 @@ ntfsmac_dmn_status ntfsmac_da_start(const ntfsmac_da_callbacks *cb, void *ctx,
 	if (out != NULL)
 		*out = NULL;
 	return NTFSMAC_DMN_E_NOTIMPL;
+}
+
+void ntfsmac_da_quiesce(ntfsmac_da *da)
+{
+	(void)da;
 }
 
 void ntfsmac_da_stop(ntfsmac_da *da)

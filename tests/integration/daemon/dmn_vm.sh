@@ -52,7 +52,12 @@
 #                unreadable is refused (exit 2), never used and never silently replaced: scripts/run-inputs.sh
 #   --name NAME  the guest's name (default ntfsmac-dmn-PID): the clone is named NAME exactly, so a caller knows it
 #                before the clone and can delete it on every exit path
-#   --only       a space-separated list of fixture names; the classes suite runs only those
+#   --only       a space-separated list, given to every suite as DMN_ONLY (and the suites of the run as
+#                DMN_SUITES). classes: fixture names, it runs only those; labels: label fixture names
+#                and/or I-DMN-33, it runs only those; slow: I-DMN-31, it runs only that case and skips
+#                its slow-probe mounts (a list without I-DMN-31 runs nothing of slow and passes, unless
+#                slow is the only suite of the run: then it fails, as a selection of nothing); the
+#                other suites do not read it
 #   --keep       development: copy everything in, run no suite and keep the guest (delete it yourself)
 #   --out        also write the output to FILE
 #   --graphics   open the guest's window (`vm/macos/tart.sh run NAME --graphics`), for a person to look at
@@ -285,7 +290,7 @@ run_all() {
 		[ "$s" != finder ] || [ "$attended" -eq 0 ] || finder_allow
 		[ "$s" != finder ] || [ "$base" != golden-finder ] || finder_check
 		# the output is also kept in the guest (~/dmn-SUITE.log), so a long suite can be watched
-		"$tart_sh" exec "$name" -- "{ DMN_ONLY='$only' KILL_REPS='${KILL_REPS:-}' KILL_TARGETS='${KILL_TARGETS:-}' KILL_STEP='${KILL_STEP:-}' KILL_CONTROL='${KILL_CONTROL:-}' PERF_ARGS='${PERF_ARGS:-}' PERF_LABEL='${PERF_LABEL:-}' FINDER_REQUIRED=$require_finder sh ~/ntfsmac/dmn/$g ~/ntfsmac/dmn; echo \$? >~/dmn-$s.rc; } 2>&1 | tee ~/dmn-$s.log; exit \$(cat ~/dmn-$s.rc)" || rc=$?
+		"$tart_sh" exec "$name" -- "{ DMN_ONLY='$only' DMN_SUITES='$(echo $suites)' KILL_REPS='${KILL_REPS:-}' KILL_TARGETS='${KILL_TARGETS:-}' KILL_STEP='${KILL_STEP:-}' KILL_CONTROL='${KILL_CONTROL:-}' PERF_ARGS='${PERF_ARGS:-}' PERF_LABEL='${PERF_LABEL:-}' FINDER_REQUIRED=$require_finder sh ~/ntfsmac/dmn/$g ~/ntfsmac/dmn; echo \$? >~/dmn-$s.rc; } 2>&1 | tee ~/dmn-$s.log; exit \$(cat ~/dmn-$s.rc)" || rc=$?
 		[ "$s" != finder ] || copy_evidence
 		echo "######## suite $s: exit $rc"
 		[ "$rc" -eq 0 ] || echo 1 >"$tmp/failed"

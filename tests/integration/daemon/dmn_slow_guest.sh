@@ -19,11 +19,19 @@ set -u
 d=${1:?directory}
 . "$d/tests/integration/daemon/dmn_lib.sh"
 # DMN_ONLY names the cases to run; the only named case here is I-DMN-31 (the slow-probe mounts run
-# only without DMN_ONLY). A selection that names none of them would run nothing and pass: refused.
+# only without DMN_ONLY). dmn_vm.sh gives its one --only list to every suite (DMN_SUITES names
+# them): a list for other suites (fixture names of classes or labels) runs nothing here and
+# passes, as labels does with a list for classes; a list given for this suite alone that names
+# nothing of it would run nothing and pass, so it fails.
 if [ -n "${DMN_ONLY:-}" ] && ! contains " $DMN_ONLY " " I-DMN-31 "; then
-	echo "FAIL: DMN_ONLY='$DMN_ONLY' selects no case of this suite (its case: I-DMN-31)"
-	echo "result: 1 check(s) failed"
-	exit 1
+	if [ "$(echo ${DMN_SUITES:-})" = slow ]; then
+		echo "FAIL: DMN_ONLY='$DMN_ONLY' selects no case of this suite (its case: I-DMN-31)"
+		echo "result: 1 check(s) failed"
+		exit 1
+	fi
+	echo "NOTE: DMN_ONLY='$DMN_ONLY' names no case of this suite: nothing run"
+	echo "result: 0 check(s) failed"
+	exit 0
 fi
 prepare
 use_probe slow

@@ -108,10 +108,20 @@ if [ -z "${DMN_ONLY:-}" ] || contains " $DMN_ONLY " " I-DMN-31 "; then
 		eq "I-DMN-31: no worker afterwards" "$(workers)" 0
 		check "I-DMN-31: no macFUSE mount afterwards" no_fuse_mount
 		eq "I-DMN-31: no journal entry afterwards" "$(journal_count)" 0
-		eq "I-DMN-31: /Volumes is as before (no mount point directory left)" "$(ls -A /Volumes)" "$vol0"
+		# With the daemon gone nothing dissents, so the system's own read-only driver may mount the
+		# still-attached image: that is the hand-back, not a leftover of the daemon.
+		am=$(mount | grep "^/dev/$bsd" || true)
+		[ -z "$am" ] || note "I-DMN-31: after the stop the system mounted the disk: $am"
 		printf '%s\n' "$dl" | tail -15
 	fi
 	[ -z "$bsd" ] || _detach_raw "$bsd" || true
+	if [ -n "$bsd" ] && [ -n "$pid" ]; then
+		# compared once the image is detached: no mount point directory of the daemon may be left
+		n=0
+		while [ "$(ls -A /Volumes)" != "$vol0" ] && [ $n -lt 10 ]; do sleep 1; n=$((n + 1)); done
+		eq "I-DMN-31: /Volumes is as before once the image is detached (no mount point directory left)" \
+			"$(ls -A /Volumes)" "$vol0"
+	fi
 	rm -f "$img"
 	reset_journal
 fi

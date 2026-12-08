@@ -68,13 +68,15 @@ const char *ntfsmac_bind_result_name(ntfsmac_bind_result r)
  * ADR-020 (5), section 4.1 step 6: the Disk Arbitration description of the disk is that of the
  * object the probe ran on (same BSD name and DAMediaPath) and no file system has it mounted.
  * Apple's driver mounts NTFS as kind "ntfs"; that is the one mount that leads to ro.
+ * An empty DAMediaPath, at probe time or now, is no answer: two empty paths would make the
+ * check "same BSD name" only, which is always true (T-M7-29).
  */
 ntfsmac_bind_result ntfsmac_bind_check_disk(const char *probed_bsd, const char *probed_media_path,
 					    const ntfsmac_disk_info *now,
 					    ntfsmac_dmn_status describe_status)
 {
 	if (describe_status != NTFSMAC_DMN_OK || now == NULL || probed_bsd == NULL ||
-	    probed_media_path == NULL)
+	    probed_media_path == NULL || probed_media_path[0] == '\0' || now->media_path[0] == '\0')
 		return NTFSMAC_BIND_NO_ANSWER;
 	if (strncmp(now->bsd_name, probed_bsd, sizeof now->bsd_name) != 0 ||
 	    strncmp(now->media_path, probed_media_path, sizeof now->media_path) != 0)

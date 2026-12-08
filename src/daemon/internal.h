@@ -272,6 +272,13 @@ const char *ntfsmac_vol_result_name(ntfsmac_vol_result r);
 /* Size of a DAVolumeKind as the daemon keeps it, NUL included (da_filter.h normalises it). */
 #define NTFSMAC_DISK_KIND_SIZE 64
 
+/*
+ * Size of a DAMediaPath as the daemon keeps it, NUL included: io_string_t (da.c checks it). A
+ * hot-attached image gives 147 bytes for the whole disk and 182 for a GPT slice (T-M7-29,
+ * tests/results/evidence/t-m7-29); "" means "no path" and the binding takes it as no answer.
+ */
+#define NTFSMAC_DISK_MEDIA_PATH_SIZE 512
+
 typedef struct ntfsmac_volrec {
 	ntfsmac_probe_verdict *verdict; /* the last probe of this disk; NULL: no verdict yet */
 	char kind[NTFSMAC_DISK_KIND_SIZE]; /* DAVolumeKind as ntfsmac_disk_info.volume_kind */
@@ -621,7 +628,8 @@ typedef struct ntfsmac_disk_info {
 	bool whole_disk;
 	bool is_ntfs_candidate;   /* passed the filter of section 4.1 step 1 */
 	bool has_volume_path;     /* DAVolumePath present: some driver mounted it (ADR-020) */
-	char media_path[128];     /* DAMediaPath, for the binding check */
+	/* DAMediaPath, for the binding check; "" when absent, not a string or longer than this */
+	char media_path[NTFSMAC_DISK_MEDIA_PATH_SIZE];
 	/*
 	 * DAVolumeKind folded to lower case ("ntfs" for Apple's driver, U18); "" when the disk has
 	 * none; NTFSMAC_DA_KIND_UNREADABLE ("?") when it has one that is not a string, is longer
@@ -1056,7 +1064,7 @@ typedef enum ntfsmac_bind_result {
 	NTFSMAC_BIND_APPLE_MOUNTED, /* only Apple's read-only driver has the disk: ro */
 	NTFSMAC_BIND_OTHER_MOUNTED, /* another file system has it: Failed */
 	NTFSMAC_BIND_DISK_CHANGED,  /* not the object the probe ran on (BSD name, DAMediaPath) */
-	NTFSMAC_BIND_NO_ANSWER      /* the description could not be had: fail closed */
+	NTFSMAC_BIND_NO_ANSWER      /* no description, or no DAMediaPath now or at probe time: fail closed */
 } ntfsmac_bind_result;
 ntfsmac_bind_result ntfsmac_bind_check_disk(const char *probed_bsd, const char *probed_media_path,
 					    const ntfsmac_disk_info *now,
@@ -1076,7 +1084,7 @@ typedef struct ntfsmac_session_begin_in {
 	ntfsmac_policy_decision decision;  /* RW or RO; REFUSE is E_INVAL */
 	int probe_fd;                      /* descriptor A; the session owns it from the call on */
 	uint8_t block0[NTFSMAC_BLOCK0_BYTES]; /* first 4096 bytes read through A before the probe ran */
-	char media_path[128];              /* DAMediaPath of the disk at probe time */
+	char media_path[NTFSMAC_DISK_MEDIA_PATH_SIZE]; /* DAMediaPath at probe time; "": none */
 } ntfsmac_session_begin_in;
 
 /* Why the session is ro although rw was decided. Fixed texts only. */
@@ -1724,7 +1732,7 @@ typedef struct ntfsmac_priv_volume {
 typedef struct ntfsmac_priv_bind {
 	int fd; /* -1 when nothing is held */
 	uint8_t block0[NTFSMAC_BLOCK0_BYTES];
-	char media_path[128];
+	char media_path[NTFSMAC_DISK_MEDIA_PATH_SIZE];
 } ntfsmac_priv_bind;
 
 typedef struct ntfsmac_priv_sys {

@@ -468,6 +468,37 @@ static void test_bind_table(void)
 	CHECK(strcmp(ntfsmac_bind_result_name(NTFSMAC_BIND_OK), "ok") == 0);
 }
 
+/*
+ * U-DMN-SESS-BIND-EMPTY (T-M7-29): an empty DAMediaPath, at probe time or now, is no answer, never
+ * "the same disk"; a path longer than the old 128-byte field is compared in full.
+ */
+static void test_bind_empty_path(void)
+{
+	ntfsmac_disk_info d;
+	char a[301], b[301];
+
+	memset(&d, 0, sizeof d);
+	snprintf(d.bsd_name, sizeof d.bsd_name, "disk6s1");
+	/* both empty: today's hot-attached image, which used to pass as BIND_OK */
+	CHECK_EQ_INT(ntfsmac_bind_check_disk("disk6s1", "", &d, NTFSMAC_DMN_OK), NTFSMAC_BIND_NO_ANSWER);
+	/* one side empty, either side */
+	CHECK_EQ_INT(ntfsmac_bind_check_disk("disk6s1", "P1", &d, NTFSMAC_DMN_OK),
+		     NTFSMAC_BIND_NO_ANSWER);
+	snprintf(d.media_path, sizeof d.media_path, "P1");
+	CHECK_EQ_INT(ntfsmac_bind_check_disk("disk6s1", "", &d, NTFSMAC_DMN_OK), NTFSMAC_BIND_NO_ANSWER);
+	/* a 300-byte path, equal on both sides */
+	memset(a, 'a', sizeof a - 1);
+	a[sizeof a - 1] = '\0';
+	memcpy(b, a, sizeof b);
+	CHECK(sizeof d.media_path > sizeof a);
+	snprintf(d.media_path, sizeof d.media_path, "%s", a);
+	CHECK_EQ_INT(ntfsmac_bind_check_disk("disk6s1", b, &d, NTFSMAC_DMN_OK), NTFSMAC_BIND_OK);
+	/* two 300-byte paths that differ only after byte 127 */
+	b[200] = 'b';
+	CHECK_EQ_INT(ntfsmac_bind_check_disk("disk6s1", b, &d, NTFSMAC_DMN_OK),
+		     NTFSMAC_BIND_DISK_CHANGED);
+}
+
 static uint64_t g_live_id;
 static unsigned g_live_calls;
 
@@ -1888,6 +1919,7 @@ int main(void)
 	test_decide_identity();
 	test_policy_mode();
 	test_bind_table();
+	test_bind_empty_path();
 	test_decide();
 	test_rw_happy();
 	test_ro();

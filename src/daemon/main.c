@@ -49,6 +49,7 @@
 #include <pwd.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,6 +69,7 @@
 #include "report.h"
 #include "sanitize.h"
 #include "spawn_config.h"
+#include "da_guard.h"
 #include "stop_order.h"
 
 #define MAX_VOLS 64u
@@ -87,6 +89,7 @@
 #define DA_SEEN_WAIT_MS 5000u  /* after a worker exit: wait for Disk Arbitration's unmount report */
 #define SHUTDOWN_WAIT_MS 50000u /* all volumes at SIGTERM; the plist's ExitTimeOut is 60 s */
 #define DA_USERS_WAIT_MS 2000u  /* then for the calls into Disk Arbitration in flight (T-M7-28) */
+#define JOURNAL_DRAIN_MS 2000u  /* then for the jobs still queued before the journal is closed */
 #define REQUEST_WAIT_MS 3000u
 #define STATUS_JOURNAL_WAIT_MS 1000u /* `status` waits this long for the journal queue (T-M7-14) */
 #define MW_POLL_S 2u
@@ -203,7 +206,6 @@ static size_t g_nvols;
 static uint64_t g_gone_seq; /* (m) */
 
 static ntfsmac_journal *g_journal;
-static ntfsmac_da *g_da; /* (m) set once at start, never changed; used only through da_hold() */
 static dispatch_semaphore_t g_da_ready;
 static dispatch_queue_t g_journal_q;
 static dispatch_queue_t g_mw_q;
@@ -215,7 +217,16 @@ static ntfsmac_conflict_report g_conflict;
 static pthread_mutex_t g_conflict_mu = PTHREAD_MUTEX_INITIALIZER;
 static ntfsmac_ctl *g_ctl;
 static ntfsmac_xpc *g_xpc;
-static volatile sig_atomic_t g_stopping;
+/*
+ * Set by step 1 of the stop (on_term() runs on the main queue, from a dispatch source, not in a
+ * signal handler) and read on every queue.
+ */
+static atomic_int g_stopping;
+
+static bool stopping(void)
+{
+	return atomic_load_explicit(&g_stopping, memory_order_acquire) != 0;
+}
 
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
@@ -246,39 +257,24 @@ static void copy_str(char *dst, size_t cap, const char *src)
 /* ------------------------------------------------------------------ */
 
 /*
- * g_da is written once, under g_mu, before the first callback is let through (main), and never
- * after: it is not set to NULL at the stop. Every call into it holds it (da_hold): a hold counts
- * in g_da_users, and the stop (da_close, step 4 of ntfsmac_daemon_stop_order) closes it for new
- * holds, waits for the holds in flight (bounded) and frees the object only when none is left and
- * every volume was settled. After the close a hold gets NULL and the call fails the way a call
- * without Disk Arbitration does, so a job that runs late (an attach past the 50 s bound, a device
- * re-check, a repair on the journal queue) never touches a freed object.
+ * The object is set once in main(), before the first callback is let through, and never changed.
+ * Every call into it holds it through g_da_guard (da_guard.c): the stop (da_close, step 4 of
+ * ntfsmac_daemon_stop_order) closes the guard for new holds, waits for the holds in flight
+ * (bounded) and frees the object only when none is left and every volume was settled. After the
+ * close a hold gets NULL and the call fails the way a call without Disk Arbitration does, so a job
+ * that runs late (an attach past the bound of the settle, a device re-check, a repair on the
+ * journal queue) never touches a freed object.
  */
-static unsigned g_da_users; /* (m) */
-static bool g_da_closed;    /* (m) */
-static pthread_cond_t g_da_cv = PTHREAD_COND_INITIALIZER;
+static ntfsmac_da_guard g_da_guard = NTFSMAC_DA_GUARD_INIT;
 
 static ntfsmac_da *da_hold(void)
 {
-	ntfsmac_da *da = NULL;
-
-	pthread_mutex_lock(&g_mu);
-	if (!g_da_closed && g_da != NULL) {
-		da = g_da;
-		g_da_users++;
-	}
-	pthread_mutex_unlock(&g_mu);
-	return da;
+	return ntfsmac_da_guard_hold(&g_da_guard);
 }
 
 static void da_drop(ntfsmac_da *da)
 {
-	if (da == NULL)
-		return;
-	pthread_mutex_lock(&g_mu);
-	if (--g_da_users == 0)
-		pthread_cond_broadcast(&g_da_cv);
-	pthread_mutex_unlock(&g_mu);
+	ntfsmac_da_guard_drop(&g_da_guard, da);
 }
 
 static ntfsmac_dmn_status da_dissent(const char *bsd)
@@ -306,35 +302,32 @@ static ntfsmac_dmn_status da_describe_sys(void *ctx, const char *bsd, ntfsmac_di
 	return da_describe(bsd, out);
 }
 
+static void da_free_cb(void *ctx, void *obj)
+{
+	(void)ctx;
+	ntfsmac_da_stop(obj);
+}
+
+static void da_quiesce_cb(void *ctx, void *obj)
+{
+	(void)ctx;
+	ntfsmac_da_quiesce(obj);
+}
+
 /*
- * Step 4 of the stop. `settled` false: a volume may still run past the bound of stop_all(); the
+ * Step 4 of the stop. `settled` false: a volume may still run past the bound of the settle; the
  * object is then only quiesced and never freed (the process exits next), as it is when a call
  * is still in flight after DA_USERS_WAIT_MS.
  */
 static void da_close(bool settled)
 {
-	struct timespec until;
-	ntfsmac_da *da;
-	bool busy;
+	static const ntfsmac_da_guard_ops ops = { NULL, da_free_cb, da_quiesce_cb };
+	ntfsmac_da_guard_end end = ntfsmac_da_guard_close(&g_da_guard, settled, DA_USERS_WAIT_MS, &ops);
 
-	clock_gettime(CLOCK_REALTIME, &until);
-	until.tv_sec += DA_USERS_WAIT_MS / 1000u;
-	pthread_mutex_lock(&g_mu);
-	g_da_closed = true;
-	while (g_da_users > 0 && pthread_cond_timedwait(&g_da_cv, &g_mu, &until) == 0)
-		;
-	busy = g_da_users > 0;
-	da = g_da;
-	pthread_mutex_unlock(&g_mu);
-	if (da == NULL)
-		return;
-	if (settled && !busy) {
-		ntfsmac_da_stop(da);
-		return;
-	}
-	NTFSMAC_LOGW("ntfsmacd: Disk Arbitration is stopped but not freed (%s)",
-		     !settled ? "a volume was not settled" : "a call into it is still in flight");
-	ntfsmac_da_quiesce(da);
+	if (end == NTFSMAC_DAG_KEPT_UNSETTLED || end == NTFSMAC_DAG_KEPT_BUSY)
+		NTFSMAC_LOGW("ntfsmacd: Disk Arbitration is stopped but not freed (%s)",
+			     end == NTFSMAC_DAG_KEPT_UNSETTLED ? "a volume was not settled"
+							       : "a call into it is still in flight");
 }
 
 #if defined(NTFSMAC_TEST_SEAMS)
@@ -700,12 +693,24 @@ typedef struct jq_begin_arg {
 	ntfsmac_session *sess;
 	ntfsmac_session_start res;
 	ntfsmac_dmn_status st;
+	bool stopping; /* refused because the daemon stops: no entry, no marker; descriptor A closed */
 } jq_begin_arg;
 
 static void jq_begin(void *p)
 {
 	jq_begin_arg *a = p;
 
+	/*
+	 * T-M7-28: checked again on the journal queue, so that a stop that began after the attach's own
+	 * check (just before this job) still creates no entry and no dirty marker. The session module
+	 * owns descriptor A from here on, so it is closed here as the module closes it on a refusal.
+	 */
+	if (stopping()) {
+		a->stopping = true;
+		a->st = NTFSMAC_DMN_E_STATE;
+		g_real.sys.close_fd(g_real.sys.ctx, a->in->probe_fd);
+		return;
+	}
 	a->st = ntfsmac_session_begin(&g_real.sys, &g_scfg, g_journal, a->in, &a->sess, &a->res);
 }
 
@@ -923,7 +928,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 
 	/* killed children that were stuck in the kernel: unmount children, a volmark, a worker */
 	(void)ntfsmac_mw_reap_pending();
-	if (!g_stopping)
+	if (!stopping())
 		devbusy_recheck_queue(); /* T-M7-33: a reaped worker's device is checked again */
 	pthread_mutex_lock(&g_mw_mu);
 	lst = ntfsmac_mw_list(&m, &nm);
@@ -1063,7 +1068,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 static void mw_timer_fn(void *p)
 {
 	(void)p;
-	if (!g_stopping)
+	if (!stopping())
 		(void)mw_check(-1, NULL, NULL);
 }
 
@@ -1077,7 +1082,7 @@ static void mw_kq_fn(void *p)
 	(void)p;
 	while (kevent(g_kq, NULL, 0, ev, 4, &zero) > 0)
 		;
-	if (!g_stopping)
+	if (!stopping())
 		(void)mw_check(-1, NULL, NULL);
 }
 
@@ -1405,7 +1410,7 @@ static void keep_retry(void *arg)
 	keep_job *j = arg;
 	vol *v = j->v;
 	ntfsmac_vol_state s = vol_state(v);
-	bool stale = g_stopping || j->life != v->life || j->gen != v->keep_gen || !v->mp_valid ||
+	bool stale = stopping() || j->life != v->life || j->gen != v->keep_gen || !v->mp_valid ||
 		     s == NTFSMAC_VOL_MOUNTED || s == NTFSMAC_VOL_UNMOUNTING || s == NTFSMAC_VOL_MOUNTING;
 
 	free(j);
@@ -1426,7 +1431,7 @@ static void keep_schedule(vol *v)
 {
 	keep_job *j;
 
-	if (g_stopping)
+	if (stopping())
 		return;
 	j = calloc(1, sizeof *j);
 	if (j == NULL) {
@@ -1558,7 +1563,7 @@ static void wait_unmount_evidence(vol *v)
 		pthread_mutex_lock(&g_mu);
 		e = v->uev;
 		pthread_mutex_unlock(&g_mu);
-		if (!ntfsmac_uev_wait_more(&e, waited, DA_SEEN_WAIT_MS, g_stopping != 0))
+		if (!ntfsmac_uev_wait_more(&e, waited, DA_SEEN_WAIT_MS, stopping()))
 			break;
 		sleep_ms(50);
 		waited += 50;
@@ -1642,7 +1647,7 @@ static void vol_teardown(vol *v, const td_args *a)
 	 * escape: look once more while it still counts as live (review item 5). A stray found here
 	 * is handled below like one that stray_run() was given.
 	 */
-	if (!g_stopping)
+	if (!stopping())
 		(void)mw_check(-1, v, &late);
 	if (late.found && !a->stray && a->n_extra == 0) {
 		stray = true;
@@ -2053,7 +2058,7 @@ static bool worker_retry_ok(vol *v, ntfsmac_dmn_status st, ntfsmac_child *child,
 
 	if (!ntfsmac_spawn_retry_wanted(st, child))
 		return false;
-	if (g_stopping)
+	if (stopping())
 		return false;
 	/*
 	 * The retry starts a new record stream, so nothing of the first one may be lost: a rw
@@ -2259,7 +2264,7 @@ static void devbusy_recheck_run(void *p)
 	if (mine && (gone || active))
 		v->unreaped_pid = 0; /* gone: nothing to check; a session: its end checks the device itself */
 	pthread_mutex_unlock(&g_mu);
-	if (!mine || gone || active || g_stopping) /* T-M7-28: no new work while the daemon stops */
+	if (!mine || gone || active || stopping()) /* T-M7-28: no new work while the daemon stops */
 		goto done;
 	dc = ntfsmac_child_device_check(&v->worker, &killed);
 	mount_left = v->mp_valid && mount_present(v->mp.path);
@@ -2395,6 +2400,21 @@ static ntfsmac_vol_reason attach_preflight(const vol *v, uid_t cuid)
 
 static void console_kick(void);
 
+/*
+ * T-M7-28: the end of an attach that the stop reached after the mount point and the session
+ * channel were made, before its session: they go as on the other early ends, and the volume ends
+ * Failed with reason `stopping`. Descriptor A is closed by the caller.
+ */
+static void refuse_stopping(vol *v, ntfsmac_mountpoint *mp, int rd, int wr)
+{
+	NTFSMAC_LOGW("%s: the daemon is stopping: no session", v->bsd);
+	close(wr);
+	close(rd);
+	(void)ntfsmac_mountpoint_remove(mp);
+	ntfsmac_mountpoint_release(mp);
+	(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_STOPPING, NULL);
+}
+
 static void attach_run(void *arg)
 {
 	attach_req *rq = arg;
@@ -2432,9 +2452,9 @@ static void attach_run(void *arg)
 	if (sm_apply(v, NTFSMAC_VEV_START, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL) != NTFSMAC_DMN_OK)
 		goto out;
 	/* T-M7-28: no attach starts while the daemon stops; the dissent is released as at a refusal */
-	if (g_stopping) {
+	if (stopping()) {
 		NTFSMAC_LOGW("%s: the daemon is stopping: no attach", v->bsd);
-		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
+		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_STOPPING, NULL);
 		goto out;
 	}
 	claim_again(v);
@@ -2537,12 +2557,22 @@ static void attach_run(void *arg)
 
 	/* Step 4: descriptor A, the first 4096 bytes, the disk's identity, the probe. */
 	fd = g_real.sys.open_device(g_real.sys.ctx, v->bsd, false);
-	if (fd < 0 || g_real.sys.read_block0(g_real.sys.ctx, fd, in->block0) != 0 ||
-	    da_describe(v->bsd, &info) != NTFSMAC_DMN_OK) {
-		NTFSMAC_LOGW("%s: the device could not be opened or described (errno %d)", v->bsd, errno);
+	if (fd < 0 || g_real.sys.read_block0(g_real.sys.ctx, fd, in->block0) != 0) {
+		NTFSMAC_LOGW("%s: the device could not be opened or read (errno %d)", v->bsd, errno);
 		if (fd >= 0)
 			g_real.sys.close_fd(g_real.sys.ctx, fd);
 		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_PROBE_FAILED, NULL);
+		goto out;
+	}
+	st = da_describe(v->bsd, &info);
+	if (st != NTFSMAC_DMN_OK) {
+		/* a Disk Arbitration status, not an errno (E_STATE: Disk Arbitration was stopped) */
+		NTFSMAC_LOGW("%s: the device could not be described (%s)", v->bsd, ntfsmac_dmn_status_name(st));
+		g_real.sys.close_fd(g_real.sys.ctx, fd);
+		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE,
+			       st == NTFSMAC_DMN_E_STATE && stopping() ? NTFSMAC_VREASON_STOPPING
+								      : NTFSMAC_VREASON_PROBE_FAILED,
+			       NULL);
 		goto out;
 	}
 	copy_str(in->media_path, sizeof in->media_path, info.media_path);
@@ -2675,14 +2705,9 @@ static void attach_run(void *arg)
 	 * T-M7-28: the stop began during the probe, the policy or the mount point: no session, no
 	 * journal entry, no volmark; what was made so far goes as on the other early ends.
 	 */
-	if (g_stopping) {
-		NTFSMAC_LOGW("%s: the daemon is stopping: no session", v->bsd);
-		close(wr);
-		close(rd);
-		(void)ntfsmac_mountpoint_remove(&mp);
-		ntfsmac_mountpoint_release(&mp);
+	if (stopping()) {
 		g_real.sys.close_fd(g_real.sys.ctx, fd);
-		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
+		refuse_stopping(v, &mp, rd, wr);
 		goto out;
 	}
 
@@ -2694,6 +2719,10 @@ static void attach_run(void *arg)
 	ba.in = in;
 	dispatch_sync_f(g_journal_q, &ba, jq_begin);
 	fd = -1; /* NOLINT(clang-analyzer-deadcode.DeadStores): ownership marker, the session module owns it now */
+	if (ba.stopping) { /* jq_begin closed descriptor A */
+		refuse_stopping(v, &mp, rd, wr);
+		goto out;
+	}
 	if (ba.st != NTFSMAC_DMN_OK) {
 		NTFSMAC_LOGW("%s: the session was refused (%s, %s)", v->bsd, ntfsmac_dmn_status_name(ba.st),
 			     ntfsmac_report_vreason_token(ba.res.failed));
@@ -2782,7 +2811,7 @@ static void attach_run(void *arg)
 		close(wr);
 		close(rd);
 		sleep_ms(WORKER_RETRY_DELAY_MS);
-		why = g_stopping ? NTFSMAC_VREASON_SPAWN : prespawn_check(v, false);
+		why = stopping() ? NTFSMAC_VREASON_STOPPING : prespawn_check(v, false);
 		if (why != NTFSMAC_VREASON_NONE) {
 			/* T-M7-31: a mount found before the second start ends as stray_mount or mount_point */
 			NTFSMAC_LOGW("%s: the retry is dropped (daemon stopping or a mount appeared)", v->bsd);
@@ -2988,7 +3017,7 @@ static void disk_gone_run(void *arg)
 		vol_teardown(v, &a);
 	}
 	/* T-M7-27: a mount of the disk that outlived a teardown: one more clean-up now */
-	if (v->mp_valid && !g_stopping && !kept_cleanup(v, "disk gone") && v->keep_tries >= KEEP_RETRY_MAX) {
+	if (v->mp_valid && !stopping() && !kept_cleanup(v, "disk gone") && v->keep_tries >= KEEP_RETRY_MAX) {
 		v->keep_tries = 0;
 		keep_schedule(v);
 	}
@@ -3049,7 +3078,7 @@ static uint64_t um_now(void *ctx)
 static bool um_stopping(void *ctx)
 {
 	(void)ctx;
-	return g_stopping != 0;
+	return stopping();
 }
 
 static void um_schedule(void *ctx, unsigned gen)
@@ -3271,7 +3300,7 @@ static void console_check_fn(void *p);
 /* The watch sees the volume again after CONSOLE_POLL_S, not at once (no spin without memory). */
 static void console_kick_later(void)
 {
-	if (g_console_q != NULL && !g_stopping)
+	if (g_console_q != NULL && !stopping())
 		dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, (int64_t)CONSOLE_POLL_S * NSEC_PER_SEC),
 				 g_console_q, NULL, console_check_fn);
 }
@@ -3298,7 +3327,7 @@ static void console_retry_run(void *arg)
 				: ntfsmac_passive_allows_dissent(&g_conflict) &&
 					  ntfsmac_passive_allows_automount(&g_conflict);
 	pthread_mutex_unlock(&g_conflict_mu);
-	plan = g_stopping ? NTFSMAC_CPLAN_NONE
+	plan = stopping() ? NTFSMAC_CPLAN_NONE
 			  : ntfsmac_console_retry_plan(&sm, &ask, passive_ok, &automatic, &request_ro);
 	held = false;
 	/* the request first: without memory nothing is claimed and the dissent is not taken */
@@ -3442,7 +3471,7 @@ static void console_check(void)
 	gid_t cgid;
 	vol *v;
 
-	if (g_stopping || !console_waiting()) {
+	if (stopping() || !console_waiting()) {
 		console_src_disarm();
 		console_poll_set(false);
 		return;
@@ -3475,7 +3504,7 @@ static void console_check_fn(void *p)
 /* A volume began to wait (or the daemon started): look now, and keep polling while one waits. */
 static void console_kick(void)
 {
-	if (g_console_q != NULL && !g_stopping)
+	if (g_console_q != NULL && !stopping())
 		dispatch_async_f(g_console_q, NULL, console_check_fn);
 }
 
@@ -3572,7 +3601,7 @@ static void cb_disk_appeared(const ntfsmac_disk_info *d, void *ctx)
 	(void)ctx;
 	wait_da_ready();
 	/* T-M7-28: while the daemon stops, no dissent and no attach: the disk is left to the system */
-	if (!d->is_ntfs_candidate || g_stopping)
+	if (!d->is_ntfs_candidate || stopping())
 		return;
 	v = vol_get_or_create(d->bsd_name); /* held until appeared_run() */
 	if (v == NULL) {
@@ -3910,7 +3939,7 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 	const char *refusal;
 	ntfsmac_conflict_report cr;
 
-	if (g_stopping) { /* T-M7-28: no new attach while the daemon stops */
+	if (stopping()) { /* T-M7-28: no new attach while the daemon stops */
 		snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"stopping\"}");
 		return NTFSMAC_DMN_E_STATE;
 	}
@@ -4407,7 +4436,13 @@ settle:
  * unmount (PLAIN_UNMOUNT_MS), 10 s for the forced unmount that follows a refused plain one
  * (FORCE_UNMOUNT_MS, T-M7-20), 8 s for the worker (NTFSMAC_SHUTDOWN_WORKER_WAIT_MS) and 5 s for the
  * reap after a kill (REAP_WAIT_MS): 29 s before the settlement, under SHUTDOWN_WAIT_MS.
+ *
+ * The bound counts from the start of the stop (g_stop_deadline, set by step 1), so the time the
+ * listeners take to stop (step 2) is inside it. The whole stop then stays under the ExitTimeOut:
+ * 50 s for steps 1 to 3, DA_USERS_WAIT_MS (2 s) for step 4 and JOURNAL_DRAIN_MS (2 s) for step 5.
  */
+static dispatch_time_t g_stop_deadline; /* main queue only */
+
 static bool stop_all(void)
 {
 	vol *v;
@@ -4417,7 +4452,7 @@ static bool stop_all(void)
 	for (v = g_vols; v != NULL; v = v->next)
 		dispatch_group_async_f(grp, v->q, v, shutdown_vol);
 	pthread_mutex_unlock(&g_mu);
-	if (dispatch_group_wait(grp, dispatch_time(DISPATCH_TIME_NOW, (int64_t)SHUTDOWN_WAIT_MS * NSEC_PER_MSEC)) != 0) {
+	if (dispatch_group_wait(grp, g_stop_deadline) != 0) {
 		NTFSMAC_LOGE("ntfsmacd: not every volume was settled in %u s; stopping anyway", SHUTDOWN_WAIT_MS / 1000u);
 		return false;
 	}
@@ -4433,8 +4468,9 @@ static bool stop_all(void)
 static void stop_set_flag(void *ctx)
 {
 	(void)ctx;
+	g_stop_deadline = dispatch_time(DISPATCH_TIME_NOW, (int64_t)SHUTDOWN_WAIT_MS * NSEC_PER_MSEC);
 	NTFSMAC_LOGI("ntfsmacd: stopping");
-	g_stopping = 1;
+	atomic_store_explicit(&g_stopping, 1, memory_order_release);
 }
 
 static void stop_listeners(void *ctx)
@@ -4459,11 +4495,53 @@ static void stop_da(void *ctx, bool settled)
 	da_close(settled);
 }
 
-static void stop_journal(void *ctx)
+static void noop_fn(void *p)
+{
+	(void)p;
+}
+
+/*
+ * The jobs still queued once Disk Arbitration is quiet (a disk_gone_run() of a disk that went
+ * during the settle, a jq_end() behind it) run first, bounded: true when every volume queue and
+ * then the journal queue ran dry within JOURNAL_DRAIN_MS.
+ */
+static bool drain_for_journal(void)
+{
+	dispatch_time_t until = dispatch_time(DISPATCH_TIME_NOW, (int64_t)JOURNAL_DRAIN_MS * NSEC_PER_MSEC);
+	dispatch_group_t grp = dispatch_group_create();
+	dispatch_group_t jgrp = dispatch_group_create();
+	vol *v;
+	bool ok;
+
+	if (grp == NULL || jgrp == NULL)
+		return false;
+	pthread_mutex_lock(&g_mu);
+	for (v = g_vols; v != NULL; v = v->next)
+		dispatch_group_async_f(grp, v->q, NULL, noop_fn);
+	pthread_mutex_unlock(&g_mu);
+	ok = dispatch_group_wait(grp, until) == 0;
+	if (ok) {
+		dispatch_group_async_f(jgrp, g_journal_q, NULL, noop_fn);
+		ok = dispatch_group_wait(jgrp, until) == 0;
+	}
+	return ok;
+}
+
+/*
+ * Step 5. Only when every volume was settled and the queues ran dry is the journal closed: a
+ * volume past the bound still has a session whose end (jq_end) or disk-gone job would use it, so
+ * it is then left open (the process exits next, and the next start finds the entries).
+ */
+static void stop_journal(void *ctx, bool settled)
 {
 	(void)ctx;
-	if (g_journal != NULL)
-		ntfsmac_journal_close(g_journal);
+	if (g_journal != NULL) {
+		if (settled && drain_for_journal())
+			ntfsmac_journal_close(g_journal);
+		else
+			NTFSMAC_LOGW("ntfsmacd: the journal is left open (%s)",
+				     settled ? "a queued job did not end in time" : "a volume was not settled");
+	}
 	NTFSMAC_LOGI("ntfsmacd: stopped"); /* every step ran; exit(0) follows (I-DMN-31 reads this line) */
 }
 
@@ -4628,7 +4706,7 @@ int main(int argc, char **argv)
 
 	/*
 	 * The session facts. Their describe() goes through da_hold() (T-M7-28), so `da` of g_real stays
-	 * NULL and is never read; g_da is set below, before the first callback is let through.
+	 * NULL and is never read; the object is set in g_da_guard below, before the first callback.
 	 */
 	ntfsmac_session_sys_real_init(&g_real, NULL);
 	g_real.sys.describe = da_describe_sys;
@@ -4675,9 +4753,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "ntfsmacd: Disk Arbitration did not start: %s\n", ntfsmac_dmn_status_name(st));
 			return 1;
 		}
-		pthread_mutex_lock(&g_mu);
-		g_da = da; /* the one write: from here on g_da does not change (T-M7-28) */
-		pthread_mutex_unlock(&g_mu);
+		ntfsmac_da_guard_set(&g_da_guard, da); /* the one set: it does not change (T-M7-28) */
 	}
 	dispatch_semaphore_signal(g_da_ready);
 

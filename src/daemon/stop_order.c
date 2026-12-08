@@ -19,5 +19,5 @@ void ntfsmac_daemon_stop_order(const ntfsmac_stop_ops *ops)
 	ops->stop_listeners(ops->ctx);
 	settled = ops->settle_volumes(ops->ctx);
 	ops->stop_da(ops->ctx, settled);
-	ops->close_journal(ops->ctx);
+	ops->close_journal(ops->ctx, settled);
 }

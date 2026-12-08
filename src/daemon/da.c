@@ -85,34 +85,51 @@ static void copy_kind(CFTypeRef s, char *buf, size_t cap)
 /*
  * DAMediaPath for the binding of ADR-020. A path that is absent, not a string or does not fit
  * the field is stored as "", which the binding takes as no answer (never as "the same disk").
- * The two cases are logged apart (T-M7-29); a warning only for an NTFS candidate, whose
- * attach then fails closed.
+ * The cases are logged apart (T-M7-29); a warning only for an NTFS candidate, whose attach then
+ * fails closed, and only once per disk and change of the case (every description of the disk,
+ * also each attach and each change callback, goes through here); DEBUG otherwise.
  */
+enum { MP_KEPT = 0, MP_ABSENT = 1, MP_TOO_LONG = 2, MP_NOT_UTF8 = 3 };
+static pthread_mutex_t g_mp_note_mu = PTHREAD_MUTEX_INITIALIZER;
+static ntfsmac_da_note_table g_mp_note; /* zero is the empty table */
+
+static ntfsmac_log_level mp_level(const char *bsd, bool candidate, unsigned char state)
+{
+	bool news;
+
+	pthread_mutex_lock(&g_mp_note_mu);
+	news = ntfsmac_da_note_changed(&g_mp_note, bsd, state);
+	pthread_mutex_unlock(&g_mp_note_mu);
+	return candidate && news ? NTFSMAC_LOG_WARN : NTFSMAC_LOG_DEBUG;
+}
+
 static void copy_media_path(CFTypeRef v, const char *bsd, bool candidate, char *buf, size_t cap)
 {
-	ntfsmac_log_level lvl = candidate ? NTFSMAC_LOG_WARN : NTFSMAC_LOG_DEBUG;
 	CFIndex used = 0, len;
 
 	buf[0] = '\0';
 	if (v == NULL || CFGetTypeID(v) != CFStringGetTypeID()) {
-		ntfsmac_log(lvl, "%s: DAMediaPath absent or not a string; the binding will have no answer",
-			    bsd);
+		ntfsmac_log(mp_level(bsd, candidate, MP_ABSENT),
+			    "%s: DAMediaPath absent or not a string; the binding will have no answer", bsd);
 		return;
 	}
-	if (cf_to_cstr((CFStringRef)v, buf, cap))
+	if (cf_to_cstr((CFStringRef)v, buf, cap)) {
+		(void)mp_level(bsd, candidate, MP_KEPT);
 		return;
+	}
 	buf[0] = '\0';
 	len = CFStringGetLength((CFStringRef)v);
 	(void)CFStringGetBytes((CFStringRef)v, CFRangeMake(0, len), kCFStringEncodingUTF8, 0, false,
 			       NULL, 0, &used);
 	if ((size_t)used >= cap)
-		ntfsmac_log(lvl,
+		ntfsmac_log(mp_level(bsd, candidate, MP_TOO_LONG),
 			    "%s: DAMediaPath longer than the field (%ld bytes, field %zu); the binding "
 			    "will have no answer",
 			    bsd, (long)used, cap);
 	else
-		ntfsmac_log(lvl, "%s: DAMediaPath could not be converted to UTF-8; the binding will "
-				 "have no answer",
+		ntfsmac_log(mp_level(bsd, candidate, MP_NOT_UTF8),
+			    "%s: DAMediaPath could not be converted to UTF-8; the binding will "
+			    "have no answer",
 			    bsd);
 }
 

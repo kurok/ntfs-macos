@@ -2,6 +2,7 @@
 /* Pure helpers of the Disk Arbitration module. See da_filter.h. */
 #include "da_filter.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #define GPT_BASIC_DATA "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
@@ -231,5 +232,49 @@ bool ntfsmac_da_fuse_take(ntfsmac_da_fuse_table *t, const char *name, char *path
 	}
 	t->names[t->count][0] = '\0';
 	t->paths[t->count][0] = '\0';
+	return true;
+}
+
+void ntfsmac_da_note_init(ntfsmac_da_note_table *t)
+{
+	memset(t, 0, sizeof *t);
+}
+
+bool ntfsmac_da_note_changed(ntfsmac_da_note_table *t, const char *name, unsigned char state)
+{
+	unsigned i, slot;
+
+	if (!ntfsmac_da_bsd_name_valid(name) || strlen(name) >= NTFSMAC_DA_NAME_MAX)
+		return state != 0;
+	for (i = 0; i < t->count; i++)
+		if (strcmp(t->names[i], name) == 0)
+			break;
+	if (i < t->count) {
+		if (t->state[i] == state)
+			return false;
+		if (state != 0) {
+			t->state[i] = state;
+			return true;
+		}
+		/* back to a kept path: the name goes, so that a later failure is logged again */
+		t->count--;
+		if (i != t->count) {
+			memcpy(t->names[i], t->names[t->count], NTFSMAC_DA_NAME_MAX);
+			t->state[i] = t->state[t->count];
+		}
+		if (t->next >= t->count)
+			t->next = 0;
+		return false;
+	}
+	if (state == 0)
+		return false;
+	if (t->count < NTFSMAC_DA_TABLE_MAX) {
+		slot = t->count++;
+	} else {
+		slot = t->next;
+		t->next = (t->next + 1u) % NTFSMAC_DA_TABLE_MAX;
+	}
+	snprintf(t->names[slot], NTFSMAC_DA_NAME_MAX, "%s", name);
+	t->state[slot] = state;
 	return true;
 }

@@ -100,6 +100,26 @@ bool ntfsmac_da_fuse_add(ntfsmac_da_fuse_table *t, const char *name, const char 
 /* True if `name` was present and is removed; its path is copied to `path` (cap bytes). */
 bool ntfsmac_da_fuse_take(ntfsmac_da_fuse_table *t, const char *name, char *path, size_t cap);
 
+/*
+ * What was last logged about the DAMediaPath of a disk (T-M7-29 review): a state other than 0
+ * (0 = the path was kept) is logged once per disk and change, not at every description. Fixed
+ * size; a full table drops its oldest entry. The caller locks.
+ */
+typedef struct ntfsmac_da_note_table {
+	unsigned count;
+	unsigned next; /* the slot a full table gives up next */
+	char names[NTFSMAC_DA_TABLE_MAX][NTFSMAC_DA_NAME_MAX];
+	unsigned char state[NTFSMAC_DA_TABLE_MAX];
+} ntfsmac_da_note_table;
+
+void ntfsmac_da_note_init(ntfsmac_da_note_table *t);
+/*
+ * True when `state` for `name` is news, to be logged: a state other than 0 that differs from the
+ * one recorded for the name (none recorded counts as 0). The state is recorded; a 0 drops the
+ * name. An invalid name is always news and is not recorded.
+ */
+bool ntfsmac_da_note_changed(ntfsmac_da_note_table *t, const char *name, unsigned char state);
+
 #ifdef __cplusplus
 }
 #endif

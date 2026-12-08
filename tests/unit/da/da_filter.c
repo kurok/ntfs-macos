@@ -195,9 +195,37 @@ static void test_fuse_table(void)
 	CHECK(ntfsmac_da_fuse_add(&t, "disk999s1", "/Volumes/Z"));
 }
 
+static void test_note_table(void)
+{
+	/* U-DMN-DA-06 (T-M7-29 review): a DAMediaPath problem is logged once per disk and change */
+	static ntfsmac_da_note_table t;
+	char name[32];
+	unsigned i;
+
+	ntfsmac_da_note_init(&t);
+	CHECK(!ntfsmac_da_note_changed(&t, "disk7s1", 0)); /* a kept path is no news */
+	CHECK(ntfsmac_da_note_changed(&t, "disk7s1", 1));
+	CHECK(!ntfsmac_da_note_changed(&t, "disk7s1", 1)); /* the same again: not logged */
+	CHECK(ntfsmac_da_note_changed(&t, "disk7s1", 2));  /* another state: logged */
+	CHECK(ntfsmac_da_note_changed(&t, "disk8s1", 2));  /* another disk: logged */
+	CHECK(!ntfsmac_da_note_changed(&t, "disk7s1", 0)); /* kept again: forgotten */
+	CHECK(t.count == 1);
+	CHECK(ntfsmac_da_note_changed(&t, "disk7s1", 2)); /* and logged again after that */
+	CHECK(ntfsmac_da_note_changed(&t, "bad name", 1)); /* an invalid name: always, not kept */
+	CHECK(!ntfsmac_da_note_changed(&t, "bad name", 0));
+	CHECK(t.count == 2);
+	for (i = 0; i < NTFSMAC_DA_TABLE_MAX + 4u; i++) {
+		snprintf(name, sizeof name, "disk%us1", 100u + i);
+		CHECK(ntfsmac_da_note_changed(&t, name, 1));
+	}
+	CHECK(t.count == NTFSMAC_DA_TABLE_MAX); /* full: the oldest entries were given up */
+	CHECK(!ntfsmac_da_note_changed(&t, name, 1));
+}
+
 int main(void)
 {
 	test_filter();
+	test_note_table();
 	test_fuse_table();
 	test_macfuse_backing();
 	test_names();

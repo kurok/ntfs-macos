@@ -28,8 +28,11 @@ typedef struct ntfsmac_stop_ops {
 	 * when false a volume may still run and hold the object, so it must not be freed.
 	 */
 	void (*stop_da)(void *ctx, bool settled);
-	/* 5. The journal. */
-	void (*close_journal)(void *ctx);
+	/*
+	 * 5. The journal. `settled` is the answer of step 3: when false a volume may still end its
+	 * session later, so the journal must not be closed.
+	 */
+	void (*close_journal)(void *ctx, bool settled);
 } ntfsmac_stop_ops;
 
 /* Run the five steps in the order above. Every pointer must be set. */

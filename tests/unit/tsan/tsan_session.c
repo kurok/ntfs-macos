@@ -37,6 +37,7 @@
 #include "check.h"
 #include "internal.h"
 #include "ntfsmac/ctl_proto.h"
+#include "da_guard.h"
 #include "stop_order.h"
 
 #define NSES 4
@@ -388,6 +389,8 @@ typedef struct stub_da {
 	unsigned after_destroy;  /* a describe of the destroyed object: a use after free in the daemon */
 	unsigned after_stop;     /* describes after step 4 was called (bounded case) */
 	bool stop_called;
+	bool journal_closed;          /* step 5 closed the (stub) journal */
+	unsigned journal_after_close; /* a session ended on the closed journal: a use after free */
 } stub_da;
 
 typedef struct stop_case {
@@ -401,6 +404,7 @@ typedef struct stop_case {
 	char order[8];         /* the steps as they ran: S L V D J */
 	unsigned nsteps;
 	bool settled_seen;     /* what step 4 was told */
+	bool journal_settled_seen; /* what step 5 was told */
 	unsigned sessions;
 } stop_case;
 
@@ -496,6 +500,10 @@ static void *stop_loop_main(void *arg)
 		ntfsmac_errwatch_eof(&w);
 		(void)ntfsmac_session_end(s, &w, true, 0, false, &er);
 		ntfsmac_session_free(s);
+		pthread_mutex_lock(&sc->da.mu);
+		if (sc->da.journal_closed)
+			sc->da.journal_after_close++;
+		pthread_mutex_unlock(&sc->da.mu);
 		sc->sessions++; /* this thread only; read after the join */
 	}
 	g_stop_clock = st.t.clock; /* read by the next case's loop, created after this one's join */
@@ -565,9 +573,18 @@ static void st_da(void *c, bool settled)
 		(void)sleep_until(loop_ended_or_late_use, sc);
 }
 
-static void st_journal(void *c)
+/* Close the stub journal, as ntfsmac_journal_close() frees it, only when step 3 settled. */
+static void st_journal(void *c, bool settled)
 {
-	stop_note(c, 'J');
+	stop_case *sc = c;
+
+	stop_note(sc, 'J');
+	sc->journal_settled_seen = settled;
+	if (!settled)
+		return;
+	pthread_mutex_lock(&sc->da.mu);
+	sc->da.journal_closed = true;
+	pthread_mutex_unlock(&sc->da.mu);
 }
 
 /* The order of on_term() before T-M7-28: Disk Arbitration first, the stopping flag with stop_all(). */
@@ -580,7 +597,7 @@ static void old_stop_order(const ntfsmac_stop_ops *ops)
 	ops->set_stopping(ops->ctx);
 	settled = ops->settle_volumes(ops->ctx);
 	(void)settled;
-	ops->close_journal(ops->ctx);
+	ops->close_journal(ops->ctx, true); /* the old step closed the journal in every case */
 }
 
 typedef struct stop_run {
@@ -664,6 +681,9 @@ static void u_tsan_04(void)
 	stop_case_run(sc, false, false);
 	CHECK(strcmp(sc->order, "SLVDJ") == 0);
 	CHECK(sc->settled_seen);
+	CHECK(sc->journal_settled_seen);
+	CHECK(sc->da.journal_closed);
+	CHECK(sc->da.journal_after_close == 0);
 	CHECK(sc->da.destroyed);
 	CHECK(sc->da.after_destroy == 0);
 	CHECK(sc->sessions > 0);
@@ -677,6 +697,9 @@ static void u_tsan_04(void)
 	CHECK(!sc->da.destroyed);
 	CHECK(sc->da.after_destroy == 0);
 	CHECK(sc->da.after_stop >= STOP_LATE_MIN);
+	CHECK(!sc->journal_settled_seen);
+	CHECK(!sc->da.journal_closed);         /* M2: the journal stays open for the late session */
+	CHECK(sc->da.journal_after_close == 0);
 	printf("tsan_session: U-TSAN-04 bounded settle: object %s, %u describes after the stop step\n",
 	       sc->da.destroyed ? "DESTROYED" : "kept", sc->da.after_stop);
 
@@ -688,6 +711,214 @@ static void u_tsan_04(void)
 	       "object, detected %s\n",
 	       sc->order, sc->da.after_destroy, sc->da.after_destroy > 0 ? "yes" : "NO");
 	free(sc);
+}
+
+/* ---------------- U-TSAN-05: the hold of the Disk Arbitration object (T-M7-28) ---------------- */
+
+#define G_HOLDERS 4u
+#define G_SHORT_MS 200u /* a hold shorter than the close's wait */
+
+typedef struct gstub {
+	pthread_mutex_t mu;
+	bool freed;
+	bool quiesced;
+	unsigned frees;
+	unsigned uses;
+	unsigned uses_after_free; /* a use of the freed object: what the guard must prevent */
+} gstub;
+
+static void g_use(gstub *o)
+{
+	pthread_mutex_lock(&o->mu);
+	o->uses++;
+	if (o->freed)
+		o->uses_after_free++;
+	pthread_mutex_unlock(&o->mu);
+}
+
+static void g_free_cb(void *ctx, void *obj)
+{
+	gstub *o = obj;
+
+	(void)ctx;
+	pthread_mutex_lock(&o->mu);
+	o->freed = true;
+	o->frees++;
+	pthread_mutex_unlock(&o->mu);
+}
+
+static void g_quiesce_cb(void *ctx, void *obj)
+{
+	gstub *o = obj;
+
+	(void)ctx;
+	pthread_mutex_lock(&o->mu);
+	o->quiesced = true;
+	pthread_mutex_unlock(&o->mu);
+}
+
+static const ntfsmac_da_guard_ops g_gops = { NULL, g_free_cb, g_quiesce_cb };
+
+typedef struct gcase {
+	ntfsmac_da_guard g;
+	gstub o;
+	atomic_int held;    /* holders that hold the object now */
+	atomic_int release; /* the long holder may drop */
+	atomic_int stop;    /* the loop holders end */
+	atomic_int got_null;
+	unsigned hold_ms;   /* 0: hold until `release` */
+} gcase;
+
+static void gcase_init(gcase *c)
+{
+	ntfsmac_da_guard init = NTFSMAC_DA_GUARD_INIT;
+
+	memset(c, 0, sizeof *c);
+	c->g = init;
+	pthread_mutex_init(&c->o.mu, NULL);
+	ntfsmac_da_guard_set(&c->g, &c->o);
+}
+
+/* One hold: use the object every millisecond for hold_ms, or until released. */
+static void *g_holder_main(void *arg)
+{
+	gcase *c = arg;
+	gstub *o = ntfsmac_da_guard_hold(&c->g);
+	unsigned t;
+
+	if (o == NULL) {
+		atomic_fetch_add(&c->got_null, 1);
+		return NULL;
+	}
+	atomic_fetch_add(&c->held, 1);
+	for (t = 0; c->hold_ms == 0 ? atomic_load(&c->release) == 0 : t < c->hold_ms; t++) {
+		g_use(o);
+		usleep(1000);
+	}
+	g_use(o);
+	atomic_fetch_sub(&c->held, 1);
+	ntfsmac_da_guard_drop(&c->g, o);
+	return NULL;
+}
+
+/* Hold, use, drop in a loop, as the volume queues and the journal queue call into the object. */
+static void *g_loop_main(void *arg)
+{
+	gcase *c = arg;
+
+	while (atomic_load(&c->stop) == 0) {
+		gstub *o = ntfsmac_da_guard_hold(&c->g);
+
+		if (o == NULL) {
+			atomic_fetch_add(&c->got_null, 1);
+			usleep(100);
+			continue;
+		}
+		g_use(o);
+		usleep(50);
+		g_use(o);
+		ntfsmac_da_guard_drop(&c->g, o);
+	}
+	return NULL;
+}
+
+static bool g_wait_held(gcase *c, int n)
+{
+	unsigned i;
+
+	for (i = 0; i < STOP_WAIT_MS && atomic_load(&c->held) < n; i++)
+		usleep(1000);
+	return atomic_load(&c->held) >= n;
+}
+
+static void u_tsan_05(void)
+{
+	gcase *c = calloc(1, sizeof *c);
+	pthread_t th[G_HOLDERS];
+	ntfsmac_da_guard_end end;
+	unsigned i;
+
+	if (c == NULL) {
+		CHECK(c != NULL);
+		return;
+	}
+
+	/* a: settled, no hold: freed once; a hold after the close gets NULL */
+	gcase_init(c);
+	end = ntfsmac_da_guard_close(&c->g, true, 2000u, &g_gops);
+	CHECK(end == NTFSMAC_DAG_FREED);
+	CHECK(c->o.frees == 1 && !c->o.quiesced);
+	CHECK(ntfsmac_da_guard_hold(&c->g) == NULL);
+	pthread_mutex_destroy(&c->o.mu);
+
+	/* b: not settled, no hold: quiesced, never freed */
+	gcase_init(c);
+	end = ntfsmac_da_guard_close(&c->g, false, 2000u, &g_gops);
+	CHECK(end == NTFSMAC_DAG_KEPT_UNSETTLED);
+	CHECK(c->o.frees == 0 && c->o.quiesced);
+	CHECK(ntfsmac_da_guard_hold(&c->g) == NULL);
+	pthread_mutex_destroy(&c->o.mu);
+
+	/* c: a short hold in flight: the close waits for it, then frees; no use after the free */
+	gcase_init(c);
+	c->hold_ms = G_SHORT_MS;
+	CHECK(pthread_create(&th[0], NULL, g_holder_main, c) == 0);
+	CHECK(g_wait_held(c, 1));
+	end = ntfsmac_da_guard_close(&c->g, true, 2000u, &g_gops);
+	pthread_join(th[0], NULL);
+	CHECK(end == NTFSMAC_DAG_FREED);
+	CHECK(c->o.frees == 1 && c->o.uses_after_free == 0 && c->o.uses > G_SHORT_MS / 2u);
+	pthread_mutex_destroy(&c->o.mu);
+
+	/* d: a hold still in flight after the wait: quiesced only, the holder goes on safely */
+	gcase_init(c);
+	c->hold_ms = 0;
+	CHECK(pthread_create(&th[0], NULL, g_holder_main, c) == 0);
+	CHECK(g_wait_held(c, 1));
+	end = ntfsmac_da_guard_close(&c->g, true, 100u, &g_gops);
+	CHECK(end == NTFSMAC_DAG_KEPT_BUSY);
+	CHECK(c->o.frees == 0 && c->o.quiesced);
+	CHECK(ntfsmac_da_guard_hold(&c->g) == NULL); /* a late hold gets NULL */
+	usleep(20000);                                /* the holder uses the object after the close */
+	atomic_store(&c->release, 1);
+	pthread_join(th[0], NULL);
+	CHECK(c->o.uses_after_free == 0 && c->o.frees == 0);
+	pthread_mutex_destroy(&c->o.mu);
+
+	/* e: holders in a loop while the guard closes: free only after the last drop, then NULL */
+	gcase_init(c);
+	for (i = 0; i < G_HOLDERS; i++)
+		CHECK(pthread_create(&th[i], NULL, g_loop_main, c) == 0);
+	usleep(20000);
+	end = ntfsmac_da_guard_close(&c->g, true, 2000u, &g_gops);
+	CHECK(end == NTFSMAC_DAG_FREED);
+	usleep(20000);
+	atomic_store(&c->stop, 1);
+	for (i = 0; i < G_HOLDERS; i++)
+		pthread_join(th[i], NULL);
+	CHECK(c->o.frees == 1 && c->o.uses_after_free == 0 && atomic_load(&c->got_null) > 0);
+	printf("tsan_session: U-TSAN-05 guard: %u uses, %u after the free, %d holds refused after the close\n",
+	       c->o.uses, c->o.uses_after_free, atomic_load(&c->got_null));
+	pthread_mutex_destroy(&c->o.mu);
+
+	/*
+	 * Negative control: the object freed at the stop with no guard (on_term() before T-M7-28 freed
+	 * it at once) while a hold is in flight. The stub must see the holder use the freed object.
+	 */
+	gcase_init(c);
+	c->hold_ms = 0;
+	CHECK(pthread_create(&th[0], NULL, g_holder_main, c) == 0);
+	CHECK(g_wait_held(c, 1));
+	g_gops.free_obj(g_gops.ctx, &c->o);
+	usleep(20000);
+	atomic_store(&c->release, 1);
+	pthread_join(th[0], NULL);
+	CHECK(c->o.uses_after_free > 0);
+	printf("tsan_session: U-TSAN-05 negative control (free without the guard): %u uses after the free, "
+	       "detected %s\n",
+	       c->o.uses_after_free, c->o.uses_after_free > 0 ? "yes" : "NO");
+	pthread_mutex_destroy(&c->o.mu);
+	free(c);
 }
 
 int main(void)
@@ -717,6 +948,7 @@ int main(void)
 
 	CHECK(atomic_load(&g_cleared_live) == 0);
 	u_tsan_04(); /* on the same journal, after U-TSAN-03 */
+	u_tsan_05();
 	{
 		unsigned skipped = 0;
 

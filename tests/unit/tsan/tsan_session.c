@@ -573,18 +573,69 @@ static void st_da(void *c, bool settled)
 		(void)sleep_until(loop_ended_or_late_use, sc);
 }
 
-/* Close the stub journal, as ntfsmac_journal_close() frees it, only when step 3 settled. */
-static void st_journal(void *c, bool settled)
+static bool st_journal_drain(void *c)
+{
+	(void)c;
+	return true; /* the stub has no queue: nothing left to run */
+}
+
+/* Close the stub journal, as ntfsmac_journal_close() frees it. */
+static void st_journal_close(void *c)
 {
 	stop_case *sc = c;
 
-	stop_note(sc, 'J');
-	sc->journal_settled_seen = settled;
-	if (!settled)
-		return;
 	pthread_mutex_lock(&sc->da.mu);
 	sc->da.journal_closed = true;
 	pthread_mutex_unlock(&sc->da.mu);
+}
+
+/* Step 5 as main.c's stop_journal() does it: through the rule of ntfsmac_stop_journal(). */
+static void st_journal(void *c, bool settled)
+{
+	stop_case *sc = c;
+	ntfsmac_stop_journal_ops jops = { c, st_journal_drain, st_journal_close };
+
+	stop_note(sc, 'J');
+	sc->journal_settled_seen = settled;
+	(void)ntfsmac_stop_journal(settled, &jops);
+}
+
+/* ntfsmac_stop_journal() alone: the drain's answer and the settle decide about the close. */
+typedef struct jrule {
+	bool drain_ok;
+	unsigned drains, closes;
+} jrule;
+
+static bool jr_drain(void *c)
+{
+	jrule *j = c;
+
+	j->drains++;
+	return j->drain_ok;
+}
+
+static void jr_close(void *c)
+{
+	((jrule *)c)->closes++;
+}
+
+static void stop_journal_rule(void)
+{
+	jrule j;
+	ntfsmac_stop_journal_ops ops = { &j, jr_drain, jr_close };
+
+	memset(&j, 0, sizeof j);
+	j.drain_ok = true; /* settled, the queues ran dry: closed once */
+	CHECK(ntfsmac_stop_journal(true, &ops) == NTFSMAC_STOP_JOURNAL_CLOSED);
+	CHECK(j.drains == 1 && j.closes == 1);
+	memset(&j, 0, sizeof j);
+	j.drain_ok = false; /* settled, a queued job did not end in time: kept */
+	CHECK(ntfsmac_stop_journal(true, &ops) == NTFSMAC_STOP_JOURNAL_KEPT_DRAIN);
+	CHECK(j.drains == 1 && j.closes == 0);
+	memset(&j, 0, sizeof j);
+	j.drain_ok = true; /* not settled: kept, and nothing is drained */
+	CHECK(ntfsmac_stop_journal(false, &ops) == NTFSMAC_STOP_JOURNAL_KEPT_UNSETTLED);
+	CHECK(j.drains == 0 && j.closes == 0);
 }
 
 /* The order of on_term() before T-M7-28: Disk Arbitration first, the stopping flag with stop_all(). */
@@ -677,6 +728,8 @@ static void u_tsan_04(void)
 		CHECK(sc != NULL);
 		return;
 	}
+	stop_journal_rule(); /* step 5: close only when settled and drained */
+
 	/* the order of the daemon: no describe after the destruction, the steps of stop_order.h */
 	stop_case_run(sc, false, false);
 	CHECK(strcmp(sc->order, "SLVDJ") == 0);

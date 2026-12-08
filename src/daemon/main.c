@@ -4440,6 +4440,9 @@ settle:
  * The bound counts from the start of the stop (g_stop_deadline, set by step 1), so the time the
  * listeners take to stop (step 2) is inside it. The whole stop then stays under the ExitTimeOut:
  * 50 s for steps 1 to 3, DA_USERS_WAIT_MS (2 s) for step 4 and JOURNAL_DRAIN_MS (2 s) for step 5.
+ * Step 2 waits for a request in flight to end: a `repair` that runs then can use up much of the
+ * 50 s or all of it, and the volumes are then reported unsettled (Disk Arbitration only quiesced,
+ * the journal left open).
  */
 static dispatch_time_t g_stop_deadline; /* main queue only */
 
@@ -4505,7 +4508,7 @@ static void noop_fn(void *p)
  * during the settle, a jq_end() behind it) run first, bounded: true when every volume queue and
  * then the journal queue ran dry within JOURNAL_DRAIN_MS.
  */
-static bool drain_for_journal(void)
+static bool drain_for_journal(void *ctx)
 {
 	dispatch_time_t until = dispatch_time(DISPATCH_TIME_NOW, (int64_t)JOURNAL_DRAIN_MS * NSEC_PER_MSEC);
 	dispatch_group_t grp = dispatch_group_create();
@@ -4513,6 +4516,7 @@ static bool drain_for_journal(void)
 	vol *v;
 	bool ok;
 
+	(void)ctx;
 	if (grp == NULL || jgrp == NULL)
 		return false;
 	pthread_mutex_lock(&g_mu);
@@ -4532,15 +4536,24 @@ static bool drain_for_journal(void)
  * volume past the bound still has a session whose end (jq_end) or disk-gone job would use it, so
  * it is then left open (the process exits next, and the next start finds the entries).
  */
-static void stop_journal(void *ctx, bool settled)
+static void close_journal_fn(void *ctx)
 {
 	(void)ctx;
+	ntfsmac_journal_close(g_journal);
+}
+
+static void stop_journal(void *ctx, bool settled)
+{
+	static const ntfsmac_stop_journal_ops ops = { NULL, drain_for_journal, close_journal_fn };
+	ntfsmac_stop_journal_end end;
+
+	(void)ctx;
 	if (g_journal != NULL) {
-		if (settled && drain_for_journal())
-			ntfsmac_journal_close(g_journal);
-		else
+		end = ntfsmac_stop_journal(settled, &ops);
+		if (end != NTFSMAC_STOP_JOURNAL_CLOSED)
 			NTFSMAC_LOGW("ntfsmacd: the journal is left open (%s)",
-				     settled ? "a queued job did not end in time" : "a volume was not settled");
+				     end == NTFSMAC_STOP_JOURNAL_KEPT_DRAIN ? "a queued job did not end in time"
+									  : "a volume was not settled");
 	}
 	NTFSMAC_LOGI("ntfsmacd: stopped"); /* every step ran; exit(0) follows (I-DMN-31 reads this line) */
 }

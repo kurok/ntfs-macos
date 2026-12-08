@@ -1,0 +1,33 @@
+ProductName:		macOS ProductVersion:		27.2 BuildVersion:		26B123 
+== boot disks
+disk0: media_path len=110 utf8=110 fits128=yes value=IODeviceTree:/arm-io/pcie@30000000/pci106b,1a00@7/AppleVirtIOStorageDevice/AppleVirtIODiskStorageDevice@1/@1:0
+disk0: registry_id=0x1000001e2 ioservice_path_len=251
+disk0s1: media_path len=110 utf8=110 fits128=yes value=IODeviceTree:/arm-io/pcie@30000000/pci106b,1a00@7/AppleVirtIOStorageDevice/AppleVirtIODiskStorageDevice@1/@1:1
+disk0s1: registry_id=0x100000232 ioservice_path_len=296
+disk0s2: media_path len=110 utf8=110 fits128=yes value=IODeviceTree:/arm-io/pcie@30000000/pci106b,1a00@7/AppleVirtIOStorageDevice/AppleVirtIODiskStorageDevice@1/@1:2
+disk0s2: registry_id=0x100000233 ioservice_path_len=285
+hdiutil: WARNING: 'hdiutil attach -nomount ...' is deprecated. Please use 'diskutil image attach --noMount ...' instead.
+== hot-attached raw image disk6
+/dev/disk6 (disk image):
+   #:                       TYPE NAME                    SIZE       IDENTIFIER
+   0:                                                   +67.1 MB    disk6
+disk6: media_path len=147 utf8=147 fits128=NO value=IOService:/IOResources/IOHDIXController/IOHDIXHDDriveOutKernel@2/IODiskImageBlockStorageDeviceOutKernel/IOBlockStorageDriver/Apple read/write Media
+disk6: registry_id=0x1000005b4 ioservice_path_len=147
+disk6s1: media_path ABSENT
+disk6s2: media_path ABSENT
+hdiutil: WARNING: 'hdiutil detach -force ...' is deprecated. Please use 'diskutil eject force ...' instead.
+hdiutil: WARNING: 'hdiutil create -size -volname ...' is deprecated. Please use 'diskutil image create from/blank -size --volumeName ...' instead.
+hdiutil: WARNING: 'hdiutil attach -nomount ...' is deprecated. Please use 'diskutil image attach --noMount ...' instead.
+== hot-attached gpt image disk6
+/dev/disk6 (disk image):
+   #:                       TYPE NAME                    SIZE       IDENTIFIER
+   0:      GUID_partition_scheme                        +67.1 MB    disk6
+   1:       Microsoft Basic Data T                       65.0 MB    disk6s1
+disk6: media_path len=147 utf8=147 fits128=NO value=IOService:/IOResources/IOHDIXController/IOHDIXHDDriveOutKernel@4/IODiskImageBlockStorageDeviceOutKernel/IOBlockStorageDriver/Apple read/write Media
+disk6: registry_id=0x100000626 ioservice_path_len=147
+disk6s1: media_path len=182 utf8=182 fits128=NO value=IOService:/IOResources/IOHDIXController/IOHDIXHDDriveOutKernel@4/IODiskImageBlockStorageDeviceOutKernel/IOBlockStorageDriver/Apple read/write Media/IOGUIDPartitionScheme/disk image@1
+disk6s1: registry_id=0x10000062e ioservice_path_len=182
+disk6s2: media_path ABSENT
+hdiutil: WARNING: 'hdiutil detach -force ...' is deprecated. Please use 'diskutil eject force ...' instead.
+== CRawDiskImage of an NTFS fixture-sized image with an MBR (same class the tests use)
+exit 0

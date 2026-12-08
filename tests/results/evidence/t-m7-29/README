@@ -1,0 +1,31 @@
+T-M7-29 (GitHub #38), step 1: is kDADiskDescriptionMediaPathKey (DAMediaPath) present for a
+hot-attached disk, and how long is it?
+
+Date:   2026-12-08
+Guest:  macOS 27.2 (build 26B123), a tart clone of the golden image (vm/macos/tart.sh clone
+        --from golden), deleted after the run. No host disk was touched; the images were created
+        and attached with hdiutil inside the guest only, never mounted.
+
+Files:
+  run.sh      host driver: clone, start, copy mp.c and guest.sh in, run, delete the clone
+              (the scratch paths of the original run are replaced by $G and a repository-relative
+              tart.sh; run it from the repository root)
+  guest.sh    guest side: builds mp, measures the boot disk, then a raw image attached as
+              CRawDiskImage (the class the tests use) and a GPT image with one partition
+  mp.c        prints, per BSD name, DAMediaPath (present, length, whether it fits 128 bytes),
+              the IOMedia registry entry id and the length of its IOService path
+  measure.txt output of guest.sh
+  driver.log  output of run.sh
+
+Result:
+  - DAMediaPath is present for every disk and slice that exists. The "ABSENT" lines are for
+    slices that do not exist (disk6s1/disk6s2 of the raw image, disk6s2 of the GPT image).
+  - Boot disk (virtio): 110 bytes, fits the old 128-byte field.
+  - hdiutil-attached image, whole disk (raw CRawDiskImage and GPT): 147 bytes.
+  - hdiutil-attached GPT partition: 182 bytes.
+  Both image paths are longer than the old 128-byte field, so describe_disk() stored "" and the
+  binding compared two empty strings. The cause is the buffer size, not a missing key; step 5 of
+  the task (bind on another identity, an owner decision) is not needed. The fix keeps the path
+  in an io_string_t-sized field (512 bytes) and takes an empty path as no answer.
+  The last header in measure.txt (an MBR image of fixture size) has no lines under it: guest.sh
+  ends there; the raw CRawDiskImage case above is the same class.

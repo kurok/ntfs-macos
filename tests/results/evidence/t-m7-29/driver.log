@@ -1,0 +1,6 @@
+tart.sh: cloned ntfsmac-golden -> ntfsmac-mp-78338
+tart.sh: started ntfsmac-mp-78338 (pid 78775, log /Users/yuriyryabikov/.cache/ntfsmac-vm/ntfsmac-mp-78338.log); waiting for guest (exec)
+tart.sh: ntfsmac-mp-78338 up at 192.168.64.2 after 24s
+192.168.64.2
+tart.sh: stopped ntfsmac-mp-78338
+tart.sh: deleted ntfsmac-mp-78338

@@ -26,11 +26,13 @@
 #include "internal.h"
 
 #include "da_filter.h"
+#include "ntfsmac/log.h"
 
 #if defined(__APPLE__)
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <DiskArbitration/DiskArbitration.h>
+#include <IOKit/IOTypes.h>
 #include <dispatch/dispatch.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -39,6 +41,9 @@
 #include <time.h>
 
 #define OP_TIMEOUT_S 30
+
+/* A DAMediaPath is an IORegistry path: it fits io_string_t (T-M7-29). */
+_Static_assert(sizeof(io_string_t) == NTFSMAC_DISK_MEDIA_PATH_SIZE, "media_path holds an io_string_t");
 
 struct ntfsmac_da {
 	DASessionRef session;
@@ -75,6 +80,40 @@ static void copy_kind(CFTypeRef s, char *buf, size_t cap)
 		  cf_to_cstr((CFStringRef)s, raw, sizeof raw);
 
 	ntfsmac_da_kind_normalize(ok ? raw : NULL, s != NULL, buf, cap);
+}
+
+/*
+ * DAMediaPath for the binding of ADR-020. A path that is absent, not a string or does not fit
+ * the field is stored as "", which the binding takes as no answer (never as "the same disk").
+ * The two cases are logged apart (T-M7-29); a warning only for an NTFS candidate, whose
+ * attach then fails closed.
+ */
+static void copy_media_path(CFTypeRef v, const char *bsd, bool candidate, char *buf, size_t cap)
+{
+	ntfsmac_log_level lvl = candidate ? NTFSMAC_LOG_WARN : NTFSMAC_LOG_DEBUG;
+	CFIndex used = 0, len;
+
+	buf[0] = '\0';
+	if (v == NULL || CFGetTypeID(v) != CFStringGetTypeID()) {
+		ntfsmac_log(lvl, "%s: DAMediaPath absent or not a string; the binding will have no answer",
+			    bsd);
+		return;
+	}
+	if (cf_to_cstr((CFStringRef)v, buf, cap))
+		return;
+	buf[0] = '\0';
+	len = CFStringGetLength((CFStringRef)v);
+	(void)CFStringGetBytes((CFStringRef)v, CFRangeMake(0, len), kCFStringEncodingUTF8, 0, false,
+			       NULL, 0, &used);
+	if ((size_t)used >= cap)
+		ntfsmac_log(lvl,
+			    "%s: DAMediaPath longer than the field (%ld bytes, field %zu); the binding "
+			    "will have no answer",
+			    bsd, (long)used, cap);
+	else
+		ntfsmac_log(lvl, "%s: DAMediaPath could not be converted to UTF-8; the binding will "
+				 "have no answer",
+			    bsd);
 }
 
 static bool describe_disk(DADiskRef disk, ntfsmac_disk_info *out)
@@ -121,9 +160,8 @@ static bool describe_disk(DADiskRef disk, ntfsmac_disk_info *out)
 	    !CFURLGetFileSystemRepresentation((CFURLRef)v, true, (UInt8 *)out->volume_path,
 					      (CFIndex)sizeof out->volume_path))
 		out->volume_path[0] = '\0';
-	if (!cf_to_cstr(CFDictionaryGetValue(d, kDADiskDescriptionMediaPathKey),
-			out->media_path, sizeof out->media_path))
-		out->media_path[0] = '\0';
+	copy_media_path(CFDictionaryGetValue(d, kDADiskDescriptionMediaPathKey), out->bsd_name,
+			out->is_ntfs_candidate, out->media_path, sizeof out->media_path);
 	copy_kind(CFDictionaryGetValue(d, kDADiskDescriptionVolumeKindKey), out->volume_kind,
 		  sizeof out->volume_kind);
 	CFRelease(d);

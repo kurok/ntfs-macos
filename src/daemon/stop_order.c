@@ -21,3 +21,13 @@ void ntfsmac_daemon_stop_order(const ntfsmac_stop_ops *ops)
 	ops->stop_da(ops->ctx, settled);
 	ops->close_journal(ops->ctx, settled);
 }
+
+ntfsmac_stop_journal_end ntfsmac_stop_journal(bool settled, const ntfsmac_stop_journal_ops *ops)
+{
+	if (!settled)
+		return NTFSMAC_STOP_JOURNAL_KEPT_UNSETTLED;
+	if (!ops->drain(ops->ctx))
+		return NTFSMAC_STOP_JOURNAL_KEPT_DRAIN;
+	ops->close(ops->ctx);
+	return NTFSMAC_STOP_JOURNAL_CLOSED;
+}

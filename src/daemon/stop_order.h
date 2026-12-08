@@ -38,6 +38,26 @@ typedef struct ntfsmac_stop_ops {
 /* Run the five steps in the order above. Every pointer must be set. */
 void ntfsmac_daemon_stop_order(const ntfsmac_stop_ops *ops);
 
+/*
+ * The rule of step 5 (T-M7-28 review): the journal is closed only when every volume was settled
+ * and the jobs still queued then ran dry (`drain`, bounded, true when they did); otherwise it is
+ * left open, since a session may still end on it, and the process exits next. `drain` is not
+ * called when the volumes were not settled.
+ */
+typedef enum ntfsmac_stop_journal_end {
+	NTFSMAC_STOP_JOURNAL_CLOSED = 0,
+	NTFSMAC_STOP_JOURNAL_KEPT_UNSETTLED, /* a volume was not settled */
+	NTFSMAC_STOP_JOURNAL_KEPT_DRAIN      /* a queued job did not end within the drain's bound */
+} ntfsmac_stop_journal_end;
+
+typedef struct ntfsmac_stop_journal_ops {
+	void *ctx;
+	bool (*drain)(void *ctx);
+	void (*close)(void *ctx);
+} ntfsmac_stop_journal_ops;
+
+ntfsmac_stop_journal_end ntfsmac_stop_journal(bool settled, const ntfsmac_stop_journal_ops *ops);
+
 #ifdef __cplusplus
 }
 #endif

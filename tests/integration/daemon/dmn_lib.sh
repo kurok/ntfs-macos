@@ -272,10 +272,23 @@ build_tools() {
 }
 
 # install_daemon: the manifest paths, root-owned; the CLI signed ad hoc with the hardened runtime
-# and its cdhash recorded as the requirement (ADR-019 check 3), as the installer does.
+# and its cdhash recorded as the requirement (ADR-019 check 3), as the installer does. A daemon
+# built with AddressSanitizer (dmn_vm.sh --daemon-from build/asan) comes with the ASan runtime
+# (bin/libclang_rt.asan_osx_dynamic.dylib), which goes next to it: the daemon finds it through its
+# @executable_path rpath. ASAN_DAEMON is then 1.
+ASAN_RT=libclang_rt.asan_osx_dynamic.dylib
+# shellcheck disable=SC2034 # read by the suites (dmn_slow_guest.sh)
+ASAN_DAEMON=
 install_daemon() {
 	sudo -n install -d -m 755 -o root -g wheel "$INSTALL" "$SBX"
 	sudo -n install -m 755 -o root -g wheel bin/ntfsmacd "$INSTALL/ntfsmacd"
+	sudo -n rm -f "$INSTALL/$ASAN_RT"
+	if [ -f "bin/$ASAN_RT" ]; then
+		sudo -n install -m 755 -o root -g wheel "bin/$ASAN_RT" "$INSTALL/$ASAN_RT"
+		# shellcheck disable=SC2034
+		ASAN_DAEMON=1
+		note "the daemon is an AddressSanitizer build: its reports go to $LOG"
+	fi
 	cp bin/ntfsmac "$work/ntfsmac"
 	codesign --force -s - -o runtime "$work/ntfsmac" >/dev/null 2>&1 || failf "codesign of the CLI"
 	hash=$(codesign -d -vvv "$work/ntfsmac" 2>&1 | sed -n "s/^CDHash=//p")

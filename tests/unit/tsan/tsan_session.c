@@ -13,6 +13,17 @@
  * Invariants: a session that was live is never robbed of its entry (a clean end always removes
  * it); every reply is one line; the journal is whole at the end. Run with the `tsan` preset for
  * the race check; it also runs as a plain concurrency test in the other builds.
+ *
+ * U-TSAN-04 (T-M7-28), in the same program: the daemon's stop order. A stub Disk Arbitration
+ * object (its own mutex and a "destroyed" flag) sits behind ntfsmac_session_sys.describe. One
+ * thread, the volume queue, runs ntfsmac_session_begin() in a loop and checks the stopping flag
+ * before each one, as attach_run() does before jq_begin; another runs ntfsmac_daemon_stop_order()
+ * (the helper that on_term() calls) with stub steps: "settle" waits for the loop as stop_all()
+ * waits for the volume queues, "stop Disk Arbitration" destroys the stub. Asserted: the stub is
+ * never described after it was destroyed, the steps ran in the order of stop_order.h, a settle that
+ * hit its bound keeps the stub alive, and TSan is silent. The negative control runs the same steps
+ * in the old order of on_term() (Disk Arbitration first) and must see a describe of the destroyed
+ * stub.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -26,6 +37,7 @@
 #include "check.h"
 #include "internal.h"
 #include "ntfsmac/ctl_proto.h"
+#include "stop_order.h"
 
 #define NSES 4
 #define NPRIV 2
@@ -361,6 +373,323 @@ static void *reader_main(void *arg)
 	return NULL;
 }
 
+/* ---------------- U-TSAN-04: the stop order (T-M7-28) ---------------- */
+
+#define STOP_IDX 50u /* the fake clock and session ids of the stop cases: apart from NSES threads */
+#define STOP_SERIAL (BASE + 0x100u)
+#define STOP_WARMUP 5u      /* describes before the stop starts, so the loop is really running */
+#define STOP_LATE_MIN 3u    /* bounded case: describes after "stop Disk Arbitration" */
+#define STOP_WAIT_MS 10000u /* any wait of the stub steps */
+
+typedef struct stub_da {
+	pthread_mutex_t mu;
+	bool destroyed;
+	unsigned described;      /* while alive */
+	unsigned after_destroy;  /* a describe of the destroyed object: a use after free in the daemon */
+	unsigned after_stop;     /* describes after step 4 was called (bounded case) */
+	bool stop_called;
+} stub_da;
+
+typedef struct stop_case {
+	stub_da da;
+	atomic_int stopping;   /* the daemon's g_stopping */
+	atomic_int loop_done;  /* the volume queue has ended */
+	atomic_int release;    /* bounded case: the "attach past the bound" may end */
+	bool bounded;          /* settle hits its bound: returns false at once */
+	pthread_t loop;
+	bool joined;
+	char order[8];         /* the steps as they ran: S L V D J */
+	unsigned nsteps;
+	bool settled_seen;     /* what step 4 was told */
+	unsigned sessions;
+} stop_case;
+
+/* the fake clock of the stop loops goes on across the cases: a tombstone is named by the second */
+static uint64_t g_stop_clock;
+
+typedef struct stop_tctx {
+	tctx t; /* first: the fake system's other functions take the context as a tctx */
+	stop_case *sc;
+} stop_tctx;
+
+static bool sleep_until(bool (*cond)(stop_case *), stop_case *sc)
+{
+	unsigned waited;
+
+	for (waited = 0; waited < STOP_WAIT_MS; waited++) {
+		if (cond(sc))
+			return true;
+		usleep(1000);
+	}
+	return cond(sc);
+}
+
+static ntfsmac_dmn_status stub_describe(void *c, const char *bsd, ntfsmac_disk_info *out)
+{
+	stop_case *sc = ((stop_tctx *)c)->sc;
+	bool dead;
+
+	pthread_mutex_lock(&sc->da.mu);
+	dead = sc->da.destroyed;
+	if (dead)
+		sc->da.after_destroy++;
+	else
+		sc->da.described++;
+	if (sc->da.stop_called)
+		sc->da.after_stop++;
+	pthread_mutex_unlock(&sc->da.mu);
+	if (dead)
+		return NTFSMAC_DMN_E_STATE;
+	return s_describe(c, bsd, out);
+}
+
+/* The volume queue: an attach checks the stopping flag before its session begins. */
+static void *stop_loop_main(void *arg)
+{
+	stop_case *sc = arg;
+	stop_tctx st;
+	ntfsmac_session_sys sys;
+	ntfsmac_session_config cfg;
+
+	memset(&st, 0, sizeof st);
+	st.t.idx = STOP_IDX;
+	st.t.clock = g_stop_clock; /* the cases run one after the other */
+	st.sc = sc;
+	memset(&sys, 0, sizeof sys);
+	sys.ctx = &st;
+	sys.open_device = s_open;
+	sys.close_fd = s_close;
+	sys.dev_identity = s_id;
+	sys.read_block0 = s_block;
+	sys.reset_flags = s_flags;
+	sys.describe = stub_describe;
+	sys.volmark = s_volmark;
+	sys.sync_device = s_sync;
+	sys.now = s_now;
+	sys.new_session_id = s_sid;
+	memset(&cfg, 0, sizeof cfg);
+
+	for (;;) {
+		ntfsmac_probe_verdict v = verdict_for(0);
+		ntfsmac_session_begin_in in;
+		ntfsmac_session *s = NULL;
+		ntfsmac_session_start res;
+		ntfsmac_session_end_result er;
+		ntfsmac_errwatch w;
+		static const char *const good = "S rw\nU 0\n";
+
+		/* the bounded case is an attach that runs past the bound of stop_all() */
+		if (sc->bounded ? atomic_load(&sc->release) != 0 : atomic_load(&sc->stopping) != 0)
+			break;
+		v.serial = STOP_SERIAL;
+		memset(&in, 0, sizeof in);
+		in.bsd = "disk5s1";
+		in.verdict = &v;
+		in.decision = NTFSMAC_POLICY_RW;
+		in.probe_fd = s_open(&st, "disk5s1", false);
+		memset(in.block0, 0x5A, sizeof in.block0);
+		snprintf(in.media_path, sizeof in.media_path, "P");
+		if (ntfsmac_session_begin(&sys, &cfg, g_j, &in, &s, &res) != NTFSMAC_DMN_OK || s == NULL)
+			continue; /* a refused binding closed the descriptor */
+		ntfsmac_errwatch_init(&w);
+		ntfsmac_errwatch_feed(&w, good, strlen(good));
+		ntfsmac_errwatch_eof(&w);
+		(void)ntfsmac_session_end(s, &w, true, 0, false, &er);
+		ntfsmac_session_free(s);
+		sc->sessions++; /* this thread only; read after the join */
+	}
+	g_stop_clock = st.t.clock; /* read by the next case's loop, created after this one's join */
+	atomic_store(&sc->loop_done, 1);
+	return NULL;
+}
+
+static void stop_note(stop_case *sc, char step)
+{
+	if (sc->nsteps < sizeof sc->order - 1)
+		sc->order[sc->nsteps++] = step;
+}
+
+static void st_stopping(void *c)
+{
+	stop_case *sc = c;
+
+	stop_note(sc, 'S');
+	atomic_store(&sc->stopping, 1);
+}
+
+static void st_listeners(void *c)
+{
+	stop_note(c, 'L');
+}
+
+static bool st_settle(void *c)
+{
+	stop_case *sc = c;
+
+	stop_note(sc, 'V');
+	if (sc->bounded)
+		return false; /* the 50 s bound: the volume queue still runs */
+	pthread_join(sc->loop, NULL);
+	sc->joined = true;
+	return true;
+}
+
+static bool loop_ended_or_late_use(stop_case *sc)
+{
+	bool r;
+
+	pthread_mutex_lock(&sc->da.mu);
+	r = sc->da.after_destroy > 0;
+	pthread_mutex_unlock(&sc->da.mu);
+	return r || atomic_load(&sc->loop_done) != 0;
+}
+
+/*
+ * Destroy the stub, as ntfsmac_da_stop() frees the object, unless step 3 hit its bound (then the
+ * daemon only quiesces it). After the destruction, wait until the loop has ended or used the
+ * destroyed stub, so that a wrong order is seen every time, not only when the threads happen to
+ * meet: in the right order the loop has ended before this step.
+ */
+static void st_da(void *c, bool settled)
+{
+	stop_case *sc = c;
+
+	stop_note(sc, 'D');
+	sc->settled_seen = settled;
+	pthread_mutex_lock(&sc->da.mu);
+	sc->da.stop_called = true;
+	if (settled)
+		sc->da.destroyed = true;
+	pthread_mutex_unlock(&sc->da.mu);
+	if (settled)
+		(void)sleep_until(loop_ended_or_late_use, sc);
+}
+
+static void st_journal(void *c)
+{
+	stop_note(c, 'J');
+}
+
+/* The order of on_term() before T-M7-28: Disk Arbitration first, the stopping flag with stop_all(). */
+static void old_stop_order(const ntfsmac_stop_ops *ops)
+{
+	bool settled;
+
+	ops->stop_listeners(ops->ctx);
+	ops->stop_da(ops->ctx, true);
+	ops->set_stopping(ops->ctx);
+	settled = ops->settle_volumes(ops->ctx);
+	(void)settled;
+	ops->close_journal(ops->ctx);
+}
+
+typedef struct stop_run {
+	stop_case *sc;
+	bool old;
+} stop_run;
+
+static void *stop_main(void *arg)
+{
+	stop_run *r = arg;
+	ntfsmac_stop_ops ops;
+
+	memset(&ops, 0, sizeof ops);
+	ops.ctx = r->sc;
+	ops.set_stopping = st_stopping;
+	ops.stop_listeners = st_listeners;
+	ops.settle_volumes = st_settle;
+	ops.stop_da = st_da;
+	ops.close_journal = st_journal;
+	if (r->old)
+		old_stop_order(&ops);
+	else
+		ntfsmac_daemon_stop_order(&ops); /* the helper on_term() calls */
+	return NULL;
+}
+
+static bool warmed_up(stop_case *sc)
+{
+	unsigned n;
+
+	pthread_mutex_lock(&sc->da.mu);
+	n = sc->da.described;
+	pthread_mutex_unlock(&sc->da.mu);
+	return n >= STOP_WARMUP;
+}
+
+static bool late_uses_done(stop_case *sc)
+{
+	unsigned n;
+
+	pthread_mutex_lock(&sc->da.mu);
+	n = sc->da.after_stop;
+	pthread_mutex_unlock(&sc->da.mu);
+	return n >= STOP_LATE_MIN;
+}
+
+/* One stop during a running loop; the stub's counts and the step order are left in `sc`. */
+static void stop_case_run(stop_case *sc, bool old, bool bounded)
+{
+	stop_run r;
+	pthread_t th;
+
+	memset(sc, 0, sizeof *sc);
+	pthread_mutex_init(&sc->da.mu, NULL);
+	sc->bounded = bounded;
+	CHECK(pthread_create(&sc->loop, NULL, stop_loop_main, sc) == 0);
+	CHECK(sleep_until(warmed_up, sc));
+	r.sc = sc;
+	r.old = old;
+	CHECK(pthread_create(&th, NULL, stop_main, &r) == 0);
+	pthread_join(th, NULL);
+	if (bounded) {
+		/* the attach past the bound goes on using the object, which must still be valid */
+		CHECK(sleep_until(late_uses_done, sc));
+		atomic_store(&sc->release, 1);
+	}
+	if (!sc->joined)
+		pthread_join(sc->loop, NULL);
+	pthread_mutex_destroy(&sc->da.mu);
+}
+
+static void u_tsan_04(void)
+{
+	stop_case *sc = calloc(1, sizeof *sc);
+
+	if (sc == NULL) {
+		CHECK(sc != NULL);
+		return;
+	}
+	/* the order of the daemon: no describe after the destruction, the steps of stop_order.h */
+	stop_case_run(sc, false, false);
+	CHECK(strcmp(sc->order, "SLVDJ") == 0);
+	CHECK(sc->settled_seen);
+	CHECK(sc->da.destroyed);
+	CHECK(sc->da.after_destroy == 0);
+	CHECK(sc->sessions > 0);
+	printf("tsan_session: U-TSAN-04 stop order %s, %u describes before the stop step, %u after it\n",
+	       sc->order, sc->da.described, sc->da.after_destroy);
+
+	/* step 3 hit its bound: step 4 is told so and the object is not destroyed */
+	stop_case_run(sc, false, true);
+	CHECK(strcmp(sc->order, "SLVDJ") == 0);
+	CHECK(!sc->settled_seen);
+	CHECK(!sc->da.destroyed);
+	CHECK(sc->da.after_destroy == 0);
+	CHECK(sc->da.after_stop >= STOP_LATE_MIN);
+	printf("tsan_session: U-TSAN-04 bounded settle: object %s, %u describes after the stop step\n",
+	       sc->da.destroyed ? "DESTROYED" : "kept", sc->da.after_stop);
+
+	/* negative control: the old order must be detected */
+	stop_case_run(sc, true, false);
+	CHECK(strcmp(sc->order, "SLVDJ") != 0);
+	CHECK(sc->da.after_destroy > 0);
+	printf("tsan_session: U-TSAN-04 negative control (old order %s): %u describes of the destroyed "
+	       "object, detected %s\n",
+	       sc->order, sc->da.after_destroy, sc->da.after_destroy > 0 ? "yes" : "NO");
+	free(sc);
+}
+
 int main(void)
 {
 	const char *t = getenv("TMPDIR");
@@ -387,6 +716,7 @@ int main(void)
 	pthread_join(rd, NULL);
 
 	CHECK(atomic_load(&g_cleared_live) == 0);
+	u_tsan_04(); /* on the same journal, after U-TSAN-03 */
 	{
 		unsigned skipped = 0;
 

@@ -32,10 +32,14 @@
 #             parameters; started by tests/perf/run.sh, which makes the fixture perf-ntfs.img
 #   finder    tests/integration/finder: what Finder (and the system) show for a mounted volume
 #
-# Usage: tests/integration/daemon/dmn_vm.sh [--build-dir DIR] [--fixtures DIR] [--deps-tar FILE]
+# Usage: tests/integration/daemon/dmn_vm.sh [--build-dir DIR] [--daemon-from DIR] [--fixtures DIR] [--deps-tar FILE]
 #                                          [--out FILE] [SUITE...]      (default: every suite)
 #   --build-dir  a CMake build tree with src/daemon/ntfsmacd and src/cli/ntfsmac (default
 #                build/release; it needs the test seams, which the release preset has)
+#   --daemon-from    the daemon only from this build tree instead (I-DMN-31, T-M7-28: build/asan, the asan
+#                preset, also with the test seams); the CLI stays the one of --build-dir. A daemon linked
+#                with the AddressSanitizer runtime gets that runtime copied next to it (from the daemon's
+#                own rpath on this host); its reports go to the daemon log in the guest
 #   --fixtures   a directory with the image files (tests/fixtures/gen/*.sh --export DIR); every image the suites
 #                use must be listed in DIR/.fixtures-key (written by the generators) with the fixtures key of this
 #                checkout and its current sha256, else the directory is refused (scripts/run-inputs.sh)
@@ -71,6 +75,7 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 name=ntfsmac-dmn-$$
 build=$root/build/release
+daemon_build=
 fx=
 out=
 deps_tar=
@@ -87,6 +92,7 @@ evidence=
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--build-dir) [ $# -ge 2 ] || { echo "dmn_vm: --build-dir needs a directory" >&2; exit 2; }; build=$2; shift 2 ;;
+	--daemon-from) [ $# -ge 2 ] || { echo "dmn_vm: --daemon-from needs a directory" >&2; exit 2; }; daemon_build=$2; shift 2 ;;
 	--fixtures) [ $# -ge 2 ] || { echo "dmn_vm: --fixtures needs a directory" >&2; exit 2; }; fx=$2; shift 2 ;;
 	--deps-tar) [ $# -ge 2 ] || { echo "dmn_vm: --deps-tar needs a file" >&2; exit 2; }; deps_tar=$2; shift 2 ;;
 	--fixtures-unkeyed) fx_unkeyed=1; shift ;;
@@ -104,9 +110,20 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$suites" ] || suites="classes kill unmount labels priv slow u15 finder"
 [ -n "$fx" ] || { echo "dmn_vm: --fixtures is required" >&2; exit 2; }
-for f in "$build/src/daemon/ntfsmacd" "$build/src/cli/ntfsmac"; do
+[ -n "$daemon_build" ] || daemon_build=$build
+for f in "$daemon_build/src/daemon/ntfsmacd" "$build/src/cli/ntfsmac"; do
 	[ -f "$f" ] || { echo "dmn_vm: $f is missing" >&2; exit 2; }
 done
+# An ASan daemon needs its runtime in the guest: the file its @rpath names, from the absolute rpaths of the
+# binary (the host's toolchain), found before a guest is cloned
+asan_rt=
+if otool -L "$daemon_build/src/daemon/ntfsmacd" 2>/dev/null | grep -q '@rpath/libclang_rt\.asan_osx_dynamic\.dylib'; then
+	for p in $(otool -l "$daemon_build/src/daemon/ntfsmacd" | awk '$1 == "path" && $2 !~ /^@/ { print $2 }'); do
+		[ -f "$p/libclang_rt.asan_osx_dynamic.dylib" ] && { asan_rt=$p/libclang_rt.asan_osx_dynamic.dylib; break; }
+	done
+	[ -n "$asan_rt" ] || { echo "dmn_vm: the daemon needs the ASan runtime, which none of its rpaths has" >&2; exit 2; }
+	echo "dmn_vm: AddressSanitizer daemon from $daemon_build (runtime $asan_rt)" >&2
+fi
 
 # Pre-built inputs must come from this checkout (scripts/run-inputs.sh, audit M5-F07): refused here, before a guest is cloned.
 # A missing, unreadable or different key refuses; there is no fallback to building and no override.
@@ -192,7 +209,8 @@ fi
 
 echo "dmn_vm: copying the sources, the host-built daemon and the fixtures" >&2
 mkdir -p "$tmp/bin" "$tmp/fixtures"
-cp "$build/src/daemon/ntfsmacd" "$build/src/cli/ntfsmac" "$tmp/bin/"
+cp "$daemon_build/src/daemon/ntfsmacd" "$build/src/cli/ntfsmac" "$tmp/bin/"
+[ -z "$asan_rt" ] || cp "$asan_rt" "$tmp/bin/"
 (cd "$root" && tar -cf - include integration src/probe src/volmark src/common src/cli src/daemon src/journal \
 	src/policy src/options src/sanitize tests/integration/daemon tests/integration/finder tests/stress/kill tests/perf tests/tools) |
 	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/dmn && mkdir -p ~/ntfsmac/dmn && tar -xf - -C ~/ntfsmac/dmn'

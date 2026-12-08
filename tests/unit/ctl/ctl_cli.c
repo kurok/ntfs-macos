@@ -472,6 +472,7 @@ static void test_render(void)
 	cap_free(&c);
 	CHECK(ntfsmac_cli_vreason_text(NULL) == NULL && ntfsmac_cli_vreason_text("probe_failed") == NULL);
 	CHECK(ntfsmac_cli_vreason_text("passive_mode") == NULL); /* promises nothing at login */
+	CHECK(ntfsmac_cli_vreason_text("stopping") != NULL);     /* T-M7-28: a wait, no action */
 
 	/* T-M7-23 review: list keeps its columns and adds one note per such reason, under the table */
 	cap_open(&c);

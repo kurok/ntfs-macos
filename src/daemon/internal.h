@@ -114,6 +114,8 @@ typedef enum ntfsmac_vol_reason {
 	                                  * to the system until a user logs in (T-M7-23) */
 	NTFSMAC_VREASON_PASSIVE_MODE,   /* a volume that waited for a user: at login another NTFS driver
 	                                 * is installed (passive mode), so no attach follows (T-M7-23) */
+	NTFSMAC_VREASON_STOPPING,       /* the daemon was stopping (SIGTERM): the attach ended before its
+	                                 * session; the next start attaches the disk again (T-M7-28) */
 	NTFSMAC_VREASON_COUNT_
 } ntfsmac_vol_reason;
 

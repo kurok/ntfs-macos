@@ -401,8 +401,13 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 			fputc(')', ctx->err);
 		}
 		fputc('\n', ctx->err);
-		/* a reason from an operation (a probe reason code) gets its text too */
+		/*
+		 * a reason from an operation (a probe reason code) gets its text too, and so does a volume
+		 * reason that has one (T-M7-28: `stopping` in the reply of a refused `mount`)
+		 */
 		rtext = reason != NULL ? ntfsmac_cli_reason_text(reason) : NULL;
+		if (rtext == NULL && reason != NULL)
+			rtext = ntfsmac_cli_vreason_text(reason);
 		if (rtext != NULL)
 			fprintf(ctx->err, "  %s: %s\n", reason, rtext);
 		rc = NTFSMAC_CLI_EXIT_FAILED;

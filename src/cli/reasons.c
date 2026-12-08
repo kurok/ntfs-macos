@@ -130,7 +130,7 @@ static const struct {
 } vreason_text[] = {
 	{"no_console_user", "No user is logged in, so the volume is left to the system; it is attached "
 			    "when a user logs in."},
-	{"stopping", "The NTFS service is stopping; the volume is attached again when it starts."},
+	{"stopping", "The daemon is stopping; try again after it starts."},
 };
 
 const char *ntfsmac_cli_vreason_text(const char *token)

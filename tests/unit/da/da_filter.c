@@ -214,12 +214,29 @@ static void test_note_table(void)
 	CHECK(ntfsmac_da_note_changed(&t, "bad name", 1)); /* an invalid name: always, not kept */
 	CHECK(!ntfsmac_da_note_changed(&t, "bad name", 0));
 	CHECK(t.count == 2);
-	for (i = 0; i < NTFSMAC_DA_TABLE_MAX + 4u; i++) {
+	/* the disk went: a new disk under the name is news again with the same state */
+	ntfsmac_da_note_forget(&t, "disk8s1");
+	ntfsmac_da_note_forget(&t, "disk9s1"); /* not recorded: nothing happens */
+	ntfsmac_da_note_forget(&t, NULL);
+	CHECK(t.count == 1);
+	CHECK(ntfsmac_da_note_changed(&t, "disk8s1", 2));
+	/* full table: the entry recorded first gives way, not the last one or a random one */
+	ntfsmac_da_note_init(&t);
+	for (i = 0; i < NTFSMAC_DA_TABLE_MAX; i++) {
 		snprintf(name, sizeof name, "disk%us1", 100u + i);
 		CHECK(ntfsmac_da_note_changed(&t, name, 1));
 	}
-	CHECK(t.count == NTFSMAC_DA_TABLE_MAX); /* full: the oldest entries were given up */
-	CHECK(!ntfsmac_da_note_changed(&t, name, 1));
+	CHECK(t.count == NTFSMAC_DA_TABLE_MAX);
+	ntfsmac_da_note_forget(&t, "disk101s1"); /* a hole that moves the last entry, then refilled */
+	CHECK(ntfsmac_da_note_changed(&t, "disk900s1", 1));
+	CHECK(ntfsmac_da_note_changed(&t, "disk901s1", 1)); /* full: disk100s1, the oldest, goes */
+	CHECK(!ntfsmac_da_note_changed(&t, "disk102s1", 1)); /* the next oldest is still known */
+	CHECK(!ntfsmac_da_note_changed(&t, "disk900s1", 1));
+	CHECK(!ntfsmac_da_note_changed(&t, "disk901s1", 1));
+	CHECK(ntfsmac_da_note_changed(&t, "disk100s1", 1)); /* it was the one given up: news again */
+	CHECK(t.count == NTFSMAC_DA_TABLE_MAX);
+	CHECK(!ntfsmac_da_note_changed(&t, "disk103s1", 1)); /* disk102s1 went for it, 103 stays */
+	CHECK(ntfsmac_da_note_changed(&t, "disk102s1", 1));
 }
 
 int main(void)

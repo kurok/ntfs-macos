@@ -102,14 +102,17 @@ bool ntfsmac_da_fuse_take(ntfsmac_da_fuse_table *t, const char *name, char *path
 
 /*
  * What was last logged about the DAMediaPath of a disk (T-M7-29 review): a state other than 0
- * (0 = the path was kept) is logged once per disk and change, not at every description. Fixed
- * size; a full table drops its oldest entry. The caller locks.
+ * (0 = the path was kept) is logged once per disk and change, not at every description. Only NTFS
+ * candidates are recorded (the caller asks only for them), and a disk that disappears is
+ * forgotten. Fixed size; a full table gives up the entry recorded first (by sequence number).
+ * The caller locks.
  */
 typedef struct ntfsmac_da_note_table {
 	unsigned count;
-	unsigned next; /* the slot a full table gives up next */
+	unsigned long long seq_next;
 	char names[NTFSMAC_DA_TABLE_MAX][NTFSMAC_DA_NAME_MAX];
 	unsigned char state[NTFSMAC_DA_TABLE_MAX];
+	unsigned long long seq[NTFSMAC_DA_TABLE_MAX]; /* when the entry was recorded */
 } ntfsmac_da_note_table;
 
 void ntfsmac_da_note_init(ntfsmac_da_note_table *t);
@@ -119,6 +122,8 @@ void ntfsmac_da_note_init(ntfsmac_da_note_table *t);
  * name. An invalid name is always news and is not recorded.
  */
 bool ntfsmac_da_note_changed(ntfsmac_da_note_table *t, const char *name, unsigned char state);
+/* The disk went: its entry goes, so a new disk under the name starts with nothing logged. */
+void ntfsmac_da_note_forget(ntfsmac_da_note_table *t, const char *name);
 
 #ifdef __cplusplus
 }

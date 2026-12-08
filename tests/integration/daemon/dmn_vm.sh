@@ -118,9 +118,15 @@ done
 # binary (the host's toolchain), found before a guest is cloned
 asan_rt=
 if otool -L "$daemon_build/src/daemon/ntfsmacd" 2>/dev/null | grep -q '@rpath/libclang_rt\.asan_osx_dynamic\.dylib'; then
-	for p in $(otool -l "$daemon_build/src/daemon/ntfsmacd" | awk '$1 == "path" && $2 !~ /^@/ { print $2 }'); do
-		[ -f "$p/libclang_rt.asan_osx_dynamic.dylib" ] && { asan_rt=$p/libclang_rt.asan_osx_dynamic.dylib; break; }
-	done
+	# one rpath per line, read whole: a path may hold a space (otool prints "path <p> (offset N)")
+	asan_rt=$(otool -l "$daemon_build/src/daemon/ntfsmacd" |
+		sed -n 's/^ *path \(.*\) (offset [0-9]*)$/\1/p' | grep -v '^@' |
+		while IFS= read -r p; do
+			if [ -f "$p/libclang_rt.asan_osx_dynamic.dylib" ]; then
+				printf '%s\n' "$p/libclang_rt.asan_osx_dynamic.dylib"
+				break
+			fi
+		done)
 	[ -n "$asan_rt" ] || { echo "dmn_vm: the daemon needs the ASan runtime, which none of its rpaths has" >&2; exit 2; }
 	echo "dmn_vm: AddressSanitizer daemon from $daemon_build (runtime $asan_rt)" >&2
 fi

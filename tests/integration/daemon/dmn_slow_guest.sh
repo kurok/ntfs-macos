@@ -18,6 +18,13 @@
 set -u
 d=${1:?directory}
 . "$d/tests/integration/daemon/dmn_lib.sh"
+# DMN_ONLY names the cases to run; the only named case here is I-DMN-31 (the slow-probe mounts run
+# only without DMN_ONLY). A selection that names none of them would run nothing and pass: refused.
+if [ -n "${DMN_ONLY:-}" ] && ! contains " $DMN_ONLY " " I-DMN-31 "; then
+	echo "FAIL: DMN_ONLY='$DMN_ONLY' selects no case of this suite (its case: I-DMN-31)"
+	echo "result: 1 check(s) failed"
+	exit 1
+fi
 prepare
 use_probe slow
 if [ -z "${DMN_ONLY:-}" ]; then

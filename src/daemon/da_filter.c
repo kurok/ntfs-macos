@@ -240,41 +240,67 @@ void ntfsmac_da_note_init(ntfsmac_da_note_table *t)
 	memset(t, 0, sizeof *t);
 }
 
+static int note_find(const ntfsmac_da_note_table *t, const char *name)
+{
+	unsigned i;
+
+	for (i = 0; i < t->count; i++)
+		if (strcmp(t->names[i], name) == 0)
+			return (int)i;
+	return -1;
+}
+
+static void note_drop(ntfsmac_da_note_table *t, unsigned i)
+{
+	t->count--;
+	if (i != t->count) {
+		memcpy(t->names[i], t->names[t->count], NTFSMAC_DA_NAME_MAX);
+		t->state[i] = t->state[t->count];
+		t->seq[i] = t->seq[t->count];
+	}
+}
+
 bool ntfsmac_da_note_changed(ntfsmac_da_note_table *t, const char *name, unsigned char state)
 {
 	unsigned i, slot;
+	int f;
 
 	if (!ntfsmac_da_bsd_name_valid(name) || strlen(name) >= NTFSMAC_DA_NAME_MAX)
 		return state != 0;
-	for (i = 0; i < t->count; i++)
-		if (strcmp(t->names[i], name) == 0)
-			break;
-	if (i < t->count) {
-		if (t->state[i] == state)
+	f = note_find(t, name);
+	if (f >= 0) {
+		if (t->state[f] == state)
 			return false;
-		if (state != 0) {
-			t->state[i] = state;
-			return true;
+		if (state == 0) { /* back to a kept path: forgotten, so a later failure is logged again */
+			note_drop(t, (unsigned)f);
+			return false;
 		}
-		/* back to a kept path: the name goes, so that a later failure is logged again */
-		t->count--;
-		if (i != t->count) {
-			memcpy(t->names[i], t->names[t->count], NTFSMAC_DA_NAME_MAX);
-			t->state[i] = t->state[t->count];
-		}
-		if (t->next >= t->count)
-			t->next = 0;
-		return false;
+		t->state[f] = state;
+		return true;
 	}
 	if (state == 0)
 		return false;
 	if (t->count < NTFSMAC_DA_TABLE_MAX) {
 		slot = t->count++;
 	} else {
-		slot = t->next;
-		t->next = (t->next + 1u) % NTFSMAC_DA_TABLE_MAX;
+		slot = 0; /* full: the entry recorded first gives way */
+		for (i = 1; i < t->count; i++)
+			if (t->seq[i] < t->seq[slot])
+				slot = i;
 	}
 	snprintf(t->names[slot], NTFSMAC_DA_NAME_MAX, "%s", name);
 	t->state[slot] = state;
+	t->seq[slot] = t->seq_next++;
 	return true;
+}
+
+void ntfsmac_da_note_forget(ntfsmac_da_note_table *t, const char *name)
+{
+	int f;
+
+	if (name == NULL)
+		return;
+	f = note_find(t, name);
+	if (f >= 0)
+		note_drop(t, (unsigned)f);
 }

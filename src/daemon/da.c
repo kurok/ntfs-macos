@@ -87,7 +87,8 @@ static void copy_kind(CFTypeRef s, char *buf, size_t cap)
  * the field is stored as "", which the binding takes as no answer (never as "the same disk").
  * The cases are logged apart (T-M7-29); a warning only for an NTFS candidate, whose attach then
  * fails closed, and only once per disk and change of the case (every description of the disk,
- * also each attach and each change callback, goes through here); DEBUG otherwise.
+ * also each attach and each change callback, goes through here); DEBUG otherwise. Only
+ * candidates are recorded, and on_disappeared() forgets the disk.
  */
 enum { MP_KEPT = 0, MP_ABSENT = 1, MP_TOO_LONG = 2, MP_NOT_UTF8 = 3 };
 static pthread_mutex_t g_mp_note_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -97,10 +98,12 @@ static ntfsmac_log_level mp_level(const char *bsd, bool candidate, unsigned char
 {
 	bool news;
 
+	if (!candidate)
+		return NTFSMAC_LOG_DEBUG;
 	pthread_mutex_lock(&g_mp_note_mu);
 	news = ntfsmac_da_note_changed(&g_mp_note, bsd, state);
 	pthread_mutex_unlock(&g_mp_note_mu);
-	return candidate && news ? NTFSMAC_LOG_WARN : NTFSMAC_LOG_DEBUG;
+	return news ? NTFSMAC_LOG_WARN : NTFSMAC_LOG_DEBUG;
 }
 
 static void copy_media_path(CFTypeRef v, const char *bsd, bool candidate, char *buf, size_t cap)
@@ -270,6 +273,9 @@ static void on_disappeared(DADiskRef disk, void *context)
 	if (bsd == NULL || !ntfsmac_da_bsd_name_valid(bsd) || strlen(bsd) >= sizeof name)
 		return;
 	strcpy(name, bsd);
+	pthread_mutex_lock(&g_mp_note_mu);
+	ntfsmac_da_note_forget(&g_mp_note, name); /* a new disk under the name starts afresh */
+	pthread_mutex_unlock(&g_mp_note_mu);
 	pthread_mutex_lock(&da->lock);
 	was_fuse = ntfsmac_da_fuse_take(&da->fuse, name, fuse_path, sizeof fuse_path);
 	pthread_mutex_unlock(&da->lock);

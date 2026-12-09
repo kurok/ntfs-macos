@@ -37,6 +37,10 @@ typedef struct ntfsmac_probe_opts {
 	 * scan budget is what remains of NTFSMAC_PROBE_DEFAULT_SCAN_BUDGET_MS since then, so the
 	 * boot sector, the mount, the mirror rule, the log and the walk share one deadline. */
 	int64_t start_ms;
+	/* Test build only (probe_test --read-delay-us, T-M7-39): sleep this many microseconds
+	 * before each device read that does not start where the previous one ended, as a disk
+	 * seek would. Always 0 in ntfsmac-probe and in a build without NTFSMAC_TEST_SEAMS. */
+	uint32_t read_delay_us;
 } ntfsmac_probe_opts;
 
 /* CLOCK_MONOTONIC in milliseconds (0 if the clock fails). */
@@ -56,7 +60,8 @@ int ntfsmac_probe_run(int fd, const ntfsmac_probe_opts *opts, ntfsmac_probe_verd
  */
 size_t ntfsmac_probe_json(const ntfsmac_probe_verdict *v, char *buf, size_t cap);
 
-/* Command line (cli.c). `test_opts` enables --scan-budget-ms and --no-alarm. */
+/* Command line (cli.c). `test_opts` enables --scan-budget-ms, --no-alarm and, in a build with
+ * NTFSMAC_TEST_SEAMS, --read-delay-us. */
 int ntfsmac_probe_cli(int argc, char **argv, bool test_opts);
 
 #endif /* NTFSMAC_PROBE_CORE_H */

@@ -24,6 +24,13 @@ if(NTFS3G_FOUND)
   target_link_libraries(ntfsmac_probe_core
     PRIVATE ntfsmac_options
     PUBLIC ntfsmac_probe_pure ntfsmac_mftmirr PkgConfig::NTFS3G)
+  # T-M7-39: the read delay of probe_test (--read-delay-us) is a test seam. The option is declared
+  # here as well as in src/daemon, which comes later; the preset `product` turns it off, so the
+  # probe built for shipping has neither the option nor the sleep.
+  option(NTFSMAC_TEST_SEAMS "Compile the test seams of the spawn module in" ON)
+  if(NTFSMAC_TEST_SEAMS)
+    target_compile_definitions(ntfsmac_probe_core PRIVATE NTFSMAC_TEST_SEAMS)
+  endif()
   if(APPLE)
     # libntfs-3g built with nfconv references CoreFoundation (unistr.c); the probe
     # never calls that code, but the static library still needs the framework to link.
@@ -33,7 +40,7 @@ if(NTFS3G_FOUND)
   add_executable(ntfsmac-probe main.c)
   target_link_libraries(ntfsmac-probe PRIVATE ntfsmac_probe_core ntfsmac_options)
 
-  # Test build: the same code plus --scan-budget-ms and --no-alarm. Not installed.
+  # Test build: the same code plus --scan-budget-ms, --no-alarm and --read-delay-us. Not installed.
   add_executable(probe_test main_test.c)
   target_link_libraries(probe_test PRIVATE ntfsmac_probe_core ntfsmac_options)
 else()

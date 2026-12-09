@@ -703,13 +703,25 @@ class Probe(unittest.TestCase):
         v = run_probe(fx("names-nfc"), tool=ARGS.probe_test, extra=["--scan-budget-ms", "60000"])
         self.assertEqual(v["state"], "clean")
 
+    def test_read_delay_seam_keeps_the_verdict(self):
+        # T-M7-39: probe_test's --read-delay-us only slows the reads (U-PROBE-BIG-02 uses it);
+        # the installed probe refuses it (test_usage_errors)
+        v = run_probe(fx("names-nfc"), tool=ARGS.probe_test, extra=["--read-delay-us", "100"])
+        self.assertEqual(v["state"], "clean")
+        for bad in ("-1", "x", "01", "1000001"):
+            with self.subTest(value=bad):
+                r = subprocess.run([ARGS.probe_test, "--fd", "3", "--read-delay-us", bad], capture_output=True,
+                                   stdin=subprocess.DEVNULL)
+                self.assertEqual(r.returncode, 2, r.stderr)
+
     # ---- command line, exit codes -------------------------------------------------------------------
     def test_usage_errors(self):
         for args in ([], ["--fd"], ["--fd", "x"], ["--fd", "0"], ["--fd", "1"], ["--fd", "2"], ["--fd", "007"],
                      ["--fd", "-3"], ["--fd", "3", "--bsd-name", "../x"], ["--fd", "3", "--bsd-name", "disk"],
                      ["--fd", "3", "--bsd-name", "disk1s"], ["--fd", "3", "--bsd-name", "diskxs1"],
                      ["--fd", "3", "--unknown"], ["--bsd-name", "disk2"], ["--fd", "3", "--fd", "4"],
-                     ["--fd", "99999"], ["--fd", "3", "--scan-budget-ms", "0"], ["--fd", "3", "--no-alarm"]):
+                     ["--fd", "99999"], ["--fd", "3", "--scan-budget-ms", "0"], ["--fd", "3", "--no-alarm"],
+                     ["--fd", "3", "--read-delay-us", "10000"]):
             with self.subTest(args=args):
                 r = subprocess.run([ARGS.probe] + args, capture_output=True, stdin=subprocess.DEVNULL,
                                    pass_fds=())

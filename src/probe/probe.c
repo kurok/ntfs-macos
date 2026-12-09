@@ -299,6 +299,7 @@ static void checks_on_volume(probe *p, ntfs_volume *vol)
 {
 	ntfsmac_probe_verdict *v = p->v;
 	names_result *nr;
+	int64_t t0;
 
 	v->has_ntfs_version = false;
 	if (vol->major_ver >= 1 && vol->major_ver <= 3 && vol->minor_ver <= 9) {
@@ -318,11 +319,13 @@ static void checks_on_volume(probe *p, ntfs_volume *vol)
 		v->reason_codes |= RS(HIBER_UNREADABLE) | RS(CHECK_FAILED);
 		return;
 	}
+	t0 = ntfsmac_probe_now_ms();
 	names_scan(vol, scan_budget(p->opts), nr);
-	if (p->opts->debug)
-		fprintf(stderr, "ntfsmac-probe: name scan: %llu directories, %llu names, %u hiberfil.sys records, %s\n",
-			(unsigned long long)nr->dirs_listed, (unsigned long long)nr->names_seen,
-			nr->hiber_records, nr->complete ? "complete" : "not complete");
+	if (p->opts->debug) /* the walk time is what docs/HARDWARE_TEST_PROTOCOL.md records (T-M7-39) */
+		fprintf(stderr,
+			"ntfsmac-probe: name scan: %llu directories, %llu names, %u hiberfil.sys records, %s, %lld ms\n",
+			(unsigned long long)nr->dirs_listed, (unsigned long long)nr->names_seen, nr->hiber_records,
+			nr->complete ? "complete" : "not complete", (long long)(ntfsmac_probe_now_ms() - t0));
 	v->hiberfile = nr->hiberfile;
 	v->reason_codes |= nr->hiber_reasons;
 	if (!nr->complete) {
@@ -366,6 +369,7 @@ int ntfsmac_probe_run(int fd, const ntfsmac_probe_opts *opts, ntfsmac_probe_verd
 		say(&p, "descriptor not usable", strerror(errno));
 		return NTFSMAC_PROBE_EXIT_IO;
 	}
+	p.d.read_delay_us = opts->read_delay_us;
 	/* Everything not examined reads as `unreadable` (no reason code of its own). */
 	v->logfile = NTFSMAC_PROBE_LOGFILE_UNREADABLE;
 	v->hiberfile = NTFSMAC_PROBE_HIBERFILE_UNREADABLE;

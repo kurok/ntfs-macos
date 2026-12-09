@@ -14,7 +14,9 @@
 #   asan          the probe and its tests built with AddressSanitizer and UBSan (libntfs-3g: ASan);
 #                 the journal tests are left out: journal.c:1150 passes NULL to qsort for an empty
 #                 list, which UBSan reports on glibc (not part of T-M3-02)
-#   big           1,000,000 entries, layouts dirs and flat (--big): tests/unit/probe/bigvol.py
+#   big           1,000,000 entries, layouts dirs and flat (--big): tests/unit/probe/bigvol.py;
+#                 U-PROBE-BIG-02 (T-M7-39): layout manydirs with probe_test, 100,000 directories without
+#                 a read delay, then 200 (big02_dirs) and 2,000 with --read-delay-us 10000
 # Everything lands in /tmp/probe-out (logs, ctest JUnit, summary.txt); with --tar it is
 # streamed as a gzip tar on the original stdout.
 # --quick-fixtures leaves out the 256 MiB clean fixtures (development only).
@@ -41,6 +43,7 @@ if [ "$tar_out" -eq 1 ]; then exec 3>&1 1>&2; fi
 jobs=$(nproc 2>/dev/null || echo 2)
 summary=
 failed=0
+big02_dirs=200 # U-PROBE-BIG-02: directories that must be walked in the budget at 10 ms a seek
 fix_dirs="/tmp/ntfsmac-unsafe;/tmp/ntfsmac-fixtures;/tmp/ntfsmac-names;/tmp/ntfsmac-mirror;/tmp/ntfsmac-vmk"
 
 stage() { # NAME CMD...: run, log to $out/NAME.log, record the seconds
@@ -153,6 +156,19 @@ if [ "$do_big" -eq 1 ]; then
 			--image "/tmp/big-$layout.img" --entries 1000000 --layout "$layout" --runs 3 --plant-nfd \
 			--out "$out/big-$layout.json"
 	done
+	# U-PROBE-BIG-02 (T-M7-39): the directory walk against the 15 s budget. big02_dirs is this test's
+	# own figure, not the limit on real disks (docs/LIMITATIONS.md: not measured yet): with 10 ms per
+	# read that is not sequential it must finish well inside the budget, and ten times as many must not.
+	probe_test=/tmp/bld-rel/src/probe/probe_test
+	stage big-manydirs python3 -I "$work/tests/unit/probe/bigvol.py" --probe "$probe_test" \
+		--image /tmp/big-manydirs.img --layout manydirs --dirs 100000 --runs 3 \
+		--out "$out/big-manydirs.json"
+	stage big-manydirs-delay python3 -I "$work/tests/unit/probe/bigvol.py" --probe "$probe_test" \
+		--image /tmp/big-manydirs-delay.img --layout manydirs --dirs "$big02_dirs" --runs 1 \
+		--read-delay-us 10000 --out "$out/big-manydirs-delay.json"
+	stage big-manydirs-over python3 -I "$work/tests/unit/probe/bigvol.py" --probe "$probe_test" \
+		--image /tmp/big-manydirs-over.img --layout manydirs --dirs "$((big02_dirs * 10))" --runs 1 \
+		--read-delay-us 10000 --expect unknown --out "$out/big-manydirs-over.json"
 	if [ "$do_asan" -eq 1 ]; then
 		stage big-asan sh -c "ASAN_OPTIONS=detect_leaks=1:log_path=/tmp/asan/asan python3 -I '$work/tests/unit/probe/bigvol.py' \
 			--probe /tmp/bld-asan/src/probe/ntfsmac-probe --image /tmp/big-asan.img --entries 1000000 --layout dirs \

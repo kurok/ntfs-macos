@@ -49,6 +49,7 @@ finding paragraph under the table. Evidence files are under `tests/results/evide
 | H-SYNC-01 | | | | | |
 | H-NAME-01 | | | | | |
 | H-PERF-01 | | | | | |
+| H-PERF-02 | | | | | |
 
 Per-case record tables (copy those of the protocol sections here, filled in), then the findings:
 

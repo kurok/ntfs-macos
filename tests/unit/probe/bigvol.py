@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Run time of the probe on a volume with very many directory entries (T-M3-02 acceptance:
-1,000,000 entries inside the daemon's 20 s probe limit).
+1,000,000 entries inside the daemon's 20 s probe limit) or very many directories (U-PROBE-BIG-02,
+T-M7-39: the directory walk against the probe's 15 s budget).
 
 Runs INSIDE Environment A (the container; vm/linux/run.sh), nothing on the host. It
   1. makes a sparse image file with mkntfs and mounts it with the pinned NTFS-3G (internal FUSE),
   2. creates N entries (empty files and directories) through the mount: layout "dirs" is 1000
-     directories of N/1000 - 1 files each, layout "flat" one directory of N - 1 files; half of the
-     names are ASCII, half contain CJK characters (the NFC check then takes the table path),
+     directories of N/1000 - 1 files each, layout "flat" one directory of N - 1 files, layout
+     "manydirs" --dirs directories of 8 files each in a tree where no directory has more than 100
+     sub-directories (most reads are then of directory records and indexes); half of the names are
+     ASCII, half contain CJK characters (the NFC check then takes the table path),
   3. unmounts, hashes the image, runs the probe RUNS times (wall clock, peak memory of the children),
      hashes again,
-  4. prints a JSON record and, with --out, writes it.
+  4. prints a JSON record and, with --out, writes it. The record holds the directories per second
+     of the walk, from the probe's debug line ("name scan: N directories, ..., M ms").
+--read-delay-us N passes the same option to the probe (probe_test only): N microseconds of sleep
+for each device read that is not sequential, as a seek of a spinning disk. --expect unknown wants
+the verdict `unknown` with CHECK_FAILED and no names (the walk ran out of time).
 Exit: 0 and the run time inside --limit-s, 1 over the limit or an unexpected verdict, 2 setup failure.
 """
 import argparse
 import hashlib
 import json
 import os
+import re
 import resource
 import shutil
 import subprocess
@@ -45,13 +53,41 @@ def name_for(i):
     return ("文件-%06d.txt" if i % 2 else "file-%06d.txt") % i
 
 
-def populate(mnt, layout, n, log):
+MANYDIRS_FANOUT = 100  # sub-directories per directory at most
+MANYDIRS_FILES = 8  # files per directory
+
+
+def populate_manydirs(root, ndirs, log):
+    # Directory k (0-based) is under the root for k < FANOUT, else under directory k // FANOUT - 1:
+    # a breadth-first tree, each parent made before its children.
+    t0 = time.monotonic()
+    paths = []
+    made = 0
+    for k in range(ndirs):
+        parent = root if k < MANYDIRS_FANOUT else paths[k // MANYDIRS_FANOUT - 1]
+        d = os.path.join(parent, b"d%06d" % k)
+        os.mkdir(d)
+        paths.append(d)
+        made += 1
+        for i in range(MANYDIRS_FILES):
+            os.close(os.open(os.path.join(d, name_for(i).encode()), os.O_CREAT | os.O_WRONLY, 0o644))
+            made += 1
+        if (k + 1) % 10000 == 0:
+            log("created %d directories in %.0f s" % (k + 1, time.monotonic() - t0))
+    return made, paths[-1] if paths else root
+
+
+def populate(mnt, layout, n, log, ndirs=0):
     t0 = time.monotonic()
     root = os.fsencode(mnt)
     made = 0
-    if layout == "flat":
+    last = None
+    if layout == "manydirs":
+        made, last = populate_manydirs(root, ndirs, log)
+    elif layout == "flat":
         d = os.path.join(root, b"flat")
         os.mkdir(d)
+        last = d
         made += 1
         for i in range(n - 1):
             fd = os.open(os.path.join(d, name_for(i).encode()), os.O_CREAT | os.O_WRONLY, 0o644)
@@ -65,6 +101,7 @@ def populate(mnt, layout, n, log):
         for dno in range(ndirs):
             d = os.path.join(root, ("d%04d" % dno).encode())
             os.mkdir(d)
+            last = d
             made += 1
             for i in range(per):
                 fd = os.open(os.path.join(d, name_for(i).encode()), os.O_CREAT | os.O_WRONLY, 0o644)
@@ -72,15 +109,28 @@ def populate(mnt, layout, n, log):
                 made += 1
             if made % 50000 < per + 1:
                 log("created %d entries in %.0f s" % (made, time.monotonic() - t0))
-    return made, time.monotonic() - t0
+    return made, time.monotonic() - t0, last
+
+
+def scan_numbers(line):
+    """Directories listed, walk milliseconds and directories per second from the debug line."""
+    m = re.search(r"name scan: (\d+) directories, .*, (\d+) ms$", line)
+    if not m:
+        return None, None, None
+    dirs, ms = int(m.group(1)), int(m.group(2))
+    return dirs, ms, round(dirs * 1000.0 / ms, 1) if ms > 0 else None
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--probe", required=True)
     ap.add_argument("--image", required=True, help="image file to create in the container")
-    ap.add_argument("--layout", choices=["dirs", "flat"], default="dirs")
-    ap.add_argument("--entries", type=int, default=1000000)
+    ap.add_argument("--layout", choices=["dirs", "flat", "manydirs"], default="dirs")
+    ap.add_argument("--entries", type=int, default=1000000, help="layouts dirs and flat")
+    ap.add_argument("--dirs", type=int, default=100000, help="layout manydirs: directories of 8 files")
+    ap.add_argument("--read-delay-us", type=int, default=0, help="passed to the probe (probe_test only)")
+    ap.add_argument("--expect", choices=["clean", "unknown"], default="clean",
+                    help="unknown: the walk must run out of time (CHECK_FAILED, no names)")
     ap.add_argument("--size-gib", type=int, default=0, help="image size, default from the entry count")
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--limit-s", type=float, default=20.0)
@@ -92,7 +142,8 @@ def main():
     def log(msg):
         print(msg, file=sys.stderr, flush=True)
 
-    size = (a.size_gib or max(1, (a.entries * 6 // 1000000) + 1)) << 30
+    entries = a.dirs * (MANYDIRS_FILES + 1) if a.layout == "manydirs" else a.entries
+    size = (a.size_gib or max(1, (entries * 6 // 1000000) + 1)) << 30
     mnt = a.image + ".mnt"
     os.makedirs(mnt, exist_ok=True)
     with open(a.image, "wb") as f:
@@ -106,11 +157,11 @@ def main():
         log(msg)
         return 2
     try:
-        made, secs = populate(mnt, a.layout, a.entries, log)
+        made, secs, last = populate(mnt, a.layout, a.entries, log, a.dirs)
         if a.plant_nfd:
-            last = b"flat" if a.layout == "flat" else b"d%04d" % 999
+            # in the directory made last: the walk reaches it last
             name = "cafe\u0301-planted.txt".encode()
-            os.close(os.open(os.path.join(os.fsencode(mnt), last, name), os.O_CREAT | os.O_WRONLY, 0o644))
+            os.close(os.open(os.path.join(last, name), os.O_CREAT | os.O_WRONLY, 0o644))
     finally:
         rc, msg = run(["umount", mnt])
         if rc != 0:
@@ -126,7 +177,10 @@ def main():
         if cold:
             os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
         t0 = time.monotonic()
-        p = subprocess.run([a.probe, "--fd", str(fd), "--debug"], pass_fds=(fd,), capture_output=True)
+        cmd = [a.probe, "--fd", str(fd), "--debug"]
+        if a.read_delay_us:
+            cmd += ["--read-delay-us", str(a.read_delay_us)]
+        p = subprocess.run(cmd, pass_fds=(fd,), capture_output=True)
         dt = time.monotonic() - t0
         os.close(fd)
         rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
@@ -134,17 +188,23 @@ def main():
             log("probe exit %d: %s" % (p.returncode, p.stderr[:200]))
             return 1
         verdict = json.loads(p.stdout)
-        scan = [ln for ln in p.stderr.decode().splitlines() if "name scan" in ln]
+        scan = [ln for ln in p.stderr.decode().splitlines() if "name scan:" in ln]
+        dirs, walk_ms, dps = scan_numbers(scan[-1] if scan else "")
         runs.append({"seconds": round(dt, 3), "cold_cache": cold, "children_max_rss_kib": rss,
-                     "scan": scan[-1] if scan else ""})
-        log("run %d (%s cache): %.2f s, state %s" % (r + 1, "cold" if cold else "warm", dt, verdict["state"]))
+                     "scan": scan[-1] if scan else "", "dirs_listed": dirs, "walk_ms": walk_ms,
+                     "dirs_per_second": dps})
+        log("run %d (%s cache): %.2f s, state %s, %s directories per second"
+            % (r + 1, "cold" if cold else "warm", dt, verdict["state"], dps))
     h1 = sha256(a.image)
     rec = {
         "layout": a.layout, "entries": made, "image_size_bytes": size, "image_allocated_bytes": used,
+        "directories": a.dirs if a.layout == "manydirs" else None, "read_delay_us": a.read_delay_us,
         "populate_seconds": round(secs, 1), "runs": runs,
         "max_seconds": max(r["seconds"] for r in runs), "limit_seconds": a.limit_s,
+        "dirs_per_second": min((r["dirs_per_second"] for r in runs if r["dirs_per_second"]), default=None),
         "image_sha256_before": h0, "image_sha256_after": h1, "image_unchanged": h0 == h1,
         "state": verdict["state"], "reason_codes": verdict["reason_codes"], "nonnfc_count": verdict["nonnfc_count"],
+        "nonnfc_paths": verdict["nonnfc_paths"], "expect": a.expect,
         "uname": os.uname().machine, "cpus": os.cpu_count(),
     }
     print(json.dumps(rec, indent=2, sort_keys=True))
@@ -155,8 +215,13 @@ def main():
     if not a.keep:
         os.unlink(a.image)
     shutil.rmtree(mnt, ignore_errors=True)
-    want = "names_not_nfc" if a.plant_nfd else "clean"
-    ok = h0 == h1 and rec["max_seconds"] <= a.limit_s and verdict["state"] == want
+    if a.expect == "unknown":
+        # a walk that ran out of time: never `clean` and never a partial name list
+        verdict_ok = (verdict["state"] == "unknown" and "CHECK_FAILED" in verdict["reason_codes"]
+                      and verdict["nonnfc_count"] == 0 and verdict["nonnfc_paths"] == [])
+    else:
+        verdict_ok = verdict["state"] == ("names_not_nfc" if a.plant_nfd else "clean")
+    ok = h0 == h1 and rec["max_seconds"] <= a.limit_s and verdict_ok
     return 0 if ok else 1
 
 

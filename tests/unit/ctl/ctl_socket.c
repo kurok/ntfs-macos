@@ -615,7 +615,7 @@ static void test_busy_no_refusal(void)
 		fds[i] = socket(AF_UNIX, SOCK_STREAM, 0);
 		memset(&sa, 0, sizeof sa);
 		sa.sun_family = AF_UNIX;
-		snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path);
+		CHECK(snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path) < (int)sizeof sa.sun_path);
 		if (fds[i] >= 0 && connect(fds[i], (struct sockaddr *)&sa, sizeof sa) != 0) {
 			if (errno == ECONNREFUSED)
 				refused++;
@@ -697,13 +697,16 @@ static void *flood_main(void *arg)
 	struct sockaddr_un me, to;
 	char name[sizeof me.sun_path];
 
-	snprintf(name, sizeof name, "%s/f%d.deny", dir, (int)(intptr_t)arg);
 	memset(&me, 0, sizeof me);
 	me.sun_family = AF_UNIX;
-	snprintf(me.sun_path, sizeof me.sun_path, "%s", name);
 	memset(&to, 0, sizeof to);
 	to.sun_family = AF_UNIX;
-	snprintf(to.sun_path, sizeof to.sun_path, "%s", path);
+	if (snprintf(name, sizeof name, "%s/f%d.deny", dir, (int)(intptr_t)arg) >= (int)sizeof name ||
+	    snprintf(to.sun_path, sizeof to.sun_path, "%s", path) >= (int)sizeof to.sun_path) {
+		fprintf(stderr, "socket path too long\n");
+		exit(2);
+	}
+	memcpy(me.sun_path, name, sizeof me.sun_path);
 	while (!atomic_load(&g_flood_stop)) {
 		int fd = socket(AF_UNIX, SOCK_STREAM, 0);
 
@@ -965,7 +968,10 @@ static int dial_try(void)
 	fake_sync();
 	memset(&sa, 0, sizeof sa);
 	sa.sun_family = AF_UNIX;
-	snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path);
+	if (snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path) >= (int)sizeof sa.sun_path) {
+		fprintf(stderr, "socket path too long\n");
+		exit(2);
+	}
 	if (fd >= 0 && connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) {
 		close(fd);
 		fd = -1;
@@ -1040,7 +1046,10 @@ static int full_listener(int *fds, int cap)
 
 	memset(&sa, 0, sizeof sa);
 	sa.sun_family = AF_UNIX;
-	snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path);
+	if (snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path) >= (int)sizeof sa.sun_path) {
+		fprintf(stderr, "socket path too long\n");
+		exit(2);
+	}
 	fds[n] = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (fds[n] < 0 || bind(fds[n], (struct sockaddr *)&sa, sizeof sa) != 0 || listen(fds[n], 1) != 0)
 		return 0;

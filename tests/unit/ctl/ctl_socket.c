@@ -9,6 +9,7 @@
  *   05 the real peer lookup on a socket pair (uid, pid, audit token, parent chain)
  *   06 a refused or silent peer costs almost nothing (closed at once; 1 s to the first byte)
  *   07 a socket with a live daemon behind it is never taken over
+ *   07b not even when its accept queue is full: the instance lock decides, not a connect (T-M7-35)
  *   08 the definition of the right is checked at start and before each privileged request
  *   09 the stale-socket decision is pinned to the inode that was examined (pure function)
  *   10 bind_socket() uses it: a path replaced after socket_in_use() is left alone, start refused
@@ -32,6 +33,7 @@
 
 static char dir[128];
 static char path[160];
+static char lockpath[160]; /* the instance lock every server of these tests shares (T-M7-35) */
 
 static void make_dir(void)
 {
@@ -44,11 +46,13 @@ static void make_dir(void)
 		exit(2);
 	}
 	snprintf(path, sizeof path, "%s/s", dir);
+	snprintf(lockpath, sizeof lockpath, "%s/ntfsmacd.lock", dir);
 }
 
 static void remove_dir(void)
 {
 	unlink(path);
+	unlink(lockpath);
 	rmdir(dir);
 }
 
@@ -129,6 +133,7 @@ static void srv_start(srv *v)
 	ntfsmac_ctl_replay_init(&v->replay);
 	v->env.sys = &v->sys;
 	v->env.replay = &v->replay;
+	v->env.instance_lock_path = lockpath;
 	v->ops = fake_ops();
 	v->o.status = NTFSMAC_DMN_OK;
 	v->o.reply = "{\"ok\":true,\"volumes\":[]}";
@@ -601,6 +606,78 @@ static void test_live_socket(void)
 	ntfsmac_ctl_stop(v.ctl);
 }
 
+/* connect() that may fail; -1 then (a full queue refuses on macOS). */
+static int dial_try(void)
+{
+	struct sockaddr_un sa;
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+
+	fake_sync();
+	memset(&sa, 0, sizeof sa);
+	sa.sun_family = AF_UNIX;
+	snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path);
+	if (fd >= 0 && connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) {
+		close(fd);
+		fd = -1;
+	}
+	return fd;
+}
+
+/*
+ * U-CTL-SOCK-07b (T-M7-35): a live daemon whose one serving thread is busy and whose accept queue
+ * may be full (on macOS a connect to a full queue is refused with ECONNREFUSED, as for a stale
+ * file) is not taken for a crashed one. The second start is refused by the instance lock, the
+ * path still names the first server's socket, and the first answers once its operation returns.
+ */
+static void test_live_socket_full_queue(void)
+{
+	srv v;
+	ntfsmac_ctl *second = (ntfsmac_ctl *)1;
+	struct stat before, after;
+	char buf[256];
+	bool eof;
+	int gate[2], hold, more[12], i, fd;
+
+	CHECK(pipe(gate) == 0);
+	srv_start(&v);
+	CHECK(lstat(path, &before) == 0);
+	v.o.block = true;
+	v.o.block_fd = gate[0];
+	hold = dial();
+	{
+		const char *req = "{\"cmd\":\"unmount\",\"bsd\":\"disk4s1\"}\n";
+
+		send_str(hold, req, strlen(req));
+	}
+	usleep(200000); /* the request is in the operation, which waits for the gate */
+	for (i = 0; i < 12; i++)
+		more[i] = dial_try(); /* some may be refused while the queue is full: fine */
+
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(path, &v.ops, &v.o, &v.env, &second), NTFSMAC_DMN_E_BUSY);
+	CHECK(second == NULL);
+	CHECK(lstat(path, &after) == 0);
+	CHECK(S_ISSOCK(after.st_mode) && after.st_dev == before.st_dev && after.st_ino == before.st_ino);
+
+	CHECK(write(gate[1], "x", 1) == 1); /* release the operation */
+	slurp(hold, buf, sizeof buf, 1, 3000, &eof);
+	CHECK(strncmp(buf, "{\"ok\":true", 10) == 0);
+	close(hold);
+	for (i = 0; i < 12; i++)
+		if (more[i] >= 0)
+			close(more[i]);
+	v.o.block = false;
+	for (i = 0; i < 50 && (fd = dial_try()) < 0; i++)
+		usleep(100000); /* the closed ones still in the queue are taken first */
+	CHECK(fd >= 0);
+	send_str(fd, "{\"cmd\":\"list\"}\n", 15);
+	slurp(fd, buf, sizeof buf, 1, 5000, &eof);
+	CHECK(strncmp(buf, "{\"ok\":true", 10) == 0);
+	close(fd);
+	ntfsmac_ctl_stop(v.ctl);
+	close(gate[0]);
+	close(gate[1]);
+}
+
 /*
  * U-CTL-SOCK-08: the definition of the right is checked at start and before each request (M2).
  * The privileged requests arrive on the XPC door now, so the handler is called directly with
@@ -820,6 +897,7 @@ static void test_replaced_during_takeover(void)
 		v.env.sys = &v.sys;
 		v.env.replay = &v.replay;
 		v.env.before_unlink = hook_replace;
+		v.env.instance_lock_path = lockpath;
 		v.ops = fake_ops();
 		g_replace_with_socket = (kind == 0);
 		make_stale_socket();
@@ -873,6 +951,7 @@ int main(void)
 	test_dos();
 	test_conn_bound();
 	test_live_socket();
+	test_live_socket_full_queue();
 	test_right();
 	test_real_sys();
 	test_stale_decision();

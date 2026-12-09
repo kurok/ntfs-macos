@@ -215,6 +215,11 @@ ntfsmac_ctl_env ntfsmac_ctl_default_env_xpc(void)
 	return e;
 }
 
+ntfsmac_ctl_env ntfsmac_ctl_default_env_socket(void)
+{
+	return default_env();
+}
+
 ntfsmac_dmn_status ntfsmac_ctl_handle_line(const ntfsmac_ctl_ops *ops, void *ctx,
 					   const ntfsmac_ctl_peer *peer, const char *line,
 					   size_t len, char *reply, size_t cap)
@@ -236,6 +241,8 @@ struct ntfsmac_ctl {
 	int wake[2]; /* self-pipe: a byte on wake[1] ends the thread */
 	pthread_t thread;
 	bool thread_started;
+	int lock_fd; /* the instance lock this server took itself, or -1 (T-M7-35) */
+	bool lock_held; /* this process holds the instance lock (main's or lock_fd) */
 	bool bound; /* our own bind() made the file at `path` */
 	bool bound_id; /* bound_dev and bound_ino are those of the file our bind() made */
 	dev_t bound_dev;
@@ -423,9 +430,11 @@ static void *server_main(void *arg)
 }
 
 /*
- * Is a daemon listening on the socket file at `path`? A refused connection
- * means the file is left over from a crash. Any other answer (a connection,
- * a full backlog, a permission error) means "do not touch it".
+ * Is a daemon listening on the socket file at `path`? A second opinion only
+ * (T-M7-35): on macOS a full accept queue refuses a connect with ECONNREFUSED,
+ * exactly as a file left over from a crash does, so a refusal is taken for
+ * "stale" only by a process that holds the instance lock. A connection, or
+ * any answer other than ECONNREFUSED, means "do not touch it".
  */
 static bool socket_in_use(const struct sockaddr_un *sa)
 {
@@ -518,7 +527,8 @@ static ntfsmac_dmn_status bind_socket(struct ntfsmac_ctl *c)
 	if (lstat(c->path, &st) == 0) {
 		if (!S_ISSOCK(st.st_mode))
 			return NTFSMAC_DMN_E_IO; /* never remove something that is not our socket */
-		if (socket_in_use(&sa))
+		/* Without the instance lock a refused connect may be a live daemon with a full queue. */
+		if (!c->lock_held || socket_in_use(&sa))
 			return NTFSMAC_DMN_E_BUSY; /* another daemon is running: do not take over */
 		/* Pin the decision to the inode that was examined (M4 F-06). */
 		{
@@ -608,6 +618,7 @@ ntfsmac_dmn_status ntfsmac_ctl_start_env(const char *socket_path, const ntfsmac_
 	if (c == NULL)
 		return NTFSMAC_DMN_E_IO;
 	c->listen_fd = -1;
+	c->lock_fd = -1;
 	c->wake[0] = c->wake[1] = -1;
 	memcpy(c->path, socket_path, strlen(socket_path) + 1);
 	c->ops = ops;
@@ -621,6 +632,15 @@ ntfsmac_dmn_status ntfsmac_ctl_start_env(const char *socket_path, const ntfsmac_
 	}
 	(void)fcntl(c->wake[0], F_SETFD, FD_CLOEXEC);
 	(void)fcntl(c->wake[1], F_SETFD, FD_CLOEXEC);
+	/* One daemon per machine (T-M7-35): the lock, not a connect, says whether another runs. */
+	if (env->instance_lock_held) {
+		c->lock_held = true;
+	} else if (env->instance_lock_path != NULL) {
+		st = ntfsmac_instance_lock(env->instance_lock_path, &c->lock_fd);
+		if (st != NTFSMAC_DMN_OK)
+			goto fail; /* E_BUSY: another server holds it; the path is not touched */
+		c->lock_held = true;
+	}
 	st = bind_socket(c);
 	if (st != NTFSMAC_DMN_OK)
 		goto fail;
@@ -651,6 +671,8 @@ fail:
 		close(c->wake[0]);
 	if (c->wake[1] >= 0)
 		close(c->wake[1]);
+	if (c->lock_fd >= 0)
+		close(c->lock_fd);
 	free(c);
 	return st;
 }
@@ -680,5 +702,7 @@ void ntfsmac_ctl_stop(ntfsmac_ctl *c)
 	unlink_own_socket(c); /* a replacement of the file is left alone */
 	close(c->wake[0]);
 	close(c->wake[1]);
+	if (c->lock_fd >= 0)
+		close(c->lock_fd); /* the lock goes with the descriptor; the file stays */
 	free(c);
 }

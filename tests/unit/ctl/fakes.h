@@ -8,9 +8,11 @@
  * to pass or fail on its own.
  */
 #include <pthread.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "ctl_priv.h"
 
@@ -46,6 +48,8 @@ typedef struct fake_ops_state {
 	ntfsmac_dmn_status status;
 	const char *reply; /* NULL: leave the reply empty */
 	unsigned delay_ms; /* each operation blocks this long first (a slow operation) */
+	bool block;        /* each operation first reads one byte from block_fd (a gate the test opens) */
+	int block_fd;
 	/* spawned pids for is_spawned */
 	pid_t spawned[8];
 	int nspawned;
@@ -66,6 +70,12 @@ static inline ntfsmac_dmn_status fake_finish(fake_ops_state *s, ntfsmac_ctl_cmd 
 	ntfsmac_dmn_status st;
 
 	fake_sync();
+	if (s->block) {
+		char b;
+
+		while (read(s->block_fd, &b, 1) < 0 && errno == EINTR)
+			;
+	}
 	if (s->delay_ms != 0) {
 		struct timespec ts;
 

@@ -239,6 +239,17 @@ typedef struct ntfsmac_ctl_env {
 	 * be started, in ms. 0 (production) is NTFSMAC_CTL_CONN_DEADLINE_MS.
 	 */
 	unsigned conn_deadline_ms;
+	/*
+	 * One daemon per machine (T-M7-35). A socket file that refuses a connect is taken for a
+	 * crashed daemon's leftover only while this process holds the instance lock: on macOS a
+	 * full accept queue refuses too. main() sets `instance_lock_held` after it took the lock
+	 * (ntfsmac_instance_lock()). Otherwise ntfsmac_ctl_start_env() takes the lock at
+	 * `instance_lock_path` itself and holds it until ntfsmac_ctl_stop() (tests: two servers
+	 * in one process conflict as two daemons would). With neither, an existing socket file
+	 * is never removed; a lock held by another descriptor refuses the start with E_BUSY.
+	 */
+	bool instance_lock_held;
+	const char *instance_lock_path;
 } ntfsmac_ctl_env;
 
 /* Check 4, the one seam: both strategies, chosen by `env->authz`. */
@@ -284,6 +295,8 @@ ntfsmac_dmn_status ntfsmac_ctl_handle_line_env(const ntfsmac_ctl_env *env,
 
 /* The environment of the XPC door: system facts, the shared replay table, channel XPC. */
 ntfsmac_ctl_env ntfsmac_ctl_default_env_xpc(void);
+/* The environment ntfsmac_ctl_start() uses: the same, channel socket (main.c adds the lock). */
+ntfsmac_ctl_env ntfsmac_ctl_default_env_socket(void);
 
 /*
  * Stale-socket decision of ntfsmac_ctl_start() (ctl.c, M4 F-06), pure. Given the device and

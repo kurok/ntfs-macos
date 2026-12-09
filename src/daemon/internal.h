@@ -1698,6 +1698,23 @@ typedef struct ntfsmac_ctl ntfsmac_ctl; /* opaque */
 ntfsmac_dmn_status ntfsmac_ctl_start(const char *socket_path, const ntfsmac_ctl_ops *ops,
 				     void *ctx, ntfsmac_ctl **out);
 void ntfsmac_ctl_stop(ntfsmac_ctl *c);
+
+/*
+ * One daemon per machine (instance.c, T-M7-35). The lock file is NTFSMAC_INSTANCE_LOCK_NAME in
+ * the parent directory of the journal directory: /var/db/ntfs-macos/ntfsmacd.lock for the
+ * default journal. Never in /var/run, which group daemon may write.
+ */
+#define NTFSMAC_INSTANCE_LOCK_NAME "ntfsmacd.lock"
+/* The lock path for `journal_dir` (absolute). false if it does not fit or the name is relative. */
+bool ntfsmac_instance_lock_path(const char *journal_dir, char *out, size_t cap);
+/*
+ * open(O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600), then a regular file owned by the
+ * effective uid with one link, then flock(LOCK_EX | LOCK_NB). OK: `*fd_out` holds the lock; keep
+ * it open for the life of the process. E_BUSY: another descriptor holds it (another daemon runs;
+ * two open() calls conflict inside one process too). E_DENIED: not such a file. E_IO: open or
+ * flock failed (errno says why). `*fd_out` is -1 on every failure.
+ */
+ntfsmac_dmn_status ntfsmac_instance_lock(const char *path, int *fd_out);
 /*
  * Handle one request line (no trailing newline). Split from the socket code
  * so that tests and the fuzz loop can call it without a socket. Never

@@ -73,7 +73,7 @@
 
 struct ntfsmac_journal {
 	int dirfd;
-	int clrfd;    /* -1: a read-only handle of a directory without cleared/ */
+	int clrfd;      /* -1: a read-only handle of a directory without cleared/ */
 	bool read_only; /* ntfsmac_journal_open_ro(): every writing call fails */
 };
 

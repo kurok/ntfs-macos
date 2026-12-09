@@ -3829,7 +3829,7 @@ static ntfsmac_dmn_status op_list(void *ctx, char *reply, size_t cap)
 
 static ntfsmac_dmn_status no_volume(char *reply, size_t cap)
 {
-	snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"no_volume\"}");
+	snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"" NTFSMAC_CTL_REASON_NO_VOLUME "\"}");
 	return NTFSMAC_DMN_E_INVAL;
 }
 
@@ -3941,14 +3941,14 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 	ntfsmac_conflict_report cr;
 
 	if (stopping()) { /* T-M7-28: no new attach while the daemon stops */
-		snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"stopping\"}");
+		snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"" NTFSMAC_CTL_REASON_STOPPING "\"}");
 		return NTFSMAC_DMN_E_STATE;
 	}
 	pthread_mutex_lock(&g_mu);
 	refusal = ntfsmac_volume_mount_refusal(&v->sm); /* a fixed string */
 	apple = v->apple_mounted;
 	pthread_mutex_unlock(&g_mu);
-	if (refusal != NULL) { /* "not_ntfs" (T-M7-11) or "wrong_state": no unmount, no dissent */
+	if (refusal != NULL) { /* not_ntfs (T-M7-11) or wrong_state: no unmount, no dissent */
 		snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"%s\"}", refusal);
 		return NTFSMAC_DMN_E_STATE;
 	}
@@ -3958,7 +3958,7 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 	pthread_mutex_unlock(&g_conflict_mu);
 	st = ntfsmac_passive_check_manual_mount(&cr, apple);
 	if (st != NTFSMAC_DMN_OK) {
-		snprintf(reply, cap, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"passive_mode\"}");
+		snprintf(reply, cap, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"" NTFSMAC_CTL_REASON_PASSIVE_MODE "\"}");
 		return NTFSMAC_DMN_E_DENIED;
 	}
 	done = dispatch_semaphore_create(0);
@@ -4035,10 +4035,12 @@ static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_
 		snprintf(reply, cap, u->waiting ? "{\"ok\":true,\"result\":\"started\"}"
 						 : "{\"ok\":true,\"result\":\"unmounting\"}");
 	} else if (st == NTFSMAC_DMN_E_BUSY) {
-		snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":%d}",
+		snprintf(reply, cap,
+			 "{\"ok\":false,\"error\":\"failed\",\"status\":\"" NTFSMAC_CTL_STATUS_BUSY
+			 "\",\"busy_pid\":%d}",
 			 (int)u->busy);
 	} else if (st == NTFSMAC_DMN_E_STATE) {
-		snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"wrong_state\"}");
+		snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"" NTFSMAC_CTL_REASON_WRONG_STATE "\"}");
 	} else {
 		reply[0] = '\0';
 	}

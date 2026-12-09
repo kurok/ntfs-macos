@@ -96,6 +96,54 @@ static void test_tables(void)
 		CHECK(t != NULL && t[0] != '\0');
 	}
 	CHECK(ntfsmac_cli_error_text(NULL) == NULL);
+
+	/*
+	 * T-M7-38: every word that an operation of the daemon writes into a failed reply has a text
+	 * for every command it can come from (a reason: the command's gate text, or the text of a
+	 * volume reason, which the renderer prints under the generic line; a status: its own text)
+	 */
+	{
+		static const struct {
+			bool is_status;
+			const char *word;
+			ntfsmac_ctl_cmd cmd;
+		} words[] = {
+#define IS_STATUS_REASON false
+#define IS_STATUS_STATUS true
+#define X(member, word, cmd) {IS_STATUS_##member, word, NTFSMAC_CTL_CMD_##cmd},
+			NTFSMAC_CTL_OP_WORD_LIST(X)
+#undef X
+#undef IS_STATUS_REASON
+#undef IS_STATUS_STATUS
+		};
+		size_t k;
+
+		CHECK(sizeof words / sizeof words[0] >= 10);
+		for (k = 0; k < sizeof words / sizeof words[0]; k++) {
+			const char *t = words[k].is_status
+						? ntfsmac_cli_status_text(words[k].cmd, words[k].word)
+						: ntfsmac_cli_gate_text_cmd(words[k].cmd, words[k].word);
+
+			if (t == NULL && !words[k].is_status)
+				t = ntfsmac_cli_vreason_text(words[k].word);
+			if (t == NULL)
+				fprintf(stderr, "no text for %s of %s\n", words[k].word,
+					ntfsmac_ctl_cmd_name(words[k].cmd));
+			CHECK(t != NULL && t[0] != '\0');
+		}
+		/* wrong_state: one text per command, and none for a command that cannot get it */
+		{
+			const char *m = ntfsmac_cli_gate_text_cmd(NTFSMAC_CTL_CMD_MOUNT, "wrong_state");
+			const char *u = ntfsmac_cli_gate_text_cmd(NTFSMAC_CTL_CMD_UNMOUNT, "wrong_state");
+
+			CHECK(m != NULL && strstr(m, "already mounted") != NULL);
+			CHECK(u != NULL && strstr(u, "not mounted by ntfsmac") != NULL);
+		}
+		CHECK(ntfsmac_cli_gate_text_cmd(NTFSMAC_CTL_CMD_LIST, "wrong_state") == NULL);
+		CHECK(ntfsmac_cli_status_text(NTFSMAC_CTL_CMD_MOUNT, "busy") == NULL);
+		CHECK(ntfsmac_cli_status_text(NTFSMAC_CTL_CMD_UNMOUNT, NULL) == NULL);
+		CHECK(ntfsmac_cli_gate_text_cmd(NTFSMAC_CTL_CMD_MOUNT, NULL) == NULL);
+	}
 }
 
 /* ---------------- 02 ---------------- */
@@ -545,6 +593,84 @@ static void test_render(void)
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
 	CHECK(strstr(c.err, "The volume is not NTFS") != NULL);
 	CHECK_EQ_INT(c.outlen, 0);
+	cap_free(&c);
+
+	/* T-M7-38: a busy unmount names the cause, the holder's pid (a number > 0 only) and --force */
+	{
+		static const char *const busy[] = {
+			"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":812}",
+			"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":0}",
+			"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":\"812\"}",
+			"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":-3}",
+			"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\"}",
+		};
+		size_t k;
+
+		for (k = 0; k < sizeof busy / sizeof busy[0]; k++) {
+			cap_open(&c);
+			rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_UNMOUNT, busy[k]);
+			cap_close(&c);
+			CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+			CHECK(strstr(c.err, "The volume is in use, so it was not unmounted.") != NULL);
+			CHECK(strstr(c.err, "ntfsmac unmount --force") != NULL);
+			CHECK((strstr(c.err, "Process 812 has a file open on it.") != NULL) == (k == 0));
+			CHECK(strstr(c.err, "Process") == NULL || k == 0);
+			CHECK(strstr(c.err, "request failed") == NULL);
+			CHECK_EQ_INT(c.outlen, 0);
+			cap_free(&c);
+		}
+	}
+	/* T-M7-38: passive mode names the other driver */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,
+				"{\"ok\":false,\"error\":\"denied\",\"reason\":\"passive_mode\"}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strstr(c.err, "Another NTFS driver is installed, so ntfsmac does not mount volumes.") != NULL);
+	CHECK(strstr(c.err, "ntfsmac doctor") != NULL);
+	CHECK(strstr(c.err, "was refused") == NULL);
+	CHECK_EQ_INT(c.outlen, 0);
+	cap_free(&c);
+	/* T-M7-38: wrong_state has a text for each command */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,
+				"{\"ok\":false,\"error\":\"failed\",\"reason\":\"wrong_state\"}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strstr(c.err, "ntfsmac: The volume is already mounted or is being mounted or unmounted. "
+			    "See `ntfsmac list`.\n") != NULL);
+	CHECK_EQ_INT(c.outlen, 0);
+	cap_free(&c);
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_UNMOUNT,
+				"{\"ok\":false,\"error\":\"failed\",\"reason\":\"wrong_state\"}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strstr(c.err, "ntfsmac: The volume is not mounted by ntfsmac. See `ntfsmac list`.\n") != NULL);
+	CHECK_EQ_INT(c.outlen, 0);
+	cap_free(&c);
+	/* T-M7-38: a reason or status word that no table knows is printed escaped after the generic text */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,
+				"{\"ok\":false,\"error\":\"failed\",\"reason\":\"odd\\u001b[2Jword\"}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strcmp(c.err, "ntfsmac: The request failed. (reason: odd\\x1B[2Jword)\n") == 0);
+	CHECK(strchr(c.err, '\x1b') == NULL);
+	cap_free(&c);
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_LIST,
+				"{\"ok\":false,\"error\":\"failed\",\"status\":\"timeout\"}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strcmp(c.err, "ntfsmac: The request failed. (status: timeout)\n") == 0);
+	cap_free(&c);
+	/* "busy" of another command than unmount has no text of its own: shown as it came */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,
+				"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":9}");
+	cap_close(&c);
+	CHECK(strcmp(c.err, "ntfsmac: The request failed. (status: busy)\n") == 0);
 	cap_free(&c);
 
 	cap_open(&c);

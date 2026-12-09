@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""I-META-01..07 (T-M3-06, IMPLEMENTATION_PLAN 3.6, R-09): timestamps and attribute flags.
+"""I-META-01..08 (T-M3-06, IMPLEMENTATION_PLAN 3.6, R-09): timestamps and attribute flags.
 
 I-META-01  times of new files and directories: macOS view vs on-disk $STANDARD_INFORMATION, precision,
            creation time shown and stored
@@ -9,6 +9,8 @@ I-META-04  creation time: setattrlist ATTR_CMN_CRTIME, system.ntfs_times, cp -p 
 I-META-05  mtime, ctime and atime effects of write, truncate, rename, move, unlink, create, link, chmod, read
 I-META-06  read-only attribute (FILE_ATTRIBUTE_READONLY) against chflags uchg and chmod
 I-META-07  hidden flag (FILE_ATTRIBUTE_HIDDEN) against chflags hidden and dot-files; hide_* options
+I-META-08  Environment A only: the reparse tag in the parent's $I30 index entry is kept when the
+           $REPARSE_POINT value becomes non-resident, and cleared when it is removed (patch 0013, #54)
 
 The on-disk values come from the unmounted image (metalib.RawVolume reads the MFT: $STANDARD_INFORMATION
 and $FILE_NAME times and the file flags), never from a tool's rounded text. The cases record what the
@@ -841,3 +843,88 @@ def i_meta_07(ctx):
     ml.dump_json(ctx, "observations.json", obs)
     fsops.fsck(ctx, vol)
     need(ctx, bad, "I-META-07")
+
+
+# ---------------------------------------------------------------- I-META-08
+
+REPARSE_XATTR = "system.ntfs_reparse_data"
+REPARSE_TAG_T = 0x00ABC013          # a private tag: bit 31 clear, so a GUID follows the header
+REPARSE_GUID = bytes(range(0x40, 0x50))
+FA_REPARSE_POINT = 0x400
+
+
+def reparse_value(tag, data):
+    """A $REPARSE_POINT value that valid_reparse_data() accepts for a non-Microsoft tag: tag, data
+    length (bytes after the GUID), reserved 0, the 16-byte GUID, then the data."""
+    return struct.pack("<IHH", tag, len(data), 0) + REPARSE_GUID + data
+
+
+def reparse_state(ctx, vol, step):
+    forms = ml.attr_forms(vol.img, "f", 0xC0)
+    ent = ml.index_entry(vol.img, "d8", "f")
+    ctx.log("%s: $REPARSE_POINT of f %s; index entry of f in d8: file_attributes 0x%x, reparse tag 0x%08x" % (
+        step, ["resident" if r else "non-resident" for r in forms] or "absent", ent["file_attributes"],
+        ent["reparse_tag"]))
+    return forms, ent
+
+
+@case("I-META-08", envs=("A",), title="reparse tag in the parent's index entry kept for a non-resident $REPARSE_POINT (patch 0013, issue #54)")
+def i_meta_08(ctx):
+    """Patch 0013: ntfs_inode_sync_file_name() reads the reparse tag only from a complete resident value;
+    for a non-resident one it leaves the tag of every index entry as it is (it stored 0 before). Mounted
+    with a build of the patch series of this checkout (the image's /opt/ntfs-3g is plain upstream), on
+    an image in the case's directory, read/write with norecover."""
+    prefix = ml.series_build(ctx)
+    vol = new_volume(ctx)
+    m = vol.mnt
+    f = m + "/d8/f"
+    obs = {}
+    # step 1 (control): resident reparse data with the private tag T
+    ml.mount_series(ctx, vol, prefix)
+    ctx.sh("mkdir %s/d8 && : > %s/d8/f" % (m, m))
+    obs["set1"] = ml.xattr_set(f, REPARSE_XATTR, reparse_value(REPARSE_TAG_T, b"\x11" * 16), follow_symlinks=False)
+    ctx.log("step 1: set %s (40 bytes, tag 0x%08x): %s" % (REPARSE_XATTR, REPARSE_TAG_T, obs["set1"]))
+    fsops.unmount(ctx, vol)
+    if obs["set1"] != "ok":
+        raise Fail("step 1: setting %s failed: %s" % (REPARSE_XATTR, obs["set1"]))
+    forms, ent = reparse_state(ctx, vol, "step 1")
+    obs["step1"] = {"forms": forms, "entry": ent}
+    if forms != [True]:
+        raise Fail("step 1: precondition: $REPARSE_POINT of f is %s, expected one resident attribute" % forms)
+    if ent["reparse_tag"] != REPARSE_TAG_T or not ent["file_attributes"] & FA_REPARSE_POINT:
+        raise Fail("step 1: index entry of f: tag 0x%08x, attributes 0x%x; expected tag 0x%08x with 0x400" % (
+            ent["reparse_tag"], ent["file_attributes"], REPARSE_TAG_T))
+    # step 2: same tag, 2000 data bytes: the value no longer fits in the record (non-resident)
+    ml.mount_series(ctx, vol, prefix)
+    obs["link_shown"] = os.path.islink(f)
+    obs["set2"] = ml.xattr_set(f, REPARSE_XATTR, reparse_value(REPARSE_TAG_T, b"\x22" * 2000), follow_symlinks=False)
+    ctx.log("step 2: f shown as a symbolic link: %s; lsetxattr %s (2024 bytes): %s" % (
+        obs["link_shown"], REPARSE_XATTR, obs["set2"]))
+    fsops.unmount(ctx, vol)
+    if obs["set2"] != "ok":
+        raise Fail("step 2: lsetxattr %s on the link failed: %s" % (REPARSE_XATTR, obs["set2"]))
+    forms, ent = reparse_state(ctx, vol, "step 2")
+    obs["step2"] = {"forms": forms, "entry": ent}
+    if forms != [False]:
+        raise Fail("step 2: precondition: $REPARSE_POINT of f is %s, expected one non-resident attribute" % forms)
+    if not ent["file_attributes"] & FA_REPARSE_POINT:
+        raise Fail("step 2: index entry of f lost the reparse attribute bit (attributes 0x%x)" % ent["file_attributes"])
+    if ent["reparse_tag"] != REPARSE_TAG_T:
+        raise Fail("step 2: index entry of f has reparse tag 0x%08x, expected 0x%08x (kept)" % (
+            ent["reparse_tag"], REPARSE_TAG_T))
+    # step 3: removal clears the tag and the bit
+    ml.mount_series(ctx, vol, prefix)
+    obs["remove"] = ml.outcome(lambda p: os.removexattr(p, REPARSE_XATTR, follow_symlinks=False), f)
+    ctx.log("step 3: lremovexattr %s: %s" % (REPARSE_XATTR, obs["remove"]))
+    fsops.unmount(ctx, vol)
+    if obs["remove"] != "ok":
+        raise Fail("step 3: lremovexattr %s failed: %s" % (REPARSE_XATTR, obs["remove"]))
+    forms, ent = reparse_state(ctx, vol, "step 3")
+    obs["step3"] = {"forms": forms, "entry": ent}
+    ml.dump_json(ctx, "observations.json", obs)
+    if forms:
+        raise Fail("step 3: $REPARSE_POINT of f still present: %s" % forms)
+    if ent["reparse_tag"] != 0 or ent["file_attributes"] & FA_REPARSE_POINT:
+        raise Fail("step 3: index entry of f: tag 0x%08x, attributes 0x%x; expected tag 0 without 0x400" % (
+            ent["reparse_tag"], ent["file_attributes"]))
+    fsops.fsck(ctx, vol)

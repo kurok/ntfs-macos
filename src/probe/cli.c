@@ -10,7 +10,8 @@
  * condition is never an exit status. The probe opens no path: --bsd-name is
  * checked and otherwise unused (the daemon passes it for the log).
  *
- * The test build (probe_test) also takes --scan-budget-ms N and --no-alarm.
+ * The test build (probe_test) also takes --scan-budget-ms N and --no-alarm and, when built
+ * with NTFSMAC_TEST_SEAMS (not the preset `product`), --read-delay-us N (T-M7-39).
  */
 #include "posix.h"
 #include "devio.h"
@@ -114,7 +115,7 @@ static int bsd_name_ok(const char *s)
 
 int ntfsmac_probe_cli(int argc, char **argv, bool test_opts)
 {
-	ntfsmac_probe_opts opts = { -1, false, ntfsmac_probe_now_ms() };
+	ntfsmac_probe_opts opts = { -1, false, ntfsmac_probe_now_ms(), 0 };
 	ntfsmac_probe_verdict *v;
 	char *json;
 	size_t n;
@@ -145,6 +146,14 @@ int ntfsmac_probe_cli(int argc, char **argv, bool test_opts)
 			opts.scan_budget_ms = ms;
 		} else if (test_opts && !strcmp(argv[i], "--no-alarm")) {
 			alarm_on = false;
+#if defined(NTFSMAC_TEST_SEAMS)
+		} else if (test_opts && !strcmp(argv[i], "--read-delay-us") && i + 1 < argc) {
+			long us = parse_number(argv[++i], 1000000L);
+
+			if (us < 0)
+				return usage();
+			opts.read_delay_us = (uint32_t)us;
+#endif
 		} else {
 			return usage();
 		}

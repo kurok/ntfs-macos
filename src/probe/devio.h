@@ -36,6 +36,10 @@ typedef struct devio {
 	uint64_t pos;  /* virtual file offset for seek/read */
 	unsigned noverlays;
 	devio_overlay overlay[DEVIO_MAX_OVERLAYS];
+	/* Test seam (NTFSMAC_TEST_SEAMS builds, probe_test --read-delay-us): microseconds of sleep
+	 * before a library read that does not start at next_off, the end of the previous one. */
+	uint32_t read_delay_us;
+	uint64_t next_off;
 } devio;
 
 /*

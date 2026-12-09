@@ -6,8 +6,8 @@ bend the step to make it fit).
 
 Purpose: show on real USB media, with real unplugging and with Windows as the judge, what a virtual disk cannot show
 (TEST_STRATEGY.md section 2, "What the VM cannot show"; R-19, R-30). Cases `H-USB-01` to `H-USB-11` and `H-FND-01` are the
-ones in TEST_STRATEGY.md section 11; `H-SYNC-01`, `H-NAME-01` and `H-PERF-01` are added here for R-30, the Windows
-half of U22 and the physical-disk measurement left open by `docs/spikes/M5-perf.md` (their ids are new **[U]**: the
+ones in TEST_STRATEGY.md section 11; `H-SYNC-01`, `H-NAME-01`, `H-PERF-01` and `H-PERF-02` are added here for R-30, the Windows
+half of U22, the physical-disk measurement left open by `docs/spikes/M5-perf.md` and the probe's walk time (T-M7-39) (their ids are new **[U]**: the
 coordinator may rename them). The run resolves U12, U15 and U23 and answers R-26 and R-30 as far as hardware can.
 
 Without a signed run (section 12) the release is labelled "VM-verified only, not production-ready" (IMPLEMENTATION_PLAN.md
@@ -23,7 +23,7 @@ criterion 5.8, exit gate M5).
 6. Cases `H-USB-08` and `H-USB-09`: U12
 7. Case `H-USB-10`: U15
 8. Case `H-USB-11`: U23
-9. Cases `H-SYNC-01`, `H-NAME-01`, `H-PERF-01`
+9. Cases `H-SYNC-01`, `H-NAME-01`, `H-PERF-01`, `H-PERF-02`
 10. Order of work and time
 11. Recording results
 12. Sign-off
@@ -543,7 +543,7 @@ Record: the stream names Windows lists before and after `chkdsk`; every line of 
 
 Pass: `chkdsk /scan` and `/f` report no error about the streams, the streams are still there on Windows and on the Mac afterwards with the same bytes, the Finder tag and comment still show. Fail: `chkdsk` reports, deletes or renames a stream, or the tag disappears: then patch 0009 is reverted and tags are documented as not stored (ADR-025). Windows listing the stream by a different spelling (for example the name cut at the colon) is not a failure by itself; record it.
 
-## 9. Cases `H-SYNC-01`, `H-NAME-01`, `H-PERF-01`
+## 9. Cases `H-SYNC-01`, `H-NAME-01`, `H-PERF-01`, `H-PERF-02`
 
 ### H-SYNC-01 Does a flush reach the medium? (R-30, `DKIOCSYNCHRONIZE` on USB bridges)
 
@@ -645,6 +645,80 @@ Record
 
 Pass (the same 2x rule as `tests/perf/README.md` and the report, each direction against its own baseline): the product's sequential write is not more than 2x slower than the raw write baseline of the scratch partition (or than the Windows native write, if that is the baseline used), the sequential read is not more than 2x slower than the raw and buffered read baselines, and the phases all finish with verified data. Reads are never compared with writes. A larger ratio is a finding to be explained, with the `fs_usage` flags. This is a measurement case: there is no speed threshold other than that rule. Fail: the benchmark does not finish; a verification error (data returned wrongly); a slowdown of the 28x kind seen on images.
 
+### H-PERF-02 Walk time of the probe on a spinning disk and an SSD (T-M7-39)
+
+Devices: a spinning disk (S, if S is an HDD) and one SSD for comparison. Both are disposable (H5) and both are in the
+device table; if S is an SSD, the HDD is a third disposable disk with its own row **[U]**. Goal: before a read/write
+mount the probe walks every directory of the volume (ARCHITECTURE.md section 3.1 check 5a) and must finish within
+its 15 s. A walk that does not finish gives `unknown` and a read-only mount (ARCHITECTURE.md section 9, N23). This
+case measures how many directories a real disk can walk in that time. On a disk image in the Linux container,
+without seeks, the walk is far faster (`U-PROBE-BIG-02`); the seek cost of a real disk is the unknown.
+
+Safety: this case reads the disk with the installed probe, which opens the device read-only and never writes. The
+only mount is the product's own attach, which always uses `norecover`. Never use `recover` or `remove_hiberfile`
+(section 2 rule 4). The trees are made on Windows, on the disposable disk only.
+
+Prerequisite: the dev install of the commit tested, the read-only automount of 3.1 (so that the attach does not
+write). For each device:
+
+1. Win: P3 (a Windows-clean volume), then the tree. The script makes `$Dirs` directories of 8 empty files each
+   under `X:\walk`, at most 100 sub-directories per directory (the layout `manydirs` of
+   `tests/unit/probe/bigvol.py`). It skips the directories that exist, so run it with 1000 first, then 10000,
+   then 100000, and do steps 2 to 5 after each:
+```powershell
+$Dirs = 1000                                              # then 10000, then 100000
+$X = 'X'                                                  # the letter of the disposable volume (P2)
+$paths = [System.Collections.Generic.List[string]]::new()
+for ($k = 0; $k -lt $Dirs; $k++) {
+	$parent = if ($k -lt 100) { "${X}:\walk" } else { $paths[[math]::Floor($k / 100) - 1] }
+	$d = Join-Path $parent ('d{0:D6}' -f $k)
+	if (-not (Test-Path $d)) {
+		New-Item -ItemType Directory -Path $d -Force | Out-Null
+		0..7 | ForEach-Object { [IO.File]::WriteAllBytes((Join-Path $d "f$_.txt"), [byte[]]@()) }
+	}
+	$paths.Add($d)
+}
+Write-VolumeCache -DriveLetter $X
+```
+   Then P8 (eject on Windows). Wait at least 60 s with the disk unplugged, so that a spinning disk stops.
+2. Mac: plug (P1), P4. The attach is the cold run: record `state`, `mount` and the reason of `ntfsmac status
+   $SLICE`. Expected: `Mounted`, `ro` (the automount mode), and `clean` if the walk finished in time; `unknown`
+   with "A safety check could not finish." if it did not.
+3. Mac: `ntfsmac unmount $SLICE` and wait for `Appeared` (`ntfsmac list`).
+4. Mac: drop the cache and run the probe by hand on the buffered node (read-only; the daemon runs it on the
+   same node, ARCHITECTURE.md section 4.1 step 4):
+```sh
+sudo purge
+sudo sh -c 'exec 3</dev/'"$SLICE"'; exec /usr/local/libexec/ntfs-macos/ntfsmac-probe --fd 3 --bsd-name '"$SLICE"' --debug' \
+	> "$EV/walk-$DEVICE-$DIRS.json" 2> "$EV/walk-$DEVICE-$DIRS.log"
+grep 'name scan' "$EV/walk-$DEVICE-$DIRS.log"            # "name scan: N directories, M names, ..., T ms"
+```
+   (`DEVICE` is the device name of the table, `DIRS` the `$Dirs` of step 1.) Record the verdict (`state` and
+   `reason_codes` of the JSON), the directories listed (N), the walk time (T ms) and N * 1000 / T, the
+   directories per second.
+5. If the walk did not finish at 100000 directories, or at a smaller size, there is no need to go on to the
+   next size on that device: record "budget ran out" for the larger sizes.
+
+Record
+
+| Device (HDD or SSD) | Directories made | Verdict at the attach (step 2) | Verdict by hand (step 4) | Directories listed | Walk time (ms) | Directories per second |
+|---|---|---|---|---|---|---|
+| HDD | 1,000 | | | | | |
+| HDD | 10,000 | | | | | |
+| HDD | 100,000 | | | | | |
+| SSD | 1,000 | | | | | |
+| SSD | 10,000 | | | | | |
+| SSD | 100,000 | | | | | |
+
+Results: **not run yet** (the owner runs this case). Until then N23 in ARCHITECTURE.md section 9 and
+`docs/LIMITATIONS.md` give no number.
+
+Pass: this is a measurement case; every row is filled in, and a walk that did not finish gives `unknown`, never
+`clean`. The numbers go to the coordinator, who writes the limit into N23 and `docs/LIMITATIONS.md`. If ordinary
+volumes (tens of thousands of directories) do not finish on the HDD, that is a finding: the follow-up task of
+T-M7-39 (a walk that reports progress, or a read-only mount first) is opened at severity Medium. Fail: a walk that
+did not finish but gave `clean`, or any change to the volume (the probe never writes).
+
 ## 10. Order of work and time
 
 A workable order (each line leaves the disk reset or ready for the next). The hours are hands-on estimates that include the P3 resets, plugging between machines and writing the record tables; a 1 GiB copy to a slow flash drive alone can take 10 minutes **[U]**.
@@ -655,13 +729,14 @@ A workable order (each line leaves the disk reset or ready for the next). The ho
 | 2 | `H-USB-10` legs A to D, `H-USB-11`, `H-NAME-01` | F | 4 |
 | 3 | `H-FND-01`, `H-USB-06` | F, S | 3 |
 | 4 | `H-PERF-01` (the standard run; the full criterion run is optional and takes many hours) | F, S | 4 |
+| 4a | `H-PERF-02` (the trees are made on Windows; 100,000 directories can take an hour on an HDD **[U]**) | HDD, SSD | 3 |
 | 5 | `H-USB-03` (3 repetitions per disk), the chain `H-USB-03` repetition 1 then `H-USB-08` | F, S | 4 |
 | 6 | `H-USB-03` again, then `H-USB-09` | F | 1.5 |
 | 7 | `H-USB-04` (3 repetitions per disk), `H-SYNC-01` (5 repetitions per disk) | F, S | 5 |
 | 8 | `H-USB-05`, `H-USB-07` | S (05), F (07) | 2 (leg 2 of 05 only with Windows on an external disk) |
 | 9 | Wipe, sign-off | F, S | 1 |
 
-Total about 27 hours: three working days, or two long ones. Stop at any clean point; the case table of section 11 records NOT DONE for the rest. The release statement follows criterion 5.8 (section 12).
+Total about 30 hours: three working days, or two long ones. Stop at any clean point; the case table of section 11 records NOT DONE for the rest. The release statement follows criterion 5.8 (section 12).
 
 **Final wipe** (not a pass criterion; the disks are not reused). On Windows, for each disk:
 ```powershell
@@ -702,7 +777,7 @@ not by an agent, after the run. It must hold:
 | Windows | edition, version and build, machine (or VM with USB pass-through, declared) |
 | Devices | vendor, model, serial (Mac and Windows form), size, for F and S |
 | Commit | the full hash tested (`git rev-parse HEAD`) and "tree clean" |
-| Per case | PASS, FAIL, NOT DONE or INCONCLUSIVE for `H-USB-01` to `H-USB-11`, `H-FND-01`, `H-SYNC-01`, `H-NAME-01`, `H-PERF-01`, each with the devices it ran on |
+| Per case | PASS, FAIL, NOT DONE or INCONCLUSIVE for `H-USB-01` to `H-USB-11`, `H-FND-01`, `H-SYNC-01`, `H-NAME-01`, `H-PERF-01`, `H-PERF-02`, each with the devices it ran on |
 | Statement | "I carried out the steps myself, on the disposable media named above, and the results are as I observed them." |
 | Criterion 5.8 | met, not met, or partly (list the cases). **Met** means `H-USB-01` to `H-USB-04` (insert, read/write, eject, unplug while idle and during a write, Windows `chkdsk` after each, P11) PASS on **both** F and S. **T-M5-10 done** needs, in addition, `H-USB-08`, `H-USB-09`, `H-USB-10` and `H-USB-11` executed and recorded (any result, with the findings written up; they run on F only). Run on one device only: `H-USB-05` (S), `H-USB-07` (F), `H-USB-08` to `H-USB-11` (F), `H-NAME-01` (F). Run on both: `H-USB-01` to `H-USB-04`, `H-USB-06`, `H-FND-01`, `H-SYNC-01`, `H-PERF-01`. No case may FAIL without a finding |
 | Hardware-verified lines | The lines for `tests/harness/report.py`, only for what passed (section 11) |

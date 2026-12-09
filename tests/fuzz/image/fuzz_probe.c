@@ -100,7 +100,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
-	ntfsmac_probe_opts opts = { SCAN_BUDGET_MS, false, -1 };
+	ntfsmac_probe_opts opts = { SCAN_BUDGET_MS, false, -1, 0 };
 	ntfsmac_probe_verdict parsed;
 	const uint8_t *img;
 	size_t isize, n, n2;

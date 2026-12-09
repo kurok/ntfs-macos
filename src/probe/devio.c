@@ -9,6 +9,7 @@
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #if defined(__APPLE__)
@@ -205,6 +206,17 @@ static s64 op_seek(struct ntfs_device *dev, s64 offset, int whence)
 	return (s64)d->pos;
 }
 
+#if defined(NTFSMAC_TEST_SEAMS)
+/* The seek of a spinning disk, for U-PROBE-BIG-02 (T-M7-39): one sleep, resumed after a signal. */
+static void seek_delay(uint32_t us)
+{
+	struct timespec ts = { (time_t)(us / 1000000u), (long)(us % 1000000u) * 1000L };
+
+	while (nanosleep(&ts, &ts) != 0 && errno == EINTR)
+		;
+}
+#endif
+
 static s64 op_pread(struct ntfs_device *dev, void *buf, s64 count, s64 offset)
 {
 	devio *d = priv(dev);
@@ -216,6 +228,11 @@ static s64 op_pread(struct ntfs_device *dev, void *buf, s64 count, s64 offset)
 	}
 	if (count == 0)
 		return 0;
+#if defined(NTFSMAC_TEST_SEAMS)
+	if (d->read_delay_us != 0 && (uint64_t)offset != d->next_off)
+		seek_delay(d->read_delay_us);
+	d->next_off = (uint64_t)offset + (uint64_t)count;
+#endif
 	r = pread(d->fd, buf, (size_t)count, (off_t)offset);
 	if (r > 0 && apply_overlays(d, buf, (size_t)r, (uint64_t)offset) != 0)
 		return -1;

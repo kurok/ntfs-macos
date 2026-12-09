@@ -6,7 +6,8 @@
 #
 # Usage: tests/unit/probe/run.sh [--out DIR] [--big] [--no-asan] [--quick-fixtures]
 #   --out DIR  result directory on the host (default tests/results/evidence/m302/<UTC stamp>)
-#   --big      also make the two 1,000,000-entry volumes and record the probe's run time
+#   --big      also make the two 1,000,000-entry volumes and record the probe's run time, and
+#              run U-PROBE-BIG-02 (the directory walk with a read delay, T-M7-39)
 #
 # Runs through vm/linux/run.sh (container with the pinned NTFS-3G, repo mounted read-only,
 # /dev/fuse and CAP_SYS_ADMIN, nothing on the host): builds libntfs-3g statically (plain and

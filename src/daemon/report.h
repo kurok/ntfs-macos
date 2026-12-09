@@ -54,18 +54,21 @@ size_t ntfsmac_report_status_ex(const ntfsmac_report_vol *vol, const ntfsmac_pro
 				size_t cap);
 
 /*
- * The reply of `mount` after its short wait (T-M7-37), from the volume's state at that moment:
- *   Mounted     {"ok":true,"result":"mounted","volume":{...}}                  NTFSMAC_DMN_OK
- *   Failed      {"ok":false,"error":"failed","reason":<rv->reason>,"volume":{...}}
- *                                                                             NTFSMAC_DMN_E_STATE
- *               (no `reason` member when rv->reason is NULL or "")
- *   any other   {"ok":true,"result":"started","volume":{...}}                  NTFSMAC_DMN_OK
+ * The reply of `mount` after its short wait (T-M7-37), from the volume's state at that moment and
+ * whether the attach of this request has started (`begun`):
+ *   Mounted              {"ok":true,"result":"mounted","volume":{...}}             NTFSMAC_DMN_OK
+ *   Failed, begun        {"ok":false,"error":"failed","reason":<rv->reason>,"volume":{...}}
+ *                                                                         NTFSMAC_DMN_E_STATE
+ *                        (no `reason` member when rv->reason is NULL or "")
+ *   Failed, not begun    {"ok":true,"result":"started","volume":{...}}             NTFSMAC_DMN_OK
+ *                        (the Failed of an earlier attach; this one is still queued)
+ *   any other            {"ok":true,"result":"started","volume":{...}}             NTFSMAC_DMN_OK
  * The `volume` member is that of `status`. `rv` may be NULL, and when the line does not fit in
  * `cap` it is written without the `volume` member (an empty string if even that does not fit);
- * the status depends on `state` only.
+ * the status depends on `state` and `begun` only.
  */
-ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, const ntfsmac_report_vol *rv,
-					      char *buf, size_t cap);
+ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, bool begun,
+					      const ntfsmac_report_vol *rv, char *buf, size_t cap);
 
 /* {"ok":true,"findings":[{"code":N,"ok":bool,"value":N},..]} from the doctor findings. */
 size_t ntfsmac_report_doctor(const ntfsmac_doctor_finding *f, size_t n, char *buf, size_t cap);

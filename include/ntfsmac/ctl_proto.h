@@ -97,8 +97,10 @@ extern "C" {
 
 /*
  * The other words of a failed reply that the operations of the daemon write themselves
- * (src/daemon/main.c, volume.c; T-M7-38). Each is fixed text.
- *   no_volume     status, mount, unmount: the daemon does not know the BSD name
+ * (src/daemon/main.c, volume.c, ctl_journal.c, ctl_repair_mirror.c; T-M7-38). Each is fixed
+ * text, and the daemon and the CLI use these macros, never a copy of the word.
+ *   no_volume     status, mount, unmount; journal_clear and repair (with "error":"denied"): the
+ *                 daemon does not know the BSD name
  *   stopping      mount: the daemon is stopping (T-M7-28)
  *   not_ntfs      mount: the disk is not NTFS (T-M7-11)
  *   wrong_state   mount: the volume is not Appeared or Failed; unmount: not mounted by ntfsmac
@@ -121,6 +123,8 @@ extern "C" {
 	X(REASON, NTFSMAC_CTL_REASON_NO_VOLUME, STATUS)           \
 	X(REASON, NTFSMAC_CTL_REASON_NO_VOLUME, MOUNT)            \
 	X(REASON, NTFSMAC_CTL_REASON_NO_VOLUME, UNMOUNT)          \
+	X(REASON, NTFSMAC_CTL_REASON_NO_VOLUME, JOURNAL_CLEAR)    \
+	X(REASON, NTFSMAC_CTL_REASON_NO_VOLUME, REPAIR)           \
 	X(REASON, NTFSMAC_CTL_REASON_JOURNAL_BUSY, STATUS)        \
 	X(REASON, NTFSMAC_CTL_REASON_STOPPING, MOUNT)             \
 	X(REASON, NTFSMAC_CTL_REASON_NOT_NTFS, MOUNT)             \

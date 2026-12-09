@@ -87,6 +87,11 @@ const char *ntfsmac_cli_gate_text(const char *id);
  * one for `unmount` (NULL for another command); every other id is ntfsmac_cli_gate_text().
  */
 const char *ntfsmac_cli_gate_text_cmd(ntfsmac_ctl_cmd cmd, const char *id);
+/*
+ * Headline for a `mount` that ended Failed with this volume reason token, when the token has one
+ * ("no_console_user": nothing is wrong, the attach waits for a login; T-M7-37), or NULL.
+ */
+const char *ntfsmac_cli_mount_failed_text(const char *token);
 /* Text for the `status` word of a failed reply of `cmd` ("busy" of `unmount`), or NULL. */
 const char *ntfsmac_cli_status_text(ntfsmac_ctl_cmd cmd, const char *status);
 /*

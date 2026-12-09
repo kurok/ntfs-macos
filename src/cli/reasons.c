@@ -130,7 +130,7 @@ static const struct {
 } vreason_text[] = {
 	{"no_console_user", "No user is logged in, so the volume is left to the system; it is attached "
 			    "when a user logs in."},
-	{"stopping", "The daemon is stopping; try again after it starts."},
+	{NTFSMAC_CTL_REASON_STOPPING, "The daemon is stopping; try again after it starts."},
 };
 
 const char *ntfsmac_cli_vreason_text(const char *token)
@@ -153,11 +153,11 @@ static const struct {
 	const char *id;
 	const char *text;
 } gate_text[] = {
-	{"no_volume", "The daemon does not know this volume. Check the name with `ntfsmac list`."},
+	{NTFSMAC_CTL_REASON_NO_VOLUME, "The daemon does not know this volume. Check the name with `ntfsmac list`."},
 	{NTFSMAC_CTL_REASON_JOURNAL_BUSY,
 	 "The daemon is busy with the session journal (a repair or a mount is running). Try again in a "
 	 "moment."},
-	{"not_ntfs",
+	{NTFSMAC_CTL_REASON_NOT_NTFS,
 	 "The volume is not NTFS (the system's own driver handles it), so ntfsmac does not mount it."},
 	{"probe_failed", "The volume could not be checked just now (is it mounted by another driver?)."},
 	{"invalid_input", "The request was not valid."},
@@ -224,6 +224,14 @@ const char *ntfsmac_cli_gate_text_cmd(ntfsmac_ctl_cmd cmd, const char *id)
 		return NULL;
 	}
 	return ntfsmac_cli_gate_text(id);
+}
+
+const char *ntfsmac_cli_mount_failed_text(const char *token)
+{
+	if (token != NULL && strcmp(token, "no_console_user") == 0)
+		return "Nobody is logged in at the console, so the volume was not mounted now; it is "
+		       "attached when a user logs in.";
+	return NULL;
 }
 
 const char *ntfsmac_cli_status_text(ntfsmac_ctl_cmd cmd, const char *status)

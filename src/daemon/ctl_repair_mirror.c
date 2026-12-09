@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "internal.h"
+#include "ntfsmac/ctl_proto.h"
 
 /*
  * Did volmark stop before its first write? Its exits 10 (refused), 13 (flags), 2 and 3 (usage,
@@ -75,7 +76,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 	v = &before;
 	memset(&vol, 0, sizeof vol);
 	if (!p->sys->volume(p->sys->ctx, bsd, &vol))
-		return ntfsmac_priv_refuse(reply, cap, "no_volume");
+		return ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_NO_VOLUME);
 	memset(v, 0, sizeof *v);
 	bind.fd = -1;
 	if (p->sys->probe_fresh(p->sys->ctx, bsd, v, &bind) != NTFSMAC_DMN_OK) {

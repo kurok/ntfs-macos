@@ -14,8 +14,11 @@
 # Usage: tests/integration/packaging/pkg_vm.sh [--out FILE] [--deps-tar FILE]
 #   --out        also write the output to FILE
 #   --deps-tar   a tar of the guest's build/deps (the NTFS-3G prefix): used instead of building
-#                NTFS-3G in the guest when FILE exists; when it does not, the guest builds it and
-#                the result is saved there
+#                NTFS-3G in the guest when FILE exists and its prefix stamp (.build-ntfs3g.stamp)
+#                is the current key, which then is also written as the stamp of the build directory
+#                that dev-install.sh passes (T-M7-44); a tar without a current prefix stamp is
+#                built again in the guest. When FILE does not exist, the guest builds it and the
+#                result is saved there
 # Exit: 0 all checks passed, 1 a check failed, 2 setup error.
 set -eu
 
@@ -68,8 +71,20 @@ echo "pkg_vm: copying the source tree" >&2
 	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/pkg && mkdir -p ~/ntfsmac/pkg && tar -xf - -C ~/ntfsmac/pkg'
 
 if [ -n "$deps_tar" ] && [ -f "$deps_tar" ]; then
-	echo "pkg_vm: NTFS-3G from $deps_tar (no build)" >&2
+	echo "pkg_vm: NTFS-3G from $deps_tar" >&2
 	tart exec -i "$name" /bin/sh -c 'mkdir -p ~/ntfsmac/pkg/build && tar -xf - -C ~/ntfsmac/pkg/build' <"$deps_tar"
+	# dev-install.sh always calls build-ntfs3g.sh (build directory build/ntfs-3g-dev), which is "up to
+	# date" only when the stamp of the build directory and the one of the prefix both equal its key
+	# (T-M7-44). The tar holds only deps/, so the build-directory stamp is written here, and only when
+	# the prefix stamp in the tar equals the key that build-ntfs3g.sh gives for the same arguments and
+	# environment as dev-install.sh; otherwise (a tar made before the prefix stamp existed, or of
+	# another build) dev-install.sh builds NTFS-3G again.
+	# shellcheck disable=SC2016 # expanded in the guest
+	if "$tart_sh" exec "$name" -- 'cd ~/ntfsmac/pkg && k=$(env -u CFLAGS -u LDFLAGS sh scripts/build-ntfs3g.sh --print-stamp-key --fuse external --prefix "$PWD/build/deps" --build-dir "$PWD/build/ntfs-3g-dev") && [ -n "$k" ] && [ -f build/deps/.build-ntfs3g.stamp ] && [ "$(cat build/deps/.build-ntfs3g.stamp)" = "$k" ] && mkdir -p build/ntfs-3g-dev && printf "%s" "$k" >build/ntfs-3g-dev/.build-ntfs3g.stamp' >&2; then
+		echo "pkg_vm: the prefix stamp of the tar is current: no NTFS-3G build in the guest" >&2
+	else
+		echo "pkg_vm: the tar has no current prefix stamp: dev-install.sh builds NTFS-3G again in the guest" >&2
+	fi
 fi
 
 rc=0

@@ -727,7 +727,7 @@ while read -r kind mode owner group path || [ -n "$kind" ]; do
 done <<EOF
 $entries
 EOF
-sh "$here/faultio-check.sh" "$@" || die "the engine carries the test-only fault layer (--enable-faultio), or a file is missing; nothing was changed"
+sh "$here/faultio-check.sh" "$@" || die "the engine carries the test-only fault layer (--enable-faultio), or a file is missing or cannot be read (faultio-check.sh above names it); nothing was changed"
 
 # ---- 4. stop an earlier install, then install ----
 # The NTFS volumes that the job's workers serve are unmounted first, each by a plain unmount

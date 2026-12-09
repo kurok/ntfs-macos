@@ -41,7 +41,8 @@ expect() { # description, wanted exit status, command...
 }
 
 ln -s "$srepo/build/deps" "$work/link"
-bad_prefixes="$srepo/build/deps $srepo/build/deps/ $srepo/build/./deps $work/link"
+# BUILD/DEPS: the resolved paths are compared in lower case (macOS file systems ignore case)
+bad_prefixes="$srepo/build/deps $srepo/build/deps/ $srepo/build/./deps $work/link $srepo/BUILD/DEPS"
 
 # ---- --enable-faultio: refused for the default prefix in every spelling, accepted elsewhere ----
 fio="--print-configure --configure-arg --enable-faultio --build-dir $work/b"
@@ -56,6 +57,10 @@ check "the configure line of that run ends in --enable-faultio" "$r"
 # shellcheck disable=SC2086
 expect "--enable-faultio is refused for the default build directory" 2 \
 	B --print-configure --configure-arg --enable-faultio --prefix "$work/p" --build-dir "$srepo/build/ntfs-3g-internal/"
+expect "--enable-faultio is refused for the default build directory in upper case" 2 \
+	B --print-configure --configure-arg --enable-faultio --prefix "$work/p" --build-dir "$srepo/BUILD/NTFS-3G-INTERNAL"
+expect "--no-patches is refused for the default build directory in upper case" 2 \
+	B --print-configure --no-patches --prefix "$work/p" --build-dir "$srepo/BUILD/NTFS-3G-INTERNAL"
 
 # ---- --no-patches: the same guard ----
 expect "--no-patches without --prefix is refused" 2 B --print-configure --no-patches --build-dir "$work/b"
@@ -91,6 +96,14 @@ printf 'other\n' >"$D/.build-ntfs3g.stamp"
 state "the prefix stamp restored, the build-directory stamp changed" stale
 printf '%s\n' "$key" >"$D/.build-ntfs3g.stamp"
 state "both restored" 'up to date'
+# an up-to-date run reads no tarball and fetches nothing: an empty cache and a curl that fails
+mkdir -p "$work/nocache" "$work/bin"
+printf '#!/bin/sh\necho "curl called" >&2\nexit 1\n' >"$work/bin/curl"
+chmod +x "$work/bin/curl"
+expect "an up-to-date run needs no tarball and no network" 0 \
+	env DEPS_CACHE_DIR="$work/nocache" PATH="$work/bin:$PATH" sh "$bs" --fuse internal --prefix "$P" --build-dir "$D"
+grep -q 'nothing to do' "$work/out" && ! grep -q 'curl called' "$work/out" && r=0 || r=1
+check "and it says nothing to do" "$r"
 # shellcheck disable=SC2016 # expanded by the inner sh
 expect "--print-state writes nothing" 0 sh -c '[ "$(find "$1" -newer "$2/.build-ntfs3g.stamp" ! -type d | wc -l)" -eq 0 ]' sh "$work/stamp" "$D"
 

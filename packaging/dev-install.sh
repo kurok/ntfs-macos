@@ -65,7 +65,7 @@ manifest=$here/manifest.txt
 job=org.ntfs-macos.ntfsmacd
 right=org.ntfs-macos.journal-modify
 plist=/Library/LaunchDaemons/$job.plist
-sock=/var/run/ntfsmacd.sock
+sock=/var/run/ntfs-macos/ntfsmacd.sock
 
 while [ $# -gt 0 ]; do
 	case "$1" in

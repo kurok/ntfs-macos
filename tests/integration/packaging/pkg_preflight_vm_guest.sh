@@ -163,7 +163,7 @@ if [ "$mode" = userlocal ]; then
 	snap_user >"$work/user.after"
 	if cmp -s "$work/user.before" "$work/user.after"; then pass "nothing in /usr/local/bin or /usr/local/share was written or changed (owner, mode, files)"; else failf "the user-owned directories changed"; diff "$work/user.before" "$work/user.after" | sed 's/^/  /'; fi
 	if set_ok; then pass "exactly the manifest's set is installed"; else failf "the installed set differs"; fi
-	check "the daemon runs" wait_for 30 test -S /var/run/ntfsmacd.sock
+	check "the daemon runs" wait_for 30 test -S /var/run/ntfs-macos/ntfsmacd.sock
 	"$CLI" doctor >"$work/doctor.out" 2>&1
 	rc=$?
 	cat "$work/doctor.out"
@@ -280,7 +280,7 @@ if [ "$mode" = oldrel ]; then
 	pkgutil --files "$PKGID" >"$work/receipt.list"
 	if out=$(sh tree/packaging/payload-check.sh "$MANIFEST" "$work/receipt.list"); then pass "the receipt $PKGID matches the manifest"; else failf "the receipt differs"; echo "$out"; fi
 	if set_ok; then pass "exactly the manifest's set is installed"; else failf "the installed set differs"; fi
-	check "the daemon runs" wait_for 30 test -S /var/run/ntfsmacd.sock
+	check "the daemon runs" wait_for 30 test -S /var/run/ntfs-macos/ntfsmacd.sock
 	outside >"$work/out.2"
 	# the link /usr/local/bin/ntfsmac is the package's own (excluded above); nothing else outside changed
 	if cmp -s "$work/out.1" "$work/out.2"; then pass "the Installer and the scripts changed nothing outside the project's directories"; else failf "something outside the project's directories changed"; diff "$work/out.1" "$work/out.2" | sed 's/^/  /'; fi
@@ -469,7 +469,7 @@ pkgutil --files "$PKGID" >"$work/receipt.list"
 if out=$(sh tree/packaging/payload-check.sh "$MANIFEST" "$work/receipt.list"); then pass "the receipt now matches the manifest"; else failf "the receipt differs"; echo "$out"; fi
 if set_ok; then pass "exactly the manifest's set is installed"; else failf "the installed set differs"; fi
 check "the probe is the new one, not the old script" sh -c "! grep -q 'echo old' $LIBEXEC/ntfsmac-probe"
-check "the daemon runs" wait_for 30 test -S /var/run/ntfsmacd.sock
+check "the daemon runs" wait_for 30 test -S /var/run/ntfs-macos/ntfsmacd.sock
 
 # =====================================================================================
 echo "== I-PKG-05: a downgrade is refused (owner decision 2026-11-26, issue #10)"
@@ -535,7 +535,7 @@ rc=$?
 if [ "$rc" -eq 0 ]; then pass "the same version installs again (exit 0)"; else failf "the reinstall exits $rc"; fi
 check "...the log names the installed version $newv" grep -q "installed version $newv (the receipt $PKGID); this package is $newv" "$work/re.out.log"
 if set_ok; then pass "...exactly the manifest's set is installed"; else failf "the installed set differs after the reinstall"; fi
-check "...the daemon runs" wait_for 30 test -S /var/run/ntfsmacd.sock
+check "...the daemon runs" wait_for 30 test -S /var/run/ntfs-macos/ntfsmacd.sock
 
 sudo -n rm -rf "$work"
 echo "result: $fail failure(s)"

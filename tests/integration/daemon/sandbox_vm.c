@@ -101,7 +101,7 @@ static uid_t g_uid;
 static gid_t g_gid;
 static const char *g_sbx_dir, *g_stub, *g_dir;
 static int g_tcp = -1, g_ctl = -1, g_other = -1;
-static bool g_made_etc, g_made_dir, g_made_um, g_made_other;
+static bool g_made_etc, g_made_dir, g_made_um, g_made_other, g_made_sockdir;
 
 #define PASS(...) \
 	do { printf("PASS: " __VA_ARGS__); printf("\n"); fflush(stdout); } while (0)
@@ -151,6 +151,8 @@ static void cleanup(void)
 {
 	if (g_ctl >= 0)
 		(void)unlink(NTFSMAC_CTL_SOCKET_PATH);
+	if (g_made_sockdir)
+		(void)rmdir(NTFSMAC_CTL_SOCKET_DIR);
 	if (g_other >= 0)
 		(void)unlink(SBX_OTHER_SOCKET);
 	if (g_made_um)
@@ -238,6 +240,14 @@ static int setup_guest(void)
 		return -1;
 	}
 	(void)unlink(SBX_OTHER_SOCKET);
+	/* the socket's own directory, as the daemon makes it (T-M7-36) */
+	if (mkdir(NTFSMAC_CTL_SOCKET_DIR, 0755) == 0)
+		g_made_sockdir = true;
+	else if (errno != EEXIST) {
+		fprintf(stderr, "sandbox_vm: mkdir %s: %s\n", NTFSMAC_CTL_SOCKET_DIR, strerror(errno));
+		return -1;
+	}
+	(void)chmod(NTFSMAC_CTL_SOCKET_DIR, 0755);
 	g_ctl = listen_unix(NTFSMAC_CTL_SOCKET_PATH);
 	g_other = listen_unix(SBX_OTHER_SOCKET);
 	if (g_ctl < 0 || g_other < 0) {
@@ -540,7 +550,7 @@ static void run_worker(worker_opts o)
 	snprintf(label, sizeof(label), "worker %s%s%s%s%s%s", o.sbx ? "under the profile" : "control, no profile",
 		 o.um ? ", usermapping=" : "", o.desc ? ", with a descendant" : "",
 		 o.tree ? ", with a descendant and the worker alive" : "",
-		 o.broad ? " widened ahead of its last rules" : "", o.cwd ? ", started in /var/run" : "");
+		 o.broad ? " widened ahead of its last rules" : "", o.cwd ? ", started in the socket's directory" : "");
 	prog = stub_path(mode, path, sizeof(path));
 	fd = make_device();
 	logfd = open_log(mode, logp, sizeof(logp));
@@ -563,8 +573,8 @@ static void run_worker(worker_opts o)
 	run.console_uid = g_uid;
 	run.console_gid = g_gid;
 	run.mount_wait_s = 30;
-	if (o.cwd && chdir("/var/run") != 0)
-		FAIL("%s: chdir /var/run: %s", label, strerror(errno));
+	if (o.cwd && chdir(NTFSMAC_CTL_SOCKET_DIR) != 0)
+		FAIL("%s: chdir %s: %s", label, NTFSMAC_CTL_SOCKET_DIR, strerror(errno));
 	st = ntfsmac_spawn_worker(&run, &child, &ro);
 	if (o.cwd && chdir(g_dir) != 0)
 		FAIL("chdir %s: %s", g_dir, strerror(errno));

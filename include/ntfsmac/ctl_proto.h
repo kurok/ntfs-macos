@@ -15,8 +15,14 @@
 extern "C" {
 #endif
 
-/* Default socket path (section 3.4). */
-#define NTFSMAC_CTL_SOCKET_PATH "/var/run/ntfsmacd.sock"
+/*
+ * Default socket path (section 3.4), in a directory of its own (T-M7-36): /var/run itself is
+ * writable by group daemon. The daemon makes the directory at every start (/var/run is emptied at
+ * boot) and refuses to start unless it is a real directory owned by root with no group or other
+ * write bit. The CLI checks that the peer on this path runs as root.
+ */
+#define NTFSMAC_CTL_SOCKET_DIR "/var/run/ntfs-macos"
+#define NTFSMAC_CTL_SOCKET_PATH NTFSMAC_CTL_SOCKET_DIR "/ntfsmacd.sock"
 
 /*
  * Mach service of the privileged requests (journal_clear, repair; ADR-019,

@@ -130,7 +130,7 @@ premounts() { mount | grep -F macfuse | grep -vcF "$HOME/pre"; }
 # ---- 1. start the job; both fixtures attach by themselves ----
 echo "== 1. launchd job and automatic attach"
 sudo -n launchctl bootstrap system "$PLIST" || failf "launchctl bootstrap"
-check "the control socket appears" wait_for 30 test -S /var/run/ntfsmacd.sock
+check "the control socket appears" wait_for 30 test -S /var/run/ntfs-macos/ntfsmacd.sock
 check "the privileged XPC service is registered with launchd" sh -c "sudo -n launchctl print system/$LABEL | grep -q org.ntfs-macos.ctl.privileged"
 check "both volumes settle" wait_for 150 settled
 echo "-- ntfsmac list"

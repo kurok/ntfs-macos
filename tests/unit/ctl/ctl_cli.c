@@ -5,6 +5,8 @@
  *   02 request builder: escaping and the size limit
  *   03 safe printing of strings that are not trustworthy
  *   04 rendering of replies (list table, dump, refusals, exit codes)
+ *   07 who answers (T-M7-36): with an expected server uid that is not the
+ *      server's, nothing is sent and the exchange fails
  *   05 the CLI against the real control server (fake operations): arguments,
  *      requests on the wire, exit codes, daemon not running, daemon busy (a
  *      socket whose accept queue is full: retried, then "busy or not running")
@@ -823,6 +825,82 @@ static void test_end_to_end(void)
 	rmdir(dir);
 }
 
+/* ---------------- 07 ---------------- */
+
+/*
+ * U-CTL-CLI-07 (T-M7-36): the CLI checks the uid of the server before it sends a byte. Against the
+ * real server with fake operations: the test's own uid works, another uid fails with the new text
+ * and reaches no operation. Against a bare listener: the connection it accepts afterwards carries
+ * no byte at all.
+ */
+static void test_server_uid(void)
+{
+	fake_sys_state s;
+	ntfsmac_ctl_sys sys;
+	ntfsmac_ctl_replay replay;
+	ntfsmac_ctl_env env;
+	fake_ops_state o;
+	ntfsmac_ctl_ops ops = fake_ops();
+	ntfsmac_ctl *ctl = NULL;
+	const char *t = getenv("TMPDIR");
+	char reply[512], why[160];
+	long me = (long)getuid(), other = (long)getuid() + 1;
+
+	snprintf(dir, sizeof dir, "%s%sntfsmac-cli-XXXXXX", t != NULL ? t : "/tmp",
+		 (t != NULL && t[strlen(t) - 1] == '/') ? "" : "/");
+	CHECK(mkdtemp(dir) != NULL);
+	snprintf(path, sizeof path, "%s/s", dir);
+
+	fake_sys_init(&s, &sys);
+	ntfsmac_ctl_replay_init(&replay);
+	memset(&env, 0, sizeof env);
+	env.sys = &sys;
+	env.replay = &replay;
+	memset(&o, 0, sizeof o);
+	o.status = NTFSMAC_DMN_OK;
+	o.reply = "{\"ok\":true,\"volumes\":[]}";
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(path, &ops, &o, &env, &ctl), NTFSMAC_DMN_OK);
+
+	fake_sync();
+	CHECK_EQ_INT(ntfsmac_cli_exchange_uid(path, me, "{\"cmd\":\"list\"}", 3000, reply, sizeof reply,
+					      why, sizeof why), 0);
+	CHECK(strncmp(reply, "{\"ok\":true", 10) == 0);
+	CHECK_EQ_INT(ntfsmac_cli_exchange_uid(path, other, "{\"cmd\":\"list\"}", 3000, reply,
+					      sizeof reply, why, sizeof why), -1);
+	CHECK(strstr(why, "not the ntfsmac daemon's") != NULL);
+	/* a path given with --socket is not checked (NTFSMAC_CLI_SERVER_ANY) */
+	CHECK_EQ_INT(ntfsmac_cli_exchange(path, "{\"cmd\":\"list\"}", 3000, reply, sizeof reply, why,
+					  sizeof why), 0);
+	ntfsmac_ctl_stop(ctl);
+	fake_sync();
+	CHECK_EQ_INT(o.calls[NTFSMAC_CTL_CMD_LIST], 2); /* the refused exchange reached nothing */
+
+	/* a bare listener: the refused exchange sent no byte */
+	{
+		struct sockaddr_un sa;
+		int l = socket(AF_UNIX, SOCK_STREAM, 0), a;
+		char b[16];
+
+		memset(&sa, 0, sizeof sa);
+		sa.sun_family = AF_UNIX;
+		snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path);
+		CHECK(l >= 0 && bind(l, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(l, 4) == 0);
+		CHECK_EQ_INT(ntfsmac_cli_exchange_uid(path, other, "{\"cmd\":\"list\"}", 3000, reply,
+						      sizeof reply, why, sizeof why), -1);
+		CHECK(strstr(why, "not the ntfsmac daemon's") != NULL);
+		(void)fcntl(l, F_SETFL, fcntl(l, F_GETFL) | O_NONBLOCK);
+		a = accept(l, NULL, NULL);
+		CHECK(a >= 0);
+		if (a >= 0) {
+			CHECK_EQ_INT(recv(a, b, sizeof b, 0), 0); /* end of stream, no request byte */
+			close(a);
+		}
+		close(l);
+		unlink(path);
+	}
+	rmdir(dir);
+}
+
 /* ---------------- 06 ---------------- */
 
 typedef struct priv_fake {
@@ -1276,6 +1354,7 @@ int main(void)
 	test_safe();
 	test_render();
 	test_end_to_end();
+	test_server_uid();
 	test_privileged();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);

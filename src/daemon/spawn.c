@@ -912,29 +912,42 @@ static void sandbox_settings(const ntfsmac_spawn_config *cfg, const char **dir, 
 #endif
 }
 
-/* The control socket path with the links of its directory resolved; false if that cannot be done. */
+/*
+ * The control socket path with the links of its directories resolved; false if that cannot be
+ * done. The socket's own directory (/var/run/ntfs-macos, T-M7-36) is made by the daemon at start,
+ * so it exists when a child is started; where it does not (a host test), the deepest directory
+ * that exists is resolved and the rest of the path is appended as written.
+ */
 static bool ctl_socket_real(char *out, size_t cap)
 {
 	const char *path = NTFSMAC_CTL_SOCKET_PATH;
 	char dir[PATH_MAX], real[PATH_MAX];
-	const char *slash = strrchr(path, '/');
-	size_t dlen;
+	const char *rest;
+	size_t dlen = strlen(path);
 	int w;
 
-	if (slash == NULL)
+	if (path[0] != '/' || dlen >= sizeof(dir))
 		return false;
-	dlen = (size_t)(slash - path);
-	if (dlen >= sizeof(dir))
-		return false;
-	if (dlen == 0) {
-		snprintf(dir, sizeof(dir), "/");
-	} else {
-		memcpy(dir, path, dlen);
-		dir[dlen] = '\0';
+	memcpy(dir, path, dlen + 1);
+	for (;;) {
+		char *slash = strrchr(dir, '/');
+
+		if (slash == NULL)
+			return false;
+		if (slash == dir) {
+			snprintf(real, sizeof(real), "/");
+			dlen = 0;
+			break;
+		}
+		*slash = '\0';
+		dlen = (size_t)(slash - dir);
+		if (realpath(dir, real) != NULL)
+			break;
+		if (errno != ENOENT)
+			return false;
 	}
-	if (realpath(dir, real) == NULL)
-		return false;
-	w = snprintf(out, cap, "CTL_SOCKET_REAL=%s%s%s", real, strcmp(real, "/") == 0 ? "" : "/", slash + 1);
+	rest = path + dlen + 1; /* the components below the resolved directory */
+	w = snprintf(out, cap, "CTL_SOCKET_REAL=%s%s%s", real, strcmp(real, "/") == 0 ? "" : "/", rest);
 	return w > 0 && (size_t)w < cap;
 }
 

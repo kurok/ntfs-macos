@@ -158,6 +158,18 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 int ntfsmac_cli_exchange(const char *socket_path, const char *line, int timeout_ms, char *reply,
 			 size_t cap, char *err_text, size_t err_cap);
 
+/*
+ * The same with a check of who answers (T-M7-36): after the connect and before anything is sent,
+ * the uid of the server (LOCAL_PEERCRED) must be `server_uid`; on a mismatch, or when it cannot
+ * be read, nothing is sent and the call fails with "the socket is not the ntfsmac daemon's".
+ * NTFSMAC_CLI_SERVER_ANY checks nothing. ntfsmac_cli_exchange() is this call with 0 (root) for
+ * the built-in path NTFSMAC_CTL_SOCKET_PATH and NTFSMAC_CLI_SERVER_ANY for any other path (a
+ * socket given with --socket, for tests and development).
+ */
+#define NTFSMAC_CLI_SERVER_ANY (-1L)
+int ntfsmac_cli_exchange_uid(const char *socket_path, long server_uid, const char *line,
+			     int timeout_ms, char *reply, size_t cap, char *err_text, size_t err_cap);
+
 /* ------------------------------------------------------------------ */
 /* Administrator authorization (authz.c)                               */
 /* ------------------------------------------------------------------ */

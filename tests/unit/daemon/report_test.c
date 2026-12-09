@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-RP-01..05: the replies of `list`, `status` and `doctor` and the fixed reason tokens
+ * U-DMN-RP-01..06: the replies of `list`, `status`, `doctor` and `mount` and the fixed reason tokens
  * (src/daemon/report.c, T-M4-08). Every reply is parsed back with the CLI's own reader, so the
  * test shows that the CLI can read what the daemon writes.
  */
@@ -207,6 +207,92 @@ static void test_tokens(void)
 	CHECK(ntfsmac_report_reason_text("nope")[0] == '\0' && ntfsmac_report_reason_text(NULL)[0] == '\0');
 }
 
+static bool starts(const char *s, const char *prefix)
+{
+	return strncmp(s, prefix, strlen(prefix)) == 0;
+}
+
+static bool member_is(const json_node *obj, const char *key, const char *want)
+{
+	const char *v = json_member_str(obj, key);
+
+	return v != NULL && strcmp(v, want) == 0;
+}
+
+/* U-DMN-RP-06 (T-M7-37): the reply of `mount` follows the volume's state; Failed is a failure. */
+static void test_mount_reply(void)
+{
+	char buf[1024];
+	ntfsmac_report_vol v = {"disk4s1", "Disk", "Failed", "none", "", "hibernated"};
+	json_doc *d;
+	const json_node *root, *vol;
+
+	/* Failed: not ok, error failed, the volume's reason token, the volume, a failing status */
+	CHECK_EQ_INT(ntfsmac_report_mount_reply(NTFSMAC_VOL_FAILED, &v, buf, sizeof buf), NTFSMAC_DMN_E_STATE);
+	CHECK(starts(buf, "{\"ok\":false,\"error\":\"failed\""));
+	CHECK(strchr(buf, '\n') == NULL && strlen(buf) < NTFSMAC_CTL_REPLY_MAX);
+	root = parse(buf, &d);
+	CHECK(root != NULL && root->type == JSON_OBJECT);
+	if (root != NULL) {
+		CHECK(json_member(root, "ok") != NULL && !json_member(root, "ok")->boolean);
+		CHECK(member_is(root, "error", "failed"));
+		CHECK(member_is(root, "reason", "hibernated"));
+		CHECK(json_member(root, "result") == NULL);
+		vol = json_member(root, "volume");
+		CHECK(vol != NULL && vol->type == JSON_OBJECT);
+		if (vol != NULL) {
+			CHECK(member_is(vol, "bsd", "disk4s1"));
+			CHECK(member_is(vol, "state", "Failed"));
+			CHECK(member_is(vol, "reason", "hibernated"));
+		}
+	}
+	json_free(d);
+
+	/* Failed without a token: no reason member */
+	v.reason = "";
+	CHECK_EQ_INT(ntfsmac_report_mount_reply(NTFSMAC_VOL_FAILED, &v, buf, sizeof buf), NTFSMAC_DMN_E_STATE);
+	CHECK(starts(buf, "{\"ok\":false,\"error\":\"failed\",\"volume\":{"));
+	root = parse(buf, &d);
+	CHECK(root != NULL && json_member(root, "reason") == NULL);
+	json_free(d);
+
+	/* Mounted: as before, ok and result mounted */
+	v = (ntfsmac_report_vol){"disk4s1", "Disk", "Mounted", "rw", "/Volumes/Disk", ""};
+	CHECK_EQ_INT(ntfsmac_report_mount_reply(NTFSMAC_VOL_MOUNTED, &v, buf, sizeof buf), NTFSMAC_DMN_OK);
+	CHECK(strcmp(buf, "{\"ok\":true,\"result\":\"mounted\",\"volume\":{\"bsd\":\"disk4s1\",\"label\":\"Disk\","
+		     "\"state\":\"Mounted\",\"mount\":\"rw\",\"mountpoint\":\"/Volumes/Disk\",\"reason\":\"\"}}") == 0);
+	root = parse(buf, &d);
+	CHECK(root != NULL && json_member(root, "ok")->boolean);
+	json_free(d);
+
+	/* a state in between: ok and result started */
+	{
+		static const ntfsmac_vol_state between[] = {NTFSMAC_VOL_APPEARED, NTFSMAC_VOL_PROBING,
+							    NTFSMAC_VOL_DECIDING, NTFSMAC_VOL_MOUNTING,
+							    NTFSMAC_VOL_UNMOUNTING};
+		size_t k;
+
+		v.state = "Probing";
+		v.mount = "none";
+		for (k = 0; k < sizeof between / sizeof between[0]; k++) {
+			CHECK_EQ_INT(ntfsmac_report_mount_reply(between[k], &v, buf, sizeof buf), NTFSMAC_DMN_OK);
+			CHECK(starts(buf, "{\"ok\":true,\"result\":\"started\",\"volume\":{"));
+			root = parse(buf, &d);
+			CHECK(root != NULL && root->type == JSON_OBJECT);
+			json_free(d);
+		}
+	}
+
+	/* no record, or no room for it: the line without the volume, the same status */
+	CHECK_EQ_INT(ntfsmac_report_mount_reply(NTFSMAC_VOL_MOUNTED, NULL, buf, sizeof buf), NTFSMAC_DMN_OK);
+	CHECK(strcmp(buf, "{\"ok\":true,\"result\":\"mounted\"}") == 0);
+	v.reason = "policy_refused";
+	CHECK_EQ_INT(ntfsmac_report_mount_reply(NTFSMAC_VOL_FAILED, &v, buf, 64), NTFSMAC_DMN_E_STATE);
+	CHECK(strcmp(buf, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"policy_refused\"}") == 0);
+	CHECK_EQ_INT(ntfsmac_report_mount_reply(NTFSMAC_VOL_FAILED, &v, buf, 8), NTFSMAC_DMN_E_STATE);
+	CHECK(buf[0] == '\0');
+}
+
 int main(void)
 {
 	test_list();
@@ -214,6 +300,7 @@ int main(void)
 	test_status_cut();
 	test_doctor();
 	test_tokens();
+	test_mount_reply();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

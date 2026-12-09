@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * JSON replies of `list`, `status` and `doctor`, and the fixed reason tokens (T-M4-08).
+ * JSON replies of `list`, `status`, `mount` and `doctor`, and the fixed reason tokens (T-M4-08).
  * See report.h. Pure C, no allocation.
  */
 #include "report.h"
@@ -248,6 +248,45 @@ size_t ntfsmac_report_status_ex(const ntfsmac_report_vol *vol, const ntfsmac_pro
 		jw_fmt(&w, ",\"restart_left_mounted\":%zu", left_mounted);
 	jw_raw(&w, "}");
 	return jw_done(&w);
+}
+
+/* ------------------------------------------------------------------ */
+/* Mount                                                               */
+/* ------------------------------------------------------------------ */
+
+static size_t mount_line(bool failed, ntfsmac_vol_state state, const ntfsmac_report_vol *rv,
+			 bool with_volume, char *buf, size_t cap)
+{
+	jw w;
+
+	jw_init(&w, buf, cap);
+	if (failed) {
+		jw_raw(&w, "{\"ok\":false,\"error\":\"failed\"");
+		if (rv != NULL && rv->reason != NULL && rv->reason[0] != '\0') {
+			jw_raw(&w, ",");
+			jw_kv(&w, "reason", rv->reason); /* a fixed token of the volume record */
+		}
+	} else {
+		jw_raw(&w, state == NTFSMAC_VOL_MOUNTED ? "{\"ok\":true,\"result\":\"mounted\""
+						       : "{\"ok\":true,\"result\":\"started\"");
+	}
+	if (rv != NULL && with_volume) {
+		jw_raw(&w, ",\"volume\":");
+		put_vol(&w, rv);
+		jw_raw(&w, "}");
+	}
+	jw_raw(&w, "}");
+	return jw_done(&w);
+}
+
+ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, const ntfsmac_report_vol *rv,
+					      char *buf, size_t cap)
+{
+	bool failed = state == NTFSMAC_VOL_FAILED;
+
+	if (mount_line(failed, state, rv, true, buf, cap) == 0 && rv != NULL)
+		(void)mount_line(failed, state, rv, false, buf, cap);
+	return failed ? NTFSMAC_DMN_E_STATE : NTFSMAC_DMN_OK;
 }
 
 /* ------------------------------------------------------------------ */

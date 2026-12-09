@@ -396,6 +396,7 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 		const char *text = ntfsmac_cli_error_text(err);
 		const char *stext = ntfsmac_cli_status_text(cmd, status);
 		const char *rtext;
+		const json_node *vol;
 		bool generic = false;
 
 		if (err != NULL && strcmp(err, "denied") == 0 && reason != NULL &&
@@ -438,6 +439,12 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 			fputs("  Close the programs that use it and try again, or run `ntfsmac unmount --force` "
 			      "to unmount it anyway (programs that use the volume may crash).\n",
 			      ctx->err);
+		}
+		/* T-M7-37: a failed `mount` carries the volume; it is shown as for a mount that worked */
+		vol = json_member(root, "volume");
+		if (vol != NULL && vol->type == JSON_OBJECT) {
+			fputs("volume:\n", ctx->err);
+			dump(ctx->err, vol, 1);
 		}
 		rc = NTFSMAC_CLI_EXIT_FAILED;
 		if (err != NULL && strcmp(err, "not_implemented") == 0)

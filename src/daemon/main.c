@@ -169,8 +169,8 @@ struct vol {
 					       * the volume's queue: a `keep` read before is stale */
 	bool recheck_queued;                  /* (m) that re-check is queued or runs on the volume's queue */
 	unsigned mount_rq_next;               /* (m) the id of the last `mount` request (never 0) */
-	unsigned mount_rq_started;            /* (m) the id of the request whose attach started last;
-					       * 0 for an attach no request asked for (T-M7-37) */
+	unsigned mount_rq_started;            /* (m) the id of the last request whose attach started;
+					       * an attach no request asked for leaves it (T-M7-37) */
 	unsigned mount_rq_skipped;            /* (m) the id of the last request whose attach ended
 					       * without starting (the state refused it) */
 	bool wk_live;                         /* (m) a worker process is running */
@@ -2458,10 +2458,16 @@ static void attach_run(void *arg)
 	}
 	if (sm_apply(v, NTFSMAC_VEV_START, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL) != NTFSMAC_DMN_OK)
 		goto skipped;
-	/* T-M7-37: every state this attach reaches from now on, Failed included, is its request's */
-	pthread_mutex_lock(&g_mu);
-	v->mount_rq_started = rq->mount_rq;
-	pthread_mutex_unlock(&g_mu);
+	/*
+	 * T-M7-37: every state this attach reaches from now on, Failed included, is its request's.
+	 * Only an attach that a `mount` request asked for records its id: an attach of the system
+	 * starts only after the request's attach has ended, so it must not hide that attach's result.
+	 */
+	if (rq->mount_rq != 0) {
+		pthread_mutex_lock(&g_mu);
+		v->mount_rq_started = rq->mount_rq;
+		pthread_mutex_unlock(&g_mu);
+	}
 	/* T-M7-28: no attach starts while the daemon stops; the dissent is released as at a refusal */
 	if (stopping()) {
 		NTFSMAC_LOGW("%s: the daemon is stopping: no attach", v->bsd);
@@ -4000,9 +4006,8 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 		 * the attach, so it can come before the end of the wait or after; a Failed seen before
 		 * the start is the one from before (the attach is still queued behind another job of
 		 * the volume). An attach that found the state refusing it (an earlier attach ended
-		 * not_ntfs, the disk went) ends at once without starting. A later attach of another
-		 * request or of the system replaces the started id: the state is then no longer this
-		 * request's, and is reported as "started".
+		 * not_ntfs, the disk went) ends at once without starting. An attach of the system
+		 * leaves the started id alone, so a Failed seen after the start is this request's own.
 		 */
 		if (v->mount_rq_started == rq_id)
 			rs = NTFSMAC_MOUNT_RQ_BEGUN;

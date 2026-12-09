@@ -156,7 +156,7 @@ sudo -n sh -c "rm -f $JDIR/*" 2>/dev/null
 # gets SIGKILL 1 s after that line: its journal entry has marker=set and no mount record. Timing:
 # launchd restarts the daemon within its ThrottleInterval (10 s) and the first look runs at once,
 # before the worker's program starts (19 s after the kill); the mount follows a second or two later;
-# the second look runs 35 s (MOUNT_WAIT_S + 5) after the restart, so 26 s or more after the kill:
+# the second look runs 35 s (MOUNT_WAIT_S + 5) after the restart, so 35 s or more after the kill:
 # after the mount. 20 s also stays inside MOUNT_WAIT_S (30 s) for the restarted daemon's own
 # read-only attach, which gets the same seam. Accepted outcomes: no read/write macFUSE mount is
 # left (the earlier worker may die, or be removed as a stray mount), or the one left is reported
@@ -201,7 +201,7 @@ if seam_started; then
 	alive15=
 	for p in $ew15; do kill -0 "$p" 2>/dev/null && alive15="$alive15 $p"; done
 	if [ -n "$alive15" ]; then
-		note "I-DMN-15 c: the earlier worker outlived the kill (alive now:$alive15: $(ps -o args= -p "${alive15# }" 2>/dev/null | cut -c1-120))"
+		note "I-DMN-15 c: the earlier worker outlived the kill (alive now:$alive15: $(ps -o args= -p "$(echo $alive15 | tr " " ,)" 2>/dev/null | cut -c1-120))"
 	else
 		note "I-DMN-15 c: the earlier worker is gone (pids ${ew15:-none} not alive)"
 	fi

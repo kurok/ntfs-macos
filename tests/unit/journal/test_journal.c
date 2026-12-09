@@ -1427,18 +1427,41 @@ static void test_mount_record(void)
 /* ------------------------------------------------------------------ */
 
 /*
- * The names and contents below `dir` and its cleared/, as one text, to show that a
- * directory is byte-identical before and after (U-JRN-RO-01). Two levels at most.
+ * The names, modes, sizes and content hashes below `dir` and its cleared/, as one
+ * text, to show that a directory is byte-identical before and after (U-JRN-RO-01).
+ * Two levels at most.
  */
 static int cmp_name(const void *a, const void *b)
 {
 	return strcmp((const char *)a, (const char *)b);
 }
 
+/* Size and FNV-1a hash of a whole file, read to EOF. */
+static uint64_t file_hash(const char *path, uint64_t *len)
+{
+	uint64_t h = 1469598103934665603ull;
+	unsigned char buf[4096];
+	int fd = open(path, O_RDONLY | O_NOFOLLOW);
+	ssize_t n;
+
+	CHECK(fd >= 0);
+	*len = 0;
+	while ((n = read(fd, buf, sizeof(buf))) != 0) {
+		if (n < 0 && errno == EINTR)
+			continue;
+		CHECK(n > 0);
+		for (ssize_t k = 0; k < n; k++)
+			h = (h ^ buf[k]) * 1099511628211ull;
+		*len += (uint64_t)n;
+	}
+	close(fd);
+	return h;
+}
+
 static void snapshot(const char *dir, char *out, size_t size)
 {
 	char names[64][256]; /* not static: the call recurses */
-	char p[PATH_MAX_T], buf[1024];
+	char p[PATH_MAX_T];
 	size_t n = 0, used = 0;
 	struct dirent *de;
 	struct stat st;
@@ -1455,15 +1478,15 @@ static void snapshot(const char *dir, char *out, size_t size)
 	qsort(names, n, sizeof(names[0]), cmp_name);
 	out[0] = '\0';
 	for (size_t i = 0; i < n; i++) {
-		size_t len = 0;
+		uint64_t len = 0, h = 0;
 		int w;
 
 		jt_path(p, sizeof(p), dir, names[i], NULL);
 		CHECK(lstat(p, &st) == 0);
 		if (S_ISREG(st.st_mode))
-			len = jt_read_file(p, buf, sizeof(buf));
-		w = snprintf(out + used, size - used, "%s %o %zu:%.*s\n", names[i],
-			     (unsigned)st.st_mode, len, (int)len, buf);
+			h = file_hash(p, &len);
+		w = snprintf(out + used, size - used, "%s %o %llu %016llx\n", names[i],
+			     (unsigned)st.st_mode, (unsigned long long)len, (unsigned long long)h);
 		CHECK(w > 0 && (size_t)w < size - used);
 		used += (size_t)w;
 		if (S_ISDIR(st.st_mode)) {

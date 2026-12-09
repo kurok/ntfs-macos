@@ -21,29 +21,43 @@
 # to another machine to build there must copy these files too (tests/unit/ci/check_ntfs3g_inputs.py).
 #
 # Idempotent: a stamp keyed on tarball sha256, patch series hash and the configure line
-# (with CFLAGS, LDFLAGS) makes a second run with nothing changed do no build work.
+# (with CFLAGS, LDFLAGS) makes a second run with nothing changed do no build work. The stamp is
+# written twice after `make install`, as .build-ntfs3g.stamp in the build directory and in the
+# prefix, and a run is "up to date" only when both equal the key and the library is there: a build
+# from another build directory into the same prefix replaces the prefix stamp, so the next run of
+# the first one builds again (T-M7-44). A prefix built before the prefix stamp existed has none, so
+# it is built again once.
 #
 # --exec-prefix equals --prefix so nothing lands in /bin or /lib (upstream default).
 #
 # Usage: scripts/build-ntfs3g.sh [--prefix DIR] [--build-dir DIR] [--fuse internal|external]
-#                                [--jobs N] [--force] [--print-configure] [--print-key] [--no-patches]
-#                                [--configure-arg ARG]...
+#                                [--jobs N] [--force] [--print-configure] [--print-key]
+#                                [--print-stamp-key] [--print-state]
+#                                [--no-patches] [--configure-arg ARG]...
 # --print-key prints the inputs key and exits: the SHA-256 of the pinned tarball digest (deps.lock), the
 # patch series hash, the fuse mode and the configure flags without the paths. It is computed as for unset
 # CFLAGS and LDFLAGS whatever the environment holds (the VM builds run with them unset), does not depend on
 # --prefix or --build-dir, needs no tarball, no macFUSE and no build tools, so the host and the guest get the
 # same value. It does not cover the SDK or macFUSE headers of the machine that builds. scripts/run-inputs.sh
 # stores it in a deps tar and refuses a tar whose key differs (audit M5-F07).
+# --print-stamp-key prints the stamp key of this run, and --print-state prints "up to date" or
+# "stale" by the test above; both exit 0. Like --print-key they need no tarball, no macFUSE and no
+# build tools and write nothing, but they depend on --prefix and --build-dir and keep the guards
+# below (--print-key ignores the paths, so the guards do not apply to it).
 # --configure-arg appends ARG to the configure line. The only value accepted is --enable-faultio,
-# the test-only fault layer (patch 0004, tests/stress/crashsweep); anything else is refused. With it
-# both --prefix and --build-dir must be given and differ from the defaults, so the fault library can
-# never land in the product's dependency prefix (build/deps) or reuse its build directory.
-# Never use it for a product build.
+# the test-only fault layer (patch 0004, tests/stress/crashsweep); anything else is refused.
 # --no-patches builds pristine upstream (no patch series), e.g. to re-check that U1 needs no patch
-# (M2 audit F-06); never use it for a product build.
+# (M2 audit F-06).
+# Both are never for a product build, and both are guarded (exit 2): --prefix and --build-dir must
+# be given, and their resolved paths must differ from the resolved defaults. A path is resolved by
+# `cd -P` and `pwd -P` of its nearest existing directory with the rest appended (a dangling link is
+# followed), and a . or .. component in that rest is refused, so build/deps/, build/./deps and a
+# link to build/deps are refused like build/deps. A prefix that holds a .build-ntfs3g.stamp of
+# another key is refused too: that covers build/pkg/deps and any other product prefix once it has
+# been built. A normal build into such a prefix is not refused; it builds again (see above).
 # Defaults: --prefix build/deps, --build-dir build/ntfs-3g-<fuse>.
 # Env:   MACFUSE_PREFIX (default /usr/local), CFLAGS, LDFLAGS, DEPS_CACHE_DIR
-# Exit:  0 built or up to date (or --print-configure), 1 error, 2 usage error.
+# Exit:  0 built or up to date (or a --print-* option), 1 error, 2 usage error.
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -55,7 +69,7 @@ patch_dir=$repo/third_party/patches/ntfs-3g
 ntfsmac_files="src/probe/nfc.c src/probe/nfc.h src/probe/nfc_data.h src/probe/nfc_utf8.c src/probe/nfc_utf8.h src/probe/posix.h"
 
 die() { echo "build-ntfs3g: error: $*" >&2; exit 1; }
-usage_err() { echo "build-ntfs3g: $*" >&2; echo "usage: build-ntfs3g.sh [--prefix DIR] [--build-dir DIR] [--fuse internal|external] [--jobs N] [--force] [--print-configure] [--print-key] [--no-patches] [--configure-arg ARG]" >&2; exit 2; }
+usage_err() { echo "build-ntfs3g: $*" >&2; echo "usage: build-ntfs3g.sh [--prefix DIR] [--build-dir DIR] [--fuse internal|external] [--jobs N] [--force] [--print-configure] [--print-key] [--print-stamp-key] [--print-state] [--no-patches] [--configure-arg ARG] (--no-patches and --configure-arg need an explicit --prefix and --build-dir, not the defaults)" >&2; exit 2; }
 log() { printf 'build-ntfs3g: %s\n' "$*"; }
 
 prefix=
@@ -65,7 +79,10 @@ jobs=
 force=0
 no_patches=0
 print_only=0
+# print_key=1: a read-only run (--print-key, --print-stamp-key, --print-state): no tarball, no
+# macFUSE, no build tools, nothing written; show says what it prints
 print_key=0
+show=
 extra_args=
 prefix_given=0
 build_given=0
@@ -78,7 +95,9 @@ while [ $# -gt 0 ]; do
 	--jobs) [ $# -ge 2 ] || usage_err "--jobs needs a value"; jobs=$2; shift 2 ;;
 	--force) force=1; shift ;;
 	--print-configure) print_only=1; shift ;;
-	--print-key) print_key=1; shift ;;
+	--print-key) print_key=1; show=key; shift ;;
+	--print-stamp-key) print_key=1; show='stamp-key'; shift ;;
+	--print-state) print_key=1; show=state; shift ;;
 	--no-patches) no_patches=1; shift ;;
 	--configure-arg)
 		[ $# -ge 2 ] || usage_err "--configure-arg needs a value"
@@ -87,7 +106,7 @@ while [ $# -gt 0 ]; do
 		*) usage_err "--configure-arg accepts only --enable-faultio, got: $2" ;;
 		esac
 		shift 2 ;;
-	-h | --help) sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) usage_err "unknown option: $1" ;;
 	esac
 done
@@ -109,11 +128,46 @@ abspath() { # DIR -> absolute path (need not exist)
 prefix=$(abspath "$prefix")
 build_dir=$(abspath "$build_dir")
 case $prefix$build_dir in *[[:space:]]*) die "paths with whitespace are not supported" ;; esac
-if [ -n "$extra_args" ]; then
+# resolve PATH: the absolute path with its nearest existing directory resolved by cd -P and pwd -P
+# and the rest appended; a dangling symbolic link on the way is followed. Fails on a . or ..
+# component in the rest (it cannot be resolved without the directory).
+resolve() {
+	_p=$(abspath "$1")
+	_rest=
+	_n=0
+	while :; do
+		while :; do case $_p in ?*/) _p=${_p%/} ;; *) break ;; esac; done
+		[ ! -d "$_p" ] || break
+		_n=$((_n + 1))
+		[ "$_n" -le 64 ] || return 1
+		if [ -L "$_p" ]; then
+			_t=$(readlink "$_p") || return 1
+			case $_t in /*) _p=$_t ;; *) _p=${_p%/*}/$_t ;; esac
+			continue
+		fi
+		_c=${_p##*/}
+		_p=${_p%/*}
+		[ -n "$_p" ] || _p=/
+		case $_c in . | ..) return 1 ;; esac
+		_rest=$_c${_rest:+/$_rest}
+	done
+	_p=$(CDPATH='' cd -P -- "$_p" && pwd -P) || return 1
+	if [ -z "$_rest" ]; then printf '%s\n' "$_p"; else printf '%s/%s\n' "${_p%/}" "$_rest"; fi
+}
+# The test-only builds (T-M7-44): never into the default prefix or build directory, by resolved path
+guarded=
+[ -z "$extra_args" ] || guarded=--enable-faultio
+[ "$no_patches" = 0 ] || guarded=${guarded:+$guarded and }--no-patches
+[ "$show" != key ] || guarded=
+if [ -n "$guarded" ]; then
 	[ "$prefix_given" = 1 ] && [ "$build_given" = 1 ] \
-		|| usage_err "--enable-faultio needs explicit --prefix and --build-dir"
-	[ "$prefix" != "$repo/build/deps" ] && [ "$build_dir" != "$repo/build/ntfs-3g-$fuse" ] \
-		|| usage_err "--enable-faultio must not use the default prefix or build directory"
+		|| usage_err "$guarded needs explicit --prefix and --build-dir"
+	r_prefix=$(resolve "$prefix") || usage_err "$guarded: --prefix has a . or .. component below its nearest existing directory: $prefix"
+	r_build=$(resolve "$build_dir") || usage_err "$guarded: --build-dir has a . or .. component below its nearest existing directory: $build_dir"
+	d_prefix=$(resolve "$repo/build/deps") || die "cannot resolve $repo/build/deps"
+	d_build=$(resolve "$repo/build/ntfs-3g-$fuse") || die "cannot resolve $repo/build/ntfs-3g-$fuse"
+	[ "$r_prefix" != "$d_prefix" ] && [ "$r_build" != "$d_build" ] \
+		|| usage_err "$guarded must not use the default prefix or build directory (resolved: $r_prefix, $r_build)"
 fi
 
 if [ -z "$jobs" ]; then
@@ -130,9 +184,16 @@ if [ "$fuse" = external ]; then
 fi
 configure_line="${configure_env:+$configure_env }$src/configure $configure_args"
 
+stamp=$build_dir/.build-ntfs3g.stamp
+pstamp=$prefix/.build-ntfs3g.stamp
 if [ "$print_only" = 1 ]; then
-	printf '%s\n' "$configure_line"
-	exit 0
+	if [ -z "$guarded" ] || [ ! -f "$pstamp" ]; then
+		printf '%s\n' "$configure_line"
+		exit 0
+	fi
+	# a guarded run into a prefix with a stamp: the stamp is compared with the key below first
+	print_key=1
+	show=configure
 fi
 
 if command -v sha256sum >/dev/null 2>&1; then
@@ -184,7 +245,7 @@ fi
 # --- patch series: NNNN-*.patch in order; hash covers names and contents ---
 series=
 if [ "$no_patches" = 1 ]; then
-	log "--no-patches: building pristine upstream without the patch series"
+	[ "$print_key" = 1 ] || log "--no-patches: building pristine upstream without the patch series"
 elif [ -d "$patch_dir" ]; then
 	for p in "$patch_dir"/[0-9][0-9][0-9][0-9]-*.patch; do
 		[ -f "$p" ] || continue
@@ -220,7 +281,10 @@ ZERO_AR_DATE=1
 export ZERO_AR_DATE
 stamp_key=$(printf 'tarball=%s\nseries=%s\nconfigure=%s\nCFLAGS=%s\nLDFLAGS=%s\nZERO_AR_DATE=%s\n' \
 	"$want" "$series_hash" "$configure_line" "${CFLAGS:-}" "${LDFLAGS:-}" "$ZERO_AR_DATE")
-if [ "$print_key" = 1 ]; then
+if [ -n "$guarded" ] && [ -f "$pstamp" ] && [ "$(cat "$pstamp")" != "$stamp_key" ]; then
+	usage_err "$guarded must not build into $prefix: its .build-ntfs3g.stamp is of another build (a product prefix?); use an empty prefix"
+fi
+if [ "$show" = key ]; then
 	key_flags=
 	for _a in $configure_args; do
 		case $_a in --prefix=* | --exec-prefix=*) ;; *) key_flags="$key_flags $_a" ;; esac
@@ -230,18 +294,26 @@ if [ "$print_key" = 1 ]; then
 	exit 0
 fi
 
-stamp=$build_dir/.build-ntfs3g.stamp
 lib=$prefix/lib/libntfs-3g.a
+state=stale
+if [ "$force" = 0 ] && [ -f "$stamp" ] && [ -f "$pstamp" ] && [ -f "$lib" ] \
+	&& [ "$(cat "$stamp")" = "$stamp_key" ] && [ "$(cat "$pstamp")" = "$stamp_key" ]; then
+	state='up to date'
+fi
+case $show in
+stamp-key) printf '%s\n' "$stamp_key"; exit 0 ;;
+state) printf '%s\n' "$state"; exit 0 ;;
+configure) printf '%s\n' "$configure_line"; exit 0 ;;
+esac
 
-if [ "$force" = 0 ] && [ -f "$stamp" ] && [ -f "$lib" ] \
-	&& [ "$(cat "$stamp")" = "$stamp_key" ]; then
+if [ "$state" = 'up to date' ]; then
 	log "up to date (tarball $want, series ${series_hash%"${series_hash#????????}"}, fuse=$fuse); nothing to do"
 	exit 0
 fi
 
 # --- unpack fresh, patch, configure, build, install ---
 log "unpacking ${tarball##*/} into $src"
-rm -f "$stamp"
+rm -f "$stamp" "$pstamp"
 rm -rf "$src"
 mkdir -p "$src" "$prefix"
 tar -xzf "$tarball" -C "$src" --strip-components=1
@@ -278,4 +350,5 @@ log "make install"
 
 [ -f "$lib" ] || die "expected static library missing: $lib"
 printf '%s' "$stamp_key" >"$stamp"
+printf '%s' "$stamp_key" >"$pstamp"
 log "done: $lib"

@@ -42,7 +42,7 @@ if(NTFSMAC_SH)
              COMMAND ${NTFSMAC_SH} ${CMAKE_CURRENT_SOURCE_DIR}/bom_check_test.sh ${PROJECT_SOURCE_DIR})
   endif()
   # The scripts at least parse (they are run only in the guest).
-  foreach(s dev-install uninstall build-pkg payload-check bom-check sign-and-notarize)
+  foreach(s dev-install uninstall build-pkg payload-check bom-check sign-and-notarize faultio-check)
     add_test(NAME packaging.syntax_${s}
              COMMAND ${NTFSMAC_SH} -n ${PROJECT_SOURCE_DIR}/packaging/${s}.sh)
   endforeach()
@@ -82,7 +82,7 @@ if(NTFSMAC_SHELLCHECK)
            COMMAND ${NTFSMAC_SHELLCHECK} -x -S style
                    packaging/scripts/preinstall packaging/scripts/postinstall packaging/build-pkg.sh
                    packaging/uninstall.sh packaging/dev-install.sh
-                   packaging/payload-check.sh tests/unit/packaging/payload_lint.sh
+                   packaging/payload-check.sh packaging/faultio-check.sh tests/unit/packaging/payload_lint.sh
                    packaging/bom-check.sh tests/unit/packaging/bom_check_test.sh tests/unit/packaging/root_only_test.sh
                    packaging/sign-and-notarize.sh tests/unit/packaging/sign_and_notarize_test.sh
                    scripts/make-source-release.sh scripts/lib/label.sh scripts/lib/tree.sh scripts/release-local.sh tests/unit/packaging/source_release_test.sh

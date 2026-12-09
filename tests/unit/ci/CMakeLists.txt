@@ -60,6 +60,12 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.ntfs3g_inputs
     COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_ntfs3g_inputs.py ${PROJECT_SOURCE_DIR})
   set_tests_properties(ci.ntfs3g_inputs PROPERTIES TIMEOUT 120 LABELS ci)
+  # the guards of build-ntfs3g.sh (T-M7-44): no test-only build (--enable-faultio, --no-patches) into the
+  # default prefix by any spelling or link, or into a prefix with another build's stamp; "up to date" needs the
+  # build-directory and the prefix stamp. Only --print-* runs with --fuse internal: nothing is built
+  add_test(NAME ci.build_ntfs3g_guard
+    COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_build_ntfs3g_guard.sh)
+  set_tests_properties(ci.build_ntfs3g_guard PROPERTIES TIMEOUT 60 LABELS ci)
   # the plan of the guest-build stage of Environment B (every cc line of those scripts, built in one guest): no VM
   add_test(NAME ci.guest_plan
     COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_guest_plan.sh ${PROJECT_SOURCE_DIR})

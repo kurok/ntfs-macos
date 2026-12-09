@@ -22,6 +22,11 @@
 #   i. preinstall refuses a downgrade (owner decision 2026-11-26, issue #10): build-pkg.sh writes the
 #      package version into its placeholder, ver_older orders versions numerically and rejects what
 #      it cannot read, and the check comes before the running daemon is stopped
+#   j. T-M7-44: packaging/faultio-check.sh accepts a stand-in engine file without the markers of the
+#      test-only fault layer, refuses (exit 1, the file named) a copy that holds NTFSMAC_FAULT_PLAN (the
+#      mutant) and exits 2 for a missing file; build-pkg.sh calls it before pkgbuild, and dev-install.sh
+#      calls it, outside any if, before its first change (release_volumes, priv launchctl, install,
+#      rm, security or ln)
 #   k. U-PKG-12 (T-M7-26): the block "# >>> volumes in use" ... "# <<< volumes in use" is in
 #      preinstall, uninstall.sh and dev-install.sh exactly once and the same text; it has no
 #      umount and no priv of its own; each script defines vol_umount once, outside the block and
@@ -234,6 +239,35 @@ fi
 # shellcheck disable=SC2016 # the text of the script, not an expansion
 grep -q 'refuse "this package is ntfs-macos $new_version, older than the installed $inst_ver' "$pre" || { bad "preinstall has no downgrade refusal text"; dg=1; }
 [ "$dg" -eq 1 ] || pass "preinstall refuses a downgrade: version $pv written by build-pkg.sh, ver_older (20 cases), before the daemon is stopped"
+
+# ---- j. the fault-layer check (T-M7-44) ----
+fj=0
+fc=$root/packaging/faultio-check.sh
+printf 'a stand-in engine file without the markers\n' >"$tmp/engine"
+{ cat "$tmp/engine"; printf 'NTFSMAC_FAULT_PLAN\n'; } >"$tmp/engine.mutant"
+sh "$fc" "$tmp/engine" >"$tmp/fc.out" 2>&1 || { bad "faultio-check.sh refuses a file without the markers: $(cat "$tmp/fc.out")"; fj=1; }
+sh "$fc" "$tmp/engine" "$tmp/engine.mutant" >"$tmp/fc.out" 2>&1
+fj_rc=$?
+if [ "$fj_rc" -ne 1 ] || ! grep -q 'engine\.mutant has the fault layer' "$tmp/fc.out"; then
+	bad "faultio-check.sh did not refuse the mutant with NTFSMAC_FAULT_PLAN (exit $fj_rc): $(cat "$tmp/fc.out")"; fj=1
+fi
+sh "$fc" "$tmp/no-such-file" >"$tmp/fc.out" 2>&1
+fj_rc=$?
+[ "$fj_rc" -eq 2 ] || { bad "faultio-check.sh of a missing file exits $fj_rc, not 2"; fj=1; }
+# shellcheck disable=SC2016 # the text of the scripts, not an expansion
+fj_call='sh "$here/faultio-check.sh" "$@"'
+fj_first() { grep -n -E "$2" "$1" | head -n 1 | cut -d: -f1; }
+fj_b=$(grep -n -x -F "$fj_call || die \"the engine carries the test-only fault layer (--enable-faultio): build \$deps again\"" "$root/packaging/build-pkg.sh" | head -n 1 | cut -d: -f1)
+fj_bp=$(fj_first "$root/packaging/build-pkg.sh" '^pkgbuild ')
+if [ -z "$fj_b" ] || [ -z "$fj_bp" ] || [ "$fj_b" -ge "$fj_bp" ]; then
+	bad "build-pkg.sh does not call faultio-check.sh before pkgbuild (call line ${fj_b:-none}, pkgbuild line ${fj_bp:-none})"; fj=1
+fi
+fj_d=$(grep -n "^$fj_call || die " "$root/packaging/dev-install.sh" | head -n 1 | cut -d: -f1)
+fj_dc=$(fj_first "$root/packaging/dev-install.sh" '^[[:space:]]*(release_volumes &&|priv (launchctl|install|rm|security|ln) )')
+if [ -z "$fj_d" ] || [ -z "$fj_dc" ] || [ "$fj_d" -ge "$fj_dc" ]; then
+	bad "dev-install.sh does not call faultio-check.sh, outside any if, before its first change (call line ${fj_d:-none}, first change line ${fj_dc:-none})"; fj=1
+fi
+[ "$fj" -eq 1 ] || pass "faultio-check.sh accepts a clean file, refuses the NTFSMAC_FAULT_PLAN mutant and a missing file; build-pkg.sh calls it before pkgbuild (line $fj_b < $fj_bp), dev-install.sh before its first change (line $fj_d < $fj_dc)"
 
 # ---- k. volumes in use (U-PKG-12, T-M7-26) ----
 vk=0

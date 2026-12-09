@@ -26,11 +26,12 @@
 #
 # Usage: packaging/dev-install.sh [--deps DIR] [--build-dir DIR] [--jobs N] [--no-build] [--no-load]
 #                                 [--job-arg ARG]... [--allow-seams]
-#   --deps DIR       NTFS-3G install prefix (default build/deps); built there if it has no worker
+#   --deps DIR       NTFS-3G install prefix (default build/deps); scripts/build-ntfs3g.sh builds or
+#                    brings it up to date on every run (it is idempotent)
 #   --build-dir DIR  CMake build tree (default build/product)
 #   --jobs N         parallel jobs (default 4)
 #   --no-build       use the existing build tree and deps prefix as they are (still refused if the
-#                    build is not a product build)
+#                    build is not a product build or the engine has the test-only fault layer)
 #   --no-load        install the files, the right and the plist but do not load the job
 #   --job-arg ARG    add ARG to the daemon's arguments in the installed plist, after the program
 #                    path (for example --automount-mode=ro); repeatable; the plist is then not the
@@ -566,7 +567,9 @@ if ! lib_root_only "$libfuse"; then
 fi
 
 # ---- 1. NTFS-3G (worker and ntfsprogs) ----
-if [ "$do_build" -eq 1 ] && [ ! -x "$deps/bin/ntfs-3g" ]; then
+# always called when building is allowed: a prefix that another build filled is built again (its
+# prefix stamp differs, T-M7-44); nothing is done when it is up to date
+if [ "$do_build" -eq 1 ]; then
 	log "building NTFS-3G (external FUSE) into $deps"
 	env PATH="$user_path" sh "$root/scripts/build-ntfs3g.sh" --fuse external --jobs "$jobs" --prefix "$deps" --build-dir "$root/build/ntfs-3g-dev"
 fi
@@ -710,6 +713,21 @@ while read -r kind mode owner group path || [ -n "$kind" ]; do
 done <<EOF
 $entries
 EOF
+
+# Refuse the test-only fault layer (patch 0004, --enable-faultio; T-M7-44) in the library of the
+# deps prefix and in every program that goes to /usr/local/libexec/ntfs-macos, before anything is
+# changed, with --no-build too
+set -- "$deps/lib/libntfs-3g.a"
+while read -r kind mode owner group path || [ -n "$kind" ]; do
+	[ "$kind" = file ] || continue
+	case $path in
+	/usr/local/libexec/ntfs-macos/uninstall.sh | /usr/local/libexec/ntfs-macos/manifest.txt) ;;
+	/usr/local/libexec/ntfs-macos/*) set -- "$@" "$(source_of "$path")" ;;
+	esac
+done <<EOF
+$entries
+EOF
+sh "$here/faultio-check.sh" "$@" || die "the engine carries the test-only fault layer (--enable-faultio), or a file is missing; nothing was changed"
 
 # ---- 4. stop an earlier install, then install ----
 # The NTFS volumes that the job's workers serve are unmounted first, each by a plain unmount

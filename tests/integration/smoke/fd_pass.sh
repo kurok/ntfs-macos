@@ -18,11 +18,19 @@
 #      unmount, wait for ntfs-3g to exit,
 #   5. ro case: O_RDONLY descriptor, mount with ro, check read-only in `mount`, the file
 #      from step 4 is intact, a write fails, unmount, wait,
-#   6. ntfsfix -n on the device, also through an inherited O_RDONLY descriptor.
+#   6. rw-on-ro case (refusal of patch 0003): O_RDONLY descriptor, mount without ro; ntfs-3g
+#      must exit non-zero with "is read-only, read-write was requested" (EBADF, not EROFS,
+#      which would turn into a read-only mount),
+#   7. wo case (refusal of patch 0003): O_WRONLY descriptor, mount without ro and with ro;
+#      ntfs-3g must exit non-zero with "is write-only, read-write was requested" and
+#      "is write-only, read-only was requested". In 6 and 7 no mount may appear within 5 s,
+#      no ntfs-3g may be left, and an image file must keep its SHA-256,
+#   8. ntfsfix -n on the device, also through an inherited O_RDONLY descriptor.
 # On a mount timeout every ntfs-3g of this user on /dev/fd/ gets SIGKILL (SIGTERM is ignored
 # when no mount appears). Prints PASS/FAIL lines; exit 0 only if every check passed.
 #
-# Usage: fd_pass.sh [-u USER] [-c rw,ro] TARGET EXPECT_BYTES
+# Usage: fd_pass.sh [-u USER] [-c CASES] TARGET EXPECT_BYTES
+#          CASES: comma-separated from rw, ro, rw-on-ro, wo (default rw,ro,rw-on-ro,wo)
 #        fd_pass.sh --find-disk EXPECT_BYTES   (print the one whole disk of that size)
 # Env:   NTFS3G, NTFSFIX (default: from PATH), CC (default cc), FD_PASS_WAIT (seconds, default 30)
 # The mandatory option norecover is always passed; recover, remove_hiberfile and fsname never are.
@@ -34,7 +42,7 @@ ntfs3g=${NTFS3G:-ntfs-3g}
 ntfsfix=${NTFSFIX:-ntfsfix}
 cc=${CC:-cc}
 user=$(id -un)
-cases=rw,ro
+cases=rw,ro,rw-on-ro,wo
 fails=0
 
 die() { echo "fd_pass: error: $*" >&2; exit 2; }
@@ -69,12 +77,15 @@ while [ $# -gt 0 ]; do
 	case $1 in
 	-u) [ $# -ge 2 ] || die "-u needs a user"; user=$2; shift 2 ;;
 	-c) [ $# -ge 2 ] || die "-c needs cases"; cases=$2; shift 2 ;;
-	-h | --help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	-*) die "unknown option: $1" ;;
 	*) break ;;
 	esac
 done
-[ $# = 2 ] || die "usage: fd_pass.sh [-u USER] [-c rw,ro] TARGET EXPECT_BYTES"
+[ $# = 2 ] || die "usage: fd_pass.sh [-u USER] [-c CASES] TARGET EXPECT_BYTES"
+for c in $(echo "$cases" | tr ',' ' '); do
+	case $c in rw | ro | rw-on-ro | wo) ;; *) die "unknown case: $c (rw, ro, rw-on-ro, wo)" ;; esac
+done
 target=$1
 expect=$2
 [ "$(id -u)" != 0 ] || die "run as a normal user; only fd_pass itself uses sudo -n"
@@ -243,6 +254,84 @@ case ,$cases, in *,ro,*)
 		fi
 		unmount_case ro
 	fi
+	;;
+esac
+
+image_sum() { # SHA-256 of the image file into img_sum. It is mode 000 for the path check; the
+	# script owns it, so it opens it up for the hash only (no sudo).
+	img_sum=
+	chmod 400 "$target" || return 1
+	img_sum=$(shasum -a 256 "$target" | cut -d' ' -f1)
+	chmod 000 "$target" || die "chmod 000 $target"
+	[ -n "$img_sum" ]
+}
+
+refuse_case() { # refuse_case NAME MODE OPTS TEXT: ntfs-3g must refuse the descriptor
+	r=$1
+	m=$2
+	o=$3
+	text=$4
+	out=$work/$r.out
+	sum0=
+	if [ "$is_blk" = 0 ]; then
+		image_sum && sum0=$img_sum
+	else
+		note "$r: block device target, SHA-256 not taken"
+		unmount_automount >/dev/null || note "automount came back and could not be unmounted"
+	fi
+	echo "-- $r: sudo -n fd_pass run $m $target $expect $user $ntfs3g @FD@ $mnt -o $o"
+	fdp run "$m" "$target" "$expect" "$user" "$ntfs3g" @FD@ "$mnt" -o "$o" >"$out" 2>&1
+	rc=$?
+	sed 's/^/   /' "$out"
+	echo "-- $r: exit $rc"
+	case $rc in
+	0) fail "$r: ntfs-3g exit 0 (descriptor accepted)" ;;
+	70) fail "$r: fd_pass setup error (exit 70)" ;;
+	*) pass "$r: ntfs-3g refused (exit $rc)" ;;
+	esac
+	i=0
+	while [ "$i" -lt 25 ] && ! mounted; do
+		sleep 0.2
+		i=$((i + 1))
+	done
+	left=$(driver_pids)
+	if mounted; then
+		fail "$r: mount appeared: $(/sbin/mount | grep -F " on $mnt (")"
+		/sbin/umount "$mnt" || /sbin/umount -f "$mnt"
+		wait_for no_driver || kill_drivers
+	else
+		pass "$r: no mount within 5s"
+	fi
+	if [ -z "$left" ]; then
+		pass "$r: no ntfs-3g left"
+	else
+		fail "$r: ntfs-3g left: $(echo "$left" | tr '\n' ' ')"
+		kill_drivers
+	fi
+	if grep -F -e "$text" "$out" >/dev/null; then
+		pass "$r: output has \"$text\""
+	else
+		fail "$r: output lacks \"$text\""
+	fi
+	if [ "$is_blk" = 0 ]; then
+		if [ -n "$sum0" ] && image_sum && [ "$img_sum" = "$sum0" ]; then
+			pass "$r: image SHA-256 unchanged"
+		else
+			fail "$r: image SHA-256 changed or not taken (${sum0:-none} -> ${img_sum:-none})"
+		fi
+	fi
+}
+
+case ,$cases, in *,rw-on-ro,*)
+	echo "== case rw-on-ro (O_RDONLY descriptor, read/write requested)"
+	refuse_case rw-on-ro ro "$opts" "is read-only, read-write was requested"
+	;;
+esac
+
+case ,$cases, in *,wo,*)
+	echo "== case wo (O_WRONLY descriptor)"
+	refuse_case wo wo "$opts" "is write-only, read-write was requested"
+	refuse_case wo-ro wo "$opts,ro" "is write-only, read-only was requested"
 	;;
 esac
 

@@ -148,6 +148,21 @@ These are recorded in the repository and are not part of the table above.
 - **Source.** `src/daemon/mountpoint.c` (`ntfsmac_mountpoint_remove()`, `ntfsmac_mountpoint_release()`),
   `docs/ARCHITECTURE.md` section 4.5, tests `U-DMN-MP-09` and `I-DMN-33`.
 
+### The reparse tag in a directory entry can stay old when the reparse data is long (T-M7-45)
+
+- **Behaviour.** A symbolic link, junction or other reparse point whose reparse data is too long
+  for its MFT record (for example a link target of about 200 characters or more) keeps, on a
+  read/write mount, the reparse tag that its entry in the parent directory had before. NTFS-3G
+  does not read the tag from such data when it updates the directory entry (patch 0013). So two
+  cases leave an entry whose tag does not match the reparse data: reparse data that is too long
+  from the start, set through the product on a file that had none (the entry keeps tag 0), and
+  long reparse data with another tag that replaces short data (the entry keeps the earlier tag).
+  A link made by Windows keeps its right tag. Removing the reparse data sets the tag to 0. The
+  product itself does not read this field; Windows shows it in directory listings.
+- **Source.** `third_party/patches/ntfs-3g/0013-inode-sync-reparse-tag-length.patch`,
+  `docs/UPSTREAM_REPORTS.md` (F10: reading the tag of such data is left to NTFS-3G upstream), test
+  `I-META-08`.
+
 ## Other behaviour that follows from the design
 
 - macFUSE is not part of the package. You install it and approve its file system extension in

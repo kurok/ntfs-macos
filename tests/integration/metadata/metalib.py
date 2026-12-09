@@ -2,7 +2,8 @@
 """Shared helpers of the metadata suite (I-META-*, T-M3-06). Not a case module.
 
 - on-disk reader: $STANDARD_INFORMATION and $FILE_NAME times and file attribute flags of an entry,
-  read straight from the MFT of the unmounted image (100 ns FILETIME, no tool rounding)
+  read straight from the MFT of the unmounted image (100 ns FILETIME, no tool rounding); the entries
+  of a resident $I30 index root (file attributes and reparse tag of each name, I-META-08)
 - macOS views of the times: stat (ns), getattrlist ATTR_CMN_CRTIME/MODTIME/CHGTIME/ACCTIME
 - setters: utimensat with UTIME_OMIT, setattrlist ATTR_CMN_CRTIME
 Python 3.9, standard library only (ctypes for the libc calls).
@@ -105,6 +106,43 @@ class RawVolume(object):
             off += ln
         return out
 
+    def index_root_entries(self, rec):
+        """Entries of the $I30 $INDEX_ROOT (type 0x90) of a directory record: [{name, namespace, file_attributes,
+        reparse_tag, mref}], in index order. Raises Fail when the record has no resident $I30 root or
+        when the root points to index blocks (then the entries are not all in the record)."""
+        off = struct.unpack_from("<H", rec, 0x14)[0]
+        while off + 8 <= len(rec):
+            typ, ln = struct.unpack_from("<II", rec, off)
+            if typ == 0xFFFFFFFF or ln == 0:
+                break
+            nlen, noff = rec[off + 9], struct.unpack_from("<H", rec, off + 0x0A)[0]
+            aname = bytes(rec[off + noff:off + noff + 2 * nlen]).decode("utf-16-le", "replace")
+            if typ == 0x90 and aname == "$I30" and not rec[off + 8]:
+                vlen, voff = struct.unpack_from("<IH", rec, off + 0x10)
+                val = bytes(rec[off + voff:off + voff + vlen])
+                hdr = 0x10
+                eoff, ilen = struct.unpack_from("<II", val, hdr)
+                if val[hdr + 12] & 1:
+                    raise Fail("$INDEX_ROOT of record has index blocks (large index); not read here")
+                pos, end = hdr + eoff, min(hdr + ilen, len(val))
+                out = []
+                while pos + 16 <= end:
+                    mref, elen, klen, eflags = struct.unpack_from("<QHHH", val, pos)
+                    if eflags & 2 or elen == 0:      # INDEX_ENTRY_END
+                        break
+                    key = val[pos + 16:pos + 16 + klen]
+                    if len(key) >= 66:
+                        n = key[64]
+                        out.append({"name": key[66:66 + 2 * n].decode("utf-16-le", "replace"),
+                                    "namespace": key[65],
+                                    "file_attributes": struct.unpack_from("<I", key, 0x38)[0],
+                                    "reparse_tag": struct.unpack_from("<I", key, 0x3C)[0],
+                                    "mref": mref & 0xFFFFFFFFFFFF})
+                    pos += elen
+                return out
+            off += ln
+        raise Fail("record has no resident $I30 $INDEX_ROOT")
+
     def scan(self, limit=20000):
         """{name: (recno, si, fn)} for in-use records (last record wins on a duplicate name)."""
         out = {}
@@ -151,6 +189,33 @@ def disk_entries(img):
     rv = RawVolume(img)
     try:
         return rv.scan()
+    finally:
+        rv.close()
+
+
+def index_entry(img, dir_name, name):
+    """{name, namespace, file_attributes, reparse_tag, mref} of the entry `name` in the resident $I30
+    index root of the directory `dir_name` (a unique name on the image), read from the unmounted image.
+    These are the fields ntfs_inode_sync_file_name() writes (offsets 0x38 and 0x3C of the key)."""
+    rv = RawVolume(img)
+    try:
+        ents = rv.scan()
+        recno = disk(ents, dir_name)[0]
+        rec = rv.record(recno)
+        found = [e for e in rv.index_root_entries(rec) if e["name"] == name]
+    finally:
+        rv.close()
+    if len(found) != 1:
+        raise Fail("%d index entries named %s in %s (record %d)" % (len(found), name, dir_name, recno))
+    return found[0]
+
+
+def attr_forms(img, name, typ):
+    """[resident (bool), ...] of the attributes of type `typ` in the base record of `name`."""
+    rv = RawVolume(img)
+    try:
+        recno = disk(rv.scan(), name)[0]
+        return [res for t, res, _v in rv.attrs(rv.record(recno)) if t == typ]
     finally:
         rv.close()
 
@@ -271,19 +336,60 @@ def xattr_get(path, name):
         return errno.errorcode.get(e.errno, str(e.errno))
 
 
-def xattr_set(path, name, data):
+def xattr_set(path, name, data, follow_symlinks=True):
+    """'ok' or an errno name. follow_symlinks=False acts on a symbolic link itself (lsetxattr; on macOS
+    xattr -s): NTFS-3G shows a file with reparse data as a symbolic link."""
     import errno
     if IS_MAC:
-        rc, out = run(["/usr/bin/xattr", "-wx", name, data.hex(), path])
+        rc, out = run(["/usr/bin/xattr"] + ([] if follow_symlinks else ["-s"]) + ["-wx", name, data.hex(), path])
         return "ok" if rc == 0 else (out.splitlines()[-1] if out else "rc%d" % rc)
     try:
-        os.setxattr(path, name, data)
+        os.setxattr(path, name, data, follow_symlinks=follow_symlinks)
         return "ok"
     except OSError as e:
         return errno.errorcode.get(e.errno, str(e.errno))
 
 
 # ---------------------------------------------------------------- mounts and snapshots
+
+_series = {}
+
+
+def series_build(ctx):
+    """Environment A: install prefix of an NTFS-3G build of the whole patch series of this checkout
+    (scripts/build-ntfs3g.sh --fuse internal), made once per run in a temporary directory. The image's
+    /opt/ntfs-3g is plain upstream, so a case that tests a carried patch mounts with this build."""
+    import atexit
+    import shutil
+    import tempfile
+    if ctx.env in _series:
+        return _series[ctx.env]
+    script = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+                                          "scripts", "build-ntfs3g.sh"))
+    if not os.path.isfile(script):
+        ctx.skip("scripts/build-ntfs3g.sh not found")
+    base = tempfile.mkdtemp(prefix="meta-series-")
+    atexit.register(shutil.rmtree, base, True)
+    cmd = ["sh", script, "--fuse", "internal", "--jobs", str(os.cpu_count() or 2),
+           "--prefix", base + "/prefix", "--build-dir", base + "/build"]
+    ctx.log("build: %s" % " ".join(cmd))
+    r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       timeout=1800)
+    out = r.stdout.decode("utf-8", "replace")
+    ctx.log("build rc=%d, tail:\n%s" % (r.returncode, "\n".join(out.splitlines()[-6:])))
+    if r.returncode != 0:
+        raise RuntimeError("build of the NTFS-3G series failed")
+    _series[ctx.env] = base + "/prefix"
+    return _series[ctx.env]
+
+
+def mount_series(ctx, vol, prefix):
+    """Environment A: read/write mount of vol with the series build at prefix, always with norecover."""
+    import shlex
+    exe = os.path.join(prefix, "bin", "ntfs-3g")
+    ctx.sh("%s %s %s -o rw,big_writes,norecover" % (shlex.quote(exe), shlex.quote(vol.img), shlex.quote(vol.mnt)),
+           timeout=60)
+    vol.mounted = True
 
 def mount_raw(ctx, vol, opts, rw=True):
     """Mount with exactly `opts` after the mandatory ones (no uid, gid, fmask, dmask are added), the

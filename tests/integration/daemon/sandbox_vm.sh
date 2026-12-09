@@ -24,7 +24,8 @@
 # In the guest the script also registers a launchd job that owns the Mach service of the
 # privileged requests (the name of ctl_proto.h), so that the look-up is refused by the profile
 # and not by a missing service, and removes it at the end. sandbox_vm.c makes the control
-# socket, a TCP listener and the UserMapping files and removes them.
+# socket (and its directory /var/run/ntfs-macos when it is missing), a TCP listener and the
+# UserMapping files and removes them.
 #
 # Usage: tests/integration/daemon/sandbox_vm.sh [--out FILE] [--evidence FILE] [CASE]
 #   CASE  probe, volmark, worker, worker-um, desc, desc-broad, tree, broad, fail, fuse2

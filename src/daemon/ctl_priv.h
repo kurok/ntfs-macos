@@ -255,6 +255,16 @@ typedef struct ntfsmac_ctl_env {
 	 */
 	bool instance_lock_held;
 	const char *instance_lock_path;
+	/*
+	 * The directory of the socket (T-M7-36). Production: for the built-in path the daemon makes
+	 * NTFSMAC_CTL_SOCKET_DIR (mode 0755) and refuses to start (E_DENIED) unless it is a real
+	 * directory, not a link, owned by root, with no group or other write bit; for another path
+	 * (--socket) the same check of its directory runs only when the daemon runs as root, and
+	 * nothing is made. Test seam: `dir_check` runs that check (without making anything) for any
+	 * path, with `dir_owner` as the owner the directory must have.
+	 */
+	bool dir_check;
+	uid_t dir_owner;
 } ntfsmac_ctl_env;
 
 /* Check 4, the one seam: both strategies, chosen by `env->authz`. */

@@ -64,7 +64,11 @@ static char g_log[300];     /* what the fake wrote */
 static char g_fail[300];    /* if this file exists the fake exits 65 before the program starts */
 static char g_stub_real[PATH_MAX];
 
-/* The control socket path with the links of its directory resolved, as the module passes it. */
+/*
+ * The control socket path with the links of its directories resolved, as the module passes it:
+ * the deepest directory that exists is resolved (the socket's own directory, T-M7-36, exists only
+ * while a daemon runs), the rest is kept as written.
+ */
 static const char *ctl_real_param(void)
 {
 	static char out[PATH_MAX + 40];
@@ -72,9 +76,15 @@ static const char *ctl_real_param(void)
 	const char *slash = strrchr(NTFSMAC_CTL_SOCKET_PATH, '/');
 
 	PATHF(dir, "%.*s", (int)(slash - NTFSMAC_CTL_SOCKET_PATH), NTFSMAC_CTL_SOCKET_PATH);
-	if (realpath(dir, real) == NULL) {
-		perror("realpath");
-		exit(2);
+	while (realpath(dir, real) == NULL) {
+		char *up = strrchr(dir, '/');
+
+		if (errno != ENOENT || up == NULL || up == dir) {
+			perror("realpath");
+			exit(2);
+		}
+		*up = '\0';
+		slash = &NTFSMAC_CTL_SOCKET_PATH[up - dir];
 	}
 	PATHF(out, "-D CTL_SOCKET_REAL=%s/%s ", real, slash + 1);
 	return out;

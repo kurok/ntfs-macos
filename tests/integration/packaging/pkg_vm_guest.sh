@@ -45,7 +45,7 @@ LABEL=org.ntfs-macos.ntfsmacd
 PLIST=/Library/LaunchDaemons/$LABEL.plist
 RIGHT=org.ntfs-macos.journal-modify
 SUPPORT="/Library/Application Support/ntfs-macos"
-SOCK=/var/run/ntfsmacd.sock
+SOCK=/var/run/ntfs-macos/ntfsmacd.sock
 MANIFEST=$d/packaging/manifest.txt
 work=$(cd -P "$(mktemp -d /tmp/pkgvm.XXXXXX)" && pwd)
 

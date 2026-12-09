@@ -11,8 +11,10 @@
   the name; the key below must stay equal to it (the unit test of the plist checks that).
   Without this entry the daemon's listener receives nothing and the CLI cannot reach it.
 
-  The Unix socket /var/run/ntfsmacd.sock is made by the daemon itself, not by launchd: it needs
-  the peer checks of section 3.4 and a replacement rule for a stale socket file.
+  The Unix socket /var/run/ntfs-macos/ntfsmacd.sock is made by the daemon itself, not by
+  launchd: it needs the peer checks of section 3.4 and a replacement rule for a stale socket
+  file. The daemon also makes its directory at every start (/var/run is emptied at boot) and
+  refuses to start unless that directory is owned by root and not writable by group or others.
 
   ExitTimeOut: on SIGTERM the daemon unmounts the volumes it serves and settles their sessions
   (section 4.5); launchd must not send SIGKILL before that is done.

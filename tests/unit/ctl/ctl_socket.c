@@ -17,6 +17,8 @@
  *   12 one connection holds the server thread for a bounded time (T-M7-14)
  *   13 a flood of refused peers that connect and close does not keep allowed clients out (T-M7-34)
  *   14 a busy serving thread does not make the kernel refuse clients: no ECONNREFUSED (T-M7-34)
+ *   15 the socket's directory: a link, another owner or a group or other write bit refuses the
+ *      start before a socket is made (T-M7-36)
  * Nothing here needs root, a signed client or an authorization.
  */
 #include <errno.h>
@@ -763,6 +765,72 @@ static void test_flood_refused(void)
 	ntfsmac_ctl_stop(v.ctl);
 }
 
+/*
+ * U-CTL-SOCK-15 (T-M7-36): the directory of the socket must be a real directory of the expected
+ * owner that no one else may write; otherwise the start is refused (E_DENIED) and no socket file
+ * is made. The test seam `dir_check` turns on for a private directory the check the daemon makes
+ * of /var/run/ntfs-macos (expected owner: the test's own uid).
+ */
+static void test_socket_dir(void)
+{
+	srv v;
+	char sub[200], sock[220], lnk[200], lsock[220];
+	struct stat st;
+	ntfsmac_ctl *c = (ntfsmac_ctl *)1;
+
+	snprintf(sub, sizeof sub, "%s/d", dir);
+	snprintf(sock, sizeof sock, "%s/s", sub);
+	snprintf(lnk, sizeof lnk, "%s/l", dir);
+	snprintf(lsock, sizeof lsock, "%s/s", lnk);
+	CHECK(mkdir(sub, 0755) == 0);
+
+	memset(&v, 0, sizeof v);
+	fake_sys_init(&v.s, &v.sys);
+	ntfsmac_ctl_replay_init(&v.replay);
+	v.env.sys = &v.sys;
+	v.env.replay = &v.replay;
+	v.env.instance_lock_path = lockpath;
+	v.env.dir_check = true;
+	v.env.dir_owner = getuid();
+	v.ops = fake_ops();
+
+	/* group-writable: refused, nothing made */
+	CHECK(chmod(sub, 0775) == 0);
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(sock, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_E_DENIED);
+	CHECK(c == NULL);
+	CHECK(lstat(sock, &st) != 0 && errno == ENOENT);
+	/* writable by others: refused */
+	CHECK(chmod(sub, 0757) == 0);
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(sock, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_E_DENIED);
+	CHECK(lstat(sock, &st) != 0 && errno == ENOENT);
+	/* 0755 and the expected owner: the start works */
+	CHECK(chmod(sub, 0755) == 0);
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(sock, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_OK);
+	CHECK(lstat(sock, &st) == 0 && S_ISSOCK(st.st_mode));
+	ntfsmac_ctl_stop(c);
+	c = (ntfsmac_ctl *)1;
+	/* another owner than the expected one: refused */
+	v.env.dir_owner = getuid() + 1;
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(sock, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_E_DENIED);
+	CHECK(lstat(sock, &st) != 0 && errno == ENOENT);
+	v.env.dir_owner = getuid();
+	/* a symbolic link to a good directory: refused, nothing made behind it */
+	CHECK(symlink(sub, lnk) == 0);
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(lsock, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_E_DENIED);
+	CHECK(c == NULL);
+	CHECK(lstat(sock, &st) != 0 && errno == ENOENT);
+	/* without the seam a path of a non-root daemon is not checked (tests, --socket) */
+	if (geteuid() != 0) {
+		CHECK(chmod(sub, 0775) == 0);
+		v.env.dir_check = false;
+		CHECK_EQ_INT(ntfsmac_ctl_start_env(sock, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_OK);
+		ntfsmac_ctl_stop(c);
+	}
+	(void)unlink(lnk);
+	(void)unlink(sock);
+	(void)rmdir(sub);
+}
+
 /* U-CTL-SOCK-07: a live daemon is never taken over (L2). */
 static void test_live_socket(void)
 {
@@ -1137,6 +1205,7 @@ int main(void)
 	test_conn_bound();
 	test_busy_no_refusal();
 	test_flood_refused();
+	test_socket_dir();
 	test_live_socket();
 	test_live_socket_full_queue();
 	test_right();

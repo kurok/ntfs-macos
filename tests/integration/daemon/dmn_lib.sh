@@ -333,7 +333,7 @@ start_daemon() {
 	sudo -n install -m 644 -o root -g wheel "$work/job.plist" "$PLIST"
 	sudo -n rm -f "$LOG" "$CLOG"
 	sudo -n launchctl bootstrap system "$PLIST" || failf "launchctl bootstrap"
-	wait_for 30 test -S /var/run/ntfsmacd.sock || failf "the control socket did not appear"
+	wait_for 30 test -S /var/run/ntfs-macos/ntfsmacd.sock || failf "the control socket did not appear"
 }
 stop_daemon() { sudo -n launchctl bootout system/$LABEL >/dev/null 2>&1 || true; }
 

@@ -44,7 +44,7 @@ bin=/usr/local/bin
 link=/usr/local/bin/ntfsmac
 support='/Library/Application Support/ntfs-macos'
 req=$support/cli-requirement
-sock=/var/run/ntfsmacd.sock
+sock=/var/run/ntfs-macos/ntfsmacd.sock
 
 tmp=
 trap '[ -z "$tmp" ] || /bin/rm -f "$tmp"' EXIT

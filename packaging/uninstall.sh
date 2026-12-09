@@ -671,6 +671,20 @@ if [ "$old_only" -eq 0 ] && launchctl print "system/$job" >/dev/null 2>&1; then
 	fi
 fi
 
+# ---- the directory of the control socket (T-M7-36) ----
+# The daemon makes /var/run/ntfs-macos at each start and removes its socket in it when it stops;
+# the empty directory goes here (rmdir only: a directory that is not empty, or a link, is kept).
+sockdir=/var/run/ntfs-macos
+if [ "$old_only" -eq 0 ] && [ -d "$sockdir" ] && [ ! -L "$sockdir" ]; then
+	if [ "$dry" -eq 1 ]; then
+		say "would remove $sockdir if it is empty"
+	elif rmdir "$sockdir" 2>/dev/null; then
+		:
+	else
+		say "kept $sockdir: it is not empty"
+	fi
+fi
+
 # ---- the authorization right ----
 if [ "$old_only" -eq 0 ] && [ "$has_right" -eq 1 ]; then
 	if [ "$dry" -eq 1 ]; then

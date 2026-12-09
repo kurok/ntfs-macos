@@ -280,7 +280,7 @@ check() { # name args...: the binary must load and run (exit < 126; dyld or sign
 	set +e; "$d/$_n" "$@" >/dev/null 2>&1; _rc=$?; set -e
 	if [ "$_rc" -ge 126 ]; then echo "FAIL $_n (exit $_rc)"; fail=1; else echo "ok   $_n (exit $_rc)"; fi
 }
-if [ -S /var/run/ntfsmacd.sock ] && sudo -n launchctl print system/org.ntfs-macos.ntfsmacd >/dev/null 2>&1; then echo "ok   the daemon runs"; else echo "FAIL the daemon does not run"; fail=1; fi
+if [ -S /var/run/ntfs-macos/ntfsmacd.sock ] && sudo -n launchctl print system/org.ntfs-macos.ntfsmacd >/dev/null 2>&1; then echo "ok   the daemon runs"; else echo "FAIL the daemon does not run"; fail=1; fi
 set +e; "$d/ntfsmac" doctor; _rc=$?; set -e
 if [ "$(readlink /usr/local/bin/ntfsmac 2>/dev/null)" = "$d/ntfsmac" ]; then echo "ok   the link /usr/local/bin/ntfsmac"; else echo "NOTE no link /usr/local/bin/ntfsmac (/usr/local/bin is not root-only here?)"; fi
 if [ "$_rc" -eq 0 ]; then echo "ok   ntfsmac doctor"; else echo "FAIL ntfsmac doctor (exit $_rc)"; fail=1; fi

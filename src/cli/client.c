@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Socket client of the CLI (T-M4-04): one request line, one reply line. */
+#if !defined(__APPLE__)
+#define _GNU_SOURCE /* struct ucred for SO_PEERCRED */
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -10,8 +13,15 @@
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <sys/ucred.h>
+#endif
 
 #include "cli.h"
+
+#if defined(__APPLE__) && !defined(SOL_LOCAL)
+#define SOL_LOCAL 0
+#endif
 
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
@@ -97,6 +107,33 @@ static int connect_once(const struct sockaddr_un *sa, long long deadline, int *f
 	return e;
 }
 
+/* The uid the server on `fd` runs as (the kernel's record of its listen). 0 on success. */
+static int server_uid_of(int fd, uid_t *uid)
+{
+#if defined(__APPLE__)
+	struct xucred cred;
+	socklen_t len = sizeof cred;
+
+	if (getsockopt(fd, SOL_LOCAL, LOCAL_PEERCRED, &cred, &len) != 0 ||
+	    cred.cr_version != XUCRED_VERSION)
+		return -1;
+	*uid = cred.cr_uid;
+	return 0;
+#elif defined(SO_PEERCRED)
+	struct ucred cred;
+	socklen_t len = sizeof cred;
+
+	if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0)
+		return -1;
+	*uid = cred.uid;
+	return 0;
+#else
+	(void)fd;
+	(void)uid;
+	return -1; /* cannot tell: fail closed */
+#endif
+}
+
 static bool is_socket_file(const char *path)
 {
 	struct stat st;
@@ -106,6 +143,15 @@ static bool is_socket_file(const char *path)
 
 int ntfsmac_cli_exchange(const char *socket_path, const char *line, int timeout_ms, char *reply,
 			 size_t cap, char *err_text, size_t err_cap)
+{
+	long want = strcmp(socket_path, NTFSMAC_CTL_SOCKET_PATH) == 0 ? 0 : NTFSMAC_CLI_SERVER_ANY;
+
+	return ntfsmac_cli_exchange_uid(socket_path, want, line, timeout_ms, reply, cap, err_text,
+					err_cap);
+}
+
+int ntfsmac_cli_exchange_uid(const char *socket_path, long server_uid, const char *line,
+			     int timeout_ms, char *reply, size_t cap, char *err_text, size_t err_cap)
 {
 	struct sockaddr_un sa;
 	long long deadline = now_ms() + timeout_ms;
@@ -149,6 +195,20 @@ int ntfsmac_cli_exchange(const char *socket_path, const char *line, int timeout_
 		if (e == ETIMEDOUT)
 			return fail(err_text, err_cap, "the daemon did not answer in time");
 		return fail(err_text, err_cap, "cannot connect to the ntfsmac daemon");
+	}
+	/*
+	 * Who answers (T-M7-36): on the built-in path only the daemon, which runs as root. Checked
+	 * before the first byte is sent, so a socket that someone else put at the path gets nothing.
+	 */
+	if (server_uid != NTFSMAC_CLI_SERVER_ANY) {
+		uid_t uid;
+
+		if (server_uid_of(fd, &uid) != 0 || (long)uid != server_uid) {
+			close(fd);
+			return fail(err_text, err_cap,
+				    "the socket is not the ntfsmac daemon's (the process that answers on it "
+				    "does not run as root)");
+		}
 	}
 
 	while (sent < len + 1) {

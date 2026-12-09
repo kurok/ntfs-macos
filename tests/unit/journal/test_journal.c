@@ -2,7 +2,8 @@
 /*
  * Session journal unit tests (T-M3-13): naming (U-JRN-NAME-01), transitions,
  * create/get/update, the four removal paths, tombstones, strict parsing and
- * listing. The crash tests are in test_journal_crash.c.
+ * listing, the read-only open (U-JRN-RO-01). The crash tests are in
+ * test_journal_crash.c.
  */
 
 #include "jtest.h"
@@ -1423,6 +1424,149 @@ static void test_mount_record(void)
 	jt_rmrf(base);
 }
 
+/* ------------------------------------------------------------------ */
+
+/*
+ * The names and contents below `dir` and its cleared/, as one text, to show that a
+ * directory is byte-identical before and after (U-JRN-RO-01). Two levels at most.
+ */
+static int cmp_name(const void *a, const void *b)
+{
+	return strcmp((const char *)a, (const char *)b);
+}
+
+static void snapshot(const char *dir, char *out, size_t size)
+{
+	char names[64][256]; /* not static: the call recurses */
+	char p[PATH_MAX_T], buf[1024];
+	size_t n = 0, used = 0;
+	struct dirent *de;
+	struct stat st;
+	DIR *d = opendir(dir);
+
+	CHECK(d != NULL);
+	while ((de = readdir(d)) != NULL) {
+		if (!jt_is_any(de->d_name))
+			continue;
+		CHECK(n < 64 && strlen(de->d_name) < sizeof(names[0]));
+		snprintf(names[n++], sizeof(names[0]), "%s", de->d_name);
+	}
+	closedir(d);
+	qsort(names, n, sizeof(names[0]), cmp_name);
+	out[0] = '\0';
+	for (size_t i = 0; i < n; i++) {
+		size_t len = 0;
+		int w;
+
+		jt_path(p, sizeof(p), dir, names[i], NULL);
+		CHECK(lstat(p, &st) == 0);
+		if (S_ISREG(st.st_mode))
+			len = jt_read_file(p, buf, sizeof(buf));
+		w = snprintf(out + used, size - used, "%s %o %zu:%.*s\n", names[i],
+			     (unsigned)st.st_mode, len, (int)len, buf);
+		CHECK(w > 0 && (size_t)w < size - used);
+		used += (size_t)w;
+		if (S_ISDIR(st.st_mode)) {
+			char sub[PATH_MAX_T], tail[4096];
+
+			snprintf(sub, sizeof(sub), "%s", p);
+			snapshot(sub, tail, sizeof(tail));
+			w = snprintf(out + used, size - used, "{%s}\n", tail);
+			CHECK(w > 0 && (size_t)w < size - used);
+			used += (size_t)w;
+		}
+	}
+}
+
+/* Every writing call on a read-only handle fails with ERR_INVALID and changes nothing. */
+static void ro_writes_refused(ntfsmac_journal *r, const char *jdir)
+{
+	static char before[16384], after[16384];
+	ntfsmac_journal_entry e = jt_entry(0x21), n = jt_entry(0x99);
+
+	snapshot(jdir, before, sizeof(before));
+	CHECK_ST(ntfsmac_journal_create(r, &n), NTFSMAC_JOURNAL_ERR_INVALID);
+	e.marker = NTFSMAC_JOURNAL_MARKER_SET;
+	e.updated = 1700000100;
+	CHECK_ST(ntfsmac_journal_update(r, &e), NTFSMAC_JOURNAL_ERR_INVALID);
+	CHECK_ST(ntfsmac_journal_remove(r, 0x21, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
+					1700000200),
+		 NTFSMAC_JOURNAL_ERR_INVALID);
+	CHECK_ST(ntfsmac_journal_remove(r, 0x99, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
+					1700000200),
+		 NTFSMAC_JOURNAL_ERR_INVALID);
+	snapshot(jdir, after, sizeof(after));
+	CHECK(strcmp(before, after) == 0);
+}
+
+/* U-JRN-RO-01 (T-M7-42): the read-only open of a reader that is not the owner. */
+static void test_open_ro(void)
+{
+	char base[PATH_MAX_T], jdir[PATH_MAX_T], p[PATH_MAX_T], tmp[NTFSMAC_JOURNAL_IDTMPNAME_SIZE];
+	ntfsmac_journal *j, *r = NULL;
+	ntfsmac_journal_entry g;
+	struct tomb_ctx tc;
+	struct stat st;
+	int count = 0;
+	unsigned skipped = 99;
+
+	CHECK_ST(ntfsmac_journal_open_ro(NULL, &r), NTFSMAC_JOURNAL_ERR_INVALID);
+	CHECK_ST(ntfsmac_journal_open_ro("", &r), NTFSMAC_JOURNAL_ERR_INVALID);
+	CHECK_ST(ntfsmac_journal_open_ro("/tmp", NULL), NTFSMAC_JOURNAL_ERR_INVALID);
+
+	/* A missing directory: an error, and nothing is created. */
+	jt_jdir(base, sizeof(base), jdir, sizeof(jdir));
+	CHECK_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_ERR_IO);
+	CHECK(r == NULL);
+	CHECK(lstat(jdir, &st) != 0 && errno == ENOENT);
+
+	/* Two entries, one tombstone and the temporary file of a write in progress. */
+	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	make_entry(j, 0x21, NTFSMAC_JOURNAL_MARKER_PENDING, NTFSMAC_JOURNAL_STATE_OPEN);
+	make_entry(j, 0x22, NTFSMAC_JOURNAL_MARKER_PENDING, NTFSMAC_JOURNAL_STATE_OPEN);
+	make_entry(j, 0x23, NTFSMAC_JOURNAL_MARKER_PENDING, NTFSMAC_JOURNAL_STATE_OPEN);
+	CHECK_ST(ntfsmac_journal_remove(j, 0x23, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
+					1700000100),
+		 NTFSMAC_JOURNAL_OK);
+	ntfsmac_journal_close(j);
+	CHECK(ntfsmac_journal_format_idtmpname(tmp, sizeof(tmp), 0x24, JT_TS) == 0);
+	jt_path(p, sizeof(p), jdir, tmp, NULL);
+	jt_write_file(p, "partial", 7, 0600);
+
+	CHECK_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_OK);
+	CHECK(jt_count_names(jdir, jt_is_tmp) == 1); /* not removed */
+	CHECK_ST(ntfsmac_journal_get(r, 0x21, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	CHECK_ST(ntfsmac_journal_list(r, count_cb, &count, &skipped), NTFSMAC_JOURNAL_OK);
+	CHECK(count == 2 && skipped == 0);
+	tombs(r, &tc);
+	CHECK(tc.n == 1 && has_tomb(&tc, 0x23, 1700000100));
+	ro_writes_refused(r, jdir);
+	ntfsmac_journal_close(r);
+
+	/* No cleared/: zero tombstones, and cleared/ is not created. */
+	jt_rmrf(jdir);
+	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	make_entry(j, 0x21, NTFSMAC_JOURNAL_MARKER_PENDING, NTFSMAC_JOURNAL_STATE_OPEN);
+	ntfsmac_journal_close(j);
+	jt_path(p, sizeof(p), jdir, "cleared", NULL);
+	CHECK(rmdir(p) == 0);
+	r = NULL;
+	CHECK_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_OK);
+	tombs(r, &tc);
+	CHECK(tc.n == 0);
+	count = 0;
+	CHECK_ST(ntfsmac_journal_list(r, count_cb, &count, &skipped), NTFSMAC_JOURNAL_OK);
+	CHECK(count == 1);
+	ro_writes_refused(r, jdir);
+	ntfsmac_journal_close(r);
+	CHECK(lstat(p, &st) != 0 && errno == ENOENT);
+
+	/* The same checks of the directory as the owner's open: a symlinked cleared/ is refused. */
+	CHECK(symlink(base, p) == 0);
+	CHECK_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_ERR_IO);
+	jt_rmrf(base);
+}
+
 int main(void)
 {
 	ntfsmac_log_set_level(NTFSMAC_LOG_NONE);
@@ -1441,6 +1585,7 @@ int main(void)
 	RUN(test_list);
 	RUN(test_list_bound);
 	RUN(test_naming_u_jrn_name_01);
+	RUN(test_open_ro);
 	printf("journal.unit: %d test groups passed\n", g_tests);
 	return 0;
 }

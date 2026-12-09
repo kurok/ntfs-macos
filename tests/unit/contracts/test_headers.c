@@ -43,6 +43,7 @@ typedef __typeof__(ntfsmac_policy_decide) policy_decide_fn;
 typedef __typeof__(ntfsmac_policy_gate_journal_clear) gate_clear_fn;
 typedef __typeof__(ntfsmac_policy_gate_repair) gate_repair_fn;
 typedef __typeof__(ntfsmac_journal_open) journal_open_fn;
+typedef __typeof__(ntfsmac_journal_open_ro) journal_open_ro_fn;
 typedef __typeof__(ntfsmac_journal_create) journal_create_fn;
 typedef __typeof__(ntfsmac_journal_update) journal_update_fn;
 typedef __typeof__(ntfsmac_journal_remove) journal_remove_fn;

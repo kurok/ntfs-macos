@@ -4,7 +4,8 @@
  * operation and is SIGKILLed at kill point k, for every k the operation
  * passes. The parent then checks that the journal holds the old or the new
  * state, never anything partial, and that a leftover temporary file is
- * ignored and cleaned.
+ * ignored and cleaned. U-JRN-CONC-01: a read-only open inside a write does
+ * not break it.
  *
  * Linked against ntfsmac_journal_testhooks, the only build of the library
  * with the kill-point hook. A process kill leaves the page cache intact, so
@@ -504,6 +505,84 @@ static void test_remove_race(void)
 	printf("journal.crash: remove race, second remover gets NOT_FOUND\n");
 }
 
+/*
+ * U-JRN-CONC-01 (T-M7-42): a reader (doctor) opens the journal while the owner is
+ * inside a write, between the temporary file and the rename. With
+ * ntfsmac_journal_open_ro() the write still succeeds. The control case opens with
+ * ntfsmac_journal_open(), which removes the temporary file: the write fails with
+ * ERR_IO (that call is the owner's only).
+ */
+static const char *g_conc_jdir;
+static const char *g_conc_point;
+static int g_conc_owner; /* 1: the hook opens as a second owner (the control) */
+static int g_conc_fired;
+
+static void conc_hook(const char *point)
+{
+	ntfsmac_journal *r = NULL;
+	unsigned n = 0, skipped = 0;
+
+	if (strcmp(point, g_conc_point) != 0)
+		return;
+	ntfsmac_journal_testhook = NULL; /* once */
+	g_conc_fired = 1;
+	if (g_conc_owner) {
+		CHECK_ST(ntfsmac_journal_open(g_conc_jdir, &r), NTFSMAC_JOURNAL_OK);
+	} else {
+		CHECK_ST(ntfsmac_journal_open_ro(g_conc_jdir, &r), NTFSMAC_JOURNAL_OK);
+		CHECK_ST(ntfsmac_journal_list(r, count_cb, &n, &skipped), NTFSMAC_JOURNAL_OK);
+		CHECK(skipped == 0 && n >= 1);
+	}
+	ntfsmac_journal_close(r);
+}
+
+/* One case: `update` 0 runs a create of SERIAL, 1 an update pending->set. */
+static void conc_case(int update, const char *point, int owner)
+{
+	char base[PATH_MAX_T], jdir[PATH_MAX_T];
+	ntfsmac_journal *j = NULL;
+	ntfsmac_journal_entry e = jt_entry(SERIAL), g;
+	ntfsmac_journal_status st;
+
+	jt_jdir(base, sizeof(base), jdir, sizeof(jdir));
+	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	if (update) {
+		setup_pending_entry(j, jdir);
+		e.marker = NTFSMAC_JOURNAL_MARKER_SET;
+		e.updated = 1700000100;
+	} else {
+		setup_other_only(j, jdir);
+	}
+	g_conc_jdir = jdir;
+	g_conc_point = point;
+	g_conc_owner = owner;
+	g_conc_fired = 0;
+	ntfsmac_journal_testhook = conc_hook;
+	st = update ? ntfsmac_journal_update(j, &e) : ntfsmac_journal_create(j, &e);
+	ntfsmac_journal_testhook = NULL;
+	CHECK(g_conc_fired);
+	if (owner) {
+		CHECK_ST(st, NTFSMAC_JOURNAL_ERR_IO);
+	} else {
+		CHECK_ST(st, NTFSMAC_JOURNAL_OK);
+		CHECK_ST(ntfsmac_journal_get(j, SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+		CHECK(jt_entry_eq(&e, &g)); /* the new state */
+		CHECK(jt_count_names(jdir, jt_is_tmp) == 0);
+	}
+	ntfsmac_journal_close(j);
+	jt_rmrf(base);
+}
+
+static void test_concurrent_reader(void)
+{
+	for (int u = 0; u < 2; u++)
+		for (size_t i = 0; TMP_WINDOW[i] != NULL; i++)
+			conc_case(u, TMP_WINDOW[i], 0);
+	/* The control: a second owner open breaks the write (today's behaviour, kept). */
+	conc_case(0, "write.tmp_synced", 1);
+	printf("journal.crash: a read-only open inside a write leaves it intact\n");
+}
+
 int main(void)
 {
 	static char names[MAX_POINTS][40];
@@ -541,6 +620,7 @@ int main(void)
 		printf("journal.crash: %-36s %2d kill points, all consistent\n", sc->name, npoints);
 	}
 	test_remove_race();
+	test_concurrent_reader();
 	printf("journal.crash: %d kills in %zu scenarios\n", total_kills,
 	       sizeof(SCENARIOS) / sizeof(SCENARIOS[0]));
 	return 0;

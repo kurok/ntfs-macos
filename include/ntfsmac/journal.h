@@ -177,9 +177,26 @@ bool ntfsmac_journal_state_transition_ok(ntfsmac_journal_state from,
  * below it (mode 0700). The directory itself is created (mode 0700) if
  * missing; its parent must exist. Stray ".<hex>.tmp" files from an
  * interrupted write are removed. On success *out owns one descriptor.
+ *
+ * Only the one owner of the directory (the root daemon, on its journal queue)
+ * calls this: it removes temporary files and creates `cleared/`, so a second
+ * open breaks a write of the owner that is in progress. Every other reader
+ * uses ntfsmac_journal_open_ro().
  */
 ntfsmac_journal_status ntfsmac_journal_open(const char *dir_path,
 					    ntfsmac_journal **out);
+
+/*
+ * Open the journal directory read-only, with the same checks as
+ * ntfsmac_journal_open(), and change nothing: no directory is created, no
+ * temporary file is removed, nothing is synced. A missing directory is
+ * ERR_IO. A missing `cleared/` is not an error: the tombstone list is then
+ * empty. ntfsmac_journal_get() and the list calls work on the handle;
+ * create, update and remove return ERR_INVALID before they touch the
+ * directory.
+ */
+ntfsmac_journal_status ntfsmac_journal_open_ro(const char *dir_path,
+					       ntfsmac_journal **out);
 void ntfsmac_journal_close(ntfsmac_journal *j);
 
 /*

@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-DOC-01..11, 13 and 14: version and plist helpers (pure), and each doctor check
- * against temporary directories (U-DMN-DOC-12 is reserved by T-M7-42). U-DMN-DOC-13 (T-M7-43): the
- * restart reconciliation was incomplete. U-DMN-DOC-14 (T-M7-50): only root can replace the macFUSE
- * library, on a temporary tree.
+ * U-DMN-DOC-01..14: version and plist helpers (pure), and each doctor check against temporary
+ * directories. U-DMN-DOC-12 (T-M7-42): the journal check changes nothing in the journal
+ * directory. U-DMN-DOC-13 (T-M7-43): the restart reconciliation was incomplete.
+ * U-DMN-DOC-14 (T-M7-50): only root can replace the macFUSE library, on a temporary tree.
  */
 #include "tmpdir.h"
 
@@ -462,6 +462,45 @@ static void test_journal(void)
 	tmp_rmrf(base);
 }
 
+/*
+ * U-DMN-DOC-12 (T-M7-42): doctor runs next to the journal queue, so its journal check only reads.
+ * A temporary file (of a write in progress) stays, and a missing cleared/ is not created.
+ */
+static void test_journal_read_only(void)
+{
+	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX], p[PATH_MAX];
+	char tmp[NTFSMAC_JOURNAL_IDTMPNAME_SIZE];
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
+	ntfsmac_journal *j = NULL;
+	struct stat st;
+	collected c;
+
+	tmp_make(base, sizeof base);
+	PATHF(fs, "%s/fs", base);
+	PATHF(jd, "%s/journal", base);
+	tmp_mkdir(base, "fs");
+
+	CHECK_EQ_INT(ntfsmac_journal_open(jd, &j), NTFSMAC_JOURNAL_OK);
+	make_journal_entry(j, 0x55);
+	ntfsmac_journal_close(j);
+	PATHF(p, "%s/cleared", jd);
+	CHECK(rmdir(p) == 0);
+	CHECK_EQ_INT(ntfsmac_journal_format_idtmpname(tmp, sizeof tmp, 0x66, 2048), 0);
+	tmp_write(jd, tmp, "a write in progress\n");
+
+	memset(&c, 0, sizeof c);
+	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
+	PATHF(p, "%s/%s", jd, tmp);
+	CHECK(lstat(p, &st) == 0); /* the temporary file is still there */
+	PATHF(p, "%s/cleared", jd);
+	CHECK(lstat(p, &st) != 0 && errno == ENOENT); /* cleared/ was not created */
+	CHECK(find(&c, NTFSMAC_DOCTOR_JOURNAL_UNREADABLE) == NULL);
+	EXPECT(c, NTFSMAC_DOCTOR_JOURNAL_ENTRIES, false, 1);
+	EXPECT(c, NTFSMAC_DOCTOR_JOURNAL_CORRUPT, true, 0);
+	EXPECT(c, NTFSMAC_DOCTOR_JOURNAL_CLEARED, true, 0);
+	tmp_rmrf(base);
+}
+
 /* ---- U-DMN-DOC-14 (T-M7-50) ---- */
 
 /* A base directory whose own chain from / passes for `me` (root or me, not group/other-writable). */
@@ -692,6 +731,7 @@ int main(void)
 	test_ext_parse();
 	test_conflicts();
 	test_journal();
+	test_journal_read_only();
 	test_run_control();
 	test_libfuse_root_only();
 	if (g_failures != 0) {

@@ -216,6 +216,7 @@ static ntfsmac_priv g_priv;
 static ntfsmac_conflict_report g_conflict;
 static pthread_mutex_t g_conflict_mu = PTHREAD_MUTEX_INITIALIZER;
 static ntfsmac_ctl *g_ctl;
+static int g_instance_fd = -1; /* the instance lock, held until exit (T-M7-35) */
 static ntfsmac_xpc *g_xpc;
 /*
  * Set by step 1 of the stop (on_term() runs on the main queue, from a dispatch source, not in a
@@ -4621,7 +4622,7 @@ int main(int argc, char **argv)
 {
 	ntfsmac_spawn_config cfg;
 	ntfsmac_da_callbacks cb;
-	ntfsmac_ctl_env xenv;
+	ntfsmac_ctl_env xenv, senv;
 	ntfsmac_dmn_status st;
 	ntfsmac_journal_status js;
 	dispatch_source_t sig_term, sig_int;
@@ -4661,6 +4662,31 @@ int main(int argc, char **argv)
 	    errno != EEXIST) {
 		fprintf(stderr, "ntfsmacd: cannot create %s: %s\n", JOURNAL_PARENT, strerror(errno));
 		return 1;
+	}
+	/*
+	 * One daemon per machine (T-M7-35), decided by a lock and before the journal is opened: a
+	 * second daemon must not touch the journal, the reconciliation, the socket or Disk
+	 * Arbitration of the first. Any failure to take the lock stops the start (fail closed).
+	 */
+	{
+		char lock_path[1024];
+		ntfsmac_dmn_status ls = NTFSMAC_DMN_E_INVAL;
+
+		if (ntfsmac_instance_lock_path(JOURNAL_DIR, lock_path, sizeof lock_path))
+			ls = ntfsmac_instance_lock(lock_path, &g_instance_fd);
+		if (ls == NTFSMAC_DMN_E_BUSY) {
+			fputs("ntfsmacd: another ntfsmacd is running\n", stderr);
+			return 1;
+		}
+		if (ls != NTFSMAC_DMN_OK) {
+			fprintf(stderr, "ntfsmacd: another ntfsmacd is running or cannot be ruled out: the "
+					"lock next to %s cannot be taken (%s, %s)\n",
+				JOURNAL_DIR, ntfsmac_dmn_status_name(ls),
+				ls == NTFSMAC_DMN_E_IO ? strerror(errno)
+				: ls == NTFSMAC_DMN_E_DENIED ? "not a regular file of root with one link"
+							     : "bad path");
+			return 1;
+		}
 	}
 	js = ntfsmac_journal_open(JOURNAL_DIR, &g_journal);
 	if (js != NTFSMAC_JOURNAL_OK) {
@@ -4730,7 +4756,9 @@ int main(int argc, char **argv)
 	if (g_conflict.passive)
 		NTFSMAC_LOGW("another NTFS driver is installed: passive mode");
 
-	st = ntfsmac_ctl_start(SOCKET_PATH, &g_ops, NULL, &g_ctl);
+	senv = ntfsmac_ctl_default_env_socket();
+	senv.instance_lock_held = true; /* taken above, before the journal */
+	st = ntfsmac_ctl_start_env(SOCKET_PATH, &g_ops, NULL, &senv, &g_ctl);
 	if (st != NTFSMAC_DMN_OK) {
 		fprintf(stderr, "ntfsmacd: cannot start the control socket %s: %s\n", SOCKET_PATH,
 			ntfsmac_dmn_status_name(st));

@@ -70,6 +70,7 @@ check() { # check DESCRIPTION COMMAND... (true means pass)
 
 cc -std=c17 -Wall -Wextra -Werror -O2 -I include -I src/daemon -o "$work/xpc_vm" tests/integration/daemon/xpc_vm.c \
 	src/daemon/ctl.c src/daemon/ctl_peer.c src/daemon/ctl_sys.c src/daemon/ctl_parse.c src/daemon/ctl_xpc.c \
+	src/daemon/instance.c \
 	src/daemon/status.c -framework Security -framework CoreFoundation
 cc -std=c17 -Wall -Wextra -Werror -O2 -I include -I src/daemon -I src/cli -o "$work/ntfsmac" \
 	src/cli/authz.c src/cli/cli.c src/cli/client.c src/cli/cmd_journal.c src/cli/cmd_repair.c src/cli/json.c \

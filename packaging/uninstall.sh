@@ -27,8 +27,9 @@
 # follows symbolic links. With --old-receipt only the earlier layout is removed (what the current
 # install does not use) and its receipt forgotten; the current install stays.
 #
-# The journal of unsafe volumes (/var/db/ntfs-macos) and the daemon log are state: they stay unless
-# --purge-state is given.
+# The journal of unsafe volumes (/var/db/ntfs-macos, which also holds the daemon's instance lock
+# ntfsmacd.lock, T-M7-35) and the daemon log are state: they stay unless --purge-state is given,
+# which removes the whole directory, the lock file with it.
 #
 # Root removes nothing below a directory that a user could change (audit M6-F01, M6-F05, issue
 # #6). Before any change, every directory from / down to each path of the manifest is checked

@@ -634,6 +634,39 @@ static void test_render(void)
 	CHECK(strstr(c.err, "was refused") == NULL);
 	CHECK_EQ_INT(c.outlen, 0);
 	cap_free(&c);
+	/*
+	 * T-M7-37: a failed mount whose first line is a gate text keeps the token, once; the volume
+	 * dump leaves out the same reason
+	 */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,
+				"{\"ok\":false,\"error\":\"failed\",\"reason\":\"probe_failed\",\"volume\":{\"bsd\":\"disk4s1\","
+				"\"state\":\"Failed\",\"reason\":\"probe_failed\"}}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strcmp(c.err, "ntfsmac: The volume could not be checked just now (is it mounted by another "
+			    "driver?). (reason: probe_failed)\nvolume:\n  bsd: disk4s1\n  state: Failed\n") == 0);
+	cap_free(&c);
+	/*
+	 * the other commands print as before: journal_clear refused with a gate reason gets the
+	 * gate's text alone; a probe reason keeps its second line
+	 */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_JOURNAL_CLEAR,
+				"{\"ok\":false,\"error\":\"denied\",\"reason\":\"hiberfile\"}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strcmp(c.err, "ntfsmac: The volume holds an active Windows hibernation file. Shut Windows down "
+			    "fully.\n") == 0);
+	cap_free(&c);
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_REPAIR,
+				"{\"ok\":false,\"error\":\"failed\",\"status\":\"denied\",\"reason\":\"HIBER_SIGNATURE\"}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strcmp(c.err, "ntfsmac: The request failed. (status: denied)\n"
+			    "  HIBER_SIGNATURE: Windows hibernation data is present on the volume.\n") == 0);
+	cap_free(&c);
 	/* T-M7-38: wrong_state has a text for each command */
 	cap_open(&c);
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,
@@ -641,7 +674,7 @@ static void test_render(void)
 	cap_close(&c);
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
 	CHECK(strstr(c.err, "ntfsmac: The volume is already mounted or is being mounted or unmounted. "
-			    "See `ntfsmac list`.\n") != NULL);
+			    "See `ntfsmac list`. (reason: wrong_state)\n") != NULL); /* T-M7-37: the token too */
 	CHECK_EQ_INT(c.outlen, 0);
 	cap_free(&c);
 	cap_open(&c);
@@ -860,11 +893,13 @@ static void test_end_to_end(void)
 	CHECK_EQ_INT(c.outlen, 0);
 	{
 		static const char head[] = "ntfsmac: Nobody is logged in at the console, so the volume was not "
-					   "mounted now; it is attached when a user logs in.\nvolume:\n";
+					   "mounted now; it is attached when a user logs in. (reason: no_console_user)\n"
+					   "volume:\n";
 
 		CHECK(strncmp(c.err, head, sizeof head - 1) == 0);
 	}
 	CHECK(strstr(c.err, "No user is logged in") == NULL && strstr(c.err, "request failed") == NULL);
+	CHECK(strstr(c.err, "  reason:") == NULL); /* the token once, in the first line */
 	CHECK(strstr(c.err, "  state: Failed\n") != NULL);
 	cap_free(&c);
 	o.status = NTFSMAC_DMN_OK;

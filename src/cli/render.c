@@ -423,17 +423,19 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 		const char *stext = ntfsmac_cli_status_text(cmd, status);
 		const char *rtext;
 		const json_node *vol;
-		bool generic = false;
+		bool generic = false, reason_text = false, mount_text = false;
 
 		if (err != NULL && strcmp(err, "denied") == 0 && reason != NULL &&
 		    ntfsmac_cli_refusal_text(reason) != NULL)
 			text = ntfsmac_cli_refusal_text(reason);
-		else if (reason != NULL && ntfsmac_cli_gate_text_cmd(cmd, reason) != NULL)
+		else if (reason != NULL && ntfsmac_cli_gate_text_cmd(cmd, reason) != NULL) {
 			text = ntfsmac_cli_gate_text_cmd(cmd, reason);
-		else if (cmd == NTFSMAC_CTL_CMD_MOUNT && reason != NULL &&
-			 ntfsmac_cli_mount_failed_text(reason) != NULL)
+			reason_text = true;
+		} else if (cmd == NTFSMAC_CTL_CMD_MOUNT && reason != NULL &&
+			   ntfsmac_cli_mount_failed_text(reason) != NULL) {
 			text = ntfsmac_cli_mount_failed_text(reason);
-		else if (stext != NULL)
+			reason_text = mount_text = true;
+		} else if (stext != NULL)
 			text = stext;
 		else
 			generic = true;
@@ -444,8 +446,8 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 		rtext = reason != NULL ? ntfsmac_cli_reason_text(reason) : NULL;
 		if (rtext == NULL && reason != NULL)
 			rtext = ntfsmac_cli_vreason_text(reason);
-		if (!generic && text != stext)
-			rtext = NULL; /* the first line is the reason's own text: said once */
+		if (mount_text)
+			rtext = NULL; /* the first line already says what the volume reason's text says */
 		fputs("ntfsmac: ", ctx->err);
 		if (text != NULL) {
 			fputs(text, ctx->err);
@@ -454,8 +456,12 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 			ntfsmac_cli_print_safe(ctx->err, err != NULL ? err : "no error code");
 			fputc(')', ctx->err);
 		}
-		/* T-M7-38: after the generic text, a word that no table knows is shown as it came */
-		if (generic && reason != NULL && rtext == NULL)
+		/*
+		 * T-M7-38: after the generic text, a word that no table knows is shown as it came; a
+		 * failed `mount` names its reason token after the reason's text too (T-M7-37, for support)
+		 */
+		if ((generic && reason != NULL && rtext == NULL) ||
+		    (cmd == NTFSMAC_CTL_CMD_MOUNT && reason_text))
 			print_word(ctx->err, "reason", reason);
 		if (generic && status != NULL &&
 		    !(err != NULL && strcmp(err, "not_implemented") == 0)) /* the text says it */

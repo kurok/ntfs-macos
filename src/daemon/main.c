@@ -171,6 +171,8 @@ struct vol {
 	unsigned mount_rq_next;               /* (m) the id of the last `mount` request (never 0) */
 	unsigned mount_rq_started;            /* (m) the id of the request whose attach started last;
 					       * 0 for an attach no request asked for (T-M7-37) */
+	unsigned mount_rq_skipped;            /* (m) the id of the last request whose attach ended
+					       * without starting (the state refused it) */
 	bool wk_live;                         /* (m) a worker process is running */
 	uid_t wk_uid;                         /* (m) the user it runs as */
 	gid_t wk_gid;                         /* (m) and its group */
@@ -2452,10 +2454,10 @@ static void attach_run(void *arg)
 	pthread_mutex_unlock(&g_mu);
 	if (!accepted) {
 		NTFSMAC_LOGW("%s: attach ignored in state %s", v->bsd, ntfsmac_vol_state_name(vol_state(v)));
-		goto out;
+		goto skipped;
 	}
 	if (sm_apply(v, NTFSMAC_VEV_START, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL) != NTFSMAC_DMN_OK)
-		goto out;
+		goto skipped;
 	/* T-M7-37: every state this attach reaches from now on, Failed included, is its request's */
 	pthread_mutex_lock(&g_mu);
 	v->mount_rq_started = rq->mount_rq;
@@ -2997,6 +2999,14 @@ static void attach_run(void *arg)
 		notify_token(v, NTFSMAC_NOTIFY_MOUNTED_RO, ro_token);
 	}
 	(void)mw_check(-1, NULL, NULL); /* a hijack during the mount wait is seen before the first tick */
+	goto out;
+skipped:
+	/* T-M7-37: the request that asked for this attach is told that nothing was started */
+	if (rq->mount_rq != 0) {
+		pthread_mutex_lock(&g_mu);
+		v->mount_rq_skipped = rq->mount_rq;
+		pthread_mutex_unlock(&g_mu);
+	}
 out:
 	attach_finish(v, device_free);
 	free(pv);
@@ -3978,24 +3988,31 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 		vol_view view;
 		ntfsmac_report_vol rv;
 		ntfsmac_vol_state s;
-		bool begun;
+		ntfsmac_mount_rq_state rs = NTFSMAC_MOUNT_RQ_WAITING;
+		const char *refusal;
 
 		pthread_mutex_lock(&g_mu);
 		view_locked(v, &view);
 		s = v->sm.state; /* the state and the record of the reply are read together */
+		refusal = ntfsmac_volume_mount_refusal(&v->sm); /* a fixed string or NULL */
 		/*
-		 * Whether this request's attach has started. Its Failed is set before the slow clean-up
-		 * of the attach, so it can come before the end of the wait or after; a Failed seen
-		 * before the start is the one from before (the attach is still queued behind another
-		 * job of the volume). A later attach of another request or of the system replaces the
-		 * id: the state is then no longer this request's, and is reported as "started".
+		 * What became of this request's attach. Its Failed is set before the slow clean-up of
+		 * the attach, so it can come before the end of the wait or after; a Failed seen before
+		 * the start is the one from before (the attach is still queued behind another job of
+		 * the volume). An attach that found the state refusing it (an earlier attach ended
+		 * not_ntfs, the disk went) ends at once without starting. A later attach of another
+		 * request or of the system replaces the started id: the state is then no longer this
+		 * request's, and is reported as "started".
 		 */
-		begun = v->mount_rq_started == rq_id;
+		if (v->mount_rq_started == rq_id)
+			rs = NTFSMAC_MOUNT_RQ_BEGUN;
+		else if (v->mount_rq_skipped == rq_id)
+			rs = NTFSMAC_MOUNT_RQ_NOT_STARTED;
 		pthread_mutex_unlock(&g_mu);
 		rv_of(&view, &rv);
-		(void)st; /* the end of the wait says nothing more than `begun` and the state */
+		(void)st; /* the end of the wait says nothing more than `rs` and the state */
 		/* T-M7-37: an attach that ended Failed is a failed request (exit status 1 of the CLI) */
-		return ntfsmac_report_mount_reply(s, begun, &rv, reply, cap);
+		return ntfsmac_report_mount_reply(s, rs, refusal, &rv, reply, cap);
 	}
 }
 

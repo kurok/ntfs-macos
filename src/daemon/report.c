@@ -254,17 +254,18 @@ size_t ntfsmac_report_status_ex(const ntfsmac_report_vol *vol, const ntfsmac_pro
 /* Mount                                                               */
 /* ------------------------------------------------------------------ */
 
-static size_t mount_line(bool failed, ntfsmac_vol_state state, const ntfsmac_report_vol *rv,
-			 bool with_volume, char *buf, size_t cap)
+/* `failed_reason`: NULL for an ok line, else the reason of the failed line ("" for none). */
+static size_t mount_line(const char *failed_reason, ntfsmac_vol_state state,
+			 const ntfsmac_report_vol *rv, bool with_volume, char *buf, size_t cap)
 {
 	jw w;
 
 	jw_init(&w, buf, cap);
-	if (failed) {
+	if (failed_reason != NULL) {
 		jw_raw(&w, "{\"ok\":false,\"error\":\"failed\"");
-		if (rv != NULL && rv->reason != NULL && rv->reason[0] != '\0') {
+		if (failed_reason[0] != '\0') {
 			jw_raw(&w, ",");
-			jw_kv(&w, "reason", rv->reason); /* a fixed token of the volume record */
+			jw_kv(&w, "reason", failed_reason); /* a fixed token */
 		}
 	} else {
 		jw_raw(&w, state == NTFSMAC_VOL_MOUNTED ? "{\"ok\":true,\"result\":\"mounted\""
@@ -279,14 +280,19 @@ static size_t mount_line(bool failed, ntfsmac_vol_state state, const ntfsmac_rep
 	return jw_done(&w);
 }
 
-ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, bool begun,
-					      const ntfsmac_report_vol *rv, char *buf, size_t cap)
+ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, ntfsmac_mount_rq_state rs,
+					      const char *refusal, const ntfsmac_report_vol *rv,
+					      char *buf, size_t cap)
 {
-	bool failed = state == NTFSMAC_VOL_FAILED && begun;
+	const char *failed = NULL;
 
+	if (state == NTFSMAC_VOL_FAILED && rs == NTFSMAC_MOUNT_RQ_BEGUN)
+		failed = rv != NULL && rv->reason != NULL ? rv->reason : "";
+	else if (state != NTFSMAC_VOL_MOUNTED && rs == NTFSMAC_MOUNT_RQ_NOT_STARTED)
+		failed = refusal != NULL && refusal[0] != '\0' ? refusal : NTFSMAC_CTL_REASON_WRONG_STATE;
 	if (mount_line(failed, state, rv, true, buf, cap) == 0 && rv != NULL)
 		(void)mount_line(failed, state, rv, false, buf, cap);
-	return failed ? NTFSMAC_DMN_E_STATE : NTFSMAC_DMN_OK;
+	return failed != NULL ? NTFSMAC_DMN_E_STATE : NTFSMAC_DMN_OK;
 }
 
 /* ------------------------------------------------------------------ */

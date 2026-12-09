@@ -213,7 +213,7 @@ are unmounted before the upgrade and mounted again by the new version.
    |---|---|
    | `ntfsmac list` | show NTFS volumes |
    | `ntfsmac status <bsd>` | show one volume and its last check |
-   | `ntfsmac mount [--ro] <bsd>` | mount a volume (read-only with `--ro`). It waits up to 3 s and exits 0 when the volume is mounted, 1 when this mount failed (the reason and the volume are printed on stderr), and 0 with `result: started` when the mount is still in progress or has not begun yet; `ntfsmac list` then shows the final state |
+   | `ntfsmac mount [--ro] <bsd>` | mount a volume (read-only with `--ro`). It waits up to 3 s and exits 0 when the volume is mounted, 1 when this mount failed or could not start (the reason and the volume are printed on stderr), and 0 with `result: started` when the mount is still in progress or has not begun yet; `ntfsmac list` then shows the final state |
    | `ntfsmac unmount [--force] <bsd>` | unmount a volume |
    | `ntfsmac doctor` | check the installation |
    | `sudo ntfsmac journal-clear [--label TEXT --serial HEX8] <bsd>` | clear a session journal entry (administrator) |

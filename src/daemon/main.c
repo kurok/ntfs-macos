@@ -3888,24 +3888,6 @@ static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, siz
 	return n > 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 }
 
-/* The reply of mount and unmount: the volume after the call, with a `result` word. */
-static void reply_volume(const char *result, vol *v, char *reply, size_t cap)
-{
-	vol_view view;
-	ntfsmac_report_vol rv;
-	char tmp[2048];
-
-	pthread_mutex_lock(&g_mu);
-	view_locked(v, &view);
-	pthread_mutex_unlock(&g_mu);
-	rv_of(&view, &rv);
-	if (ntfsmac_report_status(&rv, NULL, NULL, tmp, sizeof tmp) == 0 || strncmp(tmp, "{\"ok\":true,", 11) != 0) {
-		snprintf(reply, cap, "{\"ok\":true,\"result\":\"%s\"}", result);
-		return;
-	}
-	snprintf(reply, cap, "{\"ok\":true,\"result\":\"%s\",%s", result, tmp + 11);
-}
-
 static bool wait_sem(dispatch_semaphore_t s, unsigned ms)
 {
 	return dispatch_semaphore_wait(s, dispatch_time(DISPATCH_TIME_NOW, (int64_t)ms * NSEC_PER_MSEC)) == 0;
@@ -3913,7 +3895,8 @@ static bool wait_sem(dispatch_semaphore_t s, unsigned ms)
 
 /*
  * `mount`: the attach flow takes 20 s and more, the socket answers in 5, so the request starts the
- * flow and waits a short time. A reply with result "started" means: look at `list`.
+ * flow and waits a short time. A reply with result "started" means: look at `list`; a volume that
+ * is Failed by then gives a failed reply with its reason (ntfsmac_report_mount_reply()).
  */
 static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only, char *reply,
 					size_t cap);
@@ -3978,14 +3961,25 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 	st = wait_sem(done, REQUEST_WAIT_MS) ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_TIMEOUT;
 	dispatch_release(done);
 	{
-		ntfsmac_vol_state s = vol_state(v);
+		vol_view view;
+		ntfsmac_report_vol rv;
+		ntfsmac_vol_state s;
 
-		reply_volume(s == NTFSMAC_VOL_MOUNTED ? "mounted"
-			     : (s == NTFSMAC_VOL_FAILED ? "failed" : "started"),
-			     v, reply, cap);
+		pthread_mutex_lock(&g_mu);
+		view_locked(v, &view);
+		s = v->sm.state; /* the state and the record of the reply are read together */
+		pthread_mutex_unlock(&g_mu);
+		rv_of(&view, &rv);
+		/*
+		 * A wait that timed out has not seen this attach end, which leaves Failed only at its
+		 * end: a Failed state then is the one from before (the attach is still queued behind
+		 * another job of the volume), so the reply is "started", not a failure.
+		 */
+		if (st != NTFSMAC_DMN_OK && s == NTFSMAC_VOL_FAILED)
+			s = NTFSMAC_VOL_APPEARED;
+		/* T-M7-37: an attach that ended Failed is a failed request (exit status 1 of the CLI) */
+		return ntfsmac_report_mount_reply(s, &rv, reply, cap);
 	}
-	(void)st;
-	return NTFSMAC_DMN_OK;
 }
 
 static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_t cap);

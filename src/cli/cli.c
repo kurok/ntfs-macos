@@ -24,6 +24,10 @@ static void usage(FILE *f)
 	      "  repair --sync-mirror [--label TEXT --serial HEX8] <bsd>\n"
 	      "                               repair a stale MFT mirror (administrator)\n"
 	      "\n"
+	      "mount exits 0 when the volume is mounted, and also when the mount is still in progress\n"
+	      "(result: started; see `ntfsmac list`). It exits 1 when the mount failed, and prints the\n"
+	      "reason and the volume on stderr.\n"
+	      "\n"
 	      "journal-clear and repair ask for the label shown by `list` and the last 8 hex digits\n"
 	      "of the serial, then for an administrator password in a system dialog. They use the\n"
 	      "built-in service and refuse --socket.\n",

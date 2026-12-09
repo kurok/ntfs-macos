@@ -202,7 +202,8 @@ are unmounted before the upgrade and mounted again by the new version.
    with `ntfsmac unmount`. A drive that is connected when the Mac starts, or plugged in at the
    login window, is mounted when a user logs in: until then `ntfsmac list` shows it `Failed` with
    the reason `no_console_user`, and nothing needs to be done. A `ntfsmac mount` made while nobody
-   is logged in waits the same way and is carried out at login as asked (`--ro` stays read-only).
+   is logged in waits the same way and is carried out at login as asked (`--ro` stays read-only);
+   the command itself exits 1 then, because nothing is mounted yet, and names `no_console_user`.
    What happens to a mounted volume at
    logout and at fast user switching is not examined yet; unmount it first
    ([LIMITATIONS.md](LIMITATIONS.md)).
@@ -212,7 +213,7 @@ are unmounted before the upgrade and mounted again by the new version.
    |---|---|
    | `ntfsmac list` | show NTFS volumes |
    | `ntfsmac status <bsd>` | show one volume and its last check |
-   | `ntfsmac mount [--ro] <bsd>` | mount a volume (read-only with `--ro`) |
+   | `ntfsmac mount [--ro] <bsd>` | mount a volume (read-only with `--ro`); exits 0 when it is mounted and when the mount is still in progress (`result: started`, look at `ntfsmac list`), 1 when the mount failed (the reason and the volume are printed on stderr) |
    | `ntfsmac unmount [--force] <bsd>` | unmount a volume |
    | `ntfsmac doctor` | check the installation |
    | `sudo ntfsmac journal-clear [--label TEXT --serial HEX8] <bsd>` | clear a session journal entry (administrator) |

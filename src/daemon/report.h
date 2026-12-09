@@ -3,7 +3,7 @@
 #define NTFSMAC_DAEMON_REPORT_H
 
 /*
- * Replies of `list`, `status` and `doctor` and the fixed tokens behind them (T-M4-08;
+ * Replies of `list`, `status`, `mount` and `doctor` and the fixed tokens behind them (T-M4-08;
  * docs/ARCHITECTURE.md section 3.4). Pure C: the daemon (main.c) copies what it knows about a
  * volume into plain structs and these functions write one JSON line. Every string is escaped,
  * and the only strings that go in are fixed tokens, the sanitised label (ADR-016) and the path
@@ -52,6 +52,20 @@ size_t ntfsmac_report_status(const ntfsmac_report_vol *vol, const ntfsmac_probe_
 size_t ntfsmac_report_status_ex(const ntfsmac_report_vol *vol, const ntfsmac_probe_verdict *last,
 				const ntfsmac_journal_entry *je, size_t left_mounted, char *buf,
 				size_t cap);
+
+/*
+ * The reply of `mount` after its short wait (T-M7-37), from the volume's state at that moment:
+ *   Mounted     {"ok":true,"result":"mounted","volume":{...}}                  NTFSMAC_DMN_OK
+ *   Failed      {"ok":false,"error":"failed","reason":<rv->reason>,"volume":{...}}
+ *                                                                             NTFSMAC_DMN_E_STATE
+ *               (no `reason` member when rv->reason is NULL or "")
+ *   any other   {"ok":true,"result":"started","volume":{...}}                  NTFSMAC_DMN_OK
+ * The `volume` member is that of `status`. `rv` may be NULL, and when the line does not fit in
+ * `cap` it is written without the `volume` member (an empty string if even that does not fit);
+ * the status depends on `state` only.
+ */
+ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, const ntfsmac_report_vol *rv,
+					      char *buf, size_t cap);
 
 /* {"ok":true,"findings":[{"code":N,"ok":bool,"value":N},..]} from the doctor findings. */
 size_t ntfsmac_report_doctor(const ntfsmac_doctor_finding *f, size_t n, char *buf, size_t cap);

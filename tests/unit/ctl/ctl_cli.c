@@ -818,6 +818,40 @@ static void test_end_to_end(void)
 	CHECK(!o.read_only);
 	cap_free(&c);
 
+	/*
+	 * T-M7-37: a mount that ended Failed is a failed request: exit 1, the reason and the volume
+	 * on stderr, nothing on stdout; one still in progress ("started") exits 0
+	 */
+	o.reply = "{\"ok\":false,\"error\":\"failed\",\"reason\":\"hibernated\",\"volume\":{\"bsd\":\"disk4s1\","
+		  "\"label\":\"Photos\",\"state\":\"Failed\",\"mount\":\"none\",\"mountpoint\":\"\","
+		  "\"reason\":\"hibernated\"}}";
+	o.status = NTFSMAC_DMN_E_STATE;
+	RUN("mount", "disk4s1");
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK_EQ_INT(c.outlen, 0);
+	CHECK(strstr(c.err, "ntfsmac: The request failed. (reason: hibernated)\n") != NULL);
+	CHECK(strstr(c.err, "\nvolume:\n  bsd: disk4s1\n") != NULL);
+	CHECK(strstr(c.err, "  state: Failed\n") != NULL);
+	CHECK(strstr(c.err, "  reason: hibernated\n") != NULL);
+	cap_free(&c);
+	/* a reason with a text of its own keeps it (T-M7-23: nobody at the console) */
+	o.reply = "{\"ok\":false,\"error\":\"failed\",\"reason\":\"no_console_user\",\"volume\":{\"bsd\":\"disk4s1\","
+		  "\"state\":\"Failed\",\"reason\":\"no_console_user\"}}";
+	RUN("mount", "disk4s1");
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK_EQ_INT(c.outlen, 0);
+	CHECK(strstr(c.err, "no_console_user: No user is logged in") != NULL);
+	CHECK(strstr(c.err, "  state: Failed\n") != NULL);
+	cap_free(&c);
+	o.status = NTFSMAC_DMN_OK;
+	o.reply = "{\"ok\":true,\"result\":\"started\",\"volume\":{\"bsd\":\"disk4s1\",\"state\":\"Probing\"}}";
+	RUN("mount", "disk4s1");
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_OK);
+	CHECK(strstr(c.out, "result: started\n") != NULL && strstr(c.out, "  state: Probing\n") != NULL);
+	CHECK_EQ_INT(c.errlen, 0);
+	cap_free(&c);
+	o.reply = "{\"ok\":true,\"result\":\"mounted\",\"mode\":\"ro\"}";
+
 	RUN("unmount", "--force", "disk4s1");
 	CHECK_EQ_INT(rc, 0);
 	CHECK(o.force);

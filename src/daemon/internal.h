@@ -1314,12 +1314,60 @@ bool ntfsmac_reconcile_left_alone(const ntfsmac_journal_entry *entries, size_t n
 size_t ntfsmac_reconcile_count_left(const ntfsmac_journal_entry *entries, size_t n_entries,
 				    const ntfsmac_live_mount *mounts, size_t n_mounts);
 /*
- * The count of the last reconciliation run (ntfsmac_reconcile_run_with() sets it; 0 before the
- * first run). `doctor` reports it (NTFSMAC_DOCTOR_RECONCILE_LEFT_MOUNTED) and `status` shows it.
+ * The count of the last reconciliation run (every run that listed the journal sets it; the second
+ * look of T-M7-43 keeps the larger of its own and the first look's; 0 before the first run). `doctor` reports it (NTFSMAC_DOCTOR_RECONCILE_LEFT_MOUNTED) and `status` shows it.
  * Thread safe.
  */
 void ntfsmac_reconcile_set_left_mounted(size_t n);
 size_t ntfsmac_reconcile_left_mounted(void);
+/*
+ * T-M7-43: the restart reconciliation did not see everything. Set by a run that failed (the journal
+ * or the mount table could not be read; `skipped` 0) or that skipped journal entries whose file could
+ * not be read (`skipped` their number). `doctor` reports it (NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE) and
+ * `status` shows it. ntfsmac_reconcile_incomplete() sets `*skipped` (may be NULL). Thread safe.
+ */
+void ntfsmac_reconcile_set_incomplete(bool incomplete, size_t skipped);
+bool ntfsmac_reconcile_incomplete(size_t *skipped);
+
+/*
+ * T-M7-43: an entry whose session may still get a mount after the first look: marker `set` or
+ * `pending` (the worker of the earlier daemon may have been started) and no mount record. Pure.
+ */
+bool ntfsmac_reconcile_mount_may_come(const ntfsmac_journal_entry *e);
+
+/* A session of this daemon, as the second look of the reconciliation must leave it alone. */
+typedef struct ntfsmac_reconcile_live {
+	uint64_t session_id;     /* its journal session id; 0 without an entry */
+	char mount_point[128];   /* its mount point; "" if none */
+} ntfsmac_reconcile_live;
+
+/*
+ * T-M7-43, the filter of the second look. Removes in place, keeping the order, every entry of
+ * `entries[0..*n_entries)` whose session id is one of `live` (not 0), and every mount of
+ * `mounts[0..*n_mounts)` whose mount point is one of `live` (not ""), and updates the two counts.
+ * Either list may be NULL. Returns the number of entries and mounts removed. Pure.
+ */
+size_t ntfsmac_reconcile_drop_live(ntfsmac_journal_entry *entries, size_t *n_entries,
+				   ntfsmac_live_mount *mounts, size_t *n_mounts,
+				   const ntfsmac_reconcile_live *live, size_t n_live);
+
+/* How a run is made (zero: the first look, with the default bound of the listing). */
+typedef struct ntfsmac_reconcile_opts {
+	size_t max_items;                   /* bound of the journal listing; 0: NTFSMAC_JOURNAL_LIST_MAX */
+	const ntfsmac_reconcile_live *live; /* sessions of this daemon, left out of the run (second look) */
+	size_t n_live;
+	bool second;                        /* the second look: the counts of the first are kept (the larger
+					     * left-mounted count, an incomplete mark of either run) instead
+					     * of being replaced */
+} ntfsmac_reconcile_opts;
+
+/* What a run saw. */
+typedef struct ntfsmac_reconcile_out {
+	size_t unlisted;     /* entries over the bound of the listing */
+	size_t skipped;      /* entries whose file could not be read */
+	size_t left_mounted; /* this run's count of ntfsmac_reconcile_count_left() */
+	size_t late;         /* entries for which ntfsmac_reconcile_mount_may_come() is true */
+} ntfsmac_reconcile_out;
 
 /* Copy f_mntfromname (`src`, `srcsize` bytes) when it fits `cap` and is printable ASCII; else "". */
 void ntfsmac_mount_from_copy(char *dst, size_t cap, const char *src, size_t srcsize);
@@ -1342,16 +1390,32 @@ ntfsmac_dmn_status ntfsmac_reconcile_run_limit(ntfsmac_journal *j,
 					       const ntfsmac_live_mount *mounts,
 					       size_t n_mounts, size_t max_items,
 					       ntfsmac_reconcile_cb cb, void *ctx,
-					       size_t *unlisted);
+					       size_t *unlisted, size_t *skipped);
 
 /*
- * Platform lister (macOS: getfsstat(MNT_NOWAIT), no call into the served file
- * system). Fills a new array; the caller frees it with free(). Not
+ * The general run over the given live mounts (`opts` NULL: the first look). Every run sets the
+ * counts of `doctor` and `status` (ntfsmac_reconcile_left_mounted(), ntfsmac_reconcile_incomplete();
+ * see `second`); `*skipped` of ntfsmac_reconcile_run_limit() and `out->skipped` give the entries that
+ * could not be read (T-M7-43). `out` may be NULL.
+ */
+ntfsmac_dmn_status ntfsmac_reconcile_run_opts(ntfsmac_journal *j, const ntfsmac_live_mount *mounts,
+					      size_t n_mounts, const ntfsmac_reconcile_opts *opts,
+					      ntfsmac_reconcile_cb cb, void *ctx,
+					      ntfsmac_reconcile_out *out);
+/* The same over the platform lister; a lister that fails fails the run and marks it incomplete. */
+ntfsmac_dmn_status ntfsmac_reconcile_run_live(ntfsmac_journal *j, const ntfsmac_reconcile_opts *opts,
+					      ntfsmac_reconcile_cb cb, void *ctx,
+					      ntfsmac_reconcile_out *out);
+
+/*
+ * Platform lister (macOS: getfsstat(MNT_NOWAIT) through ntfsmac_mounts_read() of mountwatch.c, no
+ * call into the served file system). Fills a new array; the caller frees it with free(). E_IO when
+ * the table could not be read, E_RANGE when it is over NTFSMAC_MW_LIST_ROWS_MAX rows. Not
  * implemented off macOS (E_NOTIMPL).
  */
 ntfsmac_dmn_status ntfsmac_reconcile_list_mounts(ntfsmac_live_mount **out, size_t *n);
 
-/* Read the journal and the live mounts, decide, call `cb` once per item. */
+/* Read the journal and the live mounts, decide, call `cb` once per item (the first look). */
 ntfsmac_dmn_status ntfsmac_reconcile_run(ntfsmac_journal *j, ntfsmac_reconcile_cb cb,
 					 void *ctx);
 
@@ -1454,9 +1518,12 @@ typedef enum ntfsmac_doctor_code {
 	NTFSMAC_DOCTOR_JOURNAL_LARGE,
 	NTFSMAC_DOCTOR_RECONCILE_LEFT_MOUNTED, /* value = writable mounts left mounted at the restart
 					       * (ntfsmac_reconcile_left_mounted()); not ok if any */
-	NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY      /* value = ntfsmac_lib_fail (0 ok): only root can replace
+	NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY,     /* value = ntfsmac_lib_fail (0 ok): only root can replace
 					       * macFUSE's libfuse, which every worker loads (T-M7-50);
 					       * not sent when the macFUSE bundle is missing */
+	NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE   /* T-M7-43: not ok when the restart reconciliation failed
+					       * or skipped entries (ntfsmac_reconcile_incomplete());
+					       * value = the skipped entries, 0 for a failed run */
 } ntfsmac_doctor_code;
 
 typedef enum ntfsmac_doctor_ext_state {

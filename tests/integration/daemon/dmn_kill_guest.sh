@@ -2,12 +2,18 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # T-M4-11: I-DMN-14 (SIGKILL of the worker and of the daemon), I-DMN-15 (restart reconciliation,
-# the daemon-level run) and I-DMN-16 (force-detach of the image during a write) with the real
+# the daemon-level run; 15 c, T-M7-43: the second look) and I-DMN-16 (force-detach of the image during a write) with the real
 # daemon, probe, volmark, sandbox and worker in a macOS guest. Usage: dmn_kill_guest.sh DIR.
 #
 # After each failure: no worker, no mount left, the journal entry and the on-disk marker stay
 # (silence is never success), the next attach is read-only with a reason, the data that was
 # synced before the failure is intact, and the image is not changed by the read-only session.
+#
+# I-DMN-15 c (T-M7-43): the daemon is killed after the worker of a rw attach was started but before
+# the worker's mount appeared (seam --worker-mount-delay 5: the worker's program starts 5 s late).
+# The restarted daemon looks again MOUNT_WAIT_S + 5 s (35 s) after its start; then either no
+# read/write mount of the volume is left, or `doctor` and `status` report the one left mounted; the
+# next attach of the image is read-only.
 #
 # I-DMN-30 (T-M7-27): with the seam --fail-forced-unmount-file the forced unmount of A's teardown
 # fails; B, of the same user, keeps its worker and no stray-mount line appears; once the seam is
@@ -142,6 +148,94 @@ start_daemon
 next_attach_ro "I-DMN-14 b" "$img" keep.txt synced-before-the-daemon-kill
 rm -f "$img"
 sudo -n sh -c "rm -f $JDIR/*" 2>/dev/null
+
+# ---------------------------------------------------------------- I-DMN-15 c (T-M7-43): the second look
+# The daemon is started with the seam --worker-mount-delay 5 (NTFSMAC_TEST_SEAMS builds only): the
+# --exec-as step of each worker sleeps 5 s, and says so in the child log, before it starts the
+# program, so the worker process (and the device it holds) exists 5 s before its mount. The daemon
+# gets SIGKILL 1 s after that line: its journal entry has marker=set and no mount record. The
+# restarted daemon (launchd; it gets the same seam) reconciles at once and, because such an entry
+# may still get a mount, looks again 35 s later. Accepted outcomes: no read/write macFUSE mount is
+# left, or the one left is reported (doctor RECONCILE_LEFT_MOUNTED with value 1, and the warning of
+# `ntfsmac status`). Every mount is inside the guest, with norecover.
+echo "== I-DMN-15 c (T-M7-43): SIGKILL of the daemon before its worker's mount appears; the restart looks again"
+reset_journal
+v15c_before=$(ls -A /Volumes)
+start_daemon --worker-mount-delay 5
+img=$(fresh_image clean-64m-4k)
+bsd=$(attach_image "$img")
+seam_started() { sudo -n grep -q 'test seam: the program starts in' "$CLOG" 2>/dev/null; }
+# a finer poll than wait_for: the kill must come well inside the 5 s
+w15=0
+while [ "$w15" -lt 600 ] && ! seam_started; do sleep 0.2; w15=$((w15 + 1)); done
+if seam_started; then
+	pass "I-DMN-15 c: the worker of the rw attach was started with its program 5 s late (child log)"
+	sleep 1
+	dp=$(daemon_pid)
+	note "I-DMN-15 c: daemon pid $dp gets SIGKILL; mount table now: $(mount | grep -F macfuse | tr '\n' '|')"
+	sudo -n kill -9 "$dp"
+	check "I-DMN-15 c: launchd starts the daemon again (new pid)" wait_for 90 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; p=\$(daemon_pid); [ -n \"\$p\" ] && [ \"\$p\" != '$dp' ]"
+	check "I-DMN-15 c: the control socket answers again" wait_for 60 sh -c "'$CLI' list >/dev/null 2>&1"
+	check "I-DMN-15 c: the restarted daemon plans a second look in 35 s" wait_for 30 sh -c "sudo -n grep -q 'may still get a mount; second look in 35 s' $LOG"
+	check "I-DMN-15 c: the second look ran" wait_for 90 sh -c "sudo -n grep -q 'restart reconciliation, second look:' $LOG"
+	sleep 2
+	echo "-- I-DMN-15 c after the second look: list"
+	list
+	echo "-- I-DMN-15 c mount table: $(mount | grep -F macfuse | tr '\n' '|')"
+	logcat | grep -E 'restart|reconcil|left mounted|notification' | tail -12
+	rw15=$(mount | grep -F macfuse | grep -vc read-only)
+	doc15=$("$CLI" doctor 2>&1)
+	st15=$(status_of "$bsd")
+	if [ "$rw15" = 0 ]; then
+		note "I-DMN-15 c: no read/write macFUSE mount is left"
+	else
+		note "I-DMN-15 c: $rw15 read/write macFUSE mount(s) left: $(mount | grep -F macfuse | grep -v read-only | tr '\n' '|')"
+	fi
+	c15_reported() {
+		[ "$rw15" = 0 ] && return 0
+		[ "$rw15" = 1 ] &&
+			contains "$doc15" "1 read/write volume(s) were left mounted since the last daemon start" &&
+			contains "$st15" "warning: 1 read/write volume(s) were left mounted since the last daemon start"
+	}
+	check "I-DMN-15 c: no read/write mount of the volume is left, or doctor (RECONCILE_LEFT_MOUNTED 1) and status report it" c15_reported
+	check "I-DMN-15 c: doctor says the restart checked every volume left open (not incomplete)" contains "$doc15" "The last daemon start checked every volume left open by this Mac."
+	check "I-DMN-15 c: the journal entry is still there" [ "$(journal_count)" = 1 ]
+else
+	failf "I-DMN-15 c: the worker of the attach was not started within 120 s (no seam line in the child log)"
+	sudo -n tail -n 20 "$CLOG" 2>/dev/null
+fi
+# clean up inside the guest: the daemon stops its own sessions; then whatever the earlier daemon's
+# worker left (the process and a mount) is removed by hand
+stop_daemon
+for p in $(worker_pids) $(ps -axo pid=,args= | awk -v x="$INSTALL/ntfsmacd --exec-as" 'index($0, x) { print $1 }'); do
+	sudo -n kill -9 "$p" 2>/dev/null
+done
+mount | grep -F macfuse | sed -n 's|^.* on \(/Volumes/.*\) (macfuse.*$|\1|p' | while IFS= read -r m15; do
+	sudo -n /sbin/umount -f "$m15" >/dev/null 2>&1 || note "I-DMN-15 c: umount -f '$m15' failed"
+done
+check "I-DMN-15 c: no macFUSE mount is left after the clean-up" wait_for 60 no_fuse_mounts
+[ -z "$bsd" ] || detach_image "$bsd"
+# mount point directories that the killed daemon made and nobody removed (empty: rmdir only)
+for m15 in /Volumes/*; do
+	b15=${m15#/Volumes/}
+	printf '%s\n' "$v15c_before" | grep -qxF "$b15" || sudo -n rmdir "$m15" 2>/dev/null || true
+done
+# the next attach of the image is read-only (the entry stays)
+start_daemon
+bsd=$(attach_image "$img")
+wait_for 120 settled_row "$bsd" || true
+sleep 2
+echo "-- I-DMN-15 c next attach ($bsd): $(row "$bsd")"
+eq "I-DMN-15 c next attach: state" "$(state_of "$bsd")" Mounted
+eq "I-DMN-15 c next attach: mode" "$(mount_of "$bsd")" ro
+note "I-DMN-15 c next attach: reason '$(reason_of "$bsd")'"
+"$CLI" unmount "$bsd" >/dev/null 2>&1
+wait_for 60 has_state "$bsd" Appeared || true
+detach_image "$bsd"
+rm -f "$img"
+reset_journal
+check "I-DMN-15 c: the guest is left as found (no image of the run attached, /Volumes unchanged, journal empty)" \
+	sh -c '[ -z "$1" ] && [ "$2" = "$3" ] && [ "$4" = 0 ]' _ "$(our_images)" "$v15c_before" "$(ls -A /Volumes)" "$(journal_count)"
 
 # ---------------------------------------------------------------- I-DMN-16: force-detach during a write
 echo "== I-DMN-16: force-detach of the image during a write"

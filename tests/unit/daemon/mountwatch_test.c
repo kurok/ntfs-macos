@@ -13,6 +13,11 @@
 #include <time.h>
 #include <unistd.h>
 
+#if defined(__APPLE__)
+#include <sys/mount.h>
+#include <sys/param.h>
+#endif
+
 #include "check.h"
 #include "mountwatch.h"
 
@@ -844,6 +849,144 @@ static void test_spawn_decisions(void)
 	}
 }
 
+#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
+/*
+ * A mount table that grows between the call that counts it and the call that reads it: the count
+ * call answers `fk_base` rows (plus what was added so far), then `fk_grow` rows are added before
+ * the read, as when a mount appears in between. Rows are macFUSE mounts /Volumes/R<i> of uid 501.
+ */
+static int fk_base, fk_grow, fk_rows, fk_counts, fk_reads;
+
+static void fk_reset(int base, int grow)
+{
+	fk_base = base;
+	fk_grow = grow;
+	fk_rows = base;
+	fk_counts = fk_reads = 0;
+}
+
+static int fake_getfsstat(struct statfs *buf, int bufsize, int flags)
+{
+	int cap, i, n;
+
+	(void)flags;
+	if (buf == NULL) {
+		fk_counts++;
+		return fk_rows;
+	}
+	fk_reads++;
+	if (fk_reads == 1)
+		fk_rows += fk_grow; /* grown since the count */
+	cap = bufsize / (int)sizeof *buf;
+	n = fk_rows < cap ? fk_rows : cap; /* getfsstat fills the buffer and says how many it wrote */
+	for (i = 0; i < n; i++) {
+		memset(&buf[i], 0, sizeof buf[i]);
+		snprintf(buf[i].f_mntonname, sizeof buf[i].f_mntonname, "/Volumes/R%d", i);
+		snprintf(buf[i].f_fstypename, sizeof buf[i].f_fstypename, "macfuse");
+		snprintf(buf[i].f_mntfromname, sizeof buf[i].f_mntfromname, "/dev/disk%d", 100 + i);
+		buf[i].f_owner = UID_A;
+		buf[i].f_fsid.val[0] = 1000 + i;
+	}
+	return n;
+}
+
+/* Every row /Volumes/R0..R<n-1> is in both listers. */
+static void check_all_rows(int want)
+{
+	ntfsmac_mw_mount *m = NULL;
+	ntfsmac_live_mount *lm = NULL;
+	size_t n = 0, ln = 0, i;
+	char p[64];
+
+	CHECK_EQ_INT(ntfsmac_mw_list(&m, &n), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT((int)n, want);
+	for (i = 0; i < n && (int)i < want; i++) {
+		snprintf(p, sizeof p, "/Volumes/R%zu", i);
+		CHECK(strcmp(m[i].path, p) == 0 && m[i].fuse && m[i].owner == UID_A);
+	}
+	free(m);
+	fk_reset(fk_base, fk_grow);
+	CHECK_EQ_INT(ntfsmac_reconcile_list_mounts(&lm, &ln), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT((int)ln, want);
+	for (i = 0; i < ln && (int)i < want; i++) {
+		snprintf(p, sizeof p, "/Volumes/R%zu", i);
+		CHECK(strcmp(lm[i].mount_point, p) == 0 && !lm[i].read_only && lm[i].owner == UID_A);
+	}
+	free(lm);
+}
+
+static int fail_getfsstat(struct statfs *buf, int bufsize, int flags)
+{
+	(void)buf;
+	(void)bufsize;
+	(void)flags;
+	errno = EIO;
+	return -1;
+}
+
+static int huge_getfsstat(struct statfs *buf, int bufsize, int flags)
+{
+	(void)buf;
+	(void)bufsize;
+	(void)flags;
+	return (int)NTFSMAC_MW_LIST_ROWS_MAX + 1;
+}
+#endif
+
+/*
+ * U-DMN-MW-20 (T-M7-43): one reader of the mount table for the watcher and the restart
+ * reconciliation. Behind a fake getfsstat whose table grows between the count and the read, every
+ * row is returned by ntfsmac_mw_list() and by ntfsmac_reconcile_list_mounts(): a small growth fits
+ * the headroom; a growth past it fills the buffer, which is read again with a larger one. A read
+ * that always fails is E_IO and a table over the bound E_RANGE, for both. Before T-M7-43 the
+ * reconcile lister sized its buffer from the count and lost the rows added in between.
+ */
+static void test_shared_reader(void)
+{
+#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
+	ntfsmac_mw_mount *m = NULL;
+	ntfsmac_live_mount *lm = NULL;
+	struct statfs *fs = NULL;
+	size_t n = 0;
+	int got = -1;
+
+	ntfsmac_mounts_set_getfsstat(fake_getfsstat);
+	fk_reset(3, 2); /* 3 counted, 5 read */
+	check_all_rows(5);
+	CHECK(fk_counts == 1 && fk_reads == 1);
+	fk_reset(3, 40); /* past the headroom (3 + 0 + 16): the full buffer is read again */
+	check_all_rows(43);
+	CHECK(fk_counts == 2 && fk_reads == 2);
+	fk_reset(0, 0); /* an empty table */
+	CHECK_EQ_INT(ntfsmac_mounts_read(&fs, &got), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(got, 0);
+	free(fs);
+	check_all_rows(0);
+
+	ntfsmac_mounts_set_getfsstat(fail_getfsstat);
+	CHECK_EQ_INT(ntfsmac_mw_list(&m, &n), NTFSMAC_DMN_E_IO);
+	CHECK(m == NULL && n == 0);
+	CHECK_EQ_INT(ntfsmac_reconcile_list_mounts(&lm, &n), NTFSMAC_DMN_E_IO);
+	CHECK(lm == NULL && n == 0);
+	ntfsmac_mounts_set_getfsstat(huge_getfsstat);
+	CHECK_EQ_INT(ntfsmac_mw_list(&m, &n), NTFSMAC_DMN_E_RANGE);
+	CHECK_EQ_INT(ntfsmac_reconcile_list_mounts(&lm, &n), NTFSMAC_DMN_E_RANGE);
+	CHECK_EQ_INT(ntfsmac_mounts_read(NULL, &got), NTFSMAC_DMN_E_INVAL);
+	ntfsmac_mounts_set_getfsstat(NULL);
+	/* the real table again */
+	CHECK_EQ_INT(ntfsmac_mw_list(&m, &n), NTFSMAC_DMN_OK);
+	free(m);
+#elif !defined(__APPLE__)
+	struct statfs *fs = NULL;
+	int got = -1;
+
+	CHECK_EQ_INT(ntfsmac_mounts_read(&fs, &got), NTFSMAC_DMN_E_NOTIMPL);
+	CHECK(fs == NULL && got == 0);
+#else
+	fprintf(stderr, "U-DMN-MW-20: NOTE: no test seams in this build; skipped\n");
+#endif
+}
+
 int main(void)
 {
 	test_basic();
@@ -867,6 +1010,7 @@ int main(void)
 	test_identity();
 	test_kept_mount();
 	test_spawn_decisions();
+	test_shared_reader();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

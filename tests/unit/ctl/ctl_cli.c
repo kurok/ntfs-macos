@@ -46,6 +46,8 @@ _Static_assert((int)NTFSMAC_CLI_DOCTOR_RECONCILE_LEFT_MOUNTED == (int)NTFSMAC_DO
 	       "doctor code");
 _Static_assert(NTFSMAC_CLI_BANNER_WAIT_S * 1000 == (int)NTFSMAC_BANNER_WAIT_MS, "banner wait");
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY == (int)NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, "doctor code");
+_Static_assert((int)NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE == (int)NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE,
+	       "doctor code");
 _Static_assert(8 == (int)NTFSMAC_LIB_NOT_FILE && 4 == (int)NTFSMAC_LIB_NOT_DIR, "the CLI text of a missing libfuse");
 _Static_assert(1 == (int)NTFSMAC_LIB_BAD_PATH && 2 == (int)NTFSMAC_LIB_UNREADABLE && 3 == (int)NTFSMAC_LIB_DIR_LINK &&
 		       6 == (int)NTFSMAC_LIB_LINK_RELATIVE && 7 == (int)NTFSMAC_LIB_LINK_TO_LINK,
@@ -385,6 +387,22 @@ static void test_render(void)
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_STATUS, "{\"ok\":true,\"volume\":{\"bsd\":\"disk4s1\"}}");
 	cap_close(&c);
 	CHECK(strstr(c.out, "left mounted") == NULL);
+	CHECK(strstr(c.out, "could not check") == NULL);
+	cap_free(&c);
+	/* T-M7-43: status says when the restart could not check every volume left open */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_STATUS,
+		"{\"ok\":true,\"volume\":{\"bsd\":\"disk4s1\"},\"restart_reconcile_incomplete\":true}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, 0);
+	CHECK(strstr(c.out, "warning: the last daemon start could not check every volume left open by this Mac, "
+			    "so a read/write volume may be mounted without a warning; `ntfsmac doctor` says more.\n") != NULL);
+	cap_free(&c);
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_STATUS,
+		"{\"ok\":true,\"volume\":{\"bsd\":\"disk4s1\"},\"restart_reconcile_incomplete\":false}");
+	cap_close(&c);
+	CHECK(strstr(c.out, "could not check") == NULL);
 	cap_free(&c);
 
 	/* status while the journal is busy (T-M7-14): a fixed text, not the raw code */
@@ -456,7 +474,18 @@ static void test_render(void)
 				CHECK(strstr(t, "/usr/local/lib/libfuse.2.dylib") != NULL && strstr(t, "sudo") == NULL);
 			}
 		}
-		CHECK(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY + 1, true, 0, b, sizeof b) == NULL);
+		/* T-M7-43: the restart could not check every volume left open; a fixed text per case */
+		CHECK(strcmp(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE, true, 0, b, sizeof b),
+			     "The last daemon start checked every volume left open by this Mac.") == 0);
+		CHECK(strcmp(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE, false, 2, b, sizeof b),
+			     "2 session journal file(s) could not be read at the last daemon start, so their volumes "
+			     "were not checked: a read/write volume may be mounted without a warning. Eject any NTFS "
+			     "volume you did not mount before you unplug its disk.") == 0);
+		CHECK(strcmp(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE, false, 0, b, sizeof b),
+			     "The last daemon start could not read the session journal or the list of mounted volumes, "
+			     "so it did not check the volumes left open by this Mac: a read/write volume may be mounted "
+			     "without a warning. Eject any NTFS volume you did not mount before you unplug its disk.") == 0);
+		CHECK(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE + 1, true, 0, b, sizeof b) == NULL);
 		/* T-M7-06: the banner finding, one text per state; value = state * 1000 + status */
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, true, 0, b, sizeof b), "delivery is unknown") != NULL);
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, true, 1000, b, sizeof b), "was delivered") != NULL);

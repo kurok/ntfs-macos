@@ -16,5 +16,6 @@ int main(void)
 	c.sandbox_owner = 1;
 	c.after_check_hook = NULL;
 	c.reap = NULL;
+	c.worker_delay_s = 0; /* T-M7-43: --worker-mount-delay */
 	return 0;
 }

@@ -47,11 +47,13 @@ size_t ntfsmac_report_status(const ntfsmac_report_vol *vol, const ntfsmac_probe_
 /*
  * The same, plus "restart_left_mounted":N when N > 0: the writable mounts that the restart left
  * mounted because they have a journal entry's name and are no entry's recorded mount (#9, owner
- * decision 2026-11-26; ntfsmac_reconcile_left_mounted()). The member is daemon wide.
+ * decision 2026-11-26; ntfsmac_reconcile_left_mounted()), and "restart_reconcile_incomplete":true
+ * when `reconcile_incomplete`: the restart could not check every entry (T-M7-43;
+ * ntfsmac_reconcile_incomplete()). Both members are daemon wide.
  */
 size_t ntfsmac_report_status_ex(const ntfsmac_report_vol *vol, const ntfsmac_probe_verdict *last,
-				const ntfsmac_journal_entry *je, size_t left_mounted, char *buf,
-				size_t cap);
+				const ntfsmac_journal_entry *je, size_t left_mounted,
+				bool reconcile_incomplete, char *buf, size_t cap);
 
 /* What became of the attach of one `mount` request by the end of its wait (T-M7-37). */
 typedef enum ntfsmac_mount_rq_state {

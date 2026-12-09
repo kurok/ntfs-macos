@@ -506,6 +506,16 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 				"start, because the daemon cannot prove they are its own; `ntfsmac doctor` says "
 				"more.\n",
 				number_of(root, "restart_left_mounted"));
+		if (cmd == NTFSMAC_CTL_CMD_STATUS) {
+			/* T-M7-43: the restart could not check every volume left open by this Mac */
+			const json_node *inc = json_member(root, "restart_reconcile_incomplete");
+
+			if (inc != NULL && inc->type == JSON_BOOL && inc->boolean)
+				fputs("warning: the last daemon start could not check every volume left open by "
+				      "this Mac, so a read/write volume may be mounted without a warning; `ntfsmac "
+				      "doctor` says more.\n",
+				      ctx->out);
+		}
 		rc = NTFSMAC_CLI_EXIT_OK;
 	}
 	json_free(doc);

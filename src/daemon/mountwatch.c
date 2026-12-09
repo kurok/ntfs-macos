@@ -407,22 +407,43 @@ size_t ntfsmac_mw_decide(const ntfsmac_mw_mount *mounts, size_t n_mounts,
 /* Platform lister                                                     */
 /* ------------------------------------------------------------------ */
 
+/*
+ * The getfsstat() that ntfsmac_mounts_read() calls. Tests replace it (ntfsmac_mounts_set_getfsstat,
+ * NTFSMAC_TEST_SEAMS builds only); every other build calls the system.
+ */
+#if defined(__APPLE__)
+static int real_getfsstat(struct statfs *buf, int bufsize, int flags)
+{
+	return getfsstat(buf, bufsize, flags);
+}
+static ntfsmac_getfsstat_fn g_getfsstat = real_getfsstat;
+#endif
+
+#if defined(NTFSMAC_TEST_SEAMS)
+void ntfsmac_mounts_set_getfsstat(ntfsmac_getfsstat_fn fn)
+{
+#if defined(__APPLE__)
+	g_getfsstat = fn != NULL ? fn : real_getfsstat;
+#else
+	(void)fn; /* there is no table to read off macOS */
+#endif
+}
+#endif
+
 #if defined(__APPLE__)
 
-ntfsmac_dmn_status ntfsmac_mw_list(ntfsmac_mw_mount **out, size_t *n)
+ntfsmac_dmn_status ntfsmac_mounts_read(struct statfs **out, int *n)
 {
 	struct statfs *fs = NULL;
-	ntfsmac_mw_mount *v;
-	int count = 0, got = -1, i;
+	int count = 0, got = -1;
 	unsigned tries;
-	size_t used = 0;
 
 	if (out == NULL || n == NULL)
 		return NTFSMAC_DMN_E_INVAL;
 	*out = NULL;
 	*n = 0;
 	for (tries = 0; tries < NTFSMAC_MW_LIST_TRIES; tries++) {
-		int need = getfsstat(NULL, 0, MNT_NOWAIT);
+		int need = g_getfsstat(NULL, 0, MNT_NOWAIT);
 
 		if (need < 0)
 			continue;
@@ -434,7 +455,7 @@ ntfsmac_dmn_status ntfsmac_mw_list(ntfsmac_mw_mount **out, size_t *n)
 		fs = calloc((size_t)count, sizeof *fs);
 		if (fs == NULL)
 			return NTFSMAC_DMN_E_IO;
-		got = getfsstat(fs, (int)((size_t)count * sizeof *fs), MNT_NOWAIT);
+		got = g_getfsstat(fs, (int)((size_t)count * sizeof *fs), MNT_NOWAIT);
 		if (got >= 0 && got < count)
 			break;
 		free(fs);
@@ -448,6 +469,26 @@ ntfsmac_dmn_status ntfsmac_mw_list(ntfsmac_mw_mount **out, size_t *n)
 		free(fs);
 		return NTFSMAC_DMN_E_RANGE;
 	}
+	*out = fs;
+	*n = got;
+	return NTFSMAC_DMN_OK;
+}
+
+ntfsmac_dmn_status ntfsmac_mw_list(ntfsmac_mw_mount **out, size_t *n)
+{
+	struct statfs *fs = NULL;
+	ntfsmac_mw_mount *v;
+	int got = 0, i;
+	size_t used = 0;
+	ntfsmac_dmn_status st;
+
+	if (out == NULL || n == NULL)
+		return NTFSMAC_DMN_E_INVAL;
+	*out = NULL;
+	*n = 0;
+	st = ntfsmac_mounts_read(&fs, &got);
+	if (st != NTFSMAC_DMN_OK)
+		return st;
 	v = calloc(got > 0 ? (size_t)got : 1, sizeof *v);
 	if (v == NULL) {
 		free(fs);
@@ -478,6 +519,15 @@ ntfsmac_dmn_status ntfsmac_mw_list(ntfsmac_mw_mount **out, size_t *n)
 }
 
 #else /* !__APPLE__ */
+
+ntfsmac_dmn_status ntfsmac_mounts_read(struct statfs **out, int *n)
+{
+	if (out != NULL)
+		*out = NULL;
+	if (n != NULL)
+		*n = 0;
+	return NTFSMAC_DMN_E_NOTIMPL;
+}
 
 ntfsmac_dmn_status ntfsmac_mw_list(ntfsmac_mw_mount **out, size_t *n)
 {

@@ -7,12 +7,15 @@
  *   04  bad arguments and capacity
  *   05  run over a real journal in a temporary directory; entries unchanged
  *   06  more entries than one listing holds: the run goes on with those read (T-M7-15)
+ *   10  an unreadable entry file and a failed run mark the run incomplete (T-M7-43)
+ *   11  the second look: its filter, and a mount that came after the first look (T-M7-43)
  *
  * The CHECK macro of jtest.h stops the test at the first failure.
  */
 #include "jtest.h"
 
 #include "internal.h"
+#include "mountwatch.h"
 
 #define OWNER 501u
 #define FSID 0x1000000AF5ull
@@ -442,7 +445,7 @@ static void test_run(void)
 		size_t unlisted = 99;
 
 		memset(&s, 0, sizeof s);
-		CHECK(ntfsmac_reconcile_run_limit(j, m, 2, 2, record, &s, &unlisted) == NTFSMAC_DMN_OK);
+		CHECK(ntfsmac_reconcile_run_limit(j, m, 2, 2, record, &s, &unlisted, NULL) == NTFSMAC_DMN_OK);
 		CHECK(s.n == 2);
 		CHECK(unlisted == 1);
 		/* the two lowest serials are read; a cut listing adopts nothing: ONE (writable, worker
@@ -450,7 +453,7 @@ static void test_run(void)
 		CHECK(s.action[find_serial(&s, 0xA1)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
 		CHECK(s.action[find_serial(&s, 0xA2)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
 		memset(&s, 0, sizeof s);
-		CHECK(ntfsmac_reconcile_run_limit(j, m, 2, 0, record, &s, &unlisted) == NTFSMAC_DMN_OK);
+		CHECK(ntfsmac_reconcile_run_limit(j, m, 2, 0, record, &s, &unlisted, NULL) == NTFSMAC_DMN_OK);
 		CHECK(s.n == 3 && unlisted == 0);
 		CHECK(s.action[find_serial(&s, 0xA1)] == NTFSMAC_RECONCILE_READOPT); /* full listing: adopted */
 		CHECK_ST(ntfsmac_journal_get(j, 0xA3, JT_TS, &g3), NTFSMAC_JOURNAL_OK);
@@ -607,6 +610,209 @@ static void test_run_identity(void)
 	jt_rmrf(base);
 }
 
+#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
+static int fail_getfsstat(struct statfs *buf, int bufsize, int flags)
+{
+	(void)buf;
+	(void)bufsize;
+	(void)flags;
+	errno = EIO;
+	return -1;
+}
+#endif
+
+/*
+ * U-DMN-RC-10 (T-M7-43): an entry file that cannot be read is skipped by the listing, so its
+ * session is neither planned nor counted. The run says how many it skipped and marks itself
+ * incomplete (doctor and status show it); a run that reads everything clears the mark. A run that
+ * fails (here the mount table cannot be read: a getfsstat that always fails, through the test seam
+ * of mountwatch.c; off macOS the lister is not implemented) marks it too, with 0 skipped. (A
+ * journal directory removed under the open handle lists as empty on macOS, so it cannot make the
+ * run fail.) Before T-M7-43 the skipped entry was a silent OK.
+ */
+static void test_incomplete(void)
+{
+	char base[PATH_MAX_T], jdir[PATH_MAX_T], path[PATH_MAX_T + 32];
+	ntfsmac_journal *j = NULL;
+	ntfsmac_journal_entry e = mk_entry(0xC1, "GOOD", NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN);
+	ntfsmac_live_mount m[1];
+	size_t skipped = 99, sk = 99;
+	seen s;
+	static const char junk[] = "not a journal entry\n";
+
+	jt_jdir(base, sizeof base, jdir, sizeof jdir);
+	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	put_entry(j, &e);
+	/* an entry name (format 1) whose file is not an entry */
+	snprintf(path, sizeof path, "%s/%016llX", jdir, 0xC2ull);
+	jt_write_file(path, junk, sizeof junk - 1, 0600);
+	m[0] = mk_mount("/Volumes/GOOD", false, 0);
+
+	ntfsmac_reconcile_set_incomplete(false, 0);
+	memset(&s, 0, sizeof s);
+	CHECK(ntfsmac_reconcile_run_limit(j, m, 1, 0, record, &s, NULL, &skipped) == NTFSMAC_DMN_OK);
+	CHECK(skipped == 1);
+	CHECK(s.n == 1 && s.serial[0] == 0xC1 && s.action[0] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
+	CHECK(ntfsmac_reconcile_incomplete(&sk));
+	CHECK(sk == 1);
+	CHECK(ntfsmac_reconcile_incomplete(NULL));
+
+	/* every entry read: not incomplete */
+	CHECK(unlink(path) == 0);
+	memset(&s, 0, sizeof s);
+	CHECK(ntfsmac_reconcile_run_limit(j, m, 1, 0, record, &s, NULL, &skipped) == NTFSMAC_DMN_OK);
+	CHECK(skipped == 0 && s.n == 1);
+	CHECK(!ntfsmac_reconcile_incomplete(&sk) && sk == 0);
+
+	/* a failed run */
+	memset(&s, 0, sizeof s);
+#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
+	ntfsmac_mounts_set_getfsstat(fail_getfsstat);
+	CHECK(ntfsmac_reconcile_run(j, record, &s) == NTFSMAC_DMN_E_IO);
+	ntfsmac_mounts_set_getfsstat(NULL);
+	CHECK(s.n == 0);
+	CHECK(ntfsmac_reconcile_incomplete(&sk) && sk == 0);
+#elif !defined(__APPLE__)
+	CHECK(ntfsmac_reconcile_run(j, record, &s) == NTFSMAC_DMN_E_NOTIMPL);
+	CHECK(ntfsmac_reconcile_incomplete(&sk) && sk == 0);
+#else
+	fprintf(stderr, "U-DMN-RC-10: NOTE: no test seams in this build; the failed run is not tested\n");
+#endif
+	/* the entry is untouched */
+	{
+		ntfsmac_journal_entry g;
+
+		CHECK_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+		CHECK(jt_entry_eq(&g, &e));
+	}
+	ntfsmac_reconcile_set_incomplete(false, 0);
+	ntfsmac_journal_close(j);
+	jt_rmrf(base);
+}
+
+/*
+ * U-DMN-RC-11 (T-M7-43): the second look. The pure filter takes out the entries of this daemon's
+ * live sessions and the mounts at their mount points. Over a real journal: the first look keeps an
+ * entry with marker `set` and no mount record and says a mount may still come; the worker of the
+ * earlier daemon then mounts at the entry's name, and this daemon has a session of its own whose
+ * recorded mount is live. The second look counts the late mount (left mounted: no record), never
+ * touches this daemon's session, and keeps the larger count and an earlier incomplete mark.
+ */
+static void test_second_look(void)
+{
+	char base[PATH_MAX_T], jdir[PATH_MAX_T];
+	ntfsmac_journal *j = NULL;
+	ntfsmac_journal_entry live_e = mk_entry(0xD1, "LIVE", NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN);
+	ntfsmac_journal_entry late_e = mk_entry(0xD2, "LATE", NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN);
+	ntfsmac_journal_entry ev[3];
+	ntfsmac_live_mount mv[3];
+	ntfsmac_reconcile_live live[1];
+	ntfsmac_reconcile_opts o;
+	ntfsmac_reconcile_out out;
+	size_t ne, nm, sk = 0;
+	seen s;
+
+	live_e.session_id = 7;
+	late_e.session_id = 9;
+	late_e.has_mount = false; /* the earlier daemon died before the mount appeared */
+	late_e.mount_owner = 0;
+	late_e.mount_fsid = 0;
+	late_e.mount_from[0] = '\0';
+	memset(live, 0, sizeof live);
+	live[0].session_id = 7;
+	snprintf(live[0].mount_point, sizeof live[0].mount_point, "/Volumes/LIVE");
+
+	/* the pure filter */
+	ev[0] = live_e;
+	ev[1] = late_e;
+	mv[0] = mk_mount("/Volumes/LIVE", false, 0);
+	mv[1] = mk_mount("/Volumes/LATE", false, 0);
+	mv[2] = mk_mount("/Volumes/OTHER", false, 0);
+	ne = 2;
+	nm = 3;
+	CHECK(ntfsmac_reconcile_drop_live(ev, &ne, mv, &nm, live, 1) == 2);
+	CHECK(ne == 1 && ev[0].serial == 0xD2);
+	CHECK(nm == 2 && strcmp(mv[0].mount_point, "/Volumes/LATE") == 0 &&
+	      strcmp(mv[1].mount_point, "/Volumes/OTHER") == 0);
+	/* session id 0 and an empty mount point name nothing */
+	{
+		ntfsmac_reconcile_live none;
+
+		memset(&none, 0, sizeof none);
+		ev[0] = live_e;
+		ev[0].session_id = 0;
+		ne = 1;
+		nm = 2;
+		CHECK(ntfsmac_reconcile_drop_live(ev, &ne, mv, &nm, &none, 1) == 0 && ne == 1 && nm == 2);
+	}
+	ne = 1;
+	CHECK(ntfsmac_reconcile_drop_live(ev, &ne, NULL, NULL, NULL, 0) == 0 && ne == 1);
+	CHECK(ntfsmac_reconcile_drop_live(NULL, NULL, mv, &nm, live, 1) == 0 && nm == 2);
+
+	/* which entries may still get a mount */
+	CHECK(ntfsmac_reconcile_mount_may_come(&late_e));
+	ev[0] = late_e;
+	ev[0].marker = NTFSMAC_JOURNAL_MARKER_PENDING;
+	CHECK(ntfsmac_reconcile_mount_may_come(&ev[0]));
+	ev[0].marker = NTFSMAC_JOURNAL_MARKER_FAILED;
+	CHECK(!ntfsmac_reconcile_mount_may_come(&ev[0]));
+	ev[0].marker = NTFSMAC_JOURNAL_MARKER_NONE;
+	CHECK(!ntfsmac_reconcile_mount_may_come(&ev[0]));
+	CHECK(!ntfsmac_reconcile_mount_may_come(&live_e)); /* its mount was recorded */
+	ev[0] = live_e;
+	ev[0].legacy = true;
+	CHECK(ntfsmac_reconcile_mount_may_come(&ev[0]));
+	CHECK(!ntfsmac_reconcile_mount_may_come(NULL));
+
+	/* over a real journal */
+	jt_jdir(base, sizeof base, jdir, sizeof jdir);
+	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	put_entry(j, &late_e);
+
+	/* the first look: no mount yet, so nothing is left mounted; a mount may still come */
+	ntfsmac_reconcile_set_incomplete(false, 0);
+	memset(&s, 0, sizeof s);
+	CHECK(ntfsmac_reconcile_run_opts(j, NULL, 0, NULL, record, &s, &out) == NTFSMAC_DMN_OK);
+	CHECK(s.n == 1 && s.action[0] == NTFSMAC_RECONCILE_KEEP_ENTRY);
+	CHECK(out.late == 1 && out.left_mounted == 0);
+	CHECK(ntfsmac_reconcile_left_mounted() == 0);
+
+	/* then: this daemon's own rw session (entry and recorded mount), and the late mount */
+	put_entry(j, &live_e);
+	mv[0] = mk_mount("/Volumes/LIVE", false, 0);
+	mv[1] = mk_mount("/Volumes/LATE", false, 0);
+	memset(&o, 0, sizeof o);
+	o.live = live;
+	o.n_live = 1;
+	o.second = true;
+	memset(&s, 0, sizeof s);
+	CHECK(ntfsmac_reconcile_run_opts(j, mv, 2, &o, record, &s, &out) == NTFSMAC_DMN_OK);
+	CHECK(s.n == 1 && s.serial[0] == 0xD2 && s.action[0] == NTFSMAC_RECONCILE_KEEP_ENTRY);
+	CHECK(out.left_mounted == 1);
+	CHECK(ntfsmac_reconcile_left_mounted() == 1);
+	CHECK(!ntfsmac_reconcile_incomplete(NULL));
+
+	/* the second look keeps the larger count and the first look's incomplete mark */
+	ntfsmac_reconcile_set_left_mounted(3);
+	ntfsmac_reconcile_set_incomplete(true, 2);
+	memset(&s, 0, sizeof s);
+	CHECK(ntfsmac_reconcile_run_opts(j, mv, 2, &o, record, &s, &out) == NTFSMAC_DMN_OK);
+	CHECK(out.left_mounted == 1);
+	CHECK(ntfsmac_reconcile_left_mounted() == 3);
+	CHECK(ntfsmac_reconcile_incomplete(&sk) && sk == 2);
+
+	/* without the filter this daemon's own mount would be taken for the earlier daemon's */
+	memset(&s, 0, sizeof s);
+	CHECK(ntfsmac_reconcile_run_opts(j, mv, 2, NULL, record, &s, &out) == NTFSMAC_DMN_OK);
+	CHECK(s.n == 2 && s.action[find_serial(&s, 0xD1)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
+	CHECK(strcmp(s.mount[find_serial(&s, 0xD1)], "/Volumes/LIVE") == 0);
+
+	ntfsmac_reconcile_set_left_mounted(0);
+	ntfsmac_reconcile_set_incomplete(false, 0);
+	ntfsmac_journal_close(j);
+	jt_rmrf(base);
+}
+
 int main(void)
 {
 	test_match();
@@ -616,6 +822,8 @@ int main(void)
 	test_args();
 	test_run();
 	test_run_identity();
+	test_incomplete();
+	test_second_look();
 	puts("ok");
 	return 0;
 }

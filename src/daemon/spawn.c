@@ -1093,6 +1093,22 @@ int ntfsmac_spawn_exec_as(int argc, char **argv)
 	/* Defensive: launchctl asuser was not observed to reset the policy inherited from the daemon. */
 	if (ntfsmac_spawn_io_passive() != 0)
 		fprintf(stderr, "ntfsmacd --exec-as: passive disk I/O not set: %s\n", strerror(errno));
+#if defined(NTFSMAC_TEST_SEAMS)
+	/* T-M7-43 test seam (--worker-mount-delay): the program starts late, so its mount does too */
+	{
+		const char *dl = getenv(NTFSMAC_TEST_WORKER_DELAY_ENV);
+		unsigned long ds;
+
+		if (dl != NULL && dl[0] >= '1' && dl[0] <= '9') {
+			errno = 0;
+			ds = strtoul(dl, &end, 10);
+			if (errno == 0 && *end == '\0' && ds <= NTFSMAC_TEST_WORKER_DELAY_MAX) {
+				fprintf(stderr, "ntfsmacd --exec-as: test seam: the program starts in %lu s\n", ds);
+				sleep((unsigned)ds);
+			}
+		}
+	}
+#endif
 	/* An explicit environment, as the daemon built it: launchctl may have added its own. */
 	{
 		char *env[3];
@@ -1953,7 +1969,10 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	launch_spec ls;
 	sandbox_cmd sb;
 	char errenv[40];
-	char *envp[3];
+	char *envp[4];
+#if defined(NTFSMAC_TEST_SEAMS)
+	char delayenv[48];
+#endif
 	char *argv[NTFSMAC_WORKER_ARGC + 1];
 	int keep[2];
 	size_t nkeep = 0, i;
@@ -2024,6 +2043,7 @@ rebuild:
 	envp[0] = (char *)"PATH=/usr/bin:/bin";
 	envp[1] = NULL;
 	envp[2] = NULL;
+	envp[3] = NULL;
 	nkeep = 0;
 	keep[nkeep++] = run->device_fd;
 	if (run->errfd_write >= 0) {
@@ -2031,6 +2051,13 @@ rebuild:
 		envp[1] = errenv;
 		keep[nkeep++] = run->errfd_write;
 	}
+#if defined(NTFSMAC_TEST_SEAMS)
+	/* for the --exec-as step only; the program it starts gets an environment of its own */
+	if (cfg.worker_delay_s != 0 && cfg.worker_delay_s <= NTFSMAC_TEST_WORKER_DELAY_MAX) {
+		snprintf(delayenv, sizeof(delayenv), NTFSMAC_TEST_WORKER_DELAY_ENV "=%u", cfg.worker_delay_s);
+		envp[envp[1] != NULL ? 2 : 1] = delayenv;
+	}
+#endif
 
 	st = sandbox_wrap(&cfg, "worker", true, argv, &sb);
 	if (st != NTFSMAC_DMN_OK) {

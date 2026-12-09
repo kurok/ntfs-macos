@@ -555,6 +555,20 @@ static int check_left_mounted(ntfsmac_doctor_cb cb, void *ctx)
 	return emit(cb, ctx, NTFSMAC_DOCTOR_RECONCILE_LEFT_MOUNTED, n == 0, (long)n);
 }
 
+/*
+ * T-M7-43: the last restart could not check every journal entry against the live mounts (the
+ * journal or the mount table could not be read, or entries were skipped), so a mount it should
+ * have counted may be missing from RECONCILE_LEFT_MOUNTED.
+ */
+static int check_reconcile_incomplete(ntfsmac_doctor_cb cb, void *ctx)
+{
+	size_t skipped = 0;
+	bool inc = ntfsmac_reconcile_incomplete(&skipped);
+
+	return emit(cb, ctx, NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE, !inc,
+		    !inc ? 0 : skipped > (size_t)LONG_MAX ? LONG_MAX : (long)skipped);
+}
+
 ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env, ntfsmac_doctor_cb cb,
 					  void *ctx)
 {
@@ -571,7 +585,7 @@ ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env, ntfsmac
 	if (check_macfuse(env, fs_dir, cb, ctx) || check_libfuse(env, fs_dir, cb, ctx) ||
 	    check_conflicts(fs_dir, cb, ctx) ||
 	    check_journal(env, journal_dir, cb, ctx) || check_notify(cb, ctx) ||
-	    check_left_mounted(cb, ctx))
+	    check_left_mounted(cb, ctx) || check_reconcile_incomplete(cb, ctx))
 		return NTFSMAC_DMN_OK; /* the callback stopped the run */
 	return NTFSMAC_DMN_OK;
 }

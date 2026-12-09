@@ -374,6 +374,22 @@ const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, si
 		       "replaced by a user other than root. The NTFS worker loads this library for every "
 		       "NTFS volume, so no NTFS volume is mounted. Give the folder to root and remove the "
 		       "write permission of group and others, or reinstall macFUSE.";
+	case NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE:
+		/* T-M7-43 */
+		if (ok)
+			return "The last daemon start checked every volume left open by this Mac.";
+		if (value > 0) {
+			snprintf(buf, cap,
+				 "%ld session journal file(s) could not be read at the last daemon start, so their "
+				 "volumes were not checked: a read/write volume may be mounted without a warning. "
+				 "Eject any NTFS volume you did not mount before you unplug its disk.",
+				 value);
+			return buf;
+		}
+		return "The last daemon start could not read the session journal or the list of mounted "
+		       "volumes, so it did not check the volumes left open by this Mac: a read/write volume "
+		       "may be mounted without a warning. Eject any NTFS volume you did not mount before you "
+		       "unplug its disk.";
 	default:
 		return NULL;
 	}

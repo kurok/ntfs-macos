@@ -251,8 +251,10 @@ int ntfsmac_cli_exchange_uid(const char *socket_path, long server_uid, const cha
 			continue;
 		if (r <= 0) {
 			close(fd);
-			return fail(err_text, err_cap, "the daemon closed the connection without a reply "
-					    "(only the user at the console or an administrator may use ntfsmac)");
+			/* a refused peer, or an allowed one the busy daemon dropped (FIFO full, 5 s bound) */
+			return fail(err_text, err_cap, "the daemon closed the connection without a reply: "
+					    "it is busy (try again), or you may not use it (only the user "
+					    "at the console or an administrator may use ntfsmac)");
 		}
 		have += (size_t)r;
 	}

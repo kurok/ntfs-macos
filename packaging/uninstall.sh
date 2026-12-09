@@ -673,12 +673,13 @@ fi
 
 # ---- the directory of the control socket (T-M7-36) ----
 # The daemon makes /var/run/ntfs-macos at each start and removes its socket in it when it stops;
-# the empty directory goes here (rmdir only: a directory that is not empty, or a link, is kept).
+# a socket file left by a daemon that did not stop cleanly is removed (a socket, never a link),
+# then the empty directory (rmdir only: a directory that is not empty, or a link, is kept).
 sockdir=/var/run/ntfs-macos
 if [ "$old_only" -eq 0 ] && [ -d "$sockdir" ] && [ ! -L "$sockdir" ]; then
 	if [ "$dry" -eq 1 ]; then
-		say "would remove $sockdir if it is empty"
-	elif rmdir "$sockdir" 2>/dev/null; then
+		say "would remove $sockdir if it is empty (after a stale socket file in it)"
+	elif { ! [ -S "$sockdir/ntfsmacd.sock" ] || [ -L "$sockdir/ntfsmacd.sock" ] || rm -f "$sockdir/ntfsmacd.sock"; } && rmdir "$sockdir" 2>/dev/null; then
 		:
 	else
 		say "kept $sockdir: it is not empty"

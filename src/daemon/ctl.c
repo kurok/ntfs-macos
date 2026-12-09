@@ -272,6 +272,17 @@ struct ntfsmac_ctl {
 	dev_t bound_dev;
 	ino_t bound_ino;
 	char path[sizeof(((struct sockaddr_un *)0)->sun_path)];
+	/*
+	 * The directory of `path`, held open from the check on (T-M7-36): every later step on the
+	 * socket's name is made relative to this descriptor without following a link, and the
+	 * directory's name is checked to still name it, so a directory swapped in under the same
+	 * name (its parent /var/run is writable by group daemon) is never acted on.
+	 */
+	char dirpath[sizeof(((struct sockaddr_un *)0)->sun_path)];
+	const char *base; /* the last component of `path` */
+	int dir_fd;
+	dev_t dir_dev;
+	ino_t dir_ino;
 	const ntfsmac_ctl_ops *ops;
 	void *ctx;
 	ntfsmac_ctl_env env;
@@ -519,13 +530,21 @@ static void *accept_main(void *arg)
 		do
 			r = poll(p, 2, -1);
 		while (r < 0 && errno == EINTR);
-		if (r < 0 || p[1].revents != 0)
+		if (r < 0) {
+			fprintf(stderr, "ntfsmacd: the control socket stops accepting: poll: %s\n",
+				strerror(errno));
+			break;
+		}
+		if (p[1].revents != 0)
 			break;
 		if (!(p[0].revents & POLLIN))
 			continue;
 		fd = accept(c->listen_fd, NULL, NULL);
-		if (fd < 0)
+		if (fd < 0) {
+			if (errno == EMFILE || errno == ENFILE)
+				(void)poll(&p[1], 1, 100); /* out of descriptors: back off, still wakeable */
 			continue;
+		}
 		t = now_ms();
 		(void)fcntl(fd, F_SETFD, FD_CLOEXEC);
 		(void)fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
@@ -594,10 +613,15 @@ static bool socket_in_use(const struct sockaddr_un *sa)
  * and POSIX has no way to unlink "this inode". Up to T-M7-36 the socket was in
  * /var/run, which is owned by root but writable by group daemon (gid 1), so a
  * process of that group could race the window, or replace the name later.
- * The socket now has a directory of its own, /var/run/ntfs-macos, which the
- * daemon makes and checks at start (root-owned, no group or other write bit),
- * so only root can change a name in it; the CLI checks that the peer on the
- * built-in path is root, so a socket put there by anyone else gets no request.
+ * The socket now has a directory of its own, /var/run/ntfs-macos, checked at
+ * start (root-owned, not a link, no group or other write bit) and held open:
+ * the lookups, the unlink, the owner and the mode go through that descriptor
+ * without following links, so only root can change a name the daemon acts on.
+ * The name /var/run/ntfs-macos itself can still be renamed away and replaced
+ * by group daemon, at start or later: the daemon then refuses to start (the
+ * check, or the re-check of the directory's inode after the bind), and the
+ * CLI, which accepts only a root peer on the built-in path, sends nothing to a
+ * socket put there by anyone else. What remains is a denial of the start.
  */
 ntfsmac_ctl_stale_action ntfsmac_ctl_stale_socket_decide(dev_t want_dev, ino_t want_ino,
 							 const ntfsmac_ctl_stale_stat *now)
@@ -611,14 +635,14 @@ ntfsmac_ctl_stale_action ntfsmac_ctl_stale_socket_decide(dev_t want_dev, ino_t w
 	return NTFSMAC_CTL_STALE_REMOVE;
 }
 
-/* lstat() the path into the plain-data form the pure decision takes. */
-static ntfsmac_ctl_stale_stat stat_path(const char *path)
+/* lstat() of the socket's name in its directory, into the plain-data form the pure decision takes. */
+static ntfsmac_ctl_stale_stat stat_at(const struct ntfsmac_ctl *c)
 {
 	ntfsmac_ctl_stale_stat now;
 	struct stat st;
 
 	memset(&now, 0, sizeof now);
-	now.ok = lstat(path, &st) == 0;
+	now.ok = fstatat(c->dir_fd, c->base, &st, AT_SYMLINK_NOFOLLOW) == 0;
 	if (now.ok) {
 		now.dev = st.st_dev;
 		now.ino = st.st_ino;
@@ -639,53 +663,105 @@ static void unlink_own_socket(const struct ntfsmac_ctl *c)
 {
 	ntfsmac_ctl_stale_stat now;
 
-	if (!c->bound || !c->bound_id)
+	if (!c->bound || !c->bound_id || c->dir_fd < 0)
 		return; /* not our file, or its identity is unknown: fail closed */
-	now = stat_path(c->path);
+	now = stat_at(c);
 	if (ntfsmac_ctl_stale_socket_decide(c->bound_dev, c->bound_ino, &now) ==
 	    NTFSMAC_CTL_STALE_REMOVE)
-		(void)unlink(c->path);
+		(void)unlinkat(c->dir_fd, c->base, 0);
 }
 
 /*
- * The directory that holds the socket (T-M7-36): with `create`, make it (0755; EEXIST is fine,
- * the daemon makes it at every start because /var/run is emptied at boot). Then it must be a real
- * directory (lstat: not a link), owned by `owner`, with no group or other write bit, or the start
- * is refused: whoever could write the directory could replace the socket's name. E_IO when it
- * cannot be made or examined.
+ * Open the directory that holds the socket and keep it open (c->dir_fd). With `check`
+ * (T-M7-36) it must be a real directory, opened without following a link, owned by `owner`,
+ * with no group or other write bit, or the start is refused (E_DENIED): whoever could write it
+ * could replace the socket's name. With `create` it is made first (mkdir 0755; EEXIST is fine,
+ * the daemon makes it at every start because /var/run is emptied at boot), and its mode is set
+ * to 0755 through the descriptor whenever it differs (the daemon's umask is 077; a crash right
+ * after a mkdir must not leave it 0700 for ever, and clients need to search it). E_IO when it
+ * cannot be made, opened or examined.
  */
-static ntfsmac_dmn_status check_socket_dir(const char *path, bool create, uid_t owner)
+static ntfsmac_dmn_status open_socket_dir(struct ntfsmac_ctl *c, bool check, bool create,
+					  uid_t owner)
 {
-	char dir[sizeof(((struct sockaddr_un *)0)->sun_path)];
-	const char *slash = strrchr(path, '/');
+	const char *slash = strrchr(c->path, '/');
 	struct stat st;
 	size_t n;
+	int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
 
-	if (slash == NULL)
-		return NTFSMAC_DMN_E_DENIED; /* a relative name: its directory is unknown here */
-	n = slash == path ? 1 : (size_t)(slash - path);
-	memcpy(dir, path, n);
-	dir[n] = '\0';
+	if (slash == NULL) {
+		if (check)
+			return NTFSMAC_DMN_E_DENIED; /* a relative name: its directory is unknown here */
+		memcpy(c->dirpath, ".", 2);
+		c->base = c->path;
+	} else {
+		n = slash == c->path ? 1 : (size_t)(slash - c->path);
+		memcpy(c->dirpath, c->path, n);
+		c->dirpath[n] = '\0';
+		c->base = slash + 1;
+	}
 	if (create) {
-		if (mkdir(dir, 0755) == 0) {
-			if (chmod(dir, 0755) != 0) /* the daemon's umask is 077; clients need to search it */
-				return NTFSMAC_DMN_E_IO;
-		} else if (errno != EEXIST) {
-			fprintf(stderr, "ntfsmacd: cannot create %s: %s\n", dir, strerror(errno));
+		if (mkdir(c->dirpath, 0755) != 0 && errno != EEXIST) {
+			fprintf(stderr, "ntfsmacd: cannot create %s: %s\n", c->dirpath, strerror(errno));
 			return NTFSMAC_DMN_E_IO;
 		}
+		if (c->env.after_mkdir != NULL)
+			c->env.after_mkdir(c->env.seam_ctx, c->dirpath);
 	}
-	if (lstat(dir, &st) != 0) {
-		fprintf(stderr, "ntfsmacd: %s cannot be examined: %s\n", dir, strerror(errno));
+	if (check)
+		flags |= O_NOFOLLOW;
+	c->dir_fd = open(c->dirpath, flags);
+	if (c->dir_fd < 0) {
+		int e = errno;
+
+		fprintf(stderr, "ntfsmacd: %s cannot be opened as a directory: %s\n", c->dirpath,
+			strerror(e));
+		return check && (e == ELOOP || e == ENOTDIR) ? NTFSMAC_DMN_E_DENIED : NTFSMAC_DMN_E_IO;
+	}
+	if (fstat(c->dir_fd, &st) != 0 || !S_ISDIR(st.st_mode))
 		return NTFSMAC_DMN_E_IO;
-	}
-	if (!S_ISDIR(st.st_mode) || st.st_uid != owner || (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+	c->dir_dev = st.st_dev;
+	c->dir_ino = st.st_ino;
+	if (check && (st.st_uid != owner || (st.st_mode & (S_IWGRP | S_IWOTH)) != 0)) {
 		fprintf(stderr, "ntfsmacd: %s is not a directory owned by uid %u that only its owner may "
-				"write (or it is a link); not starting\n",
-			dir, (unsigned)owner);
+				"write; not starting\n",
+			c->dirpath, (unsigned)owner);
 		return NTFSMAC_DMN_E_DENIED;
 	}
+	if (create && (st.st_mode & 07777) != 0755 && fchmod(c->dir_fd, 0755) != 0) {
+		fprintf(stderr, "ntfsmacd: cannot set the mode of %s to 0755: %s\n", c->dirpath,
+			strerror(errno));
+		return NTFSMAC_DMN_E_IO;
+	}
 	return NTFSMAC_DMN_OK;
+}
+
+/*
+ * After the owner and the mode are set: the name of the directory still names the directory
+ * that was checked and is held open, and the socket's name in it is still the socket our bind()
+ * made. Otherwise the directory was swapped while the daemon set up the socket: refuse.
+ */
+static bool socket_still_ours(const struct ntfsmac_ctl *c)
+{
+	ntfsmac_ctl_stale_stat now = stat_at(c);
+	struct stat d;
+
+	if (!now.ok || !S_ISSOCK(now.mode) || now.dev != c->bound_dev || now.ino != c->bound_ino)
+		return false;
+	return lstat(c->dirpath, &d) == 0 && S_ISDIR(d.st_mode) && d.st_dev == c->dir_dev &&
+	       d.st_ino == c->dir_ino;
+}
+
+/* fchmodat() without following a link; the portable build falls back where the flag is refused. */
+static int chmod_nofollow(int dfd, const char *name, mode_t mode)
+{
+	if (fchmodat(dfd, name, mode, AT_SYMLINK_NOFOLLOW) == 0)
+		return 0;
+#if !defined(__APPLE__)
+	if (errno == EOPNOTSUPP || errno == ENOTSUP)
+		return fchmodat(dfd, name, mode, 0); /* Linux: no mode on a link; the name was checked */
+#endif
+	return -1;
 }
 
 /* Bind with mode 0660 and, as root, group staff (section 3.4). */
@@ -698,7 +774,7 @@ static ntfsmac_dmn_status bind_socket(struct ntfsmac_ctl *c)
 	sa.sun_family = AF_UNIX;
 	memcpy(sa.sun_path, c->path, strlen(c->path) + 1);
 
-	if (lstat(c->path, &st) == 0) {
+	if (fstatat(c->dir_fd, c->base, &st, AT_SYMLINK_NOFOLLOW) == 0) {
 		if (!S_ISSOCK(st.st_mode))
 			return NTFSMAC_DMN_E_IO; /* never remove something that is not our socket */
 		/* Without the instance lock a refused connect may be a live daemon with a full queue. */
@@ -710,10 +786,10 @@ static ntfsmac_dmn_status bind_socket(struct ntfsmac_ctl *c)
 
 			if (c->env.before_unlink != NULL)
 				c->env.before_unlink(c->env.before_unlink_ctx, c->path);
-			now = stat_path(c->path);
+			now = stat_at(c);
 			switch (ntfsmac_ctl_stale_socket_decide(st.st_dev, st.st_ino, &now)) {
 			case NTFSMAC_CTL_STALE_REMOVE:
-				if (unlink(c->path) != 0)
+				if (unlinkat(c->dir_fd, c->base, 0) != 0)
 					return NTFSMAC_DMN_E_IO;
 				break;
 			case NTFSMAC_CTL_STALE_GONE:
@@ -746,29 +822,40 @@ static ntfsmac_dmn_status bind_socket(struct ntfsmac_ctl *c)
 	 * refuses every connect(), so nobody can connect while the file still has
 	 * the mode the umask gave it. The owner and the mode are set first and
 	 * listen() comes last; chown comes before chmod so that the group never
-	 * gets access under a wrong owner.
+	 * gets access under a wrong owner. Both go through the directory's
+	 * descriptor and never follow a link (T-M7-36), and the result is checked
+	 * again before listen().
 	 */
 	if (bind(c->listen_fd, (struct sockaddr *)&sa, sizeof sa) != 0)
 		return NTFSMAC_DMN_E_IO;
 	c->bound = true;
 	{
 		/* the identity of the file our own bind() made; stop and failure unlink only that */
-		ntfsmac_ctl_stale_stat mine = stat_path(c->path);
+		ntfsmac_ctl_stale_stat mine = stat_at(c);
 
 		if (!mine.ok || !S_ISSOCK(mine.mode))
-			return NTFSMAC_DMN_E_IO;
+			return NTFSMAC_DMN_E_IO; /* not in the directory that was checked: leave it */
 		c->bound_dev = mine.dev;
 		c->bound_ino = mine.ino;
 		c->bound_id = true;
 	}
+	if (c->env.after_bind != NULL)
+		c->env.after_bind(c->env.seam_ctx, c->path);
 	if (geteuid() == 0) {
 		struct group *gr = getgrnam("staff");
 
-		if (gr == NULL || chown(c->path, 0, gr->gr_gid) != 0)
+		if (gr == NULL ||
+		    fchownat(c->dir_fd, c->base, 0, gr->gr_gid, AT_SYMLINK_NOFOLLOW) != 0)
 			return NTFSMAC_DMN_E_IO;
 	}
-	if (chmod(c->path, 0660) != 0)
+	if (chmod_nofollow(c->dir_fd, c->base, 0660) != 0)
 		return NTFSMAC_DMN_E_IO;
+	if (!socket_still_ours(c)) {
+		fprintf(stderr, "ntfsmacd: %s or its directory was replaced while the socket was set "
+				"up; not starting\n",
+			c->path);
+		return NTFSMAC_DMN_E_DENIED;
+	}
 	if (listen(c->listen_fd, LISTEN_BACKLOG) != 0)
 		return NTFSMAC_DMN_E_IO;
 	return NTFSMAC_DMN_OK;
@@ -793,6 +880,7 @@ ntfsmac_dmn_status ntfsmac_ctl_start_env(const char *socket_path, const ntfsmac_
 		return NTFSMAC_DMN_E_IO;
 	c->listen_fd = -1;
 	c->lock_fd = -1;
+	c->dir_fd = -1;
 	c->wake[0] = c->wake[1] = -1;
 	memcpy(c->path, socket_path, strlen(socket_path) + 1);
 	c->ops = ops;
@@ -808,13 +896,11 @@ ntfsmac_dmn_status ntfsmac_ctl_start_env(const char *socket_path, const ntfsmac_
 	(void)fcntl(c->wake[1], F_SETFD, FD_CLOEXEC);
 	/* The socket's directory, before anything is made in it (T-M7-36). */
 	if (env->dir_check)
-		st = check_socket_dir(c->path, false, env->dir_owner);
+		st = open_socket_dir(c, true, env->dir_create, env->dir_owner);
 	else if (strcmp(c->path, NTFSMAC_CTL_SOCKET_PATH) == 0)
-		st = check_socket_dir(c->path, true, 0);
-	else if (geteuid() == 0)
-		st = check_socket_dir(c->path, false, 0);
+		st = open_socket_dir(c, true, true, 0);
 	else
-		st = NTFSMAC_DMN_OK;
+		st = open_socket_dir(c, geteuid() == 0, false, 0);
 	if (st != NTFSMAC_DMN_OK)
 		goto fail;
 	if (pthread_mutex_init(&c->mu, NULL) != 0) {
@@ -884,6 +970,8 @@ fail:
 		close(c->wake[1]);
 	if (c->lock_fd >= 0)
 		close(c->lock_fd);
+	if (c->dir_fd >= 0)
+		close(c->dir_fd);
 	free(c);
 	return st;
 }
@@ -935,5 +1023,7 @@ void ntfsmac_ctl_stop(ntfsmac_ctl *c)
 	close(c->wake[1]);
 	if (c->lock_fd >= 0)
 		close(c->lock_fd); /* the lock goes with the descriptor; the file stays */
+	if (c->dir_fd >= 0)
+		close(c->dir_fd);
 	free(c);
 }

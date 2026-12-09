@@ -260,11 +260,18 @@ typedef struct ntfsmac_ctl_env {
 	 * NTFSMAC_CTL_SOCKET_DIR (mode 0755) and refuses to start (E_DENIED) unless it is a real
 	 * directory, not a link, owned by root, with no group or other write bit; for another path
 	 * (--socket) the same check of its directory runs only when the daemon runs as root, and
-	 * nothing is made. Test seam: `dir_check` runs that check (without making anything) for any
-	 * path, with `dir_owner` as the owner the directory must have.
+	 * nothing is made. Test seam: `dir_check` runs that check for any path, with `dir_owner` as
+	 * the owner the directory must have; with `dir_create` too the directory is made as for the
+	 * built-in path. `after_mkdir` (after the mkdir, before the directory is opened) and
+	 * `after_bind` (after the bind, before the owner and the mode are set) let a test swap the
+	 * directory at the worst moment; NULL in production.
 	 */
 	bool dir_check;
+	bool dir_create;
 	uid_t dir_owner;
+	void (*after_mkdir)(void *ctx, const char *dir);
+	void (*after_bind)(void *ctx, const char *path);
+	void *seam_ctx;
 } ntfsmac_ctl_env;
 
 /* Check 4, the one seam: both strategies, chosen by `env->authz`. */

@@ -163,7 +163,7 @@ static void print_entry_facts(const ntfsmac_cli_ctx *ctx, const ntfsmac_cli_priv
 	int (*xchg)(const char *, const char *, int, char *, size_t, char *, size_t) =
 		h != NULL && h->sock_exchange != NULL ? h->sock_exchange : ntfsmac_cli_exchange;
 	ntfsmac_cli_req req;
-	char reply[NTFSMAC_CTL_REPLY_MAX], why[128];
+	char reply[NTFSMAC_CTL_REPLY_MAX], why[256];
 	json_doc *doc;
 	const json_node *root, *jn;
 	const char *warning, *when;

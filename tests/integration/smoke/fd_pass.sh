@@ -83,7 +83,7 @@ while [ $# -gt 0 ]; do
 	esac
 done
 [ $# = 2 ] || die "usage: fd_pass.sh [-u USER] [-c CASES] TARGET EXPECT_BYTES"
-case ,$cases, in *,,*) die "unknown case:  (rw, ro, rw-on-ro, wo)" ;; esac # empty list or empty name
+case ,$cases, in *,,*) die "empty case list or case name: '$cases' (rw, ro, rw-on-ro, wo)" ;; esac # empty list or empty name
 for c in $(echo "$cases" | tr ',' ' '); do
 	case $c in rw | ro | rw-on-ro | wo) ;; *) die "unknown case: $c (rw, ro, rw-on-ro, wo)" ;; esac
 done

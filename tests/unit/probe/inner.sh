@@ -168,7 +168,8 @@ if [ "$do_big" -eq 1 ]; then
 		--read-delay-us 10000 --out "$out/big-manydirs-delay.json"
 	stage big-manydirs-over python3 -I "$work/tests/unit/probe/bigvol.py" --probe "$probe_test" \
 		--image /tmp/big-manydirs-over.img --layout manydirs --dirs "$((big02_dirs * 10))" --runs 1 \
-		--read-delay-us 10000 --expect unknown --out "$out/big-manydirs-over.json"
+		--read-delay-us 10000 --expect unknown --min-dirs "$big02_dirs" \
+		--out "$out/big-manydirs-over.json"
 	if [ "$do_asan" -eq 1 ]; then
 		stage big-asan sh -c "ASAN_OPTIONS=detect_leaks=1:log_path=/tmp/asan/asan python3 -I '$work/tests/unit/probe/bigvol.py' \
 			--probe /tmp/bld-asan/src/probe/ntfsmac-probe --image /tmp/big-asan.img --entries 1000000 --layout dirs \

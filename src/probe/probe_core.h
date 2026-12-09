@@ -38,8 +38,9 @@ typedef struct ntfsmac_probe_opts {
 	 * boot sector, the mount, the mirror rule, the log and the walk share one deadline. */
 	int64_t start_ms;
 	/* Test build only (probe_test --read-delay-us, T-M7-39): sleep this many microseconds
-	 * before each device read that does not start where the previous one ended, as a disk
-	 * seek would. Always 0 in ntfsmac-probe and in a build without NTFSMAC_TEST_SEAMS. */
+	 * before each libntfs-3g read (op_pread in devio.c) that does not start where the previous
+	 * one ended, as a disk seek would; the probe's own boot-sector and mirror reads are not
+	 * delayed. Always 0 in ntfsmac-probe and in a build without NTFSMAC_TEST_SEAMS. */
 	uint32_t read_delay_us;
 } ntfsmac_probe_opts;
 

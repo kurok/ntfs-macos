@@ -34,7 +34,7 @@ int ntfsmac_cli_run_request(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd,
 			    const ntfsmac_cli_req *req)
 {
 	char reply[NTFSMAC_CTL_REPLY_MAX];
-	char why[128];
+	char why[256]; /* the longest text of client.c fits */
 
 	if (req->overflow) {
 		fputs("ntfsmac: the request is too long.\n", ctx->err);

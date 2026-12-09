@@ -715,6 +715,9 @@ static void test_end_to_end(void)
 	RUN("list");
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_UNAVAILABLE);
 	CHECK(strstr(c.err, "ntfsmac:") != NULL);
+	/* the text names both causes: a busy daemon drops an allowed client the same way */
+	CHECK(strstr(c.err, "closed the connection without a reply") != NULL);
+	CHECK(strstr(c.err, "busy") != NULL && strstr(c.err, "administrator") != NULL);
 	CHECK_EQ_INT(o.calls[NTFSMAC_CTL_CMD_LIST], 1); /* only the call made before */
 	cap_free(&c);
 	s.socket_peer = good_peer();

@@ -9,7 +9,8 @@
  *   05 the real peer lookup on a socket pair (uid, pid, audit token, parent chain)
  *   06 a refused or silent peer costs almost nothing (closed at once; 1 s to the first byte)
  *   07 a socket with a live daemon behind it is never taken over
- *   07b not even when its accept queue is full: the instance lock decides, not a connect (T-M7-35)
+ *   07b not even when its accept queue is full: the instance lock decides, not a connect (T-M7-35);
+ *       a bare listener with a really full queue: taken over only by the holder of the lock
  *   08 the definition of the right is checked at start and before each privileged request
  *   09 the stale-socket decision is pinned to the inode that was examined (pure function)
  *   10 bind_socket() uses it: a path replaced after socket_in_use() is left alone, start refused
@@ -18,7 +19,9 @@
  *   13 a flood of refused peers that connect and close does not keep allowed clients out (T-M7-34)
  *   14 a busy serving thread does not make the kernel refuse clients: no ECONNREFUSED (T-M7-34)
  *   15 the socket's directory: a link, another owner or a group or other write bit refuses the
- *      start before a socket is made (T-M7-36)
+ *      start before a socket is made; it is made 0755 under umask 077 (and set to 0755 when it
+ *      exists as 0700); a directory swapped for a link after the mkdir, or for another one after
+ *      the bind, changes nothing outside it and refuses the start (T-M7-36)
  * Nothing here needs root, a signed client or an authorization.
  */
 #include <errno.h>
@@ -831,6 +834,100 @@ static void test_socket_dir(void)
 	(void)rmdir(sub);
 }
 
+/* The target of the links the swaps below put in place; its mode must never change. */
+static char g_victim[200];
+
+/* after the mkdir: the new directory is replaced by a link to a file */
+static void swap_dir_for_link(void *ctx, const char *d)
+{
+	(void)ctx;
+	if (rmdir(d) != 0 || symlink(g_victim, d) != 0)
+		perror("swap_dir_for_link");
+}
+
+/* after the bind: the directory is renamed away and a new one holds a link at the socket's name */
+static void swap_dir_after_bind(void *ctx, const char *p)
+{
+	char d[200], old[220], l[220];
+	const char *slash = strrchr(p, '/');
+
+	(void)ctx;
+	snprintf(d, sizeof d, "%.*s", (int)(slash - p), p);
+	snprintf(old, sizeof old, "%s.old", d);
+	snprintf(l, sizeof l, "%s/%s", d, slash + 1);
+	if (rename(d, old) != 0 || mkdir(d, 0755) != 0 || symlink(g_victim, l) != 0)
+		perror("swap_dir_after_bind");
+}
+
+static void test_socket_dir_create_and_swap(void)
+{
+	srv v;
+	char sub[200], sock[220], old[220], oldsock[240];
+	struct stat st;
+	ntfsmac_ctl *c = (ntfsmac_ctl *)1;
+	mode_t um;
+	int fd;
+
+	snprintf(sub, sizeof sub, "%s/c", dir);
+	snprintf(sock, sizeof sock, "%s/s", sub);
+	snprintf(old, sizeof old, "%s.old", sub);
+	snprintf(oldsock, sizeof oldsock, "%s/s", old);
+	snprintf(g_victim, sizeof g_victim, "%s/victim", dir);
+	fd = open(g_victim, O_CREAT | O_WRONLY, 0600);
+	CHECK(fd >= 0);
+	close(fd);
+	CHECK(chmod(g_victim, 0600) == 0);
+
+	memset(&v, 0, sizeof v);
+	fake_sys_init(&v.s, &v.sys);
+	ntfsmac_ctl_replay_init(&v.replay);
+	v.env.sys = &v.sys;
+	v.env.replay = &v.replay;
+	v.env.instance_lock_path = lockpath;
+	v.env.dir_check = true;
+	v.env.dir_create = true;
+	v.env.dir_owner = getuid();
+	v.ops = fake_ops();
+
+	/* made with 0755 although the umask is 077 (the daemon's) */
+	um = umask(077);
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(sock, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_OK);
+	CHECK(stat(sub, &st) == 0 && S_ISDIR(st.st_mode));
+	CHECK_EQ_INT(st.st_mode & 07777, 0755);
+	ntfsmac_ctl_stop(c);
+	/* an existing 0700 directory (a crash between mkdir and chmod) is set to 0755 */
+	CHECK(chmod(sub, 0700) == 0);
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(sock, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_OK);
+	CHECK(stat(sub, &st) == 0 && (st.st_mode & 07777) == 0755);
+	ntfsmac_ctl_stop(c);
+	umask(um);
+	CHECK(rmdir(sub) == 0);
+
+	/* swapped for a link to a file right after the mkdir: the file is not touched, refused */
+	c = (ntfsmac_ctl *)1;
+	v.env.after_mkdir = swap_dir_for_link;
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(sock, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_E_DENIED);
+	CHECK(c == NULL);
+	CHECK(stat(g_victim, &st) == 0 && (st.st_mode & 07777) == 0600);
+	(void)unlink(sub);
+	v.env.after_mkdir = NULL;
+
+	/* swapped for another directory with a link at the socket's name after the bind */
+	c = (ntfsmac_ctl *)1;
+	v.env.after_bind = swap_dir_after_bind;
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(sock, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_E_DENIED);
+	CHECK(c == NULL);
+	CHECK(stat(g_victim, &st) == 0 && (st.st_mode & 07777) == 0600); /* not chmod-ed through the link */
+	CHECK(lstat(sock, &st) == 0 && S_ISLNK(st.st_mode));                /* the link is left alone */
+	CHECK(lstat(oldsock, &st) != 0 && errno == ENOENT); /* our own socket was removed in its directory */
+	v.env.after_bind = NULL;
+	(void)unlink(sock);
+	(void)rmdir(sub);
+	(void)unlink(oldsock);
+	(void)rmdir(old);
+	(void)unlink(g_victim);
+}
+
 /* U-CTL-SOCK-07: a live daemon is never taken over (L2). */
 static void test_live_socket(void)
 {
@@ -929,6 +1026,104 @@ static void test_live_socket_full_queue(void)
 	ntfsmac_ctl_stop(v.ctl);
 	close(gate[0]);
 	close(gate[1]);
+}
+
+/*
+ * A bare listener at `path` that never accepts, its queue filled by non-blocking connects until the
+ * kernel refuses one (macOS: ECONNREFUSED; Linux: EAGAIN). The descriptors go to `fds` (the
+ * listener is fds[0]); returns how many, or 0 when the queue could not be filled.
+ */
+static int full_listener(int *fds, int cap)
+{
+	struct sockaddr_un sa;
+	int n = 0, e = 0;
+
+	memset(&sa, 0, sizeof sa);
+	sa.sun_family = AF_UNIX;
+	snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path);
+	fds[n] = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fds[n] < 0 || bind(fds[n], (struct sockaddr *)&sa, sizeof sa) != 0 || listen(fds[n], 1) != 0)
+		return 0;
+	n++;
+	while (n < cap) {
+		int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+
+		if (fd < 0)
+			break;
+		(void)fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+		if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0 && errno != EINPROGRESS) {
+			e = errno;
+			close(fd);
+			break;
+		}
+		fds[n++] = fd;
+	}
+	return e == ECONNREFUSED || e == EAGAIN ? n : 0;
+}
+
+/*
+ * U-CTL-SOCK-07b, the stale decision of bind_socket() itself (T-M7-35): the path is a bare listener
+ * whose queue is really full, so a connect is refused as for a crashed daemon's file (macOS).
+ *   a. no instance lock at all: E_BUSY, the file is not touched;
+ *   b. the lock is held by another descriptor: E_BUSY, the file is not touched;
+ *   c. the starter takes the free lock: the file is taken for stale and replaced (macOS; on Linux
+ *      a full queue answers EAGAIN, which is not a refusal, so it stays E_BUSY there too).
+ */
+static void test_full_queue_stale(void)
+{
+	int kase;
+
+	for (kase = 0; kase < 3; kase++) {
+		srv v;
+		ntfsmac_ctl *c = (ntfsmac_ctl *)1;
+		struct stat before, after;
+		int fds[256], n, k, other = -1;
+		ntfsmac_dmn_status want = NTFSMAC_DMN_E_BUSY;
+
+		memset(&v, 0, sizeof v);
+		fake_sys_init(&v.s, &v.sys);
+		ntfsmac_ctl_replay_init(&v.replay);
+		v.env.sys = &v.sys;
+		v.env.replay = &v.replay;
+		v.ops = fake_ops();
+		v.o.status = NTFSMAC_DMN_OK;
+		v.o.reply = "{\"ok\":true,\"volumes\":[]}";
+		unlink(path);
+		n = full_listener(fds, (int)(sizeof fds / sizeof fds[0]));
+		CHECK(n > 1);
+		CHECK(lstat(path, &before) == 0);
+		if (kase >= 1)
+			v.env.instance_lock_path = lockpath;
+		if (kase == 1)
+			CHECK_EQ_INT(ntfsmac_instance_lock(lockpath, &other), NTFSMAC_DMN_OK);
+#if defined(__APPLE__)
+		if (kase == 2)
+			want = NTFSMAC_DMN_OK;
+#endif
+		CHECK_EQ_INT(ntfsmac_ctl_start_env(path, &v.ops, &v.o, &v.env, &c), want);
+		CHECK(lstat(path, &after) == 0 && S_ISSOCK(after.st_mode));
+		if (want == NTFSMAC_DMN_OK) {
+			char buf[256];
+			bool eof;
+			int fd;
+
+			CHECK(after.st_ino != before.st_ino || after.st_dev != before.st_dev);
+			fd = dial();
+			send_str(fd, "{\"cmd\":\"list\"}\n", 15);
+			slurp(fd, buf, sizeof buf, 1, 3000, &eof);
+			CHECK(strncmp(buf, "{\"ok\":true", 10) == 0);
+			close(fd);
+			ntfsmac_ctl_stop(c);
+		} else {
+			CHECK(c == NULL);
+			CHECK(after.st_ino == before.st_ino && after.st_dev == before.st_dev);
+		}
+		if (other >= 0)
+			close(other);
+		for (k = 0; k < n; k++)
+			close(fds[k]);
+		unlink(path);
+	}
 }
 
 /*
@@ -1206,8 +1401,10 @@ int main(void)
 	test_busy_no_refusal();
 	test_flood_refused();
 	test_socket_dir();
+	test_socket_dir_create_and_swap();
 	test_live_socket();
 	test_live_socket_full_queue();
+	test_full_queue_stale();
 	test_right();
 	test_real_sys();
 	test_stale_decision();

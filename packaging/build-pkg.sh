@@ -339,7 +339,7 @@ for f in "$payload/usr/local/libexec/ntfs-macos"/*; do
 	case ${f##*/} in uninstall.sh | manifest.txt) continue ;; esac
 	set -- "$@" "$f"
 done
-sh "$here/faultio-check.sh" "$@" || die "the engine carries the test-only fault layer (--enable-faultio): build $deps again"
+sh "$here/faultio-check.sh" "$@" || die "the engine carries the test-only fault layer (--enable-faultio), or a file is missing or cannot be read (faultio-check.sh above names it); build $deps again"
 
 xattr -cr "$payload" 2>/dev/null || true
 if [ -n "$(xattr -lr "$payload" 2>/dev/null)" ]; then

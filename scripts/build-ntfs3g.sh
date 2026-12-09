@@ -26,7 +26,8 @@
 # prefix, and a run is "up to date" only when both equal the key and the library is there: a build
 # from another build directory into the same prefix replaces the prefix stamp, so the next run of
 # the first one builds again (T-M7-44). A prefix built before the prefix stamp existed has none, so
-# it is built again once.
+# it is built again once. The keys use the tarball digest of deps.lock, so the "up to date" test
+# comes before the tarball is read or fetched: an up-to-date run needs no tarball and no network.
 #
 # --exec-prefix equals --prefix so nothing lands in /bin or /lib (upstream default).
 #
@@ -52,9 +53,10 @@
 # be given, and their resolved paths must differ from the resolved defaults. A path is resolved by
 # `cd -P` and `pwd -P` of its nearest existing directory with the rest appended (a dangling link is
 # followed), and a . or .. component in that rest is refused, so build/deps/, build/./deps and a
-# link to build/deps are refused like build/deps. A prefix that holds a .build-ntfs3g.stamp of
-# another key is refused too: that covers build/pkg/deps and any other product prefix once it has
-# been built. A normal build into such a prefix is not refused; it builds again (see above).
+# link to build/deps are refused like build/deps. The resolved paths are compared in lower case on
+# every system (the macOS file systems ignore case, so BUILD/DEPS is refused too). A prefix that
+# holds a .build-ntfs3g.stamp of another key is refused as well ("remove it"): that covers
+# build/pkg/deps and any other product prefix once it has been built. A normal build into such a prefix is not refused; it builds again (see above).
 # Defaults: --prefix build/deps, --build-dir build/ntfs-3g-<fuse>.
 # Env:   MACFUSE_PREFIX (default /usr/local), CFLAGS, LDFLAGS, DEPS_CACHE_DIR
 # Exit:  0 built or up to date (or a --print-* option), 1 error, 2 usage error.
@@ -106,7 +108,7 @@ while [ $# -gt 0 ]; do
 		*) usage_err "--configure-arg accepts only --enable-faultio, got: $2" ;;
 		esac
 		shift 2 ;;
-	-h | --help) sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '2,62p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) usage_err "unknown option: $1" ;;
 	esac
 done
@@ -166,7 +168,10 @@ if [ -n "$guarded" ]; then
 	r_build=$(resolve "$build_dir") || usage_err "$guarded: --build-dir has a . or .. component below its nearest existing directory: $build_dir"
 	d_prefix=$(resolve "$repo/build/deps") || die "cannot resolve $repo/build/deps"
 	d_build=$(resolve "$repo/build/ntfs-3g-$fuse") || die "cannot resolve $repo/build/ntfs-3g-$fuse"
-	[ "$r_prefix" != "$d_prefix" ] && [ "$r_build" != "$d_build" ] \
+	# compared in lower case on every system: the macOS file systems are case-insensitive and pwd -P
+	# keeps the typed case, so BUILD/DEPS is build/deps there (a refusal only, so no harm elsewhere)
+	lc() { printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'; }
+	[ "$(lc "$r_prefix")" != "$(lc "$d_prefix")" ] && [ "$(lc "$r_build")" != "$(lc "$d_build")" ] \
 		|| usage_err "$guarded must not use the default prefix or build directory (resolved: $r_prefix, $r_build)"
 fi
 
@@ -232,15 +237,8 @@ url=$(awk '$1 == "ntfs-3g" { print $3 }' "$lock")
 want=$(awk '$1 == "ntfs-3g" { print $4 }' "$lock")
 [ -n "$url" ] && [ -n "$want" ] || die "no ntfs-3g entry in $lock"
 tarball=$cache/${url##*/}
-got=
-[ ! -f "$tarball" ] || got=$(sha256_stdin <"$tarball")
-if [ "$print_key" = 0 ] && [ "$got" != "$want" ]; then
-	# Missing or wrong digest: let fetch-deps.sh download and verify (needs curl, network).
-	DEPS_CACHE_DIR=$cache sh "$here/fetch-deps.sh" ntfs-3g >/dev/null || die "fetch-deps.sh failed for ntfs-3g"
-	[ -f "$tarball" ] || die "missing $tarball after fetch"
-	got=$(sha256_stdin <"$tarball")
-fi
-[ "$print_key" = 1 ] || [ "$got" = "$want" ] || die "tarball sha256 mismatch: $tarball"
+# the tarball itself is read only when there is something to build (below the "up to date" test):
+# the keys use the digest of deps.lock, so an up-to-date run needs no tarball and no network
 
 # --- patch series: NNNN-*.patch in order; hash covers names and contents ---
 series=
@@ -282,7 +280,7 @@ export ZERO_AR_DATE
 stamp_key=$(printf 'tarball=%s\nseries=%s\nconfigure=%s\nCFLAGS=%s\nLDFLAGS=%s\nZERO_AR_DATE=%s\n' \
 	"$want" "$series_hash" "$configure_line" "${CFLAGS:-}" "${LDFLAGS:-}" "$ZERO_AR_DATE")
 if [ -n "$guarded" ] && [ -f "$pstamp" ] && [ "$(cat "$pstamp")" != "$stamp_key" ]; then
-	usage_err "$guarded must not build into $prefix: its .build-ntfs3g.stamp is of another build (a product prefix?); use an empty prefix"
+	usage_err "$guarded must not build into $prefix: it holds a build of another key (its .build-ntfs3g.stamp differs; a product prefix?). Remove $prefix or choose an empty prefix"
 fi
 if [ "$show" = key ]; then
 	key_flags=
@@ -310,6 +308,16 @@ if [ "$state" = 'up to date' ]; then
 	log "up to date (tarball $want, series ${series_hash%"${series_hash#????????}"}, fuse=$fuse); nothing to do"
 	exit 0
 fi
+
+got=
+[ ! -f "$tarball" ] || got=$(sha256_stdin <"$tarball")
+if [ "$got" != "$want" ]; then
+	# Missing or wrong digest: let fetch-deps.sh download and verify (needs curl, network).
+	DEPS_CACHE_DIR=$cache sh "$here/fetch-deps.sh" ntfs-3g >/dev/null || die "fetch-deps.sh failed for ntfs-3g"
+	[ -f "$tarball" ] || die "missing $tarball after fetch"
+	got=$(sha256_stdin <"$tarball")
+fi
+[ "$got" = "$want" ] || die "tarball sha256 mismatch: $tarball"
 
 # --- unpack fresh, patch, configure, build, install ---
 log "unpacking ${tarball##*/} into $src"

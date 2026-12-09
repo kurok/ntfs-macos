@@ -168,6 +168,9 @@ struct vol {
 	unsigned claim_req_gen;               /* (m) +1 when a `mount` request takes the dissent outside
 					       * the volume's queue: a `keep` read before is stale */
 	bool recheck_queued;                  /* (m) that re-check is queued or runs on the volume's queue */
+	unsigned mount_rq_next;               /* (m) the id of the last `mount` request (never 0) */
+	unsigned mount_rq_started;            /* (m) the id of the request whose attach started last;
+					       * 0 for an attach no request asked for (T-M7-37) */
 	bool wk_live;                         /* (m) a worker process is running */
 	uid_t wk_uid;                         /* (m) the user it runs as */
 	gid_t wk_gid;                         /* (m) and its group */
@@ -1927,6 +1930,7 @@ typedef struct attach_req {
 	bool automatic;
 	bool request_ro;
 	bool console_retry;        /* the attach at login (console_retry_run, T-M7-23); only it sets this */
+	unsigned mount_rq;         /* the `mount` request it serves (vol.mount_rq_next), or 0 */
 	dispatch_semaphore_t done; /* signalled at the end; may be NULL. Retained by the sender. */
 } attach_req;
 
@@ -2452,6 +2456,10 @@ static void attach_run(void *arg)
 	}
 	if (sm_apply(v, NTFSMAC_VEV_START, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL) != NTFSMAC_DMN_OK)
 		goto out;
+	/* T-M7-37: every state this attach reaches from now on, Failed included, is its request's */
+	pthread_mutex_lock(&g_mu);
+	v->mount_rq_started = rq->mount_rq;
+	pthread_mutex_unlock(&g_mu);
 	/* T-M7-28: no attach starts while the daemon stops; the dissent is released as at a refusal */
 	if (stopping()) {
 		NTFSMAC_LOGW("%s: the daemon is stopping: no attach", v->bsd);
@@ -2544,7 +2552,7 @@ static void attach_run(void *arg)
 		if (cr == NTFSMAC_CLAIM_NOT_NTFS) {
 			NTFSMAC_LOGI("%s: volume kind %s: not NTFS, left to the system", v->bsd, kind);
 			(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NOT_NTFS,
-				       "not_ntfs");
+				       NTFSMAC_CTL_REASON_NOT_NTFS);
 			goto out;
 		}
 		if (cr != NTFSMAC_CLAIM_FREE) {
@@ -2614,7 +2622,7 @@ static void attach_run(void *arg)
 		/* the system handles the disk (step 5): attach_finish() releases it */
 		if (ntfsmac_verdict_not_ntfs(pv))
 			(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NOT_NTFS,
-				       "not_ntfs");
+				       NTFSMAC_CTL_REASON_NOT_NTFS);
 		else
 			(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE,
 				       NTFSMAC_VREASON_POLICY_REFUSED,
@@ -3231,7 +3239,8 @@ static void wait_da_ready(void)
 	dispatch_semaphore_signal(g_da_ready);
 }
 
-static void queue_attach(vol *v, bool automatic, bool request_ro, dispatch_semaphore_t done)
+static void queue_attach(vol *v, bool automatic, bool request_ro, dispatch_semaphore_t done,
+			 unsigned mount_rq)
 {
 	attach_req *rq = calloc(1, sizeof *rq);
 
@@ -3241,6 +3250,7 @@ static void queue_attach(vol *v, bool automatic, bool request_ro, dispatch_semap
 	rq->automatic = automatic;
 	rq->request_ro = request_ro;
 	rq->done = done;
+	rq->mount_rq = mount_rq;
 	if (done != NULL)
 		dispatch_retain(done);
 	dispatch_async_f(v->q, rq, attach_run);
@@ -3919,6 +3929,7 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 {
 	dispatch_semaphore_t done;
 	ntfsmac_dmn_status st;
+	unsigned rq_id;
 	bool apple;
 	const char *refusal;
 	ntfsmac_conflict_report cr;
@@ -3954,31 +3965,37 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 	pthread_mutex_lock(&g_mu);
 	v->keep.busy = false;
 	v->claim_req_gen++; /* a `keep` read before this, by attach_finish() or the re-check, is stale */
+	if (++v->mount_rq_next == 0)
+		v->mount_rq_next = 1;
+	rq_id = v->mount_rq_next;
 	pthread_mutex_unlock(&g_mu);
 	/* A request is not an automatic attach (section 3.2, `automatic` false). Our dissent stays. */
 	(void)da_dissent(bsd);
-	queue_attach(v, false, read_only, done);
+	queue_attach(v, false, read_only, done, rq_id);
 	st = wait_sem(done, REQUEST_WAIT_MS) ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_TIMEOUT;
 	dispatch_release(done);
 	{
 		vol_view view;
 		ntfsmac_report_vol rv;
 		ntfsmac_vol_state s;
+		bool begun;
 
 		pthread_mutex_lock(&g_mu);
 		view_locked(v, &view);
 		s = v->sm.state; /* the state and the record of the reply are read together */
+		/*
+		 * Whether this request's attach has started. Its Failed is set before the slow clean-up
+		 * of the attach, so it can come before the end of the wait or after; a Failed seen
+		 * before the start is the one from before (the attach is still queued behind another
+		 * job of the volume). A later attach of another request or of the system replaces the
+		 * id: the state is then no longer this request's, and is reported as "started".
+		 */
+		begun = v->mount_rq_started == rq_id;
 		pthread_mutex_unlock(&g_mu);
 		rv_of(&view, &rv);
-		/*
-		 * A wait that timed out has not seen this attach end, which leaves Failed only at its
-		 * end: a Failed state then is the one from before (the attach is still queued behind
-		 * another job of the volume), so the reply is "started", not a failure.
-		 */
-		if (st != NTFSMAC_DMN_OK && s == NTFSMAC_VOL_FAILED)
-			s = NTFSMAC_VOL_APPEARED;
+		(void)st; /* the end of the wait says nothing more than `begun` and the state */
 		/* T-M7-37: an attach that ended Failed is a failed request (exit status 1 of the CLI) */
-		return ntfsmac_report_mount_reply(s, &rv, reply, cap);
+		return ntfsmac_report_mount_reply(s, begun, &rv, reply, cap);
 	}
 }
 

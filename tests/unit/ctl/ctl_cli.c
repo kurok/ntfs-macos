@@ -602,6 +602,9 @@ static void test_render(void)
 			"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":0}",
 			"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":\"812\"}",
 			"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":-3}",
+			"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":99999999999999999999}",
+			"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":4294967296}",
+			"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":8.5}",
 			"{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\"}",
 		};
 		size_t k;
@@ -677,6 +680,14 @@ static void test_render(void)
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_DOCTOR, "{\"ok\":false,\"error\":\"not_implemented\"}");
 	cap_close(&c);
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_UNAVAILABLE);
+	cap_free(&c);
+	/* the status word of not_implemented repeats the text: not shown */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_DOCTOR,
+				"{\"ok\":false,\"error\":\"not_implemented\",\"status\":\"not implemented\"}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_UNAVAILABLE);
+	CHECK(strcmp(c.err, "ntfsmac: The daemon does not implement this command yet.\n") == 0);
 	cap_free(&c);
 
 	/* an error code we do not know is shown safely */
@@ -832,7 +843,14 @@ static void test_end_to_end(void)
 	CHECK(strstr(c.err, "ntfsmac: The request failed. (reason: hibernated)\n") != NULL);
 	CHECK(strstr(c.err, "\nvolume:\n  bsd: disk4s1\n") != NULL);
 	CHECK(strstr(c.err, "  state: Failed\n") != NULL);
-	CHECK(strstr(c.err, "  reason: hibernated\n") != NULL);
+	CHECK(strstr(c.err, "  reason:") == NULL); /* the reason is in the first line, once */
+	cap_free(&c);
+	/* a volume reason other than the reply's is still shown */
+	o.reply = "{\"ok\":false,\"error\":\"failed\",\"volume\":{\"bsd\":\"disk4s1\",\"state\":\"Failed\","
+		  "\"reason\":\"spawn\"}}";
+	RUN("mount", "disk4s1");
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strstr(c.err, "  reason: spawn\n") != NULL);
 	cap_free(&c);
 	/* a reason with a text of its own keeps it (T-M7-23: nobody at the console) */
 	o.reply = "{\"ok\":false,\"error\":\"failed\",\"reason\":\"no_console_user\",\"volume\":{\"bsd\":\"disk4s1\","
@@ -840,7 +858,13 @@ static void test_end_to_end(void)
 	RUN("mount", "disk4s1");
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
 	CHECK_EQ_INT(c.outlen, 0);
-	CHECK(strstr(c.err, "no_console_user: No user is logged in") != NULL);
+	{
+		static const char head[] = "ntfsmac: Nobody is logged in at the console, so the volume was not "
+					   "mounted now; it is attached when a user logs in.\nvolume:\n";
+
+		CHECK(strncmp(c.err, head, sizeof head - 1) == 0);
+	}
+	CHECK(strstr(c.err, "No user is logged in") == NULL && strstr(c.err, "request failed") == NULL);
 	CHECK(strstr(c.err, "  state: Failed\n") != NULL);
 	cap_free(&c);
 	o.status = NTFSMAC_DMN_OK;

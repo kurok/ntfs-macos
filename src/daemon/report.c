@@ -279,10 +279,10 @@ static size_t mount_line(bool failed, ntfsmac_vol_state state, const ntfsmac_rep
 	return jw_done(&w);
 }
 
-ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, const ntfsmac_report_vol *rv,
-					      char *buf, size_t cap)
+ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, bool begun,
+					      const ntfsmac_report_vol *rv, char *buf, size_t cap)
 {
-	bool failed = state == NTFSMAC_VOL_FAILED;
+	bool failed = state == NTFSMAC_VOL_FAILED && begun;
 
 	if (mount_line(failed, state, rv, true, buf, cap) == 0 && rv != NULL)
 		(void)mount_line(failed, state, rv, false, buf, cap);
@@ -327,11 +327,11 @@ const char *ntfsmac_report_vreason_token(ntfsmac_vol_reason r)
 	case NTFSMAC_VREASON_MODE_MISMATCH: return "mode_mismatch";
 	case NTFSMAC_VREASON_UNMOUNT: return "unmount";
 	case NTFSMAC_VREASON_STRAY_MOUNT: return "stray_mount";
-	case NTFSMAC_VREASON_NOT_NTFS: return "not_ntfs";
+	case NTFSMAC_VREASON_NOT_NTFS: return NTFSMAC_CTL_REASON_NOT_NTFS;
 	case NTFSMAC_VREASON_MACFUSE: return "macfuse";
 	case NTFSMAC_VREASON_NO_CONSOLE_USER: return "no_console_user";
 	case NTFSMAC_VREASON_PASSIVE_MODE: return NTFSMAC_CTL_REASON_PASSIVE_MODE;
-	case NTFSMAC_VREASON_STOPPING: return "stopping";
+	case NTFSMAC_VREASON_STOPPING: return NTFSMAC_CTL_REASON_STOPPING;
 	default: return "";
 	}
 }
@@ -384,11 +384,11 @@ const char *ntfsmac_report_reason_text(const char *token)
 		{"mode_mismatch", "the mount did not have the mode that was decided"},
 		{"unmount", "the volume could not be unmounted"},
 		{"stray_mount", "the program that serves the volume mounted another file system"},
-		{"not_ntfs", "the volume is not NTFS"},
+		{NTFSMAC_CTL_REASON_NOT_NTFS, "the volume is not NTFS"},
 		{"macfuse", "macFUSE is missing, too old, or its file system extension is not approved; run ntfsmac doctor"},
 		{"no_console_user", "no user is logged in; the volume is attached when a user logs in"},
 		{NTFSMAC_CTL_REASON_PASSIVE_MODE, "another NTFS driver is installed (passive mode), so the volume is left to it"},
-		{"stopping", "the daemon was stopping; try again after it starts"},
+		{NTFSMAC_CTL_REASON_STOPPING, "the daemon was stopping; try again after it starts"},
 		{"ro_requested", "read-only was requested"},
 		{"external_check", "checked on another system; re-attach or `ntfsmac mount` for read/write"},
 		{"same_serial", "another attached volume has the same serial number (a clone?); this one is read-only. Detach one of them, or give one a new serial number on Windows"},

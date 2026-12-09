@@ -3,6 +3,8 @@
  * Output of the CLI (T-M4-04). Everything printed goes through
  * ntfsmac_cli_print_safe(), so no byte of a reply can act on the terminal.
  */
+#include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -155,7 +157,8 @@ static void print_reason(FILE *f, const json_node *n, const char *indent)
 	fputc('\n', f);
 }
 
-static void dump(FILE *f, const json_node *n, unsigned depth)
+/* `skip`: a member of `n` itself that is not shown (NULL: none). */
+static void dump_skip(FILE *f, const json_node *n, unsigned depth, const char *skip)
 {
 	char indent[40], indent2[44];
 	const json_node *c;
@@ -173,6 +176,8 @@ static void dump(FILE *f, const json_node *n, unsigned depth)
 		if (n->type == JSON_OBJECT && c->key != NULL && strcmp(c->key, "ok") == 0 &&
 		    depth == 0)
 			continue; /* the exit status says it */
+		if (skip != NULL && c->key != NULL && strcmp(c->key, skip) == 0)
+			continue;
 		if (reasons_key && c->type == JSON_ARRAY) {
 			const json_node *r;
 
@@ -220,9 +225,14 @@ static void dump(FILE *f, const json_node *n, unsigned depth)
 			fputc('\n', f);
 		} else {
 			fputc('\n', f);
-			dump(f, c, depth + 1);
+			dump_skip(f, c, depth + 1, NULL);
 		}
 	}
+}
+
+static void dump(FILE *f, const json_node *n, unsigned depth)
+{
+	dump_skip(f, n, depth, NULL);
 }
 
 /* ------------------------------------------------------------------ */
@@ -332,6 +342,22 @@ static long number_of(const json_node *obj, const char *key)
 	return *end == '\0' ? v : 0;
 }
 
+/* The `busy_pid` of a reply: a JSON integer in 1..INT_MAX, else 0 (no pid is shown). */
+static long pid_of(const json_node *obj)
+{
+	const json_node *m = json_member(obj, "busy_pid");
+	char *end;
+	long v;
+
+	if (m == NULL || m->type != JSON_NUMBER || m->text == NULL)
+		return 0;
+	errno = 0;
+	v = strtol(m->text, &end, 10);
+	if (errno != 0 || end == m->text || *end != '\0' || v < 1 || v > INT_MAX)
+		return 0;
+	return v;
+}
+
 /* False if the reply has no findings array in the shape the daemon sends (then dump() shows it). */
 static bool render_doctor(FILE *f, const json_node *root)
 {
@@ -404,6 +430,9 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 			text = ntfsmac_cli_refusal_text(reason);
 		else if (reason != NULL && ntfsmac_cli_gate_text_cmd(cmd, reason) != NULL)
 			text = ntfsmac_cli_gate_text_cmd(cmd, reason);
+		else if (cmd == NTFSMAC_CTL_CMD_MOUNT && reason != NULL &&
+			 ntfsmac_cli_mount_failed_text(reason) != NULL)
+			text = ntfsmac_cli_mount_failed_text(reason);
 		else if (stext != NULL)
 			text = stext;
 		else
@@ -415,6 +444,8 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 		rtext = reason != NULL ? ntfsmac_cli_reason_text(reason) : NULL;
 		if (rtext == NULL && reason != NULL)
 			rtext = ntfsmac_cli_vreason_text(reason);
+		if (!generic && text != stext)
+			rtext = NULL; /* the first line is the reason's own text: said once */
 		fputs("ntfsmac: ", ctx->err);
 		if (text != NULL) {
 			fputs(text, ctx->err);
@@ -426,13 +457,14 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 		/* T-M7-38: after the generic text, a word that no table knows is shown as it came */
 		if (generic && reason != NULL && rtext == NULL)
 			print_word(ctx->err, "reason", reason);
-		if (generic && status != NULL)
+		if (generic && status != NULL &&
+		    !(err != NULL && strcmp(err, "not_implemented") == 0)) /* the text says it */
 			print_word(ctx->err, "status", status);
 		fputc('\n', ctx->err);
 		if (rtext != NULL)
 			fprintf(ctx->err, "  %s: %s\n", reason, rtext);
 		if (stext != NULL && text == stext) { /* a busy unmount: who holds it, and what to do */
-			long pid = number_of(root, "busy_pid");
+			long pid = pid_of(root);
 
 			if (pid > 0)
 				fprintf(ctx->err, "  Process %ld has a file open on it.\n", pid);
@@ -440,11 +472,17 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 			      "to unmount it anyway (programs that use the volume may crash).\n",
 			      ctx->err);
 		}
-		/* T-M7-37: a failed `mount` carries the volume; it is shown as for a mount that worked */
+		/*
+		 * T-M7-37: a failed `mount` carries the volume; it is shown as for a mount that worked,
+		 * without its `reason` when that is the reason above (said once)
+		 */
 		vol = json_member(root, "volume");
 		if (vol != NULL && vol->type == JSON_OBJECT) {
+			const char *vr = json_member_str(vol, "reason");
+
 			fputs("volume:\n", ctx->err);
-			dump(ctx->err, vol, 1);
+			dump_skip(ctx->err, vol, 1,
+				  reason != NULL && vr != NULL && strcmp(vr, reason) == 0 ? "reason" : NULL);
 		}
 		rc = NTFSMAC_CLI_EXIT_FAILED;
 		if (err != NULL && strcmp(err, "not_implemented") == 0)

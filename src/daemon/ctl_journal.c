@@ -20,6 +20,7 @@
 #include <time.h>
 
 #include "internal.h"
+#include "ntfsmac/ctl_proto.h"
 #include "sanitize.h"
 
 /* One privileged request at a time: probe, gate and write form one step. */
@@ -171,7 +172,7 @@ ntfsmac_dmn_status ntfsmac_priv_journal_clear(void *ctx, const ntfsmac_ctl_peer 
 	v = &verdict;
 	memset(&vol, 0, sizeof vol);
 	if (!p->sys->volume(p->sys->ctx, bsd, &vol)) {
-		st = ntfsmac_priv_refuse(reply, cap, "no_volume");
+		st = ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_NO_VOLUME);
 		goto out;
 	}
 	memset(v, 0, sizeof *v);
@@ -253,7 +254,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 	v = &verdict;
 	memset(&vol, 0, sizeof vol);
 	if (!p->sys->volume(p->sys->ctx, bsd, &vol)) {
-		st = ntfsmac_priv_refuse(reply, cap, "no_volume");
+		st = ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_NO_VOLUME);
 		goto out;
 	}
 	memset(v, 0, sizeof *v);

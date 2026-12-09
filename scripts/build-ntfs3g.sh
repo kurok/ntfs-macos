@@ -56,7 +56,8 @@
 # link to build/deps are refused like build/deps. The resolved paths are compared in lower case on
 # every system (the macOS file systems ignore case, so BUILD/DEPS is refused too). A prefix that
 # holds a .build-ntfs3g.stamp of another key is refused as well ("remove it"): that covers
-# build/pkg/deps and any other product prefix once it has been built. A normal build into such a prefix is not refused; it builds again (see above).
+# build/pkg/deps and any other product prefix once it has been built. A normal build into such a
+# prefix is not refused; it builds again (see above).
 # Defaults: --prefix build/deps, --build-dir build/ntfs-3g-<fuse>.
 # Env:   MACFUSE_PREFIX (default /usr/local), CFLAGS, LDFLAGS, DEPS_CACHE_DIR
 # Exit:  0 built or up to date (or a --print-* option), 1 error, 2 usage error.

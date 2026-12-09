@@ -35,7 +35,8 @@
  *   end
  *
  * One process owns a journal directory (the root daemon); update and remove
- * are read-modify-write without a lock.
+ * are read-modify-write without a lock. Only the owner calls
+ * ntfsmac_journal_open(); every other reader uses ntfsmac_journal_open_ro().
  */
 
 #if defined(__linux__) && !defined(_GNU_SOURCE)
@@ -72,7 +73,8 @@
 
 struct ntfsmac_journal {
 	int dirfd;
-	int clrfd;
+	int clrfd;    /* -1: a read-only handle of a directory without cleared/ */
+	bool read_only; /* ntfsmac_journal_open_ro(): every writing call fails */
 };
 
 /* ------------------------------------------------------------------ */
@@ -948,8 +950,8 @@ static void remove_stray_temporaries(ntfsmac_journal *j)
 	free(v.v);
 }
 
-ntfsmac_journal_status ntfsmac_journal_open(const char *dir_path,
-					    ntfsmac_journal **out)
+static ntfsmac_journal_status open_dir(const char *dir_path, bool read_only,
+				       ntfsmac_journal **out)
 {
 	const int dflags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
 	ntfsmac_journal *j;
@@ -962,7 +964,7 @@ ntfsmac_journal_status ntfsmac_journal_open(const char *dir_path,
 		return NTFSMAC_JOURNAL_ERR_INVALID;
 
 	fd = open(dir_path, dflags);
-	if (fd < 0 && errno == ENOENT) {
+	if (fd < 0 && errno == ENOENT && !read_only) {
 		if (mkdir(dir_path, 0700) != 0 && errno != EEXIST)
 			return NTFSMAC_JOURNAL_ERR_IO;
 		fd = open(dir_path, dflags);
@@ -973,42 +975,72 @@ ntfsmac_journal_status ntfsmac_journal_open(const char *dir_path,
 		close(fd);
 		return NTFSMAC_JOURNAL_ERR_IO;
 	}
-	if (mkdirat(fd, CLEARED_DIR, 0700) == 0)
-		created = 1;
-	else if (errno != EEXIST) {
-		close(fd);
-		return NTFSMAC_JOURNAL_ERR_IO;
+	if (read_only) {
+		/* A reader changes nothing: a missing cleared/ means no tombstones. */
+		clr = openat(fd, CLEARED_DIR, dflags);
+		if (clr < 0 && errno != ENOENT) {
+			close(fd);
+			return NTFSMAC_JOURNAL_ERR_IO;
+		}
+		if (clr >= 0 && check_dir(clr) != 0) {
+			close(clr);
+			close(fd);
+			return NTFSMAC_JOURNAL_ERR_IO;
+		}
+	} else {
+		if (mkdirat(fd, CLEARED_DIR, 0700) == 0)
+			created = 1;
+		else if (errno != EEXIST) {
+			close(fd);
+			return NTFSMAC_JOURNAL_ERR_IO;
+		}
+		clr = openat(fd, CLEARED_DIR, dflags);
+		if (clr < 0 || check_dir(clr) != 0) {
+			if (clr >= 0)
+				close(clr);
+			close(fd);
+			return NTFSMAC_JOURNAL_ERR_IO;
+		}
+		if (created && full_fsync(fd) != 0) {
+			close(clr);
+			close(fd);
+			return NTFSMAC_JOURNAL_ERR_IO;
+		}
 	}
-	clr = openat(fd, CLEARED_DIR, dflags);
-	if (clr < 0 || check_dir(clr) != 0) {
+	j = calloc(1, sizeof(*j));
+	if (j == NULL) {
 		if (clr >= 0)
 			close(clr);
 		close(fd);
 		return NTFSMAC_JOURNAL_ERR_IO;
 	}
-	if (created && full_fsync(fd) != 0) {
-		close(clr);
-		close(fd);
-		return NTFSMAC_JOURNAL_ERR_IO;
-	}
-	j = calloc(1, sizeof(*j));
-	if (j == NULL) {
-		close(clr);
-		close(fd);
-		return NTFSMAC_JOURNAL_ERR_IO;
-	}
 	j->dirfd = fd;
 	j->clrfd = clr;
-	remove_stray_temporaries(j);
+	j->read_only = read_only;
+	if (!read_only)
+		remove_stray_temporaries(j);
 	*out = j;
 	return NTFSMAC_JOURNAL_OK;
+}
+
+ntfsmac_journal_status ntfsmac_journal_open(const char *dir_path,
+					    ntfsmac_journal **out)
+{
+	return open_dir(dir_path, false, out);
+}
+
+ntfsmac_journal_status ntfsmac_journal_open_ro(const char *dir_path,
+					       ntfsmac_journal **out)
+{
+	return open_dir(dir_path, true, out);
 }
 
 void ntfsmac_journal_close(ntfsmac_journal *j)
 {
 	if (j == NULL)
 		return;
-	close(j->clrfd);
+	if (j->clrfd >= 0)
+		close(j->clrfd);
 	close(j->dirfd);
 	free(j);
 }
@@ -1198,7 +1230,7 @@ ntfsmac_journal_status ntfsmac_journal_create(ntfsmac_journal *j,
 	char name[NTFSMAC_JOURNAL_IDNAME_SIZE];
 	struct stat st;
 
-	if (j == NULL || e == NULL || !fields_valid(e) || e->legacy)
+	if (j == NULL || j->read_only || e == NULL || !fields_valid(e) || e->legacy)
 		return NTFSMAC_JOURNAL_ERR_INVALID;
 	/* Section 3.5: created with state=open and marker pending (or none). */
 	if (e->state != NTFSMAC_JOURNAL_STATE_OPEN ||
@@ -1226,7 +1258,7 @@ ntfsmac_journal_status ntfsmac_journal_update(ntfsmac_journal *j,
 	ntfsmac_journal_entry old;
 	ntfsmac_journal_status st;
 
-	if (j == NULL || e == NULL || !fields_valid(e))
+	if (j == NULL || j->read_only || e == NULL || !fields_valid(e))
 		return NTFSMAC_JOURNAL_ERR_INVALID;
 	st = read_key(j, e->serial, e->legacy ? 0 : e->total_sectors, &old);
 	if (st != NTFSMAC_JOURNAL_OK)
@@ -1331,7 +1363,7 @@ ntfsmac_journal_status ntfsmac_journal_remove(ntfsmac_journal *j, uint64_t seria
 	struct stat sb;
 	uint64_t ts = 0;
 
-	if (j == NULL || removal_text(path) == NULL)
+	if (j == NULL || j->read_only || removal_text(path) == NULL)
 		return NTFSMAC_JOURNAL_ERR_INVALID;
 	if (ntfsmac_journal_format_tombstone(tomb, sizeof(tomb), serial, now_utc) != 0)
 		return NTFSMAC_JOURNAL_ERR_INVALID;
@@ -1450,6 +1482,8 @@ ntfsmac_journal_status ntfsmac_journal_list_tombstones(ntfsmac_journal *j,
 
 	if (j == NULL || cb == NULL)
 		return NTFSMAC_JOURNAL_ERR_INVALID;
+	if (j->clrfd < 0)
+		return NTFSMAC_JOURNAL_OK; /* read-only handle, no cleared/: no tombstones */
 	if (collect(j->clrfd, KIND_TOMB, 0, &v) != 0)
 		return NTFSMAC_JOURNAL_ERR_IO;
 	if (v.n > 1)

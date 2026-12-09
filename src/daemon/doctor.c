@@ -506,7 +506,7 @@ static int check_journal(const ntfsmac_doctor_env *env, const char *dir, ntfsmac
 	ntfsmac_journal_list_info info;
 	size_t soft = env->journal_soft_max != 0 ? env->journal_soft_max : NTFSMAC_JOURNAL_SOFT_MAX;
 
-	/* ntfsmac_journal_open() creates a missing directory; doctor must not. */
+	/* A missing directory is an empty journal, not an unreadable one. */
 	if (lstat(dir, &st) != 0) {
 		if (errno != ENOENT)
 			return emit(cb, ctx, NTFSMAC_DOCTOR_JOURNAL_UNREADABLE, false, 0);
@@ -514,7 +514,11 @@ static int check_journal(const ntfsmac_doctor_env *env, const char *dir, ntfsmac
 		       emit(cb, ctx, NTFSMAC_DOCTOR_JOURNAL_CORRUPT, true, 0) ||
 		       emit(cb, ctx, NTFSMAC_DOCTOR_JOURNAL_CLEARED, true, 0);
 	}
-	if (ntfsmac_journal_open(dir, &j) != NTFSMAC_JOURNAL_OK)
+	/*
+	 * Doctor runs on the control thread, not on the journal queue: it must not
+	 * remove the temporary file of a write in progress or create cleared/ (T-M7-42).
+	 */
+	if (ntfsmac_journal_open_ro(dir, &j) != NTFSMAC_JOURNAL_OK)
 		return emit(cb, ctx, NTFSMAC_DOCTOR_JOURNAL_UNREADABLE, false, 0);
 	/* A journal with more entries than one listing holds is not "unreadable" (T-M7-15). */
 	if (ntfsmac_journal_list_ex(j, env->journal_list_max, count_entry, &entries, &info) !=

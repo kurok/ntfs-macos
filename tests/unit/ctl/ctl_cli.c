@@ -6,10 +6,16 @@
  *   03 safe printing of strings that are not trustworthy
  *   04 rendering of replies (list table, dump, refusals, exit codes)
  *   05 the CLI against the real control server (fake operations): arguments,
- *      requests on the wire, exit codes, daemon not running
+ *      requests on the wire, exit codes, daemon not running, daemon busy (a
+ *      socket whose accept queue is full: retried, then "busy or not running")
  */
+#include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -583,6 +589,47 @@ static void test_render(void)
 
 /* ---------------- 05 ---------------- */
 
+static long long cli_mono_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/*
+ * A listener at `p` that never accepts, with its queue filled by non-blocking connects until the
+ * kernel refuses one (macOS: ECONNREFUSED; Linux: EAGAIN). The descriptors go to `fds`; returns how
+ * many there are (the listener is fds[0]), or 0 when the queue could not be filled.
+ */
+static int full_listener(const char *p, int *fds, int cap)
+{
+	struct sockaddr_un sa;
+	int n = 0, e = 0;
+
+	memset(&sa, 0, sizeof sa);
+	sa.sun_family = AF_UNIX;
+	snprintf(sa.sun_path, sizeof sa.sun_path, "%s", p);
+	fds[n] = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fds[n] < 0 || bind(fds[n], (struct sockaddr *)&sa, sizeof sa) != 0 || listen(fds[n], 1) != 0)
+		return 0;
+	n++;
+	while (n < cap) {
+		int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+
+		if (fd < 0)
+			break;
+		(void)fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+		if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0 && errno != EINPROGRESS) {
+			e = errno;
+			close(fd);
+			break;
+		}
+		fds[n++] = fd;
+	}
+	return e == ECONNREFUSED || e == EAGAIN ? n : 0;
+}
+
 static char dir[128], path[160];
 
 static void test_end_to_end(void)
@@ -742,11 +789,36 @@ static void test_end_to_end(void)
 
 	ntfsmac_ctl_stop(ctl);
 
-	/* no daemon */
-	RUN("list");
+	/* no daemon: no file at the path, the old text at once (no retry) */
+	{
+		long long t0 = cli_mono_ms();
+
+		RUN("list");
+		CHECK(cli_mono_ms() - t0 < 1000);
+	}
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_UNAVAILABLE);
 	CHECK(strstr(c.err, "not running") != NULL);
+	CHECK(strstr(c.err, "busy") == NULL);
 	cap_free(&c);
+
+	/* a busy daemon (T-M7-34): a socket file whose queue is full; retried for 2 s, then the new text */
+	{
+		int fds[256], n, k;
+		long long t0, dt;
+
+		n = full_listener(path, fds, (int)(sizeof fds / sizeof fds[0]));
+		CHECK(n > 1);
+		t0 = cli_mono_ms();
+		RUN("list");
+		dt = cli_mono_ms() - t0;
+		CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_UNAVAILABLE);
+		CHECK(strstr(c.err, "busy or not running") != NULL);
+		CHECK(dt >= 1800 && dt < 6000);
+		cap_free(&c);
+		for (k = 0; k < n; k++)
+			close(fds[k]);
+		unlink(path);
+	}
 
 	rmdir(dir);
 }

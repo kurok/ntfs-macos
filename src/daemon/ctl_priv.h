@@ -100,6 +100,11 @@ typedef struct ntfsmac_ctl_sys {
 	void *ctx;
 	/* Fill uid, pid, console_user, admin and the audit token from the socket. 0 on success. */
 	int (*peer_from_fd)(void *ctx, int fd, ntfsmac_ctl_peer *out);
+	/*
+	 * Only the uid of the peer (one getsockopt of LOCAL_PEERCRED), for the acceptor's cache of
+	 * refused uids (T-M7-34). 0 on success. NULL: no cache, every connection is queued.
+	 */
+	int (*peer_uid_from_fd)(void *ctx, int fd, uid_t *uid);
 	/* Parent pid and process group id of `pid` (proc_pidinfo). */
 	ntfsmac_ctl_sys_proc (*proc_parent)(void *ctx, pid_t pid, pid_t *ppid, pid_t *pgid);
 	/* YES: signed, satisfies the installed requirement, runs with the hardened runtime. */
@@ -272,13 +277,24 @@ ntfsmac_ctl_refusal ntfsmac_ctl_authorise_privileged(const ntfsmac_ctl_env *env,
 
 /*
  * Time bounds of one socket connection (ARCHITECTURE.md section 3.4, T-M7-14). The server has one
- * thread. A connection gets 1 s for its first byte; a request is started only within
- * NTFSMAC_CTL_CONN_DEADLINE_MS of the accept (a request read later is not run: the connection is
- * closed without a reply); a request that took NTFSMAC_CTL_SLOW_REQUEST_MS or more is the last
- * one of its connection, so waits never stack; each reply gets NTFSMAC_CTL_REPLY_SEND_MS to be
- * sent. Every operation has its own bound (the longest is `unmount`, 4 s, in main.c), so one
- * connection holds the thread at most NTFSMAC_CTL_CONN_HOLD_MAX_MS.
+ * serving thread. A connection gets 1 s for its first byte (from the moment it is served, but
+ * never past the deadline below); a request is started only within NTFSMAC_CTL_CONN_DEADLINE_MS
+ * of the accept (a request read later is not run: the connection is closed without a reply); a
+ * request that took NTFSMAC_CTL_SLOW_REQUEST_MS or more is the last one of its connection, so
+ * waits never stack; each reply gets NTFSMAC_CTL_REPLY_SEND_MS to be sent. Every operation has
+ * its own bound (the longest is `unmount`, 4 s, in main.c), so one connection holds the thread
+ * at most NTFSMAC_CTL_CONN_HOLD_MAX_MS.
+ *
+ * Accepting is split from serving (T-M7-34): an acceptor thread empties the kernel's queue
+ * (listen() with SOMAXCONN) into a FIFO of NTFSMAC_CTL_FIFO_SLOTS connections, recording the
+ * accept time, so a client meets a refused connect only when the FIFO and the kernel queue are
+ * both full; a connection that finds the FIFO full is closed at once. The acceptor reads only
+ * the peer uid and closes a connection whose uid was refused by the full lookup within the last
+ * NTFSMAC_CTL_UID_CACHE_MS; the cache only refuses earlier, it never allows.
  */
+#define NTFSMAC_CTL_FIFO_SLOTS 64u
+#define NTFSMAC_CTL_UID_CACHE_SLOTS 16u
+#define NTFSMAC_CTL_UID_CACHE_MS 2000u
 #define NTFSMAC_CTL_CONN_DEADLINE_MS 5000u
 #define NTFSMAC_CTL_FIRST_BYTE_MS 1000u
 #define NTFSMAC_CTL_SLOW_REQUEST_MS 1000u

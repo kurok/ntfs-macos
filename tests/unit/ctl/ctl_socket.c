@@ -15,12 +15,18 @@
  *   10 bind_socket() uses it: a path replaced after socket_in_use() is left alone, start refused
  *   11 stop removes only the file its own bind() made; a replacement is left alone
  *   12 one connection holds the server thread for a bounded time (T-M7-14)
+ *   13 a flood of refused peers that connect and close does not keep allowed clients out (T-M7-34)
+ *   14 a busy serving thread does not make the kernel refuse clients: no ECONNREFUSED (T-M7-34)
  * Nothing here needs root, a signed client or an authorization.
  */
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -29,6 +35,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "cli.h"
 #include "fakes.h"
 
 static char dir[128];
@@ -578,6 +585,184 @@ static void test_conn_bound(void)
 	ntfsmac_ctl_stop(v.ctl);
 }
 
+/*
+ * U-CTL-SOCK-14 (T-M7-34): one client holds the serving thread with a slow `unmount` (2 s), then
+ * 20 more allowed clients connect with a plain blocking connect(). None is refused (on macOS a
+ * connect to a full accept queue fails with ECONNREFUSED at once; before the fix client 9 was
+ * refused), and after the slow operation the server answers `list`.
+ */
+static void test_busy_no_refusal(void)
+{
+	srv v;
+	char buf[512];
+	bool eof;
+	int hold, fds[20], refused = 0, other = 0, i, fd;
+	const char *req = "{\"cmd\":\"unmount\",\"bsd\":\"disk4s1\"}\n";
+
+	srv_start(&v);
+	v.o.delay_ms = 2000;
+	hold = dial();
+	send_str(hold, req, strlen(req));
+	usleep(200000); /* the request is in the operation */
+	for (i = 0; i < 20; i++) {
+		struct sockaddr_un sa;
+
+		fds[i] = socket(AF_UNIX, SOCK_STREAM, 0);
+		memset(&sa, 0, sizeof sa);
+		sa.sun_family = AF_UNIX;
+		snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path);
+		if (fds[i] >= 0 && connect(fds[i], (struct sockaddr *)&sa, sizeof sa) != 0) {
+			if (errno == ECONNREFUSED)
+				refused++;
+			else
+				other++;
+			close(fds[i]);
+			fds[i] = -1;
+		}
+	}
+	CHECK_EQ_INT(refused, 0);
+	CHECK_EQ_INT(other, 0);
+	for (i = 0; i < 20; i++)
+		if (fds[i] >= 0)
+			close(fds[i]); /* they said nothing: served at once with EOF */
+	slurp(hold, buf, sizeof buf, 1, 5000, &eof);
+	CHECK(strncmp(buf, "{\"ok\":true", 10) == 0);
+	close(hold);
+	v.o.delay_ms = 0;
+	fd = dial();
+	send_str(fd, "{\"cmd\":\"list\"}\n", 15);
+	slurp(fd, buf, sizeof buf, 1, 5000, &eof);
+	CHECK(strncmp(buf, "{\"ok\":true", 10) == 0);
+	close(fd);
+	ntfsmac_ctl_stop(v.ctl);
+}
+
+/*
+ * U-CTL-SOCK-13 (T-M7-34): refused peers that connect and close in a loop (two threads, 2 s)
+ * while an allowed client sends `list` every 10 ms through ntfsmac_cli_exchange(). Each flood
+ * socket is bound to a name that ends in ".deny"; the fake lookups make such a peer uid 666,
+ * neither console user nor admin, and every other peer the good one. Every exchange must answer
+ * within 1 s. Timing based, with a fake lookup cheaper than the real one: it guards the
+ * refused-uid cache of the acceptor, it is not the proof of T-M7-34 (that is U-CTL-SOCK-14).
+ */
+static atomic_int g_flood_stop;
+
+static int flood_kind(int fd)
+{
+	struct sockaddr_un sa;
+	socklen_t len = sizeof sa;
+
+	memset(&sa, 0, sizeof sa);
+	if (getpeername(fd, (struct sockaddr *)&sa, &len) != 0)
+		return -1;
+	if (len <= (socklen_t)offsetof(struct sockaddr_un, sun_path) || sa.sun_path[0] == '\0')
+		return 0; /* not bound (the CLI), or the peer is gone */
+	return strstr(sa.sun_path, ".deny") != NULL;
+}
+
+static int flood_peer_from_fd(void *ctx, int fd, ntfsmac_ctl_peer *out)
+{
+	int k = flood_kind(fd);
+
+	(void)ctx;
+	if (k < 0)
+		return -1;
+	*out = good_peer();
+	if (k == 1) {
+		out->uid = 666;
+		out->console_user = false;
+		out->admin = false;
+	}
+	return 0;
+}
+
+static int flood_uid_from_fd(void *ctx, int fd, uid_t *uid)
+{
+	int k = flood_kind(fd);
+
+	(void)ctx;
+	if (k < 0)
+		return -1;
+	*uid = k == 1 ? 666 : 501;
+	return 0;
+}
+
+static void *flood_main(void *arg)
+{
+	struct sockaddr_un me, to;
+	char name[sizeof me.sun_path];
+
+	snprintf(name, sizeof name, "%s/f%d.deny", dir, (int)(intptr_t)arg);
+	memset(&me, 0, sizeof me);
+	me.sun_family = AF_UNIX;
+	snprintf(me.sun_path, sizeof me.sun_path, "%s", name);
+	memset(&to, 0, sizeof to);
+	to.sun_family = AF_UNIX;
+	snprintf(to.sun_path, sizeof to.sun_path, "%s", path);
+	while (!atomic_load(&g_flood_stop)) {
+		int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+
+		if (fd < 0)
+			continue;
+		(void)unlink(name);
+		if (bind(fd, (struct sockaddr *)&me, sizeof me) == 0)
+			(void)connect(fd, (struct sockaddr *)&to, sizeof to); /* refused at times: fine */
+		close(fd);
+	}
+	(void)unlink(name);
+	return NULL;
+}
+
+static void test_flood_refused(void)
+{
+	srv v;
+	pthread_t th[2];
+	long long t_end, worst = 0;
+	int n = 0, failed = 0, slow = 0, i;
+
+	srv_start(&v);
+	v.sys.peer_from_fd = flood_peer_from_fd;
+	v.sys.peer_uid_from_fd = flood_uid_from_fd;
+	ntfsmac_ctl_stop(v.ctl);
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(path, &v.ops, &v.o, &v.env, &v.ctl), NTFSMAC_DMN_OK);
+
+	atomic_store(&g_flood_stop, 0);
+	for (i = 0; i < 2; i++)
+		CHECK(pthread_create(&th[i], NULL, flood_main, (void *)(intptr_t)i) == 0);
+	t_end = mono_ms() + 2000;
+	while (mono_ms() < t_end) {
+		char reply[512], why[160];
+		long long t0 = mono_ms(), dt;
+
+		fake_sync();
+		if (ntfsmac_cli_exchange(path, "{\"cmd\":\"list\"}", 3000, reply, sizeof reply, why,
+					 sizeof why) != 0 ||
+		    strncmp(reply, "{\"ok\":true", 10) != 0) {
+			if (failed == 0)
+				fprintf(stderr, "U-CTL-SOCK-13: exchange %d failed: %s\n", n, why);
+			failed++;
+		}
+		fake_sync();
+		dt = mono_ms() - t0;
+		if (dt > worst)
+			worst = dt;
+		if (dt >= 1000)
+			slow++;
+		n++;
+		usleep(10000);
+	}
+	atomic_store(&g_flood_stop, 1);
+	for (i = 0; i < 2; i++)
+		pthread_join(th[i], NULL);
+	if (failed != 0 || slow != 0)
+		fprintf(stderr, "U-CTL-SOCK-13: %d exchanges, %d failed, %d slow, worst %lld ms\n", n,
+			failed, slow, worst);
+	CHECK(n > 10);
+	CHECK_EQ_INT(failed, 0);
+	CHECK_EQ_INT(slow, 0);
+	ntfsmac_ctl_stop(v.ctl);
+}
+
 /* U-CTL-SOCK-07: a live daemon is never taken over (L2). */
 static void test_live_socket(void)
 {
@@ -950,6 +1135,8 @@ int main(void)
 	test_peer();
 	test_dos();
 	test_conn_bound();
+	test_busy_no_refusal();
+	test_flood_refused();
 	test_live_socket();
 	test_live_socket_full_queue();
 	test_right();

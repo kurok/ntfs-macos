@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
@@ -15,6 +16,15 @@
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
 #endif
+
+/*
+ * A busy daemon (T-M7-34): on macOS a connect to a socket whose accept queue is full fails at once
+ * with ECONNREFUSED (Linux: EAGAIN for a non-blocking connect), as one to a file left over from a
+ * crash does. While the socket file is there, the connect is tried again every
+ * CONNECT_RETRY_STEP_MS for CONNECT_RETRY_MS, inside the caller's time.
+ */
+#define CONNECT_RETRY_MS 2000
+#define CONNECT_RETRY_STEP_MS 100
 
 static long long now_ms(void)
 {
@@ -47,21 +57,15 @@ static bool wait_fd(int fd, short events, long long deadline)
 	return r > 0;
 }
 
-int ntfsmac_cli_exchange(const char *socket_path, const char *line, int timeout_ms, char *reply,
-			 size_t cap, char *err_text, size_t err_cap)
+/* One non-blocking connect. 0 with `*fd_out` connected; -1: no socket; else the errno. */
+static int connect_once(const struct sockaddr_un *sa, long long deadline, int *fd_out)
 {
-	struct sockaddr_un sa;
-	long long deadline = now_ms() + timeout_ms;
-	size_t len = strlen(line), sent = 0, have = 0;
-	int fd;
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	int e;
 
-	if (cap < 2)
-		return fail(err_text, err_cap, "internal error: reply buffer too small");
-	if (strlen(socket_path) >= sizeof sa.sun_path)
-		return fail(err_text, err_cap, "the socket path is too long");
-	fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	*fd_out = -1;
 	if (fd < 0)
-		return fail(err_text, err_cap, "cannot create a socket");
+		return -1;
 	(void)fcntl(fd, F_SETFD, FD_CLOEXEC);
 #if defined(SO_NOSIGPIPE)
 	{
@@ -70,22 +74,82 @@ int ntfsmac_cli_exchange(const char *socket_path, const char *line, int timeout_
 		(void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 	}
 #endif
+	/* Non-blocking before the connect: a full queue must not block the CLI (Linux). */
+	(void)fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+	if (connect(fd, (const struct sockaddr *)sa, sizeof *sa) == 0) {
+		*fd_out = fd;
+		return 0;
+	}
+	e = errno;
+	if (e == EINPROGRESS || e == EINTR) {
+		socklen_t elen = sizeof e;
+
+		if (!wait_fd(fd, POLLOUT, deadline))
+			e = ETIMEDOUT;
+		else if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &elen) != 0)
+			e = errno;
+		if (e == 0) {
+			*fd_out = fd;
+			return 0;
+		}
+	}
+	close(fd);
+	return e;
+}
+
+static bool is_socket_file(const char *path)
+{
+	struct stat st;
+
+	return lstat(path, &st) == 0 && S_ISSOCK(st.st_mode);
+}
+
+int ntfsmac_cli_exchange(const char *socket_path, const char *line, int timeout_ms, char *reply,
+			 size_t cap, char *err_text, size_t err_cap)
+{
+	struct sockaddr_un sa;
+	long long deadline = now_ms() + timeout_ms;
+	long long retry_end = now_ms() + CONNECT_RETRY_MS;
+	size_t len = strlen(line), sent = 0, have = 0;
+	int fd, e;
+
+	if (cap < 2)
+		return fail(err_text, err_cap, "internal error: reply buffer too small");
+	if (strlen(socket_path) >= sizeof sa.sun_path)
+		return fail(err_text, err_cap, "the socket path is too long");
 	memset(&sa, 0, sizeof sa);
 	sa.sun_family = AF_UNIX;
 	memcpy(sa.sun_path, socket_path, strlen(socket_path) + 1);
-	if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) {
-		int e = errno;
+	if (retry_end > deadline)
+		retry_end = deadline;
+	for (;;) {
+		bool busy;
 
-		close(fd);
+		e = connect_once(&sa, deadline, &fd);
+		if (e == 0)
+			break;
+		if (e < 0)
+			return fail(err_text, err_cap, "cannot create a socket");
+		/* a socket file that refuses: a full queue of a live daemon, or a crashed daemon's file */
+		busy = (e == ECONNREFUSED || e == EAGAIN) && is_socket_file(socket_path);
+		if (busy && now_ms() + CONNECT_RETRY_STEP_MS < retry_end) {
+			(void)poll(NULL, 0, CONNECT_RETRY_STEP_MS);
+			continue;
+		}
+		if (busy)
+			return fail(err_text, err_cap,
+				    "the ntfsmac daemon is busy or not running (its socket refused the "
+				    "connection)");
 		if (e == ENOENT || e == ECONNREFUSED)
 			return fail(err_text, err_cap,
 				    "the ntfsmac daemon is not running (cannot connect to its socket)");
 		if (e == EACCES)
 			return fail(err_text, err_cap,
 				    "no permission to use the ntfsmac daemon socket");
+		if (e == ETIMEDOUT)
+			return fail(err_text, err_cap, "the daemon did not answer in time");
 		return fail(err_text, err_cap, "cannot connect to the ntfsmac daemon");
 	}
-	(void)fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
 
 	while (sent < len + 1) {
 		const char *src = sent < len ? line + sent : "\n";

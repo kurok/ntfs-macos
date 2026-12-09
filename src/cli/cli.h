@@ -150,7 +150,10 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 /*
  * Send one request line and read one reply line into `reply` (NUL
  * terminated, no newline). `timeout_ms` bounds the whole exchange.
- * Returns 0, or -1 with a text for the user in `err_text`.
+ * Returns 0, or -1 with a text for the user in `err_text`. A connect that is
+ * refused while a socket file is at the path (a busy daemon whose accept
+ * queue is full) is tried again every 100 ms for 2 s within `timeout_ms`,
+ * then fails with "busy or not running" (T-M7-34); no file fails at once.
  */
 int ntfsmac_cli_exchange(const char *socket_path, const char *line, int timeout_ms, char *reply,
 			 size_t cap, char *err_text, size_t err_cap);

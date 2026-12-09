@@ -6,11 +6,13 @@
  *   - ntfsmac_ctl_handle_line(): one request line in, one reply line out.
  *     No socket, no system call of its own; the gate, the parser and the
  *     peer checks of ADR-019 run here, then the operation is called.
- *   - the server: a Unix stream socket, one worker thread, one connection at
- *     a time, with a deadline on every read and write. A peer that fails the
- *     gate is closed at once, before any byte is read, and a client that
- *     sends no byte within a second is dropped, so neither can hold the one
- *     thread for long.
+ *   - the server: a Unix stream socket, an acceptor thread that only accepts
+ *     into a bounded FIFO, and one serving thread, one connection at a time,
+ *     with a deadline on every read and write. A peer that fails the gate is
+ *     closed at once, before any byte is read, and a client that sends no
+ *     byte within a second is dropped, so neither can hold the serving thread
+ *     for long; a busy serving thread does not make the kernel refuse new
+ *     clients (T-M7-34).
  *
  * Reply lines never contain a newline. The server adds one when it sends.
  */
@@ -234,13 +236,35 @@ ntfsmac_dmn_status ntfsmac_ctl_handle_line(const ntfsmac_ctl_ops *ops, void *ctx
 /* ------------------------------------------------------------------ */
 
 #define CONN_MAX_REQUESTS 8 /* the bounds of time are in ctl_priv.h */
-#define LISTEN_BACKLOG 8
+#define LISTEN_BACKLOG SOMAXCONN
+
+/* An accepted connection waiting for the serving thread. */
+struct ctl_conn {
+	int fd;
+	long long accepted_ms;
+};
+
+/* A uid the full lookup refused, until `until_ms` (T-M7-34). */
+struct ctl_refused_uid {
+	uid_t uid;
+	long long until_ms; /* 0: free slot */
+};
 
 struct ntfsmac_ctl {
 	int listen_fd;
-	int wake[2]; /* self-pipe: a byte on wake[1] ends the thread */
-	pthread_t thread;
+	int wake[2]; /* self-pipe: a byte on wake[1] ends the acceptor */
+	pthread_t thread; /* serving */
 	bool thread_started;
+	pthread_t acceptor;
+	bool acceptor_started;
+	/* The FIFO from the acceptor to the serving thread and the refused-uid cache, under `mu`. */
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	bool sync_ready; /* mu and cv were initialised */
+	bool stopping;   /* the serving thread ends when it sees this */
+	struct ctl_conn fifo[NTFSMAC_CTL_FIFO_SLOTS];
+	unsigned fifo_head, fifo_count;
+	struct ctl_refused_uid refused[NTFSMAC_CTL_UID_CACHE_SLOTS];
 	int lock_fd; /* the instance lock this server took itself, or -1 (T-M7-35) */
 	bool lock_held; /* this process holds the instance lock (main's or lock_fd) */
 	bool bound; /* our own bind() made the file at `path` */
@@ -310,27 +334,80 @@ static bool send_reply(struct ntfsmac_ctl *c, int fd)
 	return send_all(fd, c->reply, n + 1, now_ms() + NTFSMAC_CTL_REPLY_SEND_MS);
 }
 
-static void serve_connection(struct ntfsmac_ctl *c, int fd)
+/* ---- the refused-uid cache (T-M7-34); the caller holds c->mu ---- */
+
+static bool uid_refused_locked(struct ntfsmac_ctl *c, uid_t uid, long long now)
+{
+	unsigned i;
+
+	for (i = 0; i < NTFSMAC_CTL_UID_CACHE_SLOTS; i++)
+		if (c->refused[i].until_ms > now && c->refused[i].uid == uid)
+			return true;
+	return false;
+}
+
+/* Record the answer of the full lookup: a refusal for a short time; an allowed uid is forgotten. */
+static void uid_note(struct ntfsmac_ctl *c, uid_t uid, bool allowed)
+{
+	long long now = now_ms();
+	unsigned i, slot = 0;
+
+	pthread_mutex_lock(&c->mu);
+	for (i = 0; i < NTFSMAC_CTL_UID_CACHE_SLOTS; i++) {
+		if (c->refused[i].until_ms != 0 && c->refused[i].uid == uid) {
+			c->refused[i].until_ms = 0;
+		}
+	}
+	if (!allowed) {
+		/* a free or expired slot, else the one that expires first */
+		for (i = 0; i < NTFSMAC_CTL_UID_CACHE_SLOTS; i++) {
+			if (c->refused[i].until_ms <= now) {
+				slot = i;
+				break;
+			}
+			if (c->refused[i].until_ms < c->refused[slot].until_ms)
+				slot = i;
+		}
+		c->refused[slot].uid = uid;
+		c->refused[slot].until_ms = now + NTFSMAC_CTL_UID_CACHE_MS;
+	}
+	pthread_mutex_unlock(&c->mu);
+}
+
+static void serve_connection(struct ntfsmac_ctl *c, int fd, long long accepted_ms)
 {
 	ntfsmac_ctl_peer peer;
 	char buf[NTFSMAC_CTL_LINE_MAX + 1];
 	size_t have = 0;
-	long long deadline = now_ms() + (c->env.conn_deadline_ms != 0 ? c->env.conn_deadline_ms
-								       : NTFSMAC_CTL_CONN_DEADLINE_MS);
+	/* The 5 s bound counts from the accept, not from the time spent in the FIFO (T-M7-34). */
+	long long deadline = accepted_ms + (c->env.conn_deadline_ms != 0 ? c->env.conn_deadline_ms
+									  : NTFSMAC_CTL_CONN_DEADLINE_MS);
 	long long first_deadline = now_ms() + NTFSMAC_CTL_FIRST_BYTE_MS;
 	long long t0;
 	int requests = 0;
 	bool eof = false;
 	bool got_byte = false;
+	bool allowed;
 
+	if (first_deadline > deadline)
+		first_deadline = deadline; /* waited in the FIFO: no more than the rest of the 5 s */
+	if (now_ms() >= deadline)
+		return; /* waited in the FIFO past the deadline: no request may start now */
 	if (c->env.sys->peer_from_fd(c->env.sys->ctx, fd, &peer) != 0)
 		return; /* cannot identify the peer: close without a word */
 	/*
 	 * Who may talk to the daemon at all. A peer that fails is closed now,
-	 * before any byte is read or sent: it costs the one thread nothing, and
-	 * it learns nothing (handle_line applies the same gate again).
+	 * before any byte is read or sent: it costs the serving thread nothing,
+	 * and it learns nothing (handle_line applies the same gate again). The
+	 * answer goes to the acceptor's cache, which closes further connections
+	 * of a refused uid for a short time before they reach the FIFO; a client
+	 * that is allowed but finds the daemon busy waits in the FIFO (up to its
+	 * bound, then it is closed) and the CLI tries a refused connect again.
 	 */
-	if (ntfsmac_ctl_check_peer_allowed(&peer) != NTFSMAC_CTL_PASS)
+	allowed = ntfsmac_ctl_check_peer_allowed(&peer) == NTFSMAC_CTL_PASS;
+	if (c->env.sys->peer_uid_from_fd != NULL)
+		uid_note(c, peer.uid, allowed);
+	if (!allowed)
 		return;
 
 	while (requests < CONN_MAX_REQUESTS) {
@@ -390,12 +467,47 @@ static void serve_connection(struct ntfsmac_ctl *c, int fd)
 	}
 }
 
+/* The serving thread: one connection of the FIFO at a time, until ntfsmac_ctl_stop(). */
 static void *server_main(void *arg)
 {
 	struct ntfsmac_ctl *c = arg;
 
 	for (;;) {
+		struct ctl_conn conn;
+
+		pthread_mutex_lock(&c->mu);
+		while (c->fifo_count == 0 && !c->stopping)
+			pthread_cond_wait(&c->cv, &c->mu);
+		if (c->stopping) {
+			pthread_mutex_unlock(&c->mu);
+			break; /* ntfsmac_ctl_stop() closes what is still queued */
+		}
+		conn = c->fifo[c->fifo_head];
+		c->fifo_head = (c->fifo_head + 1) % NTFSMAC_CTL_FIFO_SLOTS;
+		c->fifo_count--;
+		pthread_mutex_unlock(&c->mu);
+		serve_connection(c, conn.fd, conn.accepted_ms);
+		close(conn.fd);
+	}
+	return NULL;
+}
+
+/*
+ * The acceptor: takes every connection off the kernel's queue at once, so a busy serving thread
+ * does not make the kernel refuse new clients (on macOS a connect to a full queue fails with
+ * ECONNREFUSED at once). A connection of a uid the full lookup refused a moment ago is closed
+ * here; one that finds the FIFO full is closed too; every other one is queued with its accept
+ * time. Nothing is read or sent here.
+ */
+static void *accept_main(void *arg)
+{
+	struct ntfsmac_ctl *c = arg;
+
+	for (;;) {
 		struct pollfd p[2];
+		long long t;
+		uid_t uid = 0;
+		bool queued = false;
 		int fd, r;
 
 		p[0].fd = c->listen_fd;
@@ -414,6 +526,7 @@ static void *server_main(void *arg)
 		fd = accept(c->listen_fd, NULL, NULL);
 		if (fd < 0)
 			continue;
+		t = now_ms();
 		(void)fcntl(fd, F_SETFD, FD_CLOEXEC);
 		(void)fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
 #if defined(SO_NOSIGPIPE)
@@ -423,8 +536,23 @@ static void *server_main(void *arg)
 			(void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 		}
 #endif
-		serve_connection(c, fd);
-		close(fd);
+		if (c->env.sys->peer_uid_from_fd != NULL &&
+		    c->env.sys->peer_uid_from_fd(c->env.sys->ctx, fd, &uid) != 0) {
+			close(fd); /* no uid: the full lookup would fail too */
+			continue;
+		}
+		pthread_mutex_lock(&c->mu);
+		if (!(c->env.sys->peer_uid_from_fd != NULL && uid_refused_locked(c, uid, t)) &&
+		    c->fifo_count < NTFSMAC_CTL_FIFO_SLOTS) {
+			c->fifo[(c->fifo_head + c->fifo_count) % NTFSMAC_CTL_FIFO_SLOTS] =
+				(struct ctl_conn){.fd = fd, .accepted_ms = t};
+			c->fifo_count++;
+			queued = true;
+			pthread_cond_signal(&c->cv);
+		}
+		pthread_mutex_unlock(&c->mu);
+		if (!queued)
+			close(fd); /* refused a moment ago, or the FIFO is full */
 	}
 	return NULL;
 }
@@ -632,6 +760,16 @@ ntfsmac_dmn_status ntfsmac_ctl_start_env(const char *socket_path, const ntfsmac_
 	}
 	(void)fcntl(c->wake[0], F_SETFD, FD_CLOEXEC);
 	(void)fcntl(c->wake[1], F_SETFD, FD_CLOEXEC);
+	if (pthread_mutex_init(&c->mu, NULL) != 0) {
+		st = NTFSMAC_DMN_E_IO;
+		goto fail;
+	}
+	if (pthread_cond_init(&c->cv, NULL) != 0) {
+		pthread_mutex_destroy(&c->mu);
+		st = NTFSMAC_DMN_E_IO;
+		goto fail;
+	}
+	c->sync_ready = true;
 	/* One daemon per machine (T-M7-35): the lock, not a connect, says whether another runs. */
 	if (env->instance_lock_held) {
 		c->lock_held = true;
@@ -649,6 +787,11 @@ ntfsmac_dmn_status ntfsmac_ctl_start_env(const char *socket_path, const ntfsmac_
 		goto fail;
 	}
 	c->thread_started = true;
+	if (pthread_create(&c->acceptor, NULL, accept_main, c) != 0) {
+		st = NTFSMAC_DMN_E_IO;
+		goto fail;
+	}
+	c->acceptor_started = true;
 	/*
 	 * Say it early if the right is not set up: every privileged request is
 	 * refused for that reason (each one checks again), the rest still works. Under ROOT_PEER
@@ -664,6 +807,17 @@ ntfsmac_dmn_status ntfsmac_ctl_start_env(const char *socket_path, const ntfsmac_
 	return NTFSMAC_DMN_OK;
 
 fail:
+	if (c->thread_started) {
+		pthread_mutex_lock(&c->mu);
+		c->stopping = true;
+		pthread_cond_broadcast(&c->cv);
+		pthread_mutex_unlock(&c->mu);
+		pthread_join(c->thread, NULL);
+	}
+	if (c->sync_ready) {
+		pthread_cond_destroy(&c->cv);
+		pthread_mutex_destroy(&c->mu);
+	}
 	if (c->listen_fd >= 0)
 		close(c->listen_fd);
 	unlink_own_socket(c); /* never remove a file that our own bind did not make */
@@ -685,19 +839,39 @@ ntfsmac_dmn_status ntfsmac_ctl_start(const char *socket_path, const ntfsmac_ctl_
 	return ntfsmac_ctl_start_env(socket_path, ops, ctx, &env, out);
 }
 
+/*
+ * Stop order (T-M7-34): the byte on the self-pipe ends the acceptor, which is joined first, so
+ * nothing new reaches the FIFO; the connections still queued are closed without a word; then the
+ * serving thread, woken by `stopping`, is joined (after the connection it serves, if any, ends
+ * within its bound).
+ */
 void ntfsmac_ctl_stop(ntfsmac_ctl *c)
 {
 	char b = 'x';
 
 	if (c == NULL)
 		return;
-	if (c->thread_started) {
+	if (c->acceptor_started) {
 		if (write(c->wake[1], &b, 1) < 0) {
 			/* the pipe is ours and open; a failure here would leave join waiting */
 			abort();
 		}
+		pthread_join(c->acceptor, NULL);
+	}
+	if (c->thread_started) {
+		pthread_mutex_lock(&c->mu);
+		c->stopping = true;
+		while (c->fifo_count > 0) {
+			close(c->fifo[c->fifo_head].fd);
+			c->fifo_head = (c->fifo_head + 1) % NTFSMAC_CTL_FIFO_SLOTS;
+			c->fifo_count--;
+		}
+		pthread_cond_broadcast(&c->cv);
+		pthread_mutex_unlock(&c->mu);
 		pthread_join(c->thread, NULL);
 	}
+	pthread_cond_destroy(&c->cv);
+	pthread_mutex_destroy(&c->mu);
 	close(c->listen_fd);
 	unlink_own_socket(c); /* a replacement of the file is left alone */
 	close(c->wake[0]);

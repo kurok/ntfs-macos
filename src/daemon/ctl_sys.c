@@ -109,6 +109,23 @@ static int real_peer_from_fd(void *ctx, int fd, ntfsmac_ctl_peer *out)
 	return 0;
 }
 
+/*
+ * The acceptor's cheap look (T-M7-34): only the uid, one getsockopt. The kernel keeps the
+ * credentials of the connect, so this works after the client has closed its end too.
+ */
+static int real_peer_uid_from_fd(void *ctx, int fd, uid_t *uid)
+{
+	struct xucred cred;
+	socklen_t len = sizeof cred;
+
+	(void)ctx;
+	if (getsockopt(fd, SOL_LOCAL, LOCAL_PEERCRED, &cred, &len) != 0 ||
+	    cred.cr_version != XUCRED_VERSION)
+		return -1;
+	*uid = cred.cr_uid;
+	return 0;
+}
+
 /* XPC: the identity of the sender of one message, from the audit token the system attached to it. */
 static int real_peer_from_token(void *ctx, const uint32_t token_words[8], ntfsmac_ctl_peer *out)
 {
@@ -160,6 +177,18 @@ static int real_peer_from_fd(void *ctx, int fd, ntfsmac_ctl_peer *out)
 	out->pid = cred.pid;
 	out->console_user = is_console_user(out->uid);
 	out->admin = out->uid == 0;
+	return 0;
+}
+
+static int real_peer_uid_from_fd(void *ctx, int fd, uid_t *uid)
+{
+	struct ucred cred;
+	socklen_t len = sizeof cred;
+
+	(void)ctx;
+	if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0)
+		return -1;
+	*uid = cred.uid;
 	return 0;
 }
 
@@ -456,6 +485,7 @@ void ntfsmac_ctl_sys_real_init(ntfsmac_ctl_sys_real *r, const char *requirement_
 	r->right_name = right_name;
 	r->sys.ctx = r;
 	r->sys.peer_from_fd = real_peer_from_fd;
+	r->sys.peer_uid_from_fd = real_peer_uid_from_fd;
 	r->sys.proc_parent = real_proc_parent;
 	r->sys.client_signed = real_client_signed;
 	r->sys.authz_verify = real_authz_verify;

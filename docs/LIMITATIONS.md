@@ -151,7 +151,7 @@ These are recorded in the repository and are not part of the table above.
 ### The reparse tag in a directory entry can stay old when the reparse data is long (T-M7-45)
 
 - **Behaviour.** A symbolic link, junction or other reparse point whose reparse data is too long
-  for its MFT record (for example a link target of about 200 characters or more) keeps, on a
+  for its MFT record (for example a link target of about 150 characters or more) keeps, on a
   read/write mount, the reparse tag that its entry in the parent directory had before. NTFS-3G
   does not read the tag from such data when it updates the directory entry (patch 0013). So two
   cases leave an entry whose tag does not match the reparse data: reparse data that is too long

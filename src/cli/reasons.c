@@ -195,6 +195,9 @@ static const struct {
 	{"journal", "The journal entry could not be moved. Nothing else was changed."},
 	{"entry_changed", "The journal entry changed while the request was handled (another session started), so it was not touched."},
 	{"binding", "The device is not the volume that was checked (or another driver has it mounted)."},
+	{NTFSMAC_CTL_REASON_PASSIVE_MODE,
+	 "Another NTFS driver is installed, so ntfsmac does not mount volumes. `ntfsmac doctor` names "
+	 "it."},
 };
 
 const char *ntfsmac_cli_gate_text(const char *id)
@@ -206,6 +209,28 @@ const char *ntfsmac_cli_gate_text(const char *id)
 	for (i = 0; i < sizeof gate_text / sizeof gate_text[0]; i++)
 		if (strcmp(id, gate_text[i].id) == 0)
 			return gate_text[i].text;
+	return NULL;
+}
+
+/* wrong_state depends on the command (T-M7-38); every other word has one text. */
+const char *ntfsmac_cli_gate_text_cmd(ntfsmac_ctl_cmd cmd, const char *id)
+{
+	if (id != NULL && strcmp(id, NTFSMAC_CTL_REASON_WRONG_STATE) == 0) {
+		if (cmd == NTFSMAC_CTL_CMD_MOUNT)
+			return "The volume is already mounted or is being mounted or unmounted. See "
+			       "`ntfsmac list`.";
+		if (cmd == NTFSMAC_CTL_CMD_UNMOUNT)
+			return "The volume is not mounted by ntfsmac. See `ntfsmac list`.";
+		return NULL;
+	}
+	return ntfsmac_cli_gate_text(id);
+}
+
+const char *ntfsmac_cli_status_text(ntfsmac_ctl_cmd cmd, const char *status)
+{
+	if (cmd == NTFSMAC_CTL_CMD_UNMOUNT && status != NULL &&
+	    strcmp(status, NTFSMAC_CTL_STATUS_BUSY) == 0)
+		return "The volume is in use, so it was not unmounted.";
 	return NULL;
 }
 

@@ -30,6 +30,8 @@
 
 #include <stddef.h>
 
+#include "ntfsmac/ctl_proto.h"
+
 #define NO_NEXT NTFSMAC_VOL_STATE_COUNT_
 
 ntfsmac_vol_state ntfsmac_vol_next_state(ntfsmac_vol_state state,
@@ -208,10 +210,10 @@ const char *ntfsmac_volume_mount_refusal(const ntfsmac_volume *v)
 {
 	if (v == NULL || !v->disk_present ||
 	    (v->state != NTFSMAC_VOL_APPEARED && v->state != NTFSMAC_VOL_FAILED))
-		return "wrong_state";
+		return NTFSMAC_CTL_REASON_WRONG_STATE;
 	/* Another file system: a `mount` would only unmount it and refuse it again (T-M7-11). */
 	if (v->state == NTFSMAC_VOL_FAILED && v->reason == NTFSMAC_VREASON_NOT_NTFS)
-		return "not_ntfs";
+		return NTFSMAC_CTL_REASON_NOT_NTFS;
 	return NULL;
 }
 

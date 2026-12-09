@@ -368,6 +368,14 @@ static bool render_doctor(FILE *f, const json_node *root)
 /* Entry point                                                         */
 /* ------------------------------------------------------------------ */
 
+/* " (<what>: <word>)", the word escaped as every other string of a reply. */
+static void print_word(FILE *f, const char *what, const char *word)
+{
+	fprintf(f, " (%s: ", what);
+	ntfsmac_cli_print_safe(f, word);
+	fputc(')', f);
+}
+
 int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const char *reply)
 {
 	json_doc *doc = json_parse(reply, strlen(reply));
@@ -384,14 +392,28 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 	if (!ok->boolean) {
 		const char *err = json_member_str(root, "error");
 		const char *reason = json_member_str(root, "reason");
+		const char *status = json_member_str(root, "status");
 		const char *text = ntfsmac_cli_error_text(err);
+		const char *stext = ntfsmac_cli_status_text(cmd, status);
 		const char *rtext;
+		bool generic = false;
 
 		if (err != NULL && strcmp(err, "denied") == 0 && reason != NULL &&
 		    ntfsmac_cli_refusal_text(reason) != NULL)
 			text = ntfsmac_cli_refusal_text(reason);
-		else if (reason != NULL && ntfsmac_cli_gate_text(reason) != NULL)
-			text = ntfsmac_cli_gate_text(reason);
+		else if (reason != NULL && ntfsmac_cli_gate_text_cmd(cmd, reason) != NULL)
+			text = ntfsmac_cli_gate_text_cmd(cmd, reason);
+		else if (stext != NULL)
+			text = stext;
+		else
+			generic = true;
+		/*
+		 * a reason from an operation (a probe reason code) gets its text too, and so does a volume
+		 * reason that has one (T-M7-28: `stopping` in the reply of a refused `mount`)
+		 */
+		rtext = reason != NULL ? ntfsmac_cli_reason_text(reason) : NULL;
+		if (rtext == NULL && reason != NULL)
+			rtext = ntfsmac_cli_vreason_text(reason);
 		fputs("ntfsmac: ", ctx->err);
 		if (text != NULL) {
 			fputs(text, ctx->err);
@@ -400,16 +422,23 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 			ntfsmac_cli_print_safe(ctx->err, err != NULL ? err : "no error code");
 			fputc(')', ctx->err);
 		}
+		/* T-M7-38: after the generic text, a word that no table knows is shown as it came */
+		if (generic && reason != NULL && rtext == NULL)
+			print_word(ctx->err, "reason", reason);
+		if (generic && status != NULL)
+			print_word(ctx->err, "status", status);
 		fputc('\n', ctx->err);
-		/*
-		 * a reason from an operation (a probe reason code) gets its text too, and so does a volume
-		 * reason that has one (T-M7-28: `stopping` in the reply of a refused `mount`)
-		 */
-		rtext = reason != NULL ? ntfsmac_cli_reason_text(reason) : NULL;
-		if (rtext == NULL && reason != NULL)
-			rtext = ntfsmac_cli_vreason_text(reason);
 		if (rtext != NULL)
 			fprintf(ctx->err, "  %s: %s\n", reason, rtext);
+		if (stext != NULL && text == stext) { /* a busy unmount: who holds it, and what to do */
+			long pid = number_of(root, "busy_pid");
+
+			if (pid > 0)
+				fprintf(ctx->err, "  Process %ld has a file open on it.\n", pid);
+			fputs("  Close the programs that use it and try again, or run `ntfsmac unmount --force` "
+			      "to unmount it anyway (programs that use the volume may crash).\n",
+			      ctx->err);
+		}
 		rc = NTFSMAC_CLI_EXIT_FAILED;
 		if (err != NULL && strcmp(err, "not_implemented") == 0)
 			rc = NTFSMAC_CLI_EXIT_UNAVAILABLE;

@@ -83,6 +83,13 @@ const char *ntfsmac_cli_refusal_text(const char *id);
 /* Text for the reason of a refused journal_clear or repair ("probe_not_clean"), or NULL. */
 const char *ntfsmac_cli_gate_text(const char *id);
 /*
+ * The same for the reason of a failed reply of `cmd`: `wrong_state` has one text for `mount` and
+ * one for `unmount` (NULL for another command); every other id is ntfsmac_cli_gate_text().
+ */
+const char *ntfsmac_cli_gate_text_cmd(ntfsmac_ctl_cmd cmd, const char *id);
+/* Text for the `status` word of a failed reply of `cmd` ("busy" of `unmount`), or NULL. */
+const char *ntfsmac_cli_status_text(ntfsmac_ctl_cmd cmd, const char *status);
+/*
  * Text for the reason of a volume in `list`, `status` and the `mount` reply when the token alone
  * does not tell the user what happens next ("no_console_user", T-M7-23), or NULL.
  */

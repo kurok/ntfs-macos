@@ -95,6 +95,40 @@ extern "C" {
  */
 #define NTFSMAC_CTL_REASON_JOURNAL_BUSY "journal_busy"
 
+/*
+ * The other words of a failed reply that the operations of the daemon write themselves
+ * (src/daemon/main.c, volume.c; T-M7-38). Each is fixed text.
+ *   no_volume     status, mount, unmount: the daemon does not know the BSD name
+ *   stopping      mount: the daemon is stopping (T-M7-28)
+ *   not_ntfs      mount: the disk is not NTFS (T-M7-11)
+ *   wrong_state   mount: the volume is not Appeared or Failed; unmount: not mounted by ntfsmac
+ *   passive_mode  mount (with "error":"denied"): another NTFS driver is installed (section 8.4)
+ *   busy          unmount, in the member `status`, with `busy_pid` (0 when no holder was found)
+ */
+#define NTFSMAC_CTL_REASON_NO_VOLUME "no_volume"
+#define NTFSMAC_CTL_REASON_STOPPING "stopping"
+#define NTFSMAC_CTL_REASON_NOT_NTFS "not_ntfs"
+#define NTFSMAC_CTL_REASON_WRONG_STATE "wrong_state"
+#define NTFSMAC_CTL_REASON_PASSIVE_MODE "passive_mode"
+#define NTFSMAC_CTL_STATUS_BUSY "busy"
+
+/*
+ * Every word above with the member that carries it (REASON: `reason`, STATUS: `status`) and
+ * each command that can get it: X(MEMBER, word, CMD), CMD the suffix of NTFSMAC_CTL_CMD_*.
+ * The CLI has a text for each pair; U-CTL-CLI-01 walks this list.
+ */
+#define NTFSMAC_CTL_OP_WORD_LIST(X)                               \
+	X(REASON, NTFSMAC_CTL_REASON_NO_VOLUME, STATUS)           \
+	X(REASON, NTFSMAC_CTL_REASON_NO_VOLUME, MOUNT)            \
+	X(REASON, NTFSMAC_CTL_REASON_NO_VOLUME, UNMOUNT)          \
+	X(REASON, NTFSMAC_CTL_REASON_JOURNAL_BUSY, STATUS)        \
+	X(REASON, NTFSMAC_CTL_REASON_STOPPING, MOUNT)             \
+	X(REASON, NTFSMAC_CTL_REASON_NOT_NTFS, MOUNT)             \
+	X(REASON, NTFSMAC_CTL_REASON_WRONG_STATE, MOUNT)          \
+	X(REASON, NTFSMAC_CTL_REASON_WRONG_STATE, UNMOUNT)        \
+	X(REASON, NTFSMAC_CTL_REASON_PASSIVE_MODE, MOUNT)         \
+	X(STATUS, NTFSMAC_CTL_STATUS_BUSY, UNMOUNT)
+
 typedef enum ntfsmac_ctl_cmd {
 #define X(id, str) NTFSMAC_CTL_CMD_##id,
 	NTFSMAC_CTL_CMD_LIST(X)

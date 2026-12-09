@@ -294,6 +294,13 @@ static int64_t scan_budget(const ntfsmac_probe_opts *o)
 	return left > 0 ? left : 0;
 }
 
+/* Check 6: the NTFS versions the probe knows (ARCHITECTURE.md section 3.1).
+ * The engine's mount path has no version check, so this list is the only one. */
+static bool version_is_known(u8 major, u8 minor)
+{
+	return (major == 3 && (minor == 1 || minor == 0)) || (major == 1 && minor == 2);
+}
+
 /* Checks 3 to 5a (and the version of check 6) on a mounted view. */
 static void checks_on_volume(probe *p, ntfs_volume *vol)
 {
@@ -302,7 +309,7 @@ static void checks_on_volume(probe *p, ntfs_volume *vol)
 	int64_t t0;
 
 	v->has_ntfs_version = false;
-	if (vol->major_ver >= 1 && vol->major_ver <= 3 && vol->minor_ver <= 9) {
+	if (version_is_known(vol->major_ver, vol->minor_ver)) {
 		v->has_ntfs_version = true;
 		v->ntfs_version_major = vol->major_ver;
 		v->ntfs_version_minor = vol->minor_ver;

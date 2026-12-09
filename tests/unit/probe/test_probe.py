@@ -298,9 +298,11 @@ class Probe(unittest.TestCase):
         os.unlink(img)
 
     def test_ntfs_version(self):
-        # 1.0 to 3.9 are known; anything else is check 6: unknown, with VERSION_UNKNOWN and no version.
-        for major, minor, version in ((3, 1, "3.1"), (3, 0, "3.0"), (1, 2, "1.2"), (2, 0, "2.0"), (3, 9, "3.9"),
-                                      (0, 0, None), (4, 0, None), (3, 10, None), (255, 255, None)):
+        # Only 3.1, 3.0 and 1.2 are known (T-M7-40); anything else is check 6: unknown, with
+        # VERSION_UNKNOWN and no version.
+        for major, minor, version in ((3, 1, "3.1"), (3, 0, "3.0"), (1, 2, "1.2"),
+                                      (3, 2, None), (3, 9, None), (1, 0, None), (1, 1, None), (1, 3, None),
+                                      (2, 0, None), (0, 0, None), (4, 0, None), (3, 10, None), (255, 255, None)):
             with self.subTest(version="%d.%d" % (major, minor)):
                 img = os.path.join(TMP, "version.img")
                 shutil.copy(fx("log-init"), img)

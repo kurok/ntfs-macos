@@ -66,6 +66,11 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.build_ntfs3g_guard
     COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_build_ntfs3g_guard.sh)
   set_tests_properties(ci.build_ntfs3g_guard PROPERTIES TIMEOUT 60 LABELS ci)
+  # the NTFS-3G series is applied with fuzz 0 and no offset (T-M7-46): the -F0 of the three apply sites, and with the
+  # pinned tarball in the cache the series applied that way, plus a mutant of patch 0010 that must fail (else exit 77)
+  add_test(NAME ci.patches_exact
+    COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_patches_exact.sh)
+  set_tests_properties(ci.patches_exact PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS ci)
   # the plan of the guest-build stage of Environment B (every cc line of those scripts, built in one guest): no VM
   add_test(NAME ci.guest_plan
     COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_guest_plan.sh ${PROJECT_SOURCE_DIR})

@@ -377,7 +377,7 @@ const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, si
 	case NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE:
 		/* T-M7-43 */
 		if (ok)
-			return "The last daemon start checked every volume left open by this Mac.";
+			return "The last daemon start read the session journal and the list of mounted volumes without an error.";
 		if (value > 0) {
 			snprintf(buf, cap,
 				 "%ld session journal file(s) could not be read at the last daemon start, so their "

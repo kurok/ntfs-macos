@@ -54,8 +54,8 @@ _Static_assert(sizeof(fsid_t) == sizeof(uint64_t), "f_fsid is one 64-bit identif
 
 bool ntfsmac_mw_fstype_is_fuse(const char *fstypename)
 {
-	/* The FSKit backend reports "macfuse" (mount(8): "macfuse, local, ... fskit"). The same
-	 * list as reconcile.c: the older kernel backends name themselves osxfuse or fusefs. */
+	/* The FSKit backend reports "macfuse" (mount(8): "macfuse, local, ... fskit"); the older
+	 * kernel backends name themselves osxfuse or fusefs. reconcile.c uses this function too. */
 	static const char *const prefixes[] = {"macfuse", "osxfuse", "fusefs"};
 	size_t i;
 

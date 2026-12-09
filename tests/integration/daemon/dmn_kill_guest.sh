@@ -10,7 +10,7 @@
 # synced before the failure is intact, and the image is not changed by the read-only session.
 #
 # I-DMN-15 c (T-M7-43): the daemon is killed after the worker of a rw attach was started but before
-# the worker's mount appeared (seam --worker-mount-delay 5: the worker's program starts 5 s late).
+# the worker's mount appeared (seam --worker-mount-delay 20: the worker's program starts 20 s late).
 # The restarted daemon looks again MOUNT_WAIT_S + 5 s (35 s) after its start; then either no
 # read/write mount of the volume is left, or `doctor` and `status` report the one left mounted; the
 # next attach of the image is read-only.
@@ -150,46 +150,70 @@ rm -f "$img"
 sudo -n sh -c "rm -f $JDIR/*" 2>/dev/null
 
 # ---------------------------------------------------------------- I-DMN-15 c (T-M7-43): the second look
-# The daemon is started with the seam --worker-mount-delay 5 (NTFSMAC_TEST_SEAMS builds only): the
-# --exec-as step of each worker sleeps 5 s, and says so in the child log, before it starts the
-# program, so the worker process (and the device it holds) exists 5 s before its mount. The daemon
-# gets SIGKILL 1 s after that line: its journal entry has marker=set and no mount record. The
-# restarted daemon (launchd; it gets the same seam) reconciles at once and, because such an entry
-# may still get a mount, looks again 35 s later. Accepted outcomes: no read/write macFUSE mount is
-# left, or the one left is reported (doctor RECONCILE_LEFT_MOUNTED with value 1, and the warning of
-# `ntfsmac status`). Every mount is inside the guest, with norecover.
+# The daemon is started with the seam --worker-mount-delay 20 (NTFSMAC_TEST_SEAMS builds only): the
+# --exec-as step of each worker sleeps 20 s, and says so in the child log, before it starts the
+# program, so the worker process (and the device it holds) exists 20 s before its mount. The daemon
+# gets SIGKILL 1 s after that line: its journal entry has marker=set and no mount record. Timing:
+# launchd restarts the daemon within its ThrottleInterval (10 s) and the first look runs at once,
+# before the worker's program starts (19 s after the kill); the mount follows a second or two later;
+# the second look runs 35 s (MOUNT_WAIT_S + 5) after the restart, so 26 s or more after the kill:
+# after the mount. 20 s also stays inside MOUNT_WAIT_S (30 s) for the restarted daemon's own
+# read-only attach, which gets the same seam. Accepted outcomes: no read/write macFUSE mount is
+# left (the earlier worker may die, or be removed as a stray mount), or the one left is reported
+# (doctor RECONCILE_LEFT_MOUNTED with value 1, and the warning of `ntfsmac status`). NOTE lines say
+# which look counted the mount and whether the earlier worker outlived the kill. Every mount is
+# inside the guest, with norecover.
 echo "== I-DMN-15 c (T-M7-43): SIGKILL of the daemon before its worker's mount appears; the restart looks again"
 reset_journal
 v15c_before=$(ls -A /Volumes)
-start_daemon --worker-mount-delay 5
+start_daemon --worker-mount-delay 20
 img=$(fresh_image clean-64m-4k)
 bsd=$(attach_image "$img")
 seam_started() { sudo -n grep -q 'test seam: the program starts in' "$CLOG" 2>/dev/null; }
-# a finer poll than wait_for: the kill must come well inside the 5 s
+# the --exec-as step of a worker: ps fields "PID PATH --exec-as UID GID PROGRAM ..." (it keeps its pid
+# when it starts the program)
+exec_as_pids() { ps -axo pid=,args= | awk -v x="$INSTALL/ntfsmacd" '$2 == x && $3 == "--exec-as" { print $1 }'; }
+# a finer poll than wait_for: the kill must come well before the program starts
 w15=0
 while [ "$w15" -lt 600 ] && ! seam_started; do sleep 0.2; w15=$((w15 + 1)); done
 if seam_started; then
-	pass "I-DMN-15 c: the worker of the rw attach was started with its program 5 s late (child log)"
+	pass "I-DMN-15 c: the worker of the rw attach was started with its program 20 s late (child log)"
 	sleep 1
 	dp=$(daemon_pid)
-	note "I-DMN-15 c: daemon pid $dp gets SIGKILL; mount table now: $(mount | grep -F macfuse | tr '\n' '|')"
+	ew15=$(exec_as_pids | tr '\n' ' ')
+	l15=$(logcat | wc -l | tr -d ' ')
+	note "I-DMN-15 c: daemon pid $dp gets SIGKILL; the earlier worker (--exec-as step): ${ew15:-none}; mount table now: $(mount | grep -F macfuse | tr '\n' '|')"
 	sudo -n kill -9 "$dp"
 	check "I-DMN-15 c: launchd starts the daemon again (new pid)" wait_for 90 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; p=\$(daemon_pid); [ -n \"\$p\" ] && [ \"\$p\" != '$dp' ]"
 	check "I-DMN-15 c: the control socket answers again" wait_for 60 sh -c "'$CLI' list >/dev/null 2>&1"
 	check "I-DMN-15 c: the restarted daemon plans a second look in 35 s" wait_for 30 sh -c "sudo -n grep -q 'may still get a mount; second look in 35 s' $LOG"
-	check "I-DMN-15 c: the second look ran" wait_for 90 sh -c "sudo -n grep -q 'restart reconciliation, second look:' $LOG"
+	check "I-DMN-15 c: the second look ran" wait_for 120 sh -c "sudo -n grep -q 'restart reconciliation, second look:' $LOG"
 	sleep 2
 	echo "-- I-DMN-15 c after the second look: list"
 	list
 	echo "-- I-DMN-15 c mount table: $(mount | grep -F macfuse | tr '\n' '|')"
-	logcat | grep -E 'restart|reconcil|left mounted|notification' | tail -12
+	new15=$(logcat | tail -n +"$((l15 + 1))")
+	printf '%s\n' "$new15" | grep -E 'restart|reconcil|left mounted|notification|stray' | tail -15
+	# which look counted it: a left-mounted line before the plan of the second look is the first look's
+	first15=$(printf '%s\n' "$new15" | awk '/second look in 35 s/ { exit } /left mounted; the entry stays/ { n++ } END { print n + 0 }')
+	second15=$(printf '%s\n' "$new15" | sed -n 's/.*restart reconciliation, second look: \([0-9]*\) writable mount(s) left mounted.*/\1/p' | tail -1)
+	note "I-DMN-15 c: the first look counted ${first15} mount(s) left mounted; the second look ${second15:-(no count: it failed)}"
+	alive15=
+	for p in $ew15; do kill -0 "$p" 2>/dev/null && alive15="$alive15 $p"; done
+	if [ -n "$alive15" ]; then
+		note "I-DMN-15 c: the earlier worker outlived the kill (alive now:$alive15: $(ps -o args= -p "${alive15# }" 2>/dev/null | cut -c1-120))"
+	else
+		note "I-DMN-15 c: the earlier worker is gone (pids ${ew15:-none} not alive)"
+	fi
 	rw15=$(mount | grep -F macfuse | grep -vc read-only)
 	doc15=$("$CLI" doctor 2>&1)
 	st15=$(status_of "$bsd")
 	if [ "$rw15" = 0 ]; then
-		note "I-DMN-15 c: no read/write macFUSE mount is left"
+		note "I-DMN-15 c: outcome: no read/write macFUSE mount is left (the earlier worker died or its mount was removed; see the lines above)"
+	elif [ "${second15:-0}" -ge 1 ] && [ "$first15" = 0 ]; then
+		note "I-DMN-15 c: outcome: the second look counted the late mount ($rw15 read/write mount(s): $(mount | grep -F macfuse | grep -v read-only | tr '\n' '|'))"
 	else
-		note "I-DMN-15 c: $rw15 read/write macFUSE mount(s) left: $(mount | grep -F macfuse | grep -v read-only | tr '\n' '|')"
+		note "I-DMN-15 c: outcome: the first look already counted the mount ($rw15 read/write mount(s): $(mount | grep -F macfuse | grep -v read-only | tr '\n' '|'))"
 	fi
 	c15_reported() {
 		[ "$rw15" = 0 ] && return 0
@@ -198,19 +222,24 @@ if seam_started; then
 			contains "$st15" "warning: 1 read/write volume(s) were left mounted since the last daemon start"
 	}
 	check "I-DMN-15 c: no read/write mount of the volume is left, or doctor (RECONCILE_LEFT_MOUNTED 1) and status report it" c15_reported
-	check "I-DMN-15 c: doctor says the restart checked every volume left open (not incomplete)" contains "$doc15" "The last daemon start checked every volume left open by this Mac."
+	check "I-DMN-15 c: doctor says the restart read the journal and the mount table (not incomplete)" contains "$doc15" "The last daemon start read the session journal and the list of mounted volumes without an error."
 	check "I-DMN-15 c: the journal entry is still there" [ "$(journal_count)" = 1 ]
 else
 	failf "I-DMN-15 c: the worker of the attach was not started within 120 s (no seam line in the child log)"
 	sudo -n tail -n 20 "$CLOG" 2>/dev/null
 fi
 # clean up inside the guest: the daemon stops its own sessions; then whatever the earlier daemon's
-# worker left (the process and a mount) is removed by hand
+# worker left (the process and its mount) is removed by hand, and only that: workers and --exec-as
+# steps of the installed daemon, and macFUSE mounts at /Volumes names that were not there before
 stop_daemon
-for p in $(worker_pids) $(ps -axo pid=,args= | awk -v x="$INSTALL/ntfsmacd --exec-as" 'index($0, x) { print $1 }'); do
+for p in $(worker_pids) $(exec_as_pids); do
 	sudo -n kill -9 "$p" 2>/dev/null
 done
 mount | grep -F macfuse | sed -n 's|^.* on \(/Volumes/.*\) (macfuse.*$|\1|p' | while IFS= read -r m15; do
+	if printf '%s\n' "$v15c_before" | grep -qxF "${m15#/Volumes/}"; then
+		note "I-DMN-15 c: '$m15' was there before the case: left alone"
+		continue
+	fi
 	sudo -n /sbin/umount -f "$m15" >/dev/null 2>&1 || note "I-DMN-15 c: umount -f '$m15' failed"
 done
 check "I-DMN-15 c: no macFUSE mount is left after the clean-up" wait_for 60 no_fuse_mounts

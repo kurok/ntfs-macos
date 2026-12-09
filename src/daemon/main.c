@@ -4406,7 +4406,11 @@ static void notify_left_mounted(void *arg)
 #define RECONCILE_AGAIN_S (MOUNT_WAIT_S + 5u)
 #define RECONCILE_LIVE_MAX MAX_VOLS
 
-/* Under g_mu: add the sessions of this daemon (live, or a mount point kept after a teardown). */
+/*
+ * Under g_mu: add the sessions of this daemon: every volume with a journal session id (whatever its
+ * state, so that an attach between the session's begin and its DECIDED step counts too), and every
+ * volume in a live state or with a mount point kept after a teardown.
+ */
 static size_t live_sessions_locked(ntfsmac_reconcile_live *live, size_t n, size_t cap)
 {
 	vol *v;
@@ -4415,18 +4419,23 @@ static size_t live_sessions_locked(ntfsmac_reconcile_live *live, size_t n, size_
 		bool live_state = v->sm.state == NTFSMAC_VOL_MOUNTING || v->sm.state == NTFSMAC_VOL_MOUNTED ||
 				  v->sm.state == NTFSMAC_VOL_UNMOUNTING;
 
-		if (!live_state && !v->mp_kept)
+		if (!live_state && !v->mp_kept && v->session_id == 0)
 			continue;
 		if (v->session_id == 0 && v->mountpoint[0] == '\0')
 			continue;
-		live[n].session_id = live_state ? v->session_id : 0;
+		live[n].session_id = v->session_id;
 		copy_str(live[n].mount_point, sizeof live[n].mount_point, v->mountpoint);
 		n++;
 	}
 	return n;
 }
 
-/* On g_journal_q: every journal job runs there, so no entry is made or removed while this runs. */
+/*
+ * On g_journal_q: every journal job runs there, so no entry is made or removed while this runs. A
+ * forced unmount of the plan (reconcile_cb, bounded by FORCE_UNMOUNT_MS each) also runs here and so
+ * holds the journal queue meanwhile, as the first look holds the start; that is accepted: it
+ * happens only for a mount whose owner, f_fsid and source match an entry's record.
+ */
 static void reconcile_again(void *arg)
 {
 	/* the sessions are taken twice, before and after the mount table is read, so that a session

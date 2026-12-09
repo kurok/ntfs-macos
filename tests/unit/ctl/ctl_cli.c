@@ -476,7 +476,8 @@ static void test_render(void)
 		}
 		/* T-M7-43: the restart could not check every volume left open; a fixed text per case */
 		CHECK(strcmp(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE, true, 0, b, sizeof b),
-			     "The last daemon start checked every volume left open by this Mac.") == 0);
+			     "The last daemon start read the session journal and the list of mounted volumes "
+			     "without an error.") == 0);
 		CHECK(strcmp(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE, false, 2, b, sizeof b),
 			     "2 session journal file(s) could not be read at the last daemon start, so their volumes "
 			     "were not checked: a read/write volume may be mounted without a warning. Eject any NTFS "

@@ -53,22 +53,31 @@ size_t ntfsmac_report_status_ex(const ntfsmac_report_vol *vol, const ntfsmac_pro
 				const ntfsmac_journal_entry *je, size_t left_mounted, char *buf,
 				size_t cap);
 
+/* What became of the attach of one `mount` request by the end of its wait (T-M7-37). */
+typedef enum ntfsmac_mount_rq_state {
+	NTFSMAC_MOUNT_RQ_WAITING = 0, /* not started yet: queued behind another job of the volume */
+	NTFSMAC_MOUNT_RQ_BEGUN,       /* started: every state since is this request's */
+	NTFSMAC_MOUNT_RQ_NOT_STARTED  /* ended without starting: the volume's state refused it */
+} ntfsmac_mount_rq_state;
+
 /*
  * The reply of `mount` after its short wait (T-M7-37), from the volume's state at that moment and
- * whether the attach of this request has started (`begun`):
- *   Mounted              {"ok":true,"result":"mounted","volume":{...}}             NTFSMAC_DMN_OK
- *   Failed, begun        {"ok":false,"error":"failed","reason":<rv->reason>,"volume":{...}}
- *                                                                         NTFSMAC_DMN_E_STATE
- *                        (no `reason` member when rv->reason is NULL or "")
- *   Failed, not begun    {"ok":true,"result":"started","volume":{...}}             NTFSMAC_DMN_OK
- *                        (the Failed of an earlier attach; this one is still queued)
- *   any other            {"ok":true,"result":"started","volume":{...}}             NTFSMAC_DMN_OK
+ * what became of this request's attach (`rs`):
+ *   Mounted (any rs)          {"ok":true,"result":"mounted","volume":{...}}        NTFSMAC_DMN_OK
+ *   Failed, BEGUN             {"ok":false,"error":"failed","reason":<rv->reason>,"volume":{...}}
+ *                             (no `reason` member when rv->reason is NULL or "") NTFSMAC_DMN_E_STATE
+ *   not Mounted, NOT_STARTED  {"ok":false,"error":"failed","reason":<refusal>,"volume":{...}},
+ *                             `refusal` the token of ntfsmac_volume_mount_refusal(), wrong_state
+ *                             when it is NULL                                    NTFSMAC_DMN_E_STATE
+ *   any other                 {"ok":true,"result":"started","volume":{...}}        NTFSMAC_DMN_OK
+ *                             (WAITING: a Failed then is an earlier attach's)
  * The `volume` member is that of `status`. `rv` may be NULL, and when the line does not fit in
  * `cap` it is written without the `volume` member (an empty string if even that does not fit);
- * the status depends on `state` and `begun` only.
+ * the status depends on `state` and `rs` only.
  */
-ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, bool begun,
-					      const ntfsmac_report_vol *rv, char *buf, size_t cap);
+ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, ntfsmac_mount_rq_state rs,
+					      const char *refusal, const ntfsmac_report_vol *rv,
+					      char *buf, size_t cap);
 
 /* {"ok":true,"findings":[{"code":N,"ok":bool,"value":N},..]} from the doctor findings. */
 size_t ntfsmac_report_doctor(const ntfsmac_doctor_finding *f, size_t n, char *buf, size_t cap);

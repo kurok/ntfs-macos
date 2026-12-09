@@ -121,6 +121,8 @@ class RawVolume(object):
                 vlen, voff = struct.unpack_from("<IH", rec, off + 0x10)
                 val = bytes(rec[off + voff:off + voff + vlen])
                 hdr = 0x10
+                if len(val) < hdr + 13:          # root header and index header up to its flags byte
+                    raise Fail("$INDEX_ROOT value is %d bytes, shorter than its headers (%d)" % (len(val), hdr + 13))
                 eoff, ilen = struct.unpack_from("<II", val, hdr)
                 if val[hdr + 12] & 1:
                     raise Fail("$INDEX_ROOT of record has index blocks (large index); not read here")
@@ -130,6 +132,9 @@ class RawVolume(object):
                     mref, elen, klen, eflags = struct.unpack_from("<QHHH", val, pos)
                     if eflags & 2 or elen == 0:      # INDEX_ENTRY_END
                         break
+                    if pos + elen > end or 16 + klen > elen:
+                        raise Fail("$INDEX_ROOT entry at offset %d (length %d, key %d) runs past the index (%d bytes)"
+                                   % (pos, elen, klen, end))
                     key = val[pos + 16:pos + 16 + klen]
                     if len(key) >= 66:
                         n = key[64]

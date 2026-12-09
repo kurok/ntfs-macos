@@ -156,7 +156,8 @@ fixtures_for() {
 	classes)
 		[ -z "$only" ] || { echo "$only"; return; }
 		echo "clean-64m-4k log-init log-bumped chkdsk-flag hiber-inactive hiber-subdir txf-nonresident dirty-flag dirty-chkdsk-flag unclean-log log-v2 hiber-lower hiber-upper hiber-case hiber-short hiber-wake hiber-unknown truncated truncated-60 bitlocker-sig vmk-split vmk-split-clear mirror-split" ;;
-	kill | stress-kill) echo "clean-64m-4k" ;;
+	kill) echo "clean-64m-4k label-dup-a" ;; # I-DMN-30 mounts label-dup-a as its second volume
+	stress-kill) echo "clean-64m-4k" ;;
 	perf) echo "perf-ntfs" ;;
 	priv) echo "clean-64m-4k dirty-flag dirty-chkdsk-flag unclean-log hiber-lower log-init mirror-split" ;;
 	unmount | finder) echo "clean-64m-4k" ;;

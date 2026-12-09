@@ -13,6 +13,7 @@
 #   makes it when /usr/local/bin is root-only.
 # packaging/payload-check.sh compares the path list of the staged tree and of the component with the
 # manifest, and packaging/bom-check.sh the owners and modes of the component's bill of materials.
+# packaging/faultio-check.sh refuses the test-only fault layer in libntfs-3g.a and the staged programs.
 # The package scripts packaging/scripts/preinstall (preflight: macFUSE version, other NTFS drivers,
 # files in the way, an earlier install of ours) and packaging/scripts/postinstall (the
 # authorization right, the CLI requirement of ADR-019 check 3, the launchd job) run as root.
@@ -329,6 +330,16 @@ for f in "$payload/usr/local/libexec/ntfs-macos"/*; do
 	done <"$stage/libs"
 done
 rm -f "$stage/libs"
+
+# Refuse the test-only fault layer (patch 0004, --enable-faultio; T-M7-44) in the library the
+# programs were linked with and in every program of libexec: a deps prefix that a fault-layer build
+# filled must never be packaged
+set -- "$deps/lib/libntfs-3g.a"
+for f in "$payload/usr/local/libexec/ntfs-macos"/*; do
+	case ${f##*/} in uninstall.sh | manifest.txt) continue ;; esac
+	set -- "$@" "$f"
+done
+sh "$here/faultio-check.sh" "$@" || die "the engine carries the test-only fault layer (--enable-faultio): build $deps again"
 
 xattr -cr "$payload" 2>/dev/null || true
 if [ -n "$(xattr -lr "$payload" 2>/dev/null)" ]; then

@@ -833,8 +833,13 @@ static ntfsmac_dmn_status bind_socket(struct ntfsmac_ctl *c)
 		/* the identity of the file our own bind() made; stop and failure unlink only that */
 		ntfsmac_ctl_stale_stat mine = stat_at(c);
 
-		if (!mine.ok || !S_ISSOCK(mine.mode))
-			return NTFSMAC_DMN_E_IO; /* not in the directory that was checked: leave it */
+		if (!mine.ok || !S_ISSOCK(mine.mode)) {
+			/* not in the directory that was checked: leave it */
+			fprintf(stderr, "ntfsmacd: the socket bound at %s is not in the directory that "
+					"was checked (was the directory replaced?); not starting\n",
+				c->path);
+			return NTFSMAC_DMN_E_IO;
+		}
 		c->bound_dev = mine.dev;
 		c->bound_ino = mine.ino;
 		c->bound_id = true;

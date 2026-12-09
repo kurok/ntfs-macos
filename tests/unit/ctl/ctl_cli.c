@@ -811,7 +811,10 @@ static int full_listener(const char *p, int *fds, int cap)
 
 	memset(&sa, 0, sizeof sa);
 	sa.sun_family = AF_UNIX;
-	snprintf(sa.sun_path, sizeof sa.sun_path, "%s", p);
+	if (snprintf(sa.sun_path, sizeof sa.sun_path, "%s", p) >= (int)sizeof sa.sun_path) {
+		fprintf(stderr, "socket path too long\n");
+		exit(2);
+	}
 	fds[n] = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (fds[n] < 0 || bind(fds[n], (struct sockaddr *)&sa, sizeof sa) != 0 || listen(fds[n], 1) != 0)
 		return 0;
@@ -1135,7 +1138,7 @@ static void test_server_uid(void)
 
 		memset(&sa, 0, sizeof sa);
 		sa.sun_family = AF_UNIX;
-		snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path);
+		CHECK(snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path) < (int)sizeof sa.sun_path);
 		CHECK(l >= 0 && bind(l, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(l, 4) == 0);
 		CHECK_EQ_INT(ntfsmac_cli_exchange_uid(path, other, "{\"cmd\":\"list\"}", 3000, reply,
 						      sizeof reply, why, sizeof why), -1);

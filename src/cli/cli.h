@@ -123,6 +123,8 @@ enum {
 	NTFSMAC_CLI_DOCTOR_JOURNAL_LARGE,   /* value = entries in the journal directory */
 	NTFSMAC_CLI_DOCTOR_RECONCILE_LEFT_MOUNTED, /* value = writable mounts a restart left mounted (#9) */
 	NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, /* value = what failed (ntfsmac_lib_fail), 0 when ok (T-M7-50) */
+	NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE, /* value = journal entries skipped at the restart, 0 for a
+						  * failed run (T-M7-43) */
 	NTFSMAC_CLI_DOCTOR_EXT_NOT_APPROVED = 2 /* the `value` of EXTENSION: ntfsmac_doctor_ext_state */
 };
 #define NTFSMAC_CLI_BANNER_WAIT_S 10 /* NTFSMAC_BANNER_WAIT_MS / 1000, asserted in tests/unit/ctl/ctl_cli.c */

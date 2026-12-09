@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-DOC-01..11 and 14: version and plist helpers (pure), and each doctor check
- * against temporary directories (U-DMN-DOC-12 is reserved by T-M7-42, 13 by T-M7-43). U-DMN-DOC-14 (T-M7-50):
- * only root can replace the macFUSE library, on a temporary tree.
+ * U-DMN-DOC-01..11, 13 and 14: version and plist helpers (pure), and each doctor check
+ * against temporary directories (U-DMN-DOC-12 is reserved by T-M7-42). U-DMN-DOC-13 (T-M7-43): the
+ * restart reconciliation was incomplete. U-DMN-DOC-14 (T-M7-50): only root can replace the macFUSE
+ * library, on a temporary tree.
  */
 #include "tmpdir.h"
 
@@ -197,6 +198,35 @@ static void test_left_mounted(void)
 	ntfsmac_reconcile_set_left_mounted(0);
 	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
 	EXPECT(c, NTFSMAC_DOCTOR_RECONCILE_LEFT_MOUNTED, true, 0);
+	tmp_rmrf(base);
+}
+
+/*
+ * U-DMN-DOC-13 (T-M7-43): the restart reconciliation could not check every entry. Not ok with the
+ * skipped entries as the value, or 0 for a run that failed; ok and 0 otherwise.
+ */
+static void test_reconcile_incomplete(void)
+{
+	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
+	collected c;
+
+	tmp_make(base, sizeof base);
+	PATHF(fs, "%s/fs", base);
+	PATHF(jd, "%s/journal", base);
+	tmp_mkdir(base, "fs");
+	memset(&c, 0, sizeof c);
+	ntfsmac_reconcile_set_incomplete(true, 3);
+	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
+	EXPECT(c, NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE, false, 3);
+	memset(&c, 0, sizeof c);
+	ntfsmac_reconcile_set_incomplete(true, 0);
+	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
+	EXPECT(c, NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE, false, 0);
+	memset(&c, 0, sizeof c);
+	ntfsmac_reconcile_set_incomplete(false, 5); /* the count goes with the mark */
+	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
+	EXPECT(c, NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE, true, 0);
 	tmp_rmrf(base);
 }
 
@@ -657,6 +687,7 @@ int main(void)
 	test_no_macfuse_no_journal();
 	test_notify_delivery();
 	test_left_mounted();
+	test_reconcile_incomplete();
 	test_macfuse();
 	test_ext_parse();
 	test_conflicts();

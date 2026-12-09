@@ -253,6 +253,24 @@ bool ntfsmac_mw_fstype_is_fuse(const char *fstypename);
 ntfsmac_dmn_status ntfsmac_mw_list(ntfsmac_mw_mount **out, size_t *n);
 
 /*
+ * The one reader of the mount table (T-M7-43): the getfsstat(MNT_NOWAIT) loop of ntfsmac_mw_list()
+ * (tries, headroom, a full buffer read again, the bound NTFSMAC_MW_LIST_ROWS_MAX), giving the raw
+ * rows in a new array that the caller frees with free(); `*n` may be 0 (then `*out` is NULL or an
+ * empty array, to be freed all the same). OK, E_IO (no read worked), E_RANGE (over the bound), and
+ * E_NOTIMPL off macOS. ntfsmac_mw_list() and ntfsmac_reconcile_list_mounts() both build their rows
+ * from it, so neither can lose rows when the table grows between the count and the read.
+ */
+struct statfs;
+ntfsmac_dmn_status ntfsmac_mounts_read(struct statfs **out, int *n);
+
+/* The getfsstat() that ntfsmac_mounts_read() calls (same arguments and result). */
+typedef int (*ntfsmac_getfsstat_fn)(struct statfs *buf, int bufsize, int flags);
+#if defined(NTFSMAC_TEST_SEAMS)
+/* Test seam: replace getfsstat() for ntfsmac_mounts_read(); NULL is the system's again. No-op off macOS. */
+void ntfsmac_mounts_set_getfsstat(ntfsmac_getfsstat_fn fn);
+#endif
+
+/*
  * Run `fn(arg)` in a child process and wait at most `timeout_ms`. OK: the child exited 0.
  * IO: it exited otherwise or could not be started. TIMEOUT: it did not finish; it got SIGKILL
  * and is reaped if the kernel lets go within one second (a process stuck inside a file system

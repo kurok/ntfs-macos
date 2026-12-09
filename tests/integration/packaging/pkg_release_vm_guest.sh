@@ -235,7 +235,7 @@ ls -lde "$LIBEXEC" "$LIBEXEC"/* "$CLI" "$PLIST" "$SUPPORT" "$SUPPORT"/* "$SUPPOR
 	awk '{ $2 = $5 = $6 = $7 = $8 = ""; print }' | sed 's/  */ /g'
 check "the installed manifest and uninstaller are the tree's" sh -c "cmp -s '$MANIFEST' $LIBEXEC/manifest.txt && cmp -s tree/packaging/uninstall.sh $LIBEXEC/uninstall.sh"
 check "the installed plist is the shipped one" cmp -s "tree/integration/launchd/$LABEL.plist" "$PLIST"
-nocheck "the installed daemon has none of the test-seam options" sh -c "strings $LIBEXEC/ntfsmacd | grep -q -e '--console-uid' -e '--child-log' -e '--journal-dir'"
+nocheck "the installed daemon has none of the test-seam options" sh -c "strings $LIBEXEC/ntfsmacd | grep -q -e '--console-uid' -e '--child-log' -e '--journal-dir' -e '--worker-mount-delay'"
 check "BUILD-INFO says preset product" grep -q '^preset .*product' "$DOC/BUILD-INFO"
 check "postinstall made the link $LINK -> $CLI (/usr/local/bin is root-only in the guest)" [ "$(readlink "$LINK")" = "$CLI" ]
 check "the link works: ntfsmac by its name on PATH runs the installed CLI" sh -c "PATH=/usr/local/bin:/usr/bin:/bin ntfsmac list >/dev/null 2>&1"

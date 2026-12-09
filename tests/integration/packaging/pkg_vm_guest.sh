@@ -219,7 +219,7 @@ check "the shipped plist is installed unchanged" cmp -s integration/launchd/$LAB
 check "the plist is valid" plutil -lint "$PLIST"
 
 echo "-- the product has no test seams"
-nocheck "the installed daemon has none of --console-uid, --child-log, --journal-dir" sh -c "strings $LIBEXEC/ntfsmacd | grep -q -e '--console-uid' -e '--child-log' -e '--journal-dir'"
+nocheck "the installed daemon has none of --console-uid, --child-log, --journal-dir, --worker-mount-delay" sh -c "strings $LIBEXEC/ntfsmacd | grep -q -e '--console-uid' -e '--child-log' -e '--journal-dir' -e '--worker-mount-delay'"
 check "BUILD-INFO says preset product" grep -q '^preset .*product' "$DOC/BUILD-INFO"
 check "the link $LINK points to the CLI (/usr/local/bin is root-only in the guest)" [ "$(readlink "$LINK")" = "$CLI" ]
 

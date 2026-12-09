@@ -45,6 +45,7 @@
 #include <string.h>
 
 #include "internal.h"
+#include "mountwatch.h"
 #include "ntfsmac/log.h"
 #include "sanitize.h"
 
@@ -161,6 +162,94 @@ size_t ntfsmac_reconcile_left_mounted(void)
 	n = g_left_mounted;
 	pthread_mutex_unlock(&g_left_mu);
 	return n;
+}
+
+static bool g_incomplete;
+static size_t g_skipped;
+
+void ntfsmac_reconcile_set_incomplete(bool incomplete, size_t skipped)
+{
+	pthread_mutex_lock(&g_left_mu);
+	g_incomplete = incomplete;
+	g_skipped = incomplete ? skipped : 0;
+	pthread_mutex_unlock(&g_left_mu);
+}
+
+bool ntfsmac_reconcile_incomplete(size_t *skipped)
+{
+	bool on;
+
+	pthread_mutex_lock(&g_left_mu);
+	on = g_incomplete;
+	if (skipped != NULL)
+		*skipped = g_skipped;
+	pthread_mutex_unlock(&g_left_mu);
+	return on;
+}
+
+bool ntfsmac_reconcile_mount_may_come(const ntfsmac_journal_entry *e)
+{
+	if (e == NULL)
+		return false;
+	/* The worker starts only after `pending`; without a record its mount was never seen. */
+	return (e->marker == NTFSMAC_JOURNAL_MARKER_SET || e->marker == NTFSMAC_JOURNAL_MARKER_PENDING) &&
+	       (!e->has_mount || e->legacy);
+}
+
+static bool live_session(const ntfsmac_reconcile_live *live, size_t n_live, uint64_t session_id)
+{
+	size_t k;
+
+	for (k = 0; session_id != 0 && k < n_live; k++)
+		if (live[k].session_id == session_id)
+			return true;
+	return false;
+}
+
+static bool live_mount_point(const ntfsmac_reconcile_live *live, size_t n_live, const char *path)
+{
+	size_t k;
+
+	for (k = 0; k < n_live; k++)
+		if (live[k].mount_point[0] != '\0' &&
+		    strncmp(live[k].mount_point, path, sizeof live[k].mount_point) == 0)
+			return true;
+	return false;
+}
+
+size_t ntfsmac_reconcile_drop_live(ntfsmac_journal_entry *entries, size_t *n_entries,
+				   ntfsmac_live_mount *mounts, size_t *n_mounts,
+				   const ntfsmac_reconcile_live *live, size_t n_live)
+{
+	size_t i, kept, dropped = 0;
+
+	if (live == NULL || n_live == 0)
+		return 0;
+	if (entries != NULL && n_entries != NULL) {
+		for (i = 0, kept = 0; i < *n_entries; i++) {
+			if (live_session(live, n_live, entries[i].session_id)) {
+				dropped++;
+				continue;
+			}
+			if (kept != i)
+				entries[kept] = entries[i];
+			kept++;
+		}
+		*n_entries = kept;
+	}
+	if (mounts != NULL && n_mounts != NULL) {
+		for (i = 0, kept = 0; i < *n_mounts; i++) {
+			if (live_mount_point(live, n_live, mounts[i].mount_point)) {
+				dropped++;
+				continue;
+			}
+			if (kept != i)
+				mounts[kept] = mounts[i];
+			kept++;
+		}
+		*n_mounts = kept;
+	}
+	return dropped;
 }
 
 void ntfsmac_mount_from_copy(char *dst, size_t cap, const char *src, size_t srcsize)
@@ -312,14 +401,33 @@ ntfsmac_dmn_status ntfsmac_reconcile_run_with(ntfsmac_journal *j,
 					      size_t n_mounts, ntfsmac_reconcile_cb cb,
 					      void *ctx)
 {
-	return ntfsmac_reconcile_run_limit(j, mounts, n_mounts, 0, cb, ctx, NULL);
+	return ntfsmac_reconcile_run_limit(j, mounts, n_mounts, 0, cb, ctx, NULL, NULL);
 }
 
 ntfsmac_dmn_status ntfsmac_reconcile_run_limit(ntfsmac_journal *j,
 					       const ntfsmac_live_mount *mounts,
 					       size_t n_mounts, size_t max_items,
 					       ntfsmac_reconcile_cb cb, void *ctx,
-					       size_t *unlisted)
+					       size_t *unlisted, size_t *skipped)
+{
+	ntfsmac_reconcile_opts o;
+	ntfsmac_reconcile_out out;
+	ntfsmac_dmn_status st;
+
+	memset(&o, 0, sizeof o);
+	o.max_items = max_items;
+	st = ntfsmac_reconcile_run_opts(j, mounts, n_mounts, &o, cb, ctx, &out);
+	if (unlisted != NULL)
+		*unlisted = out.unlisted;
+	if (skipped != NULL)
+		*skipped = out.skipped;
+	return st;
+}
+
+/* The decision over entries and mounts that the caller may change (the second look filters them). */
+static ntfsmac_dmn_status run_core(ntfsmac_journal *j, ntfsmac_live_mount *mounts, size_t n_mounts,
+				   const ntfsmac_reconcile_opts *o, ntfsmac_reconcile_cb cb, void *ctx,
+				   ntfsmac_reconcile_out *out, bool *listed)
 {
 	collect c = {NULL, 0, 0, false};
 	ntfsmac_reconcile_item *items;
@@ -327,30 +435,37 @@ ntfsmac_dmn_status ntfsmac_reconcile_run_limit(ntfsmac_journal *j,
 	ntfsmac_journal_status js;
 	ntfsmac_journal_list_info info;
 
-	if (unlisted != NULL)
-		*unlisted = 0;
-	if (j == NULL || cb == NULL || (n_mounts != 0 && mounts == NULL))
-		return NTFSMAC_DMN_E_INVAL;
-
-	js = ntfsmac_journal_list_ex(j, max_items, collect_entry, &c, &info);
+	*listed = false;
+	js = ntfsmac_journal_list_ex(j, o->max_items, collect_entry, &c, &info);
 	if (c.oom || js != NTFSMAC_JOURNAL_OK) {
 		free(c.v);
 		return NTFSMAC_DMN_E_IO;
 	}
+	*listed = true;
+	out->unlisted = info.unlisted;
+	out->skipped = info.skipped;
 	if (info.unlisted != 0) {
 		/* Reconcile what was read; the rest keep their entries and are decided by their identity. */
 		NTFSMAC_LOGW("restart reconciliation: the journal has %zu entries, %zu were not listed "
 			     "(over the bound of one listing); reconciling the %zu that were. "
 			     "`ntfsmac doctor` names `journal-clear`",
 			     info.found, info.unlisted, c.n);
-		if (unlisted != NULL)
-			*unlisted = info.unlisted;
 	}
+	if (info.skipped != 0) {
+		/* T-M7-43: the session of such an entry is neither planned nor counted; `doctor` says so. */
+		NTFSMAC_LOGW("restart reconciliation: %u journal entries could not be read; their volumes "
+			     "are not checked against the live mounts (`ntfsmac doctor` reports it)",
+			     info.skipped);
+	}
+	/* The second look leaves out what this daemon runs now: its entries and its mount points. */
+	(void)ntfsmac_reconcile_drop_live(c.v, &c.n, mounts, &n_mounts, o->live, o->n_live);
 	if (c.n == 0) {
 		free(c.v);
-		ntfsmac_reconcile_set_left_mounted(0);
 		return NTFSMAC_DMN_OK;
 	}
+	for (i = 0; i < c.n; i++)
+		if (ntfsmac_reconcile_mount_may_come(&c.v[i]))
+			out->late++;
 
 	items = calloc(c.n + n_mounts, sizeof *items);
 	if (items == NULL) {
@@ -368,7 +483,7 @@ ntfsmac_dmn_status ntfsmac_reconcile_run_limit(ntfsmac_journal *j,
 				     "session's mount (owner, id or source differ, or none was "
 				     "recorded): left mounted; the entry stays",
 				     mounts[i].mount_point);
-	ntfsmac_reconcile_set_left_mounted(ntfsmac_reconcile_count_left(c.v, c.n, mounts, n_mounts));
+	out->left_mounted = ntfsmac_reconcile_count_left(c.v, c.n, mounts, n_mounts);
 	n_items = ntfsmac_reconcile_plan(c.v, c.n, mounts, n_mounts, items, c.n + n_mounts);
 	/*
 	 * A cut listing does not show every entry, so a mount that looks claimed by one entry only may
@@ -390,21 +505,104 @@ ntfsmac_dmn_status ntfsmac_reconcile_run_limit(ntfsmac_journal *j,
 	return n_items != 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 }
 
-ntfsmac_dmn_status ntfsmac_reconcile_run(ntfsmac_journal *j, ntfsmac_reconcile_cb cb,
-					 void *ctx)
+/*
+ * The counts that `doctor` and `status` show. The first look replaces them; the second keeps the
+ * larger left-mounted count and an incomplete mark of either look.
+ */
+static void publish(const ntfsmac_reconcile_opts *o, ntfsmac_dmn_status st, bool listed,
+		    const ntfsmac_reconcile_out *out)
+{
+	bool inc = st != NTFSMAC_DMN_OK || out->skipped != 0;
+	size_t skipped = out->skipped; /* 0 for a run that could not list the journal */
+	size_t prev_skipped = 0;
+
+	if (!o->second) {
+		/* A run that could not list the journal leaves the count of mounts as it was. */
+		if (listed)
+			ntfsmac_reconcile_set_left_mounted(out->left_mounted);
+		ntfsmac_reconcile_set_incomplete(inc, skipped);
+		return;
+	}
+	if (listed && out->left_mounted > ntfsmac_reconcile_left_mounted())
+		ntfsmac_reconcile_set_left_mounted(out->left_mounted);
+	if (ntfsmac_reconcile_incomplete(&prev_skipped)) {
+		inc = true;
+		if (prev_skipped > skipped)
+			skipped = prev_skipped;
+	}
+	ntfsmac_reconcile_set_incomplete(inc, skipped);
+}
+
+ntfsmac_dmn_status ntfsmac_reconcile_run_opts(ntfsmac_journal *j, const ntfsmac_live_mount *mounts,
+					      size_t n_mounts, const ntfsmac_reconcile_opts *opts,
+					      ntfsmac_reconcile_cb cb, void *ctx,
+					      ntfsmac_reconcile_out *out)
+{
+	ntfsmac_reconcile_opts none;
+	ntfsmac_reconcile_out local;
+	ntfsmac_live_mount *copy = NULL;
+	ntfsmac_dmn_status st;
+	bool listed = false;
+
+	if (out == NULL)
+		out = &local;
+	memset(out, 0, sizeof *out);
+	if (opts == NULL) {
+		memset(&none, 0, sizeof none);
+		opts = &none;
+	}
+	if (j == NULL || cb == NULL || (n_mounts != 0 && mounts == NULL))
+		return NTFSMAC_DMN_E_INVAL;
+	if (n_mounts != 0) {
+		/* the filter of the second look changes the list: work on a copy */
+		copy = malloc(n_mounts * sizeof *copy);
+		if (copy == NULL) {
+			publish(opts, NTFSMAC_DMN_E_IO, false, out);
+			return NTFSMAC_DMN_E_IO;
+		}
+		memcpy(copy, mounts, n_mounts * sizeof *copy);
+	}
+	st = run_core(j, copy, n_mounts, opts, cb, ctx, out, &listed);
+	free(copy);
+	publish(opts, st, listed, out);
+	return st;
+}
+
+ntfsmac_dmn_status ntfsmac_reconcile_run_live(ntfsmac_journal *j, const ntfsmac_reconcile_opts *opts,
+					      ntfsmac_reconcile_cb cb, void *ctx,
+					      ntfsmac_reconcile_out *out)
 {
 	ntfsmac_live_mount *mounts = NULL;
 	size_t n = 0;
 	ntfsmac_dmn_status st;
+	ntfsmac_reconcile_opts none;
 
+	if (out != NULL)
+		memset(out, 0, sizeof *out);
 	if (j == NULL || cb == NULL)
 		return NTFSMAC_DMN_E_INVAL;
+	if (opts == NULL) {
+		memset(&none, 0, sizeof none);
+		opts = &none;
+	}
 	st = ntfsmac_reconcile_list_mounts(&mounts, &n);
-	if (st != NTFSMAC_DMN_OK)
+	if (st != NTFSMAC_DMN_OK) {
+		/* No table, no decision: the entries stay, and `doctor` and `status` say the run failed. */
+		ntfsmac_reconcile_out failed;
+
+		memset(&failed, 0, sizeof failed);
+		publish(opts, st, false, &failed);
 		return st;
-	st = ntfsmac_reconcile_run_with(j, mounts, n, cb, ctx);
+	}
+	st = ntfsmac_reconcile_run_opts(j, mounts, n, opts, cb, ctx, out);
 	free(mounts);
 	return st;
+}
+
+ntfsmac_dmn_status ntfsmac_reconcile_run(ntfsmac_journal *j, ntfsmac_reconcile_cb cb,
+					 void *ctx)
+{
+	return ntfsmac_reconcile_run_live(j, NULL, cb, ctx, NULL);
 }
 
 /* ------------------------------------------------------------------ */
@@ -417,58 +615,40 @@ ntfsmac_dmn_status ntfsmac_reconcile_run(ntfsmac_journal *j, ntfsmac_reconcile_c
 #include <sys/param.h>
 
 /*
- * File system type names of the macFUSE mounts. [U] The exact name that the
- * FSKit backend reports in f_fstypename is not recorded in the project
- * documents; T-M4-08 and T-M4-11 confirm it in the VM. The list is short
- * and in one place on purpose. A mount with another type name is never
- * touched, so an APFS volume that has the same name as an NTFS label cannot
- * be unmounted by mistake.
+ * Only macFUSE mounts are looked at (ntfsmac_mw_fstype_is_fuse(), the list of the mount watcher). A
+ * mount with another type name is never touched, so an APFS volume that has the same name as an
+ * NTFS label cannot be unmounted by mistake.
  */
-static bool fstype_is_ours(const char *name)
-{
-	static const char *const prefixes[] = {"macfuse", "osxfuse", "fusefs"};
-	size_t i;
-
-	for (i = 0; i < sizeof prefixes / sizeof prefixes[0]; i++)
-		if (strncmp(name, prefixes[i], strlen(prefixes[i])) == 0)
-			return true;
-	return false;
-}
-
 ntfsmac_dmn_status ntfsmac_reconcile_list_mounts(ntfsmac_live_mount **out, size_t *n)
 {
-	struct statfs *fs;
+	struct statfs *fs = NULL;
 	ntfsmac_live_mount *v;
-	int count, got, i;
+	int got = 0, i;
 	size_t used = 0;
+	ntfsmac_dmn_status st;
 
 	if (out == NULL || n == NULL)
 		return NTFSMAC_DMN_E_INVAL;
 	*out = NULL;
 	*n = 0;
 
-	count = getfsstat(NULL, 0, MNT_NOWAIT);
-	if (count < 0)
-		return NTFSMAC_DMN_E_IO;
-	if (count == 0)
+	/* T-M7-43: the reader of the mount watcher, which cannot leave out rows of a growing table */
+	st = ntfsmac_mounts_read(&fs, &got);
+	if (st != NTFSMAC_DMN_OK)
+		return st;
+	if (got == 0) {
+		free(fs);
 		return NTFSMAC_DMN_OK;
-	fs = calloc((size_t)count, sizeof *fs);
-	v = calloc((size_t)count, sizeof *v);
-	if (fs == NULL || v == NULL) {
+	}
+	v = calloc((size_t)got, sizeof *v);
+	if (v == NULL) {
 		free(fs);
-		free(v);
 		return NTFSMAC_DMN_E_IO;
 	}
-	got = getfsstat(fs, (int)((size_t)count * sizeof *fs), MNT_NOWAIT);
-	if (got < 0) {
-		free(fs);
-		free(v);
-		return NTFSMAC_DMN_E_IO;
-	}
-	for (i = 0; i < got && i < count; i++) {
+	for (i = 0; i < got; i++) {
 		size_t len = strnlen(fs[i].f_mntonname, sizeof fs[i].f_mntonname);
 
-		if (!fstype_is_ours(fs[i].f_fstypename))
+		if (!ntfsmac_mw_fstype_is_fuse(fs[i].f_fstypename))
 			continue;
 		if (len >= sizeof v[used].mount_point)
 			continue;

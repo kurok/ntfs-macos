@@ -186,8 +186,20 @@ typedef struct ntfsmac_spawn_config {
 	ntfsmac_vector_hook_fn after_check_hook;   /* NULL: none */
 	ntfsmac_reap_trace_fn reap_trace;          /* NULL: none */
 	ntfsmac_reap_fn reap;                      /* NULL: the real bounded reap */
+	/*
+	 * T-M7-43, I-DMN-15 c: the worker's program is started this many seconds late (1..60; 0: at
+	 * once), so its mount appears late. The `--exec-as` step sleeps before it starts the program;
+	 * the worker process and its descriptors exist from the spawn on.
+	 */
+	unsigned worker_delay_s;
 #endif
 } ntfsmac_spawn_config;
+
+#if defined(NTFSMAC_TEST_SEAMS)
+/* The environment variable that carries `worker_delay_s` to the `--exec-as` step. */
+#define NTFSMAC_TEST_WORKER_DELAY_ENV "NTFSMAC_TEST_WORKER_DELAY_S"
+#define NTFSMAC_TEST_WORKER_DELAY_MAX 60u
+#endif
 
 /*
  * Manifest paths, the user `nobody`, no opt-ins, no seams. On macOS the sandbox

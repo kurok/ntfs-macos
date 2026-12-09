@@ -122,6 +122,8 @@ static struct {
 				   * volume's mount point; when it holds that volume's BSD name, the
 				   * forced unmount reports a failure and unmounts nothing (T-M7-27,
 				   * I-DMN-30) */
+	unsigned worker_delay_s;  /* --worker-mount-delay SECONDS (1..60): each worker's program starts
+				   * this late, so its mount appears late (T-M7-43, I-DMN-15 c) */
 #endif
 } g_opt;
 
@@ -3909,7 +3911,8 @@ static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, siz
 	}
 	rv_of(&view, &rv);
 	n = ntfsmac_report_status_ex(&rv, have_pv ? &pv : NULL, have_entry ? &pk.e : NULL,
-				     ntfsmac_reconcile_left_mounted(), reply, cap);
+				     ntfsmac_reconcile_left_mounted(), ntfsmac_reconcile_incomplete(NULL), reply,
+				     cap);
 	pthread_mutex_unlock(&mu);
 	return n > 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 }
@@ -4367,13 +4370,15 @@ static const ntfsmac_ctl_ops g_ops = {
 /* Start and stop                                                      */
 /* ------------------------------------------------------------------ */
 
+/* `ctx` is non-NULL for the second look (T-M7-43), which stops at once when the daemon stops. */
 static int reconcile_cb(const ntfsmac_journal_entry *e, ntfsmac_reconcile_action action,
 			const ntfsmac_live_mount *m, void *ctx)
 {
 	ntfsmac_dmn_status st;
 
-	(void)ctx;
 	(void)e;
+	if (ctx != NULL && stopping())
+		return 1;
 	if (action == NTFSMAC_RECONCILE_KEEP_ENTRY) {
 		NTFSMAC_LOGI("restart: a journal entry without a live mount stays (the next mount is read-only)");
 		return 0;
@@ -4389,6 +4394,85 @@ static void notify_left_mounted(void *arg)
 {
 	(void)arg;
 	(void)ntfsmac_notify_post(NTFSMAC_NOTIFY_LEFT_MOUNTED, NULL, NULL);
+}
+
+/*
+ * T-M7-43: the second look of the restart reconciliation. A worker that the earlier daemon started
+ * may mount after the first look (the earlier daemon waited up to MOUNT_WAIT_S for it), so when the
+ * first look kept an entry that may still get a mount (marker `set` or `pending`, no mount record),
+ * the run is made once more, on the journal queue, RECONCILE_AGAIN_S after the first. There is no
+ * third look.
+ */
+#define RECONCILE_AGAIN_S (MOUNT_WAIT_S + 5u)
+#define RECONCILE_LIVE_MAX MAX_VOLS
+
+/* Under g_mu: add the sessions of this daemon (live, or a mount point kept after a teardown). */
+static size_t live_sessions_locked(ntfsmac_reconcile_live *live, size_t n, size_t cap)
+{
+	vol *v;
+
+	for (v = g_vols; v != NULL && n < cap; v = v->next) {
+		bool live_state = v->sm.state == NTFSMAC_VOL_MOUNTING || v->sm.state == NTFSMAC_VOL_MOUNTED ||
+				  v->sm.state == NTFSMAC_VOL_UNMOUNTING;
+
+		if (!live_state && !v->mp_kept)
+			continue;
+		if (v->session_id == 0 && v->mountpoint[0] == '\0')
+			continue;
+		live[n].session_id = live_state ? v->session_id : 0;
+		copy_str(live[n].mount_point, sizeof live[n].mount_point, v->mountpoint);
+		n++;
+	}
+	return n;
+}
+
+/* On g_journal_q: every journal job runs there, so no entry is made or removed while this runs. */
+static void reconcile_again(void *arg)
+{
+	/* the sessions are taken twice, before and after the mount table is read, so that a session
+	 * that starts or ends in between is still left alone */
+	ntfsmac_reconcile_live live[2u * RECONCILE_LIVE_MAX];
+	ntfsmac_live_mount *mounts = NULL;
+	ntfsmac_reconcile_opts o;
+	ntfsmac_reconcile_out out;
+	ntfsmac_dmn_status st;
+	size_t n_live, n = 0, before;
+	static int second_look = 1;
+
+	(void)arg;
+	if (stopping())
+		return; /* the stop closes the journal once this queue ran dry; nothing is looked at */
+	memset(live, 0, sizeof live);
+	pthread_mutex_lock(&g_mu);
+	n_live = live_sessions_locked(live, 0, RECONCILE_LIVE_MAX);
+	pthread_mutex_unlock(&g_mu);
+	st = ntfsmac_reconcile_list_mounts(&mounts, &n);
+	pthread_mutex_lock(&g_mu);
+	n_live = live_sessions_locked(live, n_live, 2u * RECONCILE_LIVE_MAX);
+	pthread_mutex_unlock(&g_mu);
+	before = ntfsmac_reconcile_left_mounted();
+	memset(&o, 0, sizeof o);
+	o.live = live;
+	o.n_live = n_live;
+	o.second = true;
+	if (st == NTFSMAC_DMN_OK) {
+		st = ntfsmac_reconcile_run_opts(g_journal, mounts, n, &o, reconcile_cb, &second_look, &out);
+	} else {
+		/* the table could not be read: the run failed, which doctor and status show */
+		size_t sk = 0;
+
+		(void)ntfsmac_reconcile_incomplete(&sk); /* the first look's skipped count, if any */
+		ntfsmac_reconcile_set_incomplete(true, sk);
+	}
+	free(mounts);
+	if (st != NTFSMAC_DMN_OK)
+		NTFSMAC_LOGW("restart reconciliation, second look: %s", ntfsmac_dmn_status_name(st));
+	else
+		NTFSMAC_LOGI("restart reconciliation, second look: %zu writable mount(s) left mounted",
+			     out.left_mounted);
+	/* One notification: only when the first look had none to tell. */
+	if (before == 0 && ntfsmac_reconcile_left_mounted() > 0 && !stopping())
+		dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), NULL, notify_left_mounted);
 }
 
 static void shutdown_vol(void *arg)
@@ -4610,7 +4694,7 @@ static void usage(void)
 	fputs("usage: ntfsmacd [--automount-mode=ro|auto]"
 #if defined(NTFSMAC_TEST_SEAMS)
 	      " [--socket PATH] [--journal-dir DIR] [--child-log FILE] [--no-marker] [--console-uid UID]"
-	      " [--console-uid-file PATH] [--fail-forced-unmount-file PATH]"
+	      " [--console-uid-file PATH] [--fail-forced-unmount-file PATH] [--worker-mount-delay SECONDS]"
 #endif
 	      "\n",
 	      stderr);
@@ -4646,6 +4730,14 @@ static bool parse_args(int argc, char **argv)
 			g_opt.console_uid_file = argv[++i];
 		else if (strcmp(a, "--fail-forced-unmount-file") == 0 && i + 1 < argc)
 			g_opt.fail_fu_file = argv[++i];
+		else if (strcmp(a, "--worker-mount-delay") == 0 && i + 1 < argc) {
+			char *end;
+			unsigned long ds = strtoul(argv[++i], &end, 10);
+
+			if (*end != '\0' || ds == 0 || ds > NTFSMAC_TEST_WORKER_DELAY_MAX)
+				return false;
+			g_opt.worker_delay_s = (unsigned)ds;
+		}
 #endif
 		else
 			return false;
@@ -4689,6 +4781,7 @@ int main(int argc, char **argv)
 		if (fd >= 0)
 			cfg.child_stderr_fd = fd;
 	}
+	cfg.worker_delay_s = g_opt.worker_delay_s;
 #endif
 	ntfsmac_spawn_config_set(&cfg);
 
@@ -4769,9 +4862,20 @@ int main(int argc, char **argv)
 		return 1;
 
 	/* Restart reconciliation, before anything new can attach (section 7). */
-	st = ntfsmac_reconcile_run(g_journal, reconcile_cb, NULL);
-	if (st != NTFSMAC_DMN_OK)
-		NTFSMAC_LOGW("restart reconciliation: %s", ntfsmac_dmn_status_name(st));
+	{
+		ntfsmac_reconcile_out rout;
+
+		st = ntfsmac_reconcile_run_live(g_journal, NULL, reconcile_cb, NULL, &rout);
+		if (st != NTFSMAC_DMN_OK)
+			NTFSMAC_LOGW("restart reconciliation: %s", ntfsmac_dmn_status_name(st));
+		/* T-M7-43: a worker of the earlier daemon may still mount: one more look later. */
+		if (st == NTFSMAC_DMN_OK && rout.late > 0) {
+			NTFSMAC_LOGI("restart reconciliation: %zu entr%s may still get a mount; second look in %u s",
+				     rout.late, rout.late == 1 ? "y" : "ies", RECONCILE_AGAIN_S);
+			dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, (int64_t)RECONCILE_AGAIN_S * NSEC_PER_SEC),
+					 g_journal_q, NULL, reconcile_again);
+		}
+	}
 	/* Owner decision 2026-11-26 (#9): such a mount stays; doctor and status show it, and the
 	 * user is told once. */
 	if (ntfsmac_reconcile_left_mounted() > 0)

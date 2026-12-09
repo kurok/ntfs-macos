@@ -101,6 +101,11 @@ def changed_lines(old, new):
     return ranges, touch
 
 
+# A hunk that patch placed with fuzz or at an offset (T-M7-46). Only the "Hunk #N ..." report lines count:
+# --verbose also echoes the patch header, whose text may contain the words.
+_PATCH_INEXACT = re.compile(r"^Hunk #\d+ .*(fuzz|offset)", re.I | re.M)
+
+
 def build_patched_map(tarball, patch_dir):
     """Apply the series to the pinned tarball as scripts/build-ntfs3g.sh does and diff the result
     against the pristine tree: {basename: {"lines": [[a, b]...], "functions": {name: [first, last]}}}
@@ -119,10 +124,11 @@ def build_patched_map(tarball, patch_dir):
             for m in re.finditer(r"^\+\+\+ b/(\S+)", text, re.M):
                 if m.group(1) not in files:
                     files.append(m.group(1))
-            r = subprocess.run(["patch", "-p1", "--batch", "--forward", "-i", os.path.join(patch_dir, p)],
+            r = subprocess.run(["patch", "-p1", "--batch", "--forward", "-F0", "--verbose", "-i", os.path.join(patch_dir, p)],
                                cwd=patched, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
-            if r.returncode != 0:
-                raise RuntimeError("patch %s does not apply: %s" % (p, r.stdout.decode("utf-8", "replace")))
+            out = r.stdout.decode("utf-8", "replace")
+            if r.returncode != 0 or _PATCH_INEXACT.search(out):
+                raise RuntimeError("patch %s does not apply exactly (fuzz 0, no offset): %s" % (p, out))
         res = {}
         for rel in files:
             if not rel.endswith((".c", ".h")):
@@ -530,6 +536,11 @@ def selftest():
         want = ["S-LEAK-01", "S-LEAK-01-CONTROL"] if plain else ["S-LEAK-01-SHORT", "S-LEAK-01-CONTROL-SHORT"]
         ok([c["id"] for c in cs] == want, "case ids for %r iterations: %s" % (it, [c["id"] for c in cs]))
         ok(("shortened run" in cs[0]["note"]) != plain and ("parameters: %s workload" % it) in cs[0]["note"], "note says short and gives the parameters")
+    # T-M7-46: the hunk reports of Apple's and GNU patch, and header lines echoed by --verbose
+    for line, bad in (("Hunk #1 succeeded at 672 with fuzz 2.", True), ("Hunk #2 succeeded at 107 (offset 3 lines).", True),
+                      ("Hunk #1 succeeded at 672.", False), ("|fuzz_replay_mountwalk (security reads on), registered", False),
+                      ("Patching file 'src/offset.c' using Plan A...", False), ("patching file src/fuzz.c", False)):
+        ok(bool(_PATCH_INEXACT.search("x\n" + line + "\n")) == bad, "patch output line %r" % line)
     print("classify selftest: %d checks passed" % n)
     return 0
 

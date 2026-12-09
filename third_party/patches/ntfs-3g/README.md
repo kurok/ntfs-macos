@@ -7,6 +7,10 @@ Patches applied by `scripts/build-ntfs3g.sh` on top of the pinned NTFS-3G tarbal
 
 - File name: `NNNN-short-description.patch`, four digits. Applied in lexical order with
   `patch -p1` from the unpacked source root. A patch that does not apply cleanly fails the build.
+  "Cleanly" means fuzz 0 and no offset: `scripts/build-ntfs3g.sh`, `tests/stress/crashsweep/build.sh` and
+  `tests/stress/leaks/classify.py` run `patch -p1 --batch --forward -F0 --verbose` and stop when `patch` fails
+  or reports a hunk with fuzz or at an offset (T-M7-46; ctest `ci.patches_exact`). A re-base onto a new pin is
+  therefore always an explicit edit of the patch file, never a hunk that `patch` places on other lines.
 - Numbers come from the ADR-002 table. A number is never reused.
 - Each patch starts with a header giving: rationale, upstream status, and the test that covers it.
 - Scope: build fixes, the inherited device descriptor (0003), the test-only fault-injection layer,

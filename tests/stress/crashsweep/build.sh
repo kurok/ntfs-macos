@@ -49,7 +49,12 @@ tarball=$(ls "$work"/third_party/cache/ntfs-3g_ntfsprogs-*.tgz)
 tar -xzf "$tarball" -C "$ref" --strip-components=1
 for p in "$work"/third_party/patches/ntfs-3g/[0-9][0-9][0-9][0-9]-*.patch; do
 	case ${p##*/} in 0004-*) continue ;; esac
-	(cd "$ref" && patch -p1 --batch --forward <"$p" >/dev/null) || die "reference patch failed: $p"
+	# as scripts/build-ntfs3g.sh (T-M7-46): no fuzz and no offset; the output is read, then dropped
+	out_p=$(cd "$ref" && patch -p1 --batch --forward -F0 --verbose <"$p" 2>&1) \
+		|| { printf '%s\n' "$out_p" | tail -20 >&2; die "reference patch failed: $p"; }
+	if printf '%s\n' "$out_p" | grep -i -E '^Hunk #[0-9]+ .*(fuzz|offset)' >&2; then
+		die "reference patch does not apply exactly (fuzz or offset): $p"
+	fi
 done
 cfg=$(sh "$work/scripts/build-ntfs3g.sh" --fuse internal --prefix "$out/release" \
 	--build-dir "$out/build-release" --print-configure | sed "s|$out/build-release/src/configure|./configure|")

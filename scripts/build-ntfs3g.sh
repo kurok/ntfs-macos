@@ -326,9 +326,18 @@ if [ -n "$copied" ]; then
 	log "copied for patch 0017: $copied"
 fi
 if [ -n "$series" ]; then
+	# Exact apply (T-M7-46): -F0 (no fuzz), and no offset either, so a hunk never lands on other lines
+	# than the patch names; a re-base is an edit of the patch file. --verbose: Apple's patch reports an
+	# offset only with it. Only the "Hunk #N ..." report lines are tested: --verbose also echoes the
+	# patch header, whose text may contain the words.
 	for p in $series; do
 		log "applying ${p##*/}"
-		(cd "$src" && patch -p1 --batch --forward <"$p") || die "patch failed: ${p##*/}"
+		patch_out=$(cd "$src" && patch -p1 --batch --forward -F0 --verbose <"$p" 2>&1) \
+			|| { printf '%s\n' "$patch_out"; die "patch failed: ${p##*/}"; }
+		printf '%s\n' "$patch_out"
+		if printf '%s\n' "$patch_out" | grep -i -E '^Hunk #[0-9]+ .*(fuzz|offset)' >/dev/null; then
+			die "patch ${p##*/} does not apply exactly (fuzz or offset); re-base the patch file"
+		fi
 	done
 else
 	log "patch series is empty"

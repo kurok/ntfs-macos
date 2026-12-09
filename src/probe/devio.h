@@ -37,7 +37,9 @@ typedef struct devio {
 	unsigned noverlays;
 	devio_overlay overlay[DEVIO_MAX_OVERLAYS];
 	/* Test seam (NTFSMAC_TEST_SEAMS builds, probe_test --read-delay-us): microseconds of sleep
-	 * before a library read that does not start at next_off, the end of the previous one. */
+	 * before a libntfs-3g read through op_pread() that does not start at next_off, the end of
+	 * the previous one. The probe's own reads (devio_pread, devio_pread_some: boot sector,
+	 * mirror rule) are not delayed. */
 	uint32_t read_delay_us;
 	uint64_t next_off;
 } devio;

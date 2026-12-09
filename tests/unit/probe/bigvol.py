@@ -16,8 +16,9 @@ Runs INSIDE Environment A (the container; vm/linux/run.sh), nothing on the host.
   4. prints a JSON record and, with --out, writes it. The record holds the directories per second
      of the walk, from the probe's debug line ("name scan: N directories, ..., M ms").
 --read-delay-us N passes the same option to the probe (probe_test only): N microseconds of sleep
-for each device read that is not sequential, as a seek of a spinning disk. --expect unknown wants
-the verdict `unknown` with CHECK_FAILED and no names (the walk ran out of time).
+for each libntfs-3g read that is not sequential, as a seek of a spinning disk. --expect unknown wants
+the verdict `unknown` with CHECK_FAILED and no names, and a debug line that says the walk stopped
+("not complete") after at least --min-dirs directories (the walk ran out of time).
 Exit: 0 and the run time inside --limit-s, 1 over the limit or an unexpected verdict, 2 setup failure.
 """
 import argparse
@@ -131,6 +132,8 @@ def main():
     ap.add_argument("--read-delay-us", type=int, default=0, help="passed to the probe (probe_test only)")
     ap.add_argument("--expect", choices=["clean", "unknown"], default="clean",
                     help="unknown: the walk must run out of time (CHECK_FAILED, no names)")
+    ap.add_argument("--min-dirs", type=int, default=0,
+                    help="with --expect unknown: directories the walk must have listed before the budget ended")
     ap.add_argument("--size-gib", type=int, default=0, help="image size, default from the entry count")
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--limit-s", type=float, default=20.0)
@@ -204,7 +207,7 @@ def main():
         "dirs_per_second": min((r["dirs_per_second"] for r in runs if r["dirs_per_second"]), default=None),
         "image_sha256_before": h0, "image_sha256_after": h1, "image_unchanged": h0 == h1,
         "state": verdict["state"], "reason_codes": verdict["reason_codes"], "nonnfc_count": verdict["nonnfc_count"],
-        "nonnfc_paths": verdict["nonnfc_paths"], "expect": a.expect,
+        "nonnfc_paths": verdict["nonnfc_paths"], "expect": a.expect, "min_dirs": a.min_dirs,
         "uname": os.uname().machine, "cpus": os.cpu_count(),
     }
     print(json.dumps(rec, indent=2, sort_keys=True))
@@ -216,9 +219,13 @@ def main():
         os.unlink(a.image)
     shutil.rmtree(mnt, ignore_errors=True)
     if a.expect == "unknown":
-        # a walk that ran out of time: never `clean` and never a partial name list
+        # a walk that ran out of time: never `clean` and never a partial name list. The walk itself
+        # must have stopped (the debug line says "not complete") after at least --min-dirs directories,
+        # so that a budget spent in the mount or the log check, or an I/O failure, does not pass.
+        walk_stopped = all(" not complete, " in r["scan"] and r["dirs_listed"] is not None
+                           and r["dirs_listed"] >= a.min_dirs for r in runs)
         verdict_ok = (verdict["state"] == "unknown" and "CHECK_FAILED" in verdict["reason_codes"]
-                      and verdict["nonnfc_count"] == 0 and verdict["nonnfc_paths"] == [])
+                      and verdict["nonnfc_count"] == 0 and verdict["nonnfc_paths"] == [] and walk_stopped)
     else:
         verdict_ok = verdict["state"] == ("names_not_nfc" if a.plant_nfd else "clean")
     ok = h0 == h1 and rec["max_seconds"] <= a.limit_s and verdict_ok

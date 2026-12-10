@@ -55,14 +55,18 @@ it; it binds the label into the signed content, so an older signed release canno
 the lines of the package, `uninstall.sh`, `manifest.txt`, `BUILD-INFO` and the source archive, all
 computed on the host. `sign-release.sh` requires exactly one label line and the line of
 `ntfs-macos-<label>.pkg`, checks every file against `SHA256SUMS` (plain names only, each once),
+refuses (sign and `--verify`, exit 1, naming the file) a plain file in the directory that
+`SHA256SUMS` does not list, so every file of a release directory must be listed (`SHA256SUMS.sig`
+and `release-signers` are exempt; subdirectories such as `signed/` and dot names are not looked at),
 signs with `ssh-keygen -Y sign -n ntfs-macos-release`, verifies the result against
 `release-signers` and prints the label and the fingerprint of the key that made the signature (from
 the `ssh-keygen -Y verify` output) for the release notes. `--key` is the private key file, or the
 public key file of a key held in `ssh-agent`. There is no default; a private key inside the
 repository is refused. Exit 3 means `release-signers` has no key yet. `--signers` is for tests only.
 A package signed and notarized by `sign-and-notarize.sh` gets a new `SHA256SUMS` without the label
-line and without `BUILD-INFO`: run `scripts/sign-release.sh --key FILE --label LABEL signed/` on that
-directory before publishing it (`--label` adds the label line). `release-local.sh --sign-key` refuses
+line that lists all five files of `signed/`, `BUILD-INFO` included: run
+`scripts/sign-release.sh --key FILE --label LABEL signed/` on that directory before publishing it
+(`--label` adds the label line). `release-local.sh --sign-key` refuses
 `--host`, `--no-verify` and `--allow-dirty`: a signed release is built in the isolated VM from a
 committed tree and verified. Unit test: U-PKG-10 (`ctest -R packaging.release_signing`), with a
 throw-away key in a temporary directory; it also runs every command of this section and of
@@ -169,7 +173,8 @@ scripts/make-source-release.sh [--label L] [--out DIR] [--rev COMMIT] [--tree TR
   only a later commit was added.
 - If it fails in `release-local.sh`, the package is removed from `dist/<label>/`.
 - `sign-and-notarize.sh` requires the archive and `SHA256SUMS` next to the unsigned package, checks the
-  archive against its line (`shasum -a 256 -c`), and copies it, with its line, into the signed output.
+  archive, like the rest of its input set, against its line (`shasum -a 256 -c`), and copies it, with
+  its line, into the signed output.
 - The label logic is `scripts/lib/label.sh`, shared with `release-local.sh`; `--label` overrides it.
   A default label has the current date; pass `--label` for a reproducible name.
 - Test: U-PKG-06 (`ctest -R packaging.source_release`).
@@ -412,6 +417,7 @@ packaging/sign-and-notarize.sh --pkg dist/<label>/ntfs-macos-<label>.pkg \
 
 | Step | Command |
 |---|---|
+| check the input | before any tool that signs or submits: the package, `uninstall.sh`, `manifest.txt`, `BUILD-INFO` and the source archive must each have exactly one line in the input `SHA256SUMS` and match it (`shasum -a 256 -c`); if the input has `SHA256SUMS.sig`, `scripts/sign-release.sh --verify` must pass on the input directory (an unsigned input is allowed and the script says so). Otherwise exit 1, naming the file |
 | unpack | `pkgutil --expand-full` |
 | sign each Mach-O file of the payload | `codesign --force --timestamp --options runtime --sign <Application identity>`; a file whose `otool -L` lists `/usr/local/lib/libfuse*` (the worker) also gets `--entitlements packaging/entitlements-libfuse.plist` (`com.apple.security.cs.disable-library-validation`), because with library validation the signed worker refuses macFUSE's libfuse |
 | rebuild | `pkgbuild --ownership recommended` and `productbuild` from the signed payload, with the original scripts, identifier, version and Distribution. `pkgutil --flatten-full` is not used: run as a normal user it writes the user's uid into the bill of materials and adds `._` files |
@@ -420,13 +426,14 @@ packaging/sign-and-notarize.sh --pkg dist/<label>/ntfs-macos-<label>.pkg \
 | notarize | `xcrun notarytool submit --keychain-profile NAME --wait`; on a status other than Accepted it prints `notarytool log` for the submission and stops |
 | staple | `xcrun stapler staple`, then `stapler validate` |
 | Gatekeeper check | `spctl -a -t install -vv` (criterion 6.4) |
-| output | `ntfs-macos-<label>.pkg`, `uninstall.sh`, `manifest.txt`, `BUILD-INFO` (signature line changed), the source archive `ntfs-macos-<label>-source.tar.gz` (required in the input directory with its `SHA256SUMS` line, checked, copied unchanged) and a new `SHA256SUMS` in `--out-dir` (default `signed/` next to the input) |
+| output | `ntfs-macos-<label>.pkg`, `uninstall.sh`, `manifest.txt`, `BUILD-INFO` (signature line changed), the source archive `ntfs-macos-<label>-source.tar.gz` (copied unchanged) and a new `SHA256SUMS` that lists all five, `BUILD-INFO` included, in `--out-dir` (default `signed/` next to the input) |
 
 `--dry-run` prints these commands and runs none. Without a profile or an identity (or without the
 tools) the script exits 3 and points to the unsigned path above; exit 2 is a usage error and exit 1
 a failed step. The input directory is not changed. Unit test:
 `tests/unit/packaging/sign_and_notarize_test.sh` (U-PKG-05, ctest `packaging.sign_and_notarize`)
-checks the argument handling and the dry run only. Checked on the host without signing: the
+checks the argument handling, the dry run, and the input check in a real run with stand-in tools
+(nothing is signed). Checked on the host without signing: the
 rebuild gives root:wheel for every entry (`--ownership recommended`), whereas `pkgutil
 --flatten-full` as a normal user gave the user's uid and `._` files. A host where the expanded files
 carry `com.apple.provenance` (it cannot be removed with `xattr`) still gets `._` files from

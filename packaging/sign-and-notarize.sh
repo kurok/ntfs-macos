@@ -7,6 +7,12 @@
 # directory. The input directory is not changed.
 #
 # Steps:
+#   0. input check                before any tool that signs or submits runs: each of the package,
+#                                 uninstall.sh, manifest.txt, BUILD-INFO and the source archive
+#                                 ntfs-macos-<label>-source.tar.gz must have exactly one line in the
+#                                 input SHA256SUMS and match it (shasum -a 256 -c); when the input has
+#                                 SHA256SUMS.sig, scripts/sign-release.sh --verify must pass on the input
+#                                 directory (an unsigned input is allowed; the script says so)
 #   1. pkgutil --expand-full      unpack the package into a scratch directory
 #   2. codesign                   every Mach-O file of the payload: Developer ID Application,
 #                                 hardened runtime, secure timestamp. A file whose `otool -L` lists
@@ -28,8 +34,9 @@
 #   8. spctl -a -t install -vv    Gatekeeper's verdict on the result (must say "accepted")
 #   9. output directory           ntfs-macos-<label>.pkg, uninstall.sh, manifest.txt, BUILD-INFO
 #                                 (signature line changed), the GPL source archive
-#                                 ntfs-macos-<label>-source.tar.gz (copied unchanged after its
-#                                 SHA256SUMS line in the input directory checks; T-M6-05) and a new SHA256SUMS
+#                                 ntfs-macos-<label>-source.tar.gz (copied unchanged; T-M6-05) and a
+#                                 new SHA256SUMS that lists all five, BUILD-INFO included (sign it with
+#                                 scripts/sign-release.sh --label LABEL before publishing)
 #
 # Credentials are never stored. The names of the two Developer ID identities and the name of a
 # notarytool keychain profile are passed as arguments, and the script only hands them to
@@ -70,6 +77,7 @@ export PATH
 prog=${0##*/}
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 ents=$here/entitlements-libfuse.plist
+relsign=$(CDPATH='' cd -- "$here/.." && pwd)/scripts/sign-release.sh
 pkg=
 profile=
 app_id=
@@ -186,10 +194,22 @@ if [ "$dry" = 0 ]; then
 	for f in uninstall.sh manifest.txt BUILD-INFO SHA256SUMS "$srcname"; do
 		[ -f "$indir/$f" ] || die "the input directory lacks $f (it is copied to the output; the source archive and its SHA256SUMS line come from scripts/make-source-release.sh)" 1
 	done
-	# The source archive must be the one its SHA256SUMS line names; the digest is checked before it is copied.
-	grep -q "  $srcname\$" "$indir/SHA256SUMS" || die "$indir/SHA256SUMS has no line for $srcname" 1
-	grep "  $srcname\$" "$indir/SHA256SUMS" | (cd "$indir" && shasum -a 256 -c - >/dev/null 2>&1) ||
-		die "$srcname does not match its line in $indir/SHA256SUMS" 1
+	# Step 0: the whole input set must be the one its SHA256SUMS names, before anything is expanded,
+	# signed or submitted: exactly one line per file, and the file matches it (the '# release' line is
+	# skipped by shasum -c). An input SHA256SUMS.sig must verify.
+	for f in "$name" uninstall.sh manifest.txt BUILD-INFO "$srcname"; do
+		lines=$(awk -v n="  $f" 'length($0) > length(n) && substr($0, length($0) - length(n) + 1) == n' "$indir/SHA256SUMS")
+		[ -n "$lines" ] || die "$indir/SHA256SUMS has no line for $f" 1
+		[ "$(printf '%s\n' "$lines" | wc -l | tr -d ' ')" = 1 ] || die "$indir/SHA256SUMS has more than one line for $f" 1
+		printf '%s\n' "$lines" | (cd "$indir" && shasum -a 256 -c - >/dev/null 2>&1) ||
+			die "$f does not match its line in $indir/SHA256SUMS" 1
+	done
+	if [ -f "$indir/SHA256SUMS.sig" ]; then
+		[ -f "$relsign" ] || die "missing $relsign (needed to check $indir/SHA256SUMS.sig)" 1
+		sh "$relsign" --verify "$indir" || die "$indir/SHA256SUMS.sig does not verify (scripts/sign-release.sh --verify); refusing" 1
+	else
+		printf '%s: %s/SHA256SUMS.sig not found: the input is unsigned; its files were checked against SHA256SUMS only\n' "$prog" "$indir"
+	fi
 	work=$(mktemp -d "${TMPDIR:-/tmp}/ntfsmac-sign.XXXXXX") || die "cannot make a scratch directory" 1
 	trap cleanup EXIT
 	trap 'exit 130' INT
@@ -197,6 +217,9 @@ if [ "$dry" = 0 ]; then
 else
 	work='<scratch dir>'
 	printf '# dry run: nothing below is executed; no keychain is read\n'
+	printf '+ (cd %s && shasum -a 256 -c -) < <the one SHA256SUMS line of each of %s uninstall.sh manifest.txt BUILD-INFO %s; refuse if a line is missing, repeated or does not match>\n' \
+		"$indir" "$name" "$srcname"
+	printf "+ 'sh' '%s' '--verify' '%s'   (only if %s/SHA256SUMS.sig exists; refuse if it fails)\n" "$relsign" "$indir" "$indir"
 fi
 
 expanded=$work/expanded
@@ -303,10 +326,10 @@ run cp "$signed" "$outdir/$name"
 run cp "$indir/uninstall.sh" "$indir/manifest.txt" "$indir/$srcname" "$outdir/"
 if [ "$dry" = 1 ]; then
 	printf '+ sed (signature line of BUILD-INFO) %s/BUILD-INFO > %s/BUILD-INFO\n' "$indir" "$outdir"
-	printf '+ (cd %s && shasum -a 256 %s uninstall.sh manifest.txt %s > SHA256SUMS)\n' "$outdir" "$name" "$srcname"
+	printf '+ (cd %s && shasum -a 256 %s uninstall.sh manifest.txt BUILD-INFO %s > SHA256SUMS)\n' "$outdir" "$name" "$srcname"
 	printf '# dry run done; the result would be in %s\n' "$outdir"
 else
 	sed 's/^signature .*/signature    Developer ID, notarized, stapled; every program with hardened runtime, libfuse users with disable-library-validation/' "$indir/BUILD-INFO" >"$outdir/BUILD-INFO"
-	(cd "$outdir" && shasum -a 256 "$name" uninstall.sh manifest.txt "$srcname" >SHA256SUMS)
+	(cd "$outdir" && shasum -a 256 "$name" uninstall.sh manifest.txt BUILD-INFO "$srcname" >SHA256SUMS)
 	printf '%s: wrote %s\n' "$prog" "$outdir"
 fi

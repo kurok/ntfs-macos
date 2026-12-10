@@ -278,6 +278,16 @@ for f in $slot_scripts; do
 	[ "$a" = "$work/explicit" ] || { echo "  $f: NTFSMAC_VM_SLOT_DIR gives '$a'" >&2; r=1; }
 done
 check "default slot dir: NTFSMAC_VM_SLOT_DIR wins" $r
+# a relative NTFSMAC_VM_SLOT_DIR or NTFSMAC_STATE is made absolute: the $(pwd) line comes after the default
+r=0
+for f in $slot_scripts; do
+	ld=$(grep -nF -- "$slot_expr" "$repo/$f" | head -n 1 | cut -d: -f1)
+	la=$(grep -nF -- 'slot_dir=$(pwd)/$slot_dir' "$repo/$f" | tail -n 1 | cut -d: -f1)
+	if [ -z "$ld" ] || [ -z "$la" ] || [ "$la" -le "$ld" ]; then
+		echo "  $f: default at line '$ld', made absolute at line '$la'" >&2; r=1
+	fi
+done
+check "default slot dir: a relative default is made absolute after it is set" $r
 # no HOME, NTFSMAC_STATE or NTFSMAC_VM_SLOT_DIR: a usage error that names --slot-dir, before anything runs
 r=0
 for c in "scripts/test-all.sh --env B --dry-run" "vm/macos/run-suite.sh --dry-run"; do

@@ -746,7 +746,6 @@ if [ "$quick" -eq 0 ]; then
 	if [ "$serial" -eq 0 ] && [ -n "$grp_d" ] && [ -n "$grp_v" ]; then concurrent=1; fi
 	[ -n "$results_dir" ] || results_dir=$root/tests/results
 	case $results_dir in /*) ;; *) results_dir=$(pwd)/$results_dir ;; esac
-	case $slot_dir in '' | /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
 	case $fixtures in '' | /*) ;; *) fixtures=$(pwd)/$fixtures ;; esac
 	if [ -n "$fixtures" ]; then
 		printf 'ci-local: WARNING: --fixtures %s: the B result records the skip "reusing ..." for the fixtures, which the gate rejects. test-all.sh also refuses a directory whose images are not stamped for this checkout (M5-F07). This run cannot pass the gate.\n' "$fixtures" >&2
@@ -758,6 +757,8 @@ if [ "$quick" -eq 0 ]; then
 		[ -n "${NTFSMAC_VM_SLOT_DIR:-}${NTFSMAC_STATE:-}${HOME:-}" ] || { usage; die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or pass --slot-dir DIR"; }
 		slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}
 	fi
+	# after the default: a relative NTFSMAC_VM_SLOT_DIR or NTFSMAC_STATE is made absolute too (the script cds to $root later)
+	case $slot_dir in '' | /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
 
 	# the environments (and the stages ci-local runs itself) the final verification demands; the table of
 	# own stages is report.OWN_STAGES, the same one --require-env uses

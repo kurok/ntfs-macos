@@ -585,6 +585,22 @@ class DryRunTest(unittest.TestCase):
                            stderr=subprocess.PIPE)
         self.assertIn("THREE commands", r.stderr.decode())
 
+    def test_help_prints_the_whole_header(self):
+        # the header up to the line before `set -eu`, whatever its length (it grew and was cut before)
+        r = subprocess.run(["sh", os.path.join(REPO, "scripts", "test-all.sh"), "--help"], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE)
+        t = r.stderr.decode()
+        self.assertIn("must accept 3 itself", t.splitlines()[-1])
+        self.assertNotIn("set -eu", t)
+        r = subprocess.run(["sh", os.path.join(REPO, "vm", "macos", "run-suite.sh"), "--help"], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE)
+        self.assertEqual(r.returncode, 0)
+        t = r.stdout.decode()
+        for opt in ("--slot-dir DIR", "--no-guest-build", "--dry-run"):
+            self.assertIn(opt, t)
+        self.assertTrue(t.splitlines()[-1].startswith("Exit: 0"), t.splitlines()[-1])
+        self.assertNotIn("set -eu", t)
+
 
 def make_stubs(d, scripts):
     bindir = os.path.join(d, "bin")

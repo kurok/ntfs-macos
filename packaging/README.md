@@ -275,10 +275,11 @@ The documents are in `/Library/Application Support/ntfs-macos/doc` rather than i
 `/usr/local/libexec/ntfs-macos/doc`: `/Library` and `/Library/Application Support` are the system's
 own root-owned directories on every Mac, Homebrew never changes them, and the project already owns
 `/Library/Application Support/ntfs-macos` (the profiles and the requirement), while `libexec` is for
-programs. There is no `LICENSES/` directory in the package: `COPYING` is the licence of everything
-it ships, and `Unicode-3.0.txt` is the notice that the Unicode License v3 asks for, because the
-probe, the daemon and the worker contain tables generated from Unicode data. The daemon makes `/var/db/ntfs-macos` (journal) and launchd writes
-`/var/log/ntfsmacd.log`; both are state that `uninstall.sh` keeps unless `--purge-state` is given.
+programs. There is no `LICENSES/` directory in the package: `COPYING` is the licence of all the
+code it ships, and `Unicode-3.0.txt` is the notice that the Unicode License v3 asks for, because
+the probe, the daemon and the worker contain tables generated from Unicode data. The daemon
+makes `/var/db/ntfs-macos` (journal) and launchd writes `/var/log/ntfsmacd.log`; both are state
+that `uninstall.sh` keeps unless `--purge-state` is given.
 
 The package scripts run as root and log to `/var/log/install.log` (lines `ntfs-macos preinstall:`
 and `ntfs-macos postinstall:`):

@@ -34,9 +34,29 @@ the directory is never made in the run. The result records the mode (`dirs_mode`
 hardware protocol, H-PERF-01, runs on a volume formatted on Windows); it is not the criterion run: the files are made in `perfbench/dirN`
 before the timed phases and removed after them, untimed (`dirN setup`, `dirN teardown` on stderr). With macFUSE 5.5.0
 making 100,000 entries this way stalls in B (`docs/LIMITATIONS.md`); that is recorded as a known limitation, not measured.
-If listing the pre-built 100,000-entry directory also cannot complete in B on macFUSE 5.5.0, those two phases alone are
-recorded in `docs/PERFORMANCE.md` as not runnable on that macFUSE version, with the reason; the other phases are still
-reported.
+
+## Phases that cannot run in B (`--not-runnable`)
+
+A smoke run in B on 2026-12-10 (macFUSE 5.5.0, pre-built image) listed the 100,000-entry directory (`dir_100000_list`,
+about 420,000 entries per second) and also finished `dir_100000_stat` once (2951 entries per second). After that stat
+phase the FSKit module could not unmount the volume any more: the next unmount never finished and the run hung
+(`docs/LIMITATIONS.md`). So `dir_100000_stat` cannot be part of a repeated run in B on that macFUSE version. The
+criterion B run therefore declares it not runnable:
+
+```
+sh tests/perf/run.sh --env B --out B-DIR --image IMG [--deps-tar FILE] --not-runnable dir_100000_stat \
+	--not-runnable-reason "macFUSE 5.5.0: after a stat of every entry of the 100,000-entry directory the FSKit module cannot unmount the volume (docs/LIMITATIONS.md)"
+```
+
+`--not-runnable PHASE` (repeatable, directory phases only: `dir_N_list` or `dir_N_stat` of a size in `--dir-entries`)
+with `--not-runnable-reason TEXT` (one text for all of them): the phase is never run, in no repetition, and neither is the
+remount before it. The result records it (`not_runnable` in the parameters and in the phase), its P-DIR case is a skip
+with the reason, and P-RUN-01 does not fail because of it. `run.sh` passes the reason to `bench.py` as hex of its UTF-8
+bytes (`--not-runnable-reason-hex`), so spaces and quotes survive. `report.py` shows a phase that B did not run and A did
+as "not runnable in B" with the reason and no ratio, and treats it like a phase above 2x: it needs an explanation keyed to
+the run (a placeholder until one is written, exit 1 until it is confirmed). It does not make the comparison invalid and
+is not part of the parameter comparison; a phase not runnable in A (the reference) does make it invalid. No phase is
+declared not runnable by default: A runs every phase.
 
 | File | Role |
 |---|---|

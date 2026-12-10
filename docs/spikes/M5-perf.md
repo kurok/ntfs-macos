@@ -170,9 +170,27 @@ What remains:
   directory phases pre-built by NTFS-3G in Environment A (`perfdirs/dirN`, `env_a.sh make-image`), before the image is
   saved and hashed; `bench.py` only lists them (`dirs_mode` `prebuilt` in the result; `--dirs-in-run` keeps the old way
   for diagnosis, and `report.py` calls a mode mismatch between A and B invalid). Creating 100,000 entries through
-  macFUSE 5.5.0 is recorded as a known limitation in `docs/LIMITATIONS.md`, not measured. If listing the pre-built
-  100,000-entry directory also cannot complete in B on macFUSE 5.5.0, that phase alone is recorded as not runnable on
-  that version, with the reason; the other phases are still reported. The third option (a longer unmount wait in the
+  macFUSE 5.5.0 is recorded as a known limitation in `docs/LIMITATIONS.md`, not measured. The check of the pre-built
+  directories in B is below: `dir_100000_stat` is recorded as not runnable on macFUSE 5.5.0 (`--not-runnable`), every
+  other phase is reported. The third option (a longer unmount wait in the
   daemon) is rejected: no product code changes.
 - Report to macFUSE (draft in `docs/UPSTREAM_REPORTS.md`): synchronize as a barrier with one FSYNCDIR per held
   directory handle after every request, and synchronize failing with `ENOENT` after a mass delete.
+
+## Pre-built directories in B (2026-12-10)
+
+Run: Environment B at 4e359dd, smoke parameters with `--dir-entries 100000`, the image with the pre-built directories.
+Repetition 1:
+
+- `dir_100000_list` ran: 0.237 s, 421,936 entries/s. The remount after it worked.
+- `dir_100000_stat` ran: 33.9 s, 2951 entries/s, worker CPU 7.0 s, system CPU 44.1 s.
+
+Repetition 2, the unmount after `seq_write` never finished. The daemon's bounded unmount timed out after 7 s
+(`UNMOUNT_BUSY -> Mounted`); the unmount child stayed in `unmount(2)` in state `U` for 30 minutes, and so did the bench
+process. The FSKit module (`io.macfuse.app.fsmodule.macfuse-local`) had used 93 CPU-minutes; its sample showed
+`Volume.synchronize`. The hook failed with "not Appeared after 90 s (state Mounted)".
+
+Conclusion: on macFUSE 5.5.0 a stat of every entry of a 100,000-entry directory leaves the module unable to unmount, so
+that phase cannot be part of a repeated run in B. Listing the same directory is fine. `bench.py --not-runnable
+dir_100000_stat` (with a reason) records it as not runnable: its case `P-DIR-04` is a skip, and `report.py` shows it as
+"not runnable in B" and needs an explanation keyed to the run. No product code changes.

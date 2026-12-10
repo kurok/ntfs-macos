@@ -10,7 +10,9 @@ P-SEQ-01/02 sequential write/read, P-RND-01/02 random write/read, P-SMALL-01..04
 delete, P-DIR-01.. directory listing and listing plus stat per entry count (two cases per count), P-RES-01
 worker (and macOS FSKit module) CPU seconds and peak RSS of every phase. A case passes when its phase finished in
 every repetition with verified data; the numbers are in the note after `data=` as JSON (the report generator
-reads them from there). A phase that did not finish is a fail, never a missing case.
+reads them from there). A phase that did not finish is a fail, never a missing case. A phase declared not runnable
+(bench.py --not-runnable) is a skip with the reason (data= holds the phase and `not_runnable`); P-RUN-01 and P-RES-01
+do not count it.
 Exit: 0 every case passed, 1 a case failed, 2 usage or setup error.
 """
 import argparse
@@ -50,6 +52,12 @@ def build_cases(doc, rc=0):
     ph = doc["phases"]
     for cid, name, what in case_list(doc):
         p = ph.get(name)
+        if p is not None and p.get("not_runnable"):
+            d = {"phase": name, "unit": p.get("unit"), "count": p.get("count"), "not_runnable": p["not_runnable"]}
+            cases.append({"id": cid, "status": "skip", "duration_s": 0.0, "evidence": ["bench.json"],
+                          "note": "%s: not runnable in this environment, not run: %s; data=%s" % (
+                              what, p["not_runnable"], json.dumps(d, separators=(",", ":")))})
+            continue
         if p is None or p.get("n") != reps:
             n = 0 if p is None else p.get("n")
             err = "; ".join((p or {}).get("errors", [])[:2]) or "no result"
@@ -71,6 +79,8 @@ def build_cases(doc, rc=0):
         if name.startswith("raw_"):
             continue
         p = ph.get(name) or {}
+        if p.get("not_runnable"):
+            continue
         r = {k: p.get(k) for k in ("worker_cpu_s", "worker_rss_kib", "module_cpu_s", "module_rss_kib", "helper_cpu_s",
                                    "helper_rss_kib", "sys_cpu_s", "secs_median")}
         res[name] = r
@@ -210,6 +220,22 @@ def selftest():
             assert cs[i]["status"] == "fail", (i, cs[i])
         assert "pre-built directory perfdirs/dir30 is missing" in cs["P-DIR-01"]["note"], cs["P-DIR-01"]
         assert cs["P-SEQ-01"]["status"] == "pass" and not os.path.exists(os.path.join(t, "empty", "perfdirs"))
+        # a phase declared not runnable: its case is a skip with the reason, it is never run, nothing else changes
+        why = "stalls the module's unmount"
+        rc, doc = run(["--not-runnable", "dir_60_stat", "--not-runnable-reason-hex", why.encode().hex()])
+        assert rc == 0, rc
+        assert doc["params"]["not_runnable"] == {"dir_60_stat": why}, doc["params"]
+        assert not [r for r in doc["samples"] if r["phase"] == "dir_60_stat" and "secs" in r], "the phase ran"
+        cs = {c["id"]: c for c in build_cases(doc, rc)}
+        assert cs["P-DIR-04"]["status"] == "skip" and why in cs["P-DIR-04"]["note"], cs["P-DIR-04"]
+        assert all(c["status"] == "pass" for i, c in cs.items() if i not in ("P-DIR-04", "P-RES-01")), cs
+        assert "dir_60_stat" not in cs["P-RES-01"]["note"]
+        # an unknown phase, a phase of another kind or no reason is a usage error
+        for bad in (["--not-runnable", "dir_61_stat", "--not-runnable-reason", "x"],
+                    ["--not-runnable", "seq_write", "--not-runnable-reason", "x"], ["--not-runnable", "dir_60_stat"]):
+            r = subprocess.run([py, "-I", bench, "--dir", os.path.join(t, "w"), "--out", os.path.join(t, "u.json")] + small
+                               + bad, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            assert r.returncode == 2, (bad, r.returncode)
         # a partial result (killed run) must fail P-RUN-01
         doc["complete"] = False
         assert {c["id"]: c for c in build_cases(doc)}["P-RUN-01"]["status"] == "fail"

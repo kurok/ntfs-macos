@@ -5,7 +5,7 @@
 #
 # Usage: tests/perf/run.sh --env A|B --out DIR [--smoke] [--reps N] [--seq-mib N] [--rnd-ops N] [--small-files N]
 #                          [--dir-entries N,N] [--image-mib N] [--image FILE] [--deps-tar FILE] [--build-dir DIR]
-#                          [--deadline SECONDS] [--bench-args "..."]
+#                          [--deadline SECONDS] [--dirs-in-run] [--bench-args "..."]
 #   --env A    NTFS-3G (`norecover`, the product's option list) in the Linux container (vm/linux/run.sh), no VM
 #   --env B    this product (daemon, sandboxed worker, macFUSE FSKit) in a clone of ntfsmac-golden
 #   --out DIR  result.json (ntfsmac-test-result/1: P-RUN-01, P-SEQ-01..02, P-RND-01..02, P-SMALL-01..04,
@@ -15,9 +15,12 @@
 #   defaults (the criterion run): 5 repetitions, sequential 1 GiB in 1 MiB blocks with fsync at the end, 16,384
 #              random 4 KiB reads and writes over a 1 GiB file, 10,000 small files of 4 KiB, directories of 10,000 and
 #              100,000 entries. Every phase is repeated; median, minimum and maximum are reported.
-#   --image FILE  a raw NTFS image (default: made by mkntfs in Environment A, sized from the parameters). A and B must
-#              run on the SAME image file: make it with the first call (`--save-image FILE` keeps the raw image) and pass
-#              it to the second (`--image FILE`). The SHA-256 of the image each side used is in both results.
+#   --image FILE  a raw NTFS image (default: made by mkntfs in Environment A, sized from the parameters, with the
+#              directories of the directory phases pre-built by NTFS-3G: perfdirs/dirN for every --dir-entries size). A
+#              and B must run on the SAME image file: make it with the first call (`--save-image FILE` keeps the raw
+#              image) and pass it to the second (`--image FILE`). The SHA-256 of the image each side used is in both
+#              results. A given image without the pre-built directories fails the P-DIR cases.
+#   --dirs-in-run  make and remove the directories in the run instead (the old way, diagnosis only, not the criterion)
 #   --save-image FILE  keep the raw image that was made or given
 #   --deps-tar FILE  tar of the guest's ~/ntfsmac/deps (B), as for the other stress entries
 # Both environments run the same tests/perf/bench.py with the same parameters on the same image bytes; B must run on the
@@ -48,6 +51,7 @@ deps_tar=
 build=$root/build/release
 deadline=
 extra=
+inrun=0
 need() { [ $# -ge 2 ] || { echo "perf: $1 needs a value" >&2; exit 2; }; }
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -65,8 +69,9 @@ while [ $# -gt 0 ]; do
 	--deps-tar) need "$@"; deps_tar=$2; shift 2 ;;
 	--build-dir) need "$@"; build=$2; shift 2 ;;
 	--deadline) need "$@"; deadline=$2; shift 2 ;;
+	--dirs-in-run) inrun=1; shift ;;
 	--bench-args) need "$@"; extra=$2; shift 2 ;;
-	-h | --help) sed -n '4,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '4,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "perf: unknown option $1" >&2; exit 2 ;;
 	esac
 done
@@ -89,11 +94,17 @@ case $build in /*) ;; *) build=$(pwd)/$build ;; esac
 mkdir -p "$out"
 "$py" -B "$here/result.py" selftest >&2 || { echo "perf: result.py selftest failed" >&2; exit 2; }
 
-# the image: the sequential and random file, the small files (data + MFT record) and the largest directory
+# the image: the sequential and random file, the small files (data + MFT record), the pre-built directories (all
+# sizes) and, with --dirs-in-run, the largest directory made in the run
 maxdir=0
-for n in $(echo "$dirs" | tr ',' ' '); do [ "$n" -gt "$maxdir" ] && maxdir=$n; done
+sumdir=0
+for n in $(echo "$dirs" | tr ',' ' '); do
+	[ "$n" -gt "$maxdir" ] && maxdir=$n
+	sumdir=$((sumdir + n))
+done
+[ "$inrun" -eq 1 ] || maxdir=0
 if [ -z "$image_mib" ]; then
-	image_mib=$(((seq + small * 5 / 1024 + maxdir * 2 / 1024 + 160 + 63) / 64 * 64))
+	image_mib=$(((seq + small * 5 / 1024 + (sumdir + maxdir) * 2 / 1024 + 160 + 63) / 64 * 64))
 	[ "$image_mib" -ge 128 ] || image_mib=128
 fi
 if [ -z "$deadline" ]; then
@@ -107,6 +118,7 @@ fi
 maxwall=$((deadline - 600))
 [ "$maxwall" -gt 0 ] || maxwall=0
 bench_args="--reps $reps --seq-mib $seq --rnd-ops $ops --small-files $small --dir-entries $dirs --max-wall $maxwall $extra"
+[ "$inrun" -eq 0 ] || bench_args="$bench_args --dirs-in-run"
 # a prebuilt NTFS-3G (B) must be the one this checkout builds (scripts/run-inputs.sh, audit M5-F07)
 rm -f "$out/inputs.key" # snapshot appends: a reused --out must not keep an older key
 [ "$env_name" != B ] || sh "$root/scripts/run-inputs.sh" snapshot "$out/inputs.key" --deps >&2 ||
@@ -123,14 +135,15 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 
-# ---- the image: made in Environment A (mkntfs, 4 KiB clusters, quick format) or given; the same bytes go to A and B
+# ---- the image: made in Environment A (mkntfs, 4 KiB clusters, quick format, then the pre-built directories written
+# by NTFS-3G: env_a.sh make-image) or given; the same bytes go to A and B, and are saved and hashed after this step
 if [ -n "$image" ]; then
 	[ -f "$image" ] || { echo "perf: $image is missing" >&2; exit 2; }
 	raw=$image
 else
-	echo "perf: making a ${image_mib} MiB image in Environment A" >&2
-	sh "$root/vm/linux/run.sh" run -- sh -c "set -e; truncate -s ${image_mib}M /tmp/p.img; mkntfs -F -Q -L perf /tmp/p.img >/dev/null 2>&1; gzip -1 -c /tmp/p.img" </dev/null >"$tmp/made.gz" ||
-		{ echo "perf: the image could not be made in Environment A" >&2; exit 2; }
+	echo "perf: making a ${image_mib} MiB image in Environment A, with the directories $dirs pre-built" >&2
+	sh "$root/vm/linux/run.sh" run -- sh /work/tests/perf/env_a.sh make-image "$image_mib" "$dirs" </dev/null >"$tmp/made.gz" 2>"$out/image.log" ||
+		{ tail -n 5 "$out/image.log" >&2; echo "perf: the image could not be made in Environment A; see $out/image.log" >&2; exit 2; }
 	gunzip -c "$tmp/made.gz" >"$tmp/perf-ntfs.img" && rm -f "$tmp/made.gz"
 	raw=$tmp/perf-ntfs.img
 fi

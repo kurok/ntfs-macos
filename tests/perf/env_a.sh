@@ -4,11 +4,16 @@
 # env_a.sh - the Environment A side of tests/perf/run.sh, run INSIDE the Linux container
 # (`vm/linux/run.sh run -- sh /work/tests/perf/env_a.sh`). Not for direct use.
 #
-# stdin:  the gzip-compressed fixture image (the same file the macOS guest gets)
-# stdout: `PERF-JSON {...}` lines of bench.py (one after every repetition, the last is the result); progress and the
-#         hook's messages go to stderr
-# env:    PERF_BENCH_ARGS  the bench.py parameters (--reps, --seq-mib, ...), PERF_LABEL
-# exit:   the benchmark's status (0 all phases finished, 1 not)
+# env_a.sh                      run the benchmark on the image
+#   stdin:  the gzip-compressed fixture image (the same file the macOS guest gets)
+#   stdout: `PERF-JSON {...}` lines of bench.py (one after every repetition, the last is the result); progress and the
+#           hook's messages go to stderr
+#   env:    PERF_BENCH_ARGS  the bench.py parameters (--reps, --seq-mib, ...), PERF_LABEL
+#   exit:   the benchmark's status (0 all phases finished, 1 not)
+# env_a.sh make-image MIB N,N   make the image: mkntfs (4 KiB clusters, quick format), then mounted through the hook
+#                               below, the pre-built directories of the directory phases (`bench.py make-dirs`: perfdirs/dirN
+#                               with N empty files each), unmount; stdout: the image, gzip-compressed. These are the bytes
+#                               that A and B both get, so both list the same on-disk directories.
 # NTFS-3G is mounted with `norecover` and the option list of the product (src/options/options.c) without the macFUSE
 # only ones (backend=fskit, local, no_detach) and with uid 0 (the user of the benchmark in the container).
 set -eu
@@ -16,8 +21,6 @@ img=/tmp/perf.img
 hook=/tmp/perf-hook.sh
 out=/tmp/perf-bench.json
 
-gunzip >"$img" || { echo "env_a: the image did not unpack" >&2; exit 2; }
-sha=$(sha256sum "$img" | awk '{ print $1 }')
 cat >"$hook" <<'HOOK'
 #!/bin/sh
 img=/tmp/perf.img
@@ -74,6 +77,19 @@ rawdone) do_rawdone ;;
 *) exit 2 ;;
 esac
 HOOK
+if [ "${1:-}" = make-image ]; then
+	[ $# -eq 3 ] || { echo "env_a: make-image MIB N,N" >&2; exit 2; }
+	truncate -s "${2}M" "$img"
+	mkntfs -F -Q -L perf "$img" >/dev/null 2>&1 || { echo "env_a: mkntfs failed" >&2; exit 2; }
+	mnt=$(sh "$hook" mount) || { echo "env_a: the new image does not mount" >&2; exit 2; }
+	python3 -I /work/tests/perf/bench.py make-dirs "$mnt" "$3" >&2 || { echo "env_a: make-dirs failed" >&2; sh "$hook" unmount; exit 2; }
+	# the hook waits until ntfs-3g has exited, so every write is in the image file before it is copied
+	sh "$hook" unmount || { echo "env_a: unmount after make-dirs failed" >&2; exit 2; }
+	gzip -1 -c "$img"
+	exit 0
+fi
+gunzip >"$img" || { echo "env_a: the image did not unpack" >&2; exit 2; }
+sha=$(sha256sum "$img" | awk '{ print $1 }')
 ver=$(ntfs-3g --version 2>&1 | head -1 | sed -n 's/^.*ntfs-3g \([0-9][0-9.]*\).*/\1/p')
 rc=0
 # shellcheck disable=SC2086

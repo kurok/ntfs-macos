@@ -166,5 +166,13 @@ What remains:
   the directories in the image in Environment A (both environments then list the same on-disk directory and only the
   listing goes through the module), record the 100,000-entry case as not runnable on this macFUSE version, or extend
   the daemon's unmount wait to a module that is still unmounting (a product decision beyond ADR-028). None is done here.
+- Owner decision 2026-12-10: the first option. `tests/perf/run.sh` now makes the image with the directories of the
+  directory phases pre-built by NTFS-3G in Environment A (`perfdirs/dirN`, `env_a.sh make-image`), before the image is
+  saved and hashed; `bench.py` only lists them (`dirs_mode` `prebuilt` in the result; `--dirs-in-run` keeps the old way
+  for diagnosis, and `report.py` calls a mode mismatch between A and B invalid). Creating 100,000 entries through
+  macFUSE 5.5.0 is recorded as a known limitation in `docs/LIMITATIONS.md`, not measured. If listing the pre-built
+  100,000-entry directory also cannot complete in B on macFUSE 5.5.0, that phase alone is recorded as not runnable on
+  that version, with the reason; the other phases are still reported. The third option (a longer unmount wait in the
+  daemon) is rejected: no product code changes.
 - Report to macFUSE (draft in `docs/UPSTREAM_REPORTS.md`): synchronize as a barrier with one FSYNCDIR per held
   directory handle after every request, and synchronize failing with `ENOENT` after a mass delete.

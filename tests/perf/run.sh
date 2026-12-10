@@ -27,8 +27,8 @@
 # same physical host as A (a VM is not the hardware: see docs/PERFORMANCE.md). B takes no VM slot here: the caller holds
 # it. A clone named ntfsmac-perf-PID is deleted on every exit path, by name as a last resort; there is no --keep.
 # Then: python3 tests/perf/report.py --a A/result.json --b B/result.json --out docs/PERFORMANCE.md
-# Time: smoke about 5 minutes in A and about 12 minutes in B (a guest with --deps-tar); the full run is hours, mostly
-# the 100,000-entry directory and the 1 GiB files in B (not measured yet). Exit: 0 every case passed, 1 a case failed,
+# Time: smoke about 5 minutes in A and about 12 minutes in B (a guest with --deps-tar); the full run is expected to take
+# hours in B, mostly the 1 GiB files (the directories are only listed there; not measured yet). Exit: 0 every case passed, 1 a case failed,
 # 2 setup error. Perf is NOT a stress entry (no ENVS file): scripts/test-all.sh does not run it; see tests/perf/README.md.
 set -eu
 

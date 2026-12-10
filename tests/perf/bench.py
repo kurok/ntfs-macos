@@ -35,7 +35,8 @@ Phases and units (every phase is repeated --reps times; median, min and max are 
 The directories of the directory phases are pre-built in the image (`perfdirs/dirN` at the root of the volume,
 the names of dir_names(N)), written by NTFS-3G in Environment A before the image is saved (`make-dirs`), so A and B
 list the same on-disk directories. The phases only read them: no create, no unlink, no rmdir. A pre-built directory
-that is missing fails its phases (it is never made here). --dirs-in-run is the old way, for diagnosis only: the N
+that is missing fails its phases (it is never made here). --dirs-in-run is the old way, for diagnosis and for a
+volume made elsewhere (the hardware protocol), not the criterion run: the N
 files are made in `perfbench/dirN` (with an fsync of the directory) and removed outside the timed phases; their rate
 is printed (`dirN setup`, `dirN teardown`), and an error there names the step, the file and whether the volume is
 still mounted (--fault dir-setup fails the last create of the first directory, for the self-test). The mode is in
@@ -551,8 +552,9 @@ class Bench(object):
 
         d = where()
         if not os.path.isdir(d):
-            msg = ("the pre-built directory %s/dir%d is missing in the image: make the image with tests/perf/run.sh "
-                   "--env A (without --image), or run with --dirs-in-run" % (PREBUILT, n))
+            msg = ("the pre-built directory %s/dir%d is missing in the image: use an image made by tests/perf/run.sh "
+                   "without --image (either --env, with these --dir-entries), or --dirs-in-run for a volume made "
+                   "elsewhere (e.g. the hardware protocol)" % (PREBUILT, n))
             for ph in ("dir_%d_list" % n, "dir_%d_stat" % n):
                 self.failed(rep, ph, "entries/s", n, msg)
             return False
@@ -815,8 +817,8 @@ def parse_args(argv):
     ap.add_argument("--max-wall", type=int, default=0, help="stop after a repetition when the next would pass this many seconds")
     ap.add_argument("--emit-json", action="store_true", help="print `PERF-JSON {...}` on stdout after every repetition")
     ap.add_argument("--dirs-in-run", action="store_true",
-                    help="make and remove the directories of the directory phases in the run (diagnosis only; the "
-                         "default lists the directories pre-built in the image)")
+                    help="make and remove the directories of the directory phases in the run (diagnosis, or a volume "
+                         "made elsewhere; the default lists the directories pre-built in the image)")
     ap.add_argument("--fault", choices=("corrupt-read", "short-read", "drop-entry", "dir-setup"))
     a = ap.parse_args(argv)
     if bool(a.hook) == bool(a.dir):
@@ -886,6 +888,10 @@ if __name__ == "__main__":
         if len(sys.argv) != 4 or not all(x.isdigit() for x in sys.argv[3].split(",") if x):
             sys.stderr.write("usage: bench.py make-dirs ROOT N,N\n")
             sys.exit(2)
-        make_dirs(sys.argv[2], [int(x) for x in sys.argv[3].split(",") if x])
+        sizes = [int(x) for x in sys.argv[3].split(",") if x]
+        if len(set(sizes)) != len(sizes):
+            sys.stderr.write("bench.py make-dirs: a size is given twice: %s\n" % sys.argv[3])
+            sys.exit(2)
+        make_dirs(sys.argv[2], sizes)
         sys.exit(0)
     sys.exit(main(sys.argv[1:]))

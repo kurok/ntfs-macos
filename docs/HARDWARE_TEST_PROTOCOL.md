@@ -607,13 +607,15 @@ New-Partition -DiskNumber $N -UseMaximumSize -MbrType IFS | Out-Null   # scratch
 then the P3 baseline file and flush, P8. On the Mac the NTFS volume is `$SLICE` and the scratch partition is `$SCRATCH` (`diskNs2`; check `diskutil list $DISK`), mounted `rw` by the product (P4, P4rw), at least 2 GiB free beyond the files. No other disk traffic on the Mac (Spotlight indexing of the volume off if you know how **[U]**; at least do not browse it).
 
 Steps
-1. Product mount, the benchmark of tests/perf (the same tool and parameters as the Environment B run; the criterion parameters of `tests/perf/README.md` are 5 repetitions, 1 GiB sequential, 16,384 random operations, 10,000 small files, directories of 10,000 and 100,000 entries; on a USB flash drive this takes hours, so the standard run below is the minimum and the full one is optional **[U]**):
+1. Product mount, the benchmark of tests/perf (the same tool and parameters as the Environment B run, except
+   `--dirs-in-run`: this volume was made on Windows and has no pre-built `perfdirs` directories, so the bench makes and
+   removes the directory files around the timed listing; the criterion parameters of `tests/perf/README.md` are 5 repetitions, 1 GiB sequential, 16,384 random operations, 10,000 small files, directories of 10,000 and 100,000 entries; on a USB flash drive this takes hours, so the standard run below is the minimum and the full one is optional **[U]**):
 ```sh
 mkdir -p "$EV"
 export HW_SLICE=$SLICE HW_SERIAL="$SERIAL"     # the hook runs identify.sh with the serial at every mount
 python3 -I tests/perf/bench.py --hook "sh $PWD/tests/hardware/perf_hook.sh" \
 	--out "$EV/perf-$DEVICE.json" --label "C: product mount on $DEVICE" --emit-json \
-	--reps 3 --seq-mib 1024 --rnd-ops 16384 --small-files 4000 --dir-entries 10000 \
+	--reps 3 --seq-mib 1024 --rnd-ops 16384 --small-files 4000 --dir-entries 10000 --dirs-in-run \
 	--meta device="$DEVICE" --meta serial="$SERIAL" --meta commit="$(git rev-parse HEAD)" \
 	--meta macos="$(sw_vers -productVersion)" > "$EV/perf-$DEVICE.log" 2>&1
 python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); [print(k, v.get("median"), v.get("unit"), v.get("min"), v.get("max"), v.get("errors")) for k, v in d["phases"].items()]' "$EV/perf-$DEVICE.json"

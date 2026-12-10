@@ -54,8 +54,8 @@ These are recorded in the repository and are not part of the table above.
   environment that runs through the macFUSE module, creating 100,000 entries in one directory slows
   down until it stalls, deleting small files ran at about 150 files per second (the same bench on
   NTFS-3G in the Linux container environment, without the module: 8597 files per second), and in one run the remount after 20,000
-  entries did not complete within 90 s. The performance case `dir100000` could not pass in that
-  environment, and the first failing run stopped with `[Errno 2] No such file or directory`. A
+  entries did not complete within 90 s. The performance case `dir100000`, with in-run creation, could
+  not pass in that environment, and the first failing run stopped with `[Errno 2] No such file or directory`. A
   directory of 10,000 entries listed at about 1,900 entries per second.
 - **Cause, as far as the evidence goes.** The macFUSE FSKit module (`io.macfuse.app.fsmodule.macfuse-local`),
   not this project's code: once other clients hold directory handles open, each request is followed

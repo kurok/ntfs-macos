@@ -223,7 +223,8 @@ dir_100000_stat`, so that phase never ran in B.
   failed: "hook: not Appeared after 90 s (state Mounted)". The bench went on as it did then: `small_create` ran on the
   still-mounted volume at 19 files/s (repetition 1: 460) with 1770 s of system CPU, and the remounts before
   `small_read` and before the 10,000-entry phases failed the same way. By `dir_100000_list` the volume was back (the
-  hook saw "state: Mounting", then the phase ran). Repetition 3 started about 50 minutes after repetition 2 had begun.
+  hook saw "state: Mounting", then the phase ran). Repetition 2 took about 52 minutes (wall 405 s to 3498 s); the other
+  four took about 26 minutes together, so a criterion run in B without a stall takes about 30 minutes.
   So `P-RND-02`, `P-SMALL-03`, `P-SMALL-04`, `P-DIR-01` and `P-DIR-02` had 4 of 5 repetitions, `P-RUN-01` failed, and
   `report.py` called the comparison invalid.
 
@@ -232,8 +233,9 @@ Check 1 of the previous section also stalled in repetition 2, after `seq_write`,
 `Volume.synchronize`, and the daemon's bounded unmount (7 s) timed out, logged "mount gone afterwards" and set the state
 back to `Mounted`. This run stalled without that phase.
 
-Conclusion: the remount stall is intermittent, comes after heavy write phases, recovers by itself after minutes, and is
-not caused by `dir_100000_stat`. The earlier inference that tied the hang to `dir_100000_stat` is withdrawn.
+Conclusion: the remount stall is intermittent, comes after heavy write phases and is not caused by `dir_100000_stat`.
+It can recover by itself: here after about 50 minutes. That is the only recorded recovery; in check 1 the unmount was
+still blocked at 30 minutes and no recovery was recorded, so the default wait of `--stall-wait 3600` may be too short. The earlier inference that tied the hang to `dir_100000_stat` is withdrawn.
 
 Owner decision (2026-12-10): retry, and run all phases. When a remount stalls, `bench.py` waits for the volume to settle
 (the hook verb `settle`, `--stall-wait`, default 3600 s) and runs that repetition's phase group again (at most

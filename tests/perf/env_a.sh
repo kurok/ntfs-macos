@@ -67,7 +67,7 @@ do_unmount() {
 	while [ -n "$(pids)" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
 	[ -z "$(pids)" ] || { echo "hook: ntfs-3g did not exit" >&2; exit 1; }
 }
-# a stable state: unmounted with no ntfs-3g left, or mounted with its ntfs-3g running; it must hold for 3 checks in a
+# a stable state: unmounted with no ntfs-3g left, or mounted with its ntfs-3g running; it must hold for 10 checks in a
 # row, 1 s apart. settle SECONDS: wait up to SECONDS for it; prints "settled N" (seconds waited), exit 0, or exit 1
 stable() {
 	if mountpoint -q "$mnt"; then [ -n "$(pids)" ]; else [ -z "$(pids)" ]; fi
@@ -78,7 +78,7 @@ do_settle() {
 	while :; do
 		if stable; then ok=$((ok + 1)); else ok=0; fi
 		w=$(($(date +%s) - t0))
-		[ "$ok" -lt 3 ] || { echo "hook: settled after $w s" >&2; echo "settled $w"; exit 0; }
+		[ "$ok" -lt 10 ] || { echo "hook: settled after $w s" >&2; echo "settled $w"; exit 0; }
 		[ "$w" -lt "$1" ] || { echo "hook: not settled after $w s" >&2; exit 1; }
 		sleep 1
 	done

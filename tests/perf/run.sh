@@ -33,9 +33,10 @@
 # same physical host as A (a VM is not the hardware: see docs/PERFORMANCE.md). B takes no VM slot here: the caller holds
 # it. A clone named ntfsmac-perf-PID is deleted on every exit path, by name as a last resort; there is no --keep.
 # Then: python3 tests/perf/report.py --a A/result.json --b B/result.json --out docs/PERFORMANCE.md
-# Time: smoke about 5 minutes in A and about 12 minutes in B (a guest with --deps-tar); the criterion run took 77 minutes
-# in B on 2026-12-10, plus the wait of any remount stall. A remount stall (macFUSE 5.5.0) is waited out and its phase
-# group run again by bench.py (--stall-wait, --stall-retries, through --bench-args; tests/perf/README.md).
+# Time: smoke about 5 minutes in A and about 12 minutes in B (a guest with --deps-tar); a criterion run in B without a
+# stall takes about 30 minutes (on 2026-12-10: 77 minutes, of which about 52 were one repetition with a remount stall).
+# A remount stall (macFUSE 5.5.0) is waited out and its phase group run again by bench.py (--stall-wait, --stall-retries,
+# through --bench-args; tests/perf/README.md).
 # Exit: 0 every case passed, 1 a case failed or was skipped (a not-runnable phase is a skip), 2 setup error.
 # Perf is NOT a stress entry (no ENVS file): scripts/test-all.sh does not run it; see tests/perf/README.md.
 set -eu
@@ -91,7 +92,7 @@ while [ $# -gt 0 ]; do
 		;;
 	--not-runnable-reason) need "$@"; nr_reason=$2; shift 2 ;;
 	--check-args) check_args=1; shift ;;
-	-h | --help) sed -n '4,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '4,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "perf: unknown option $1" >&2; exit 2 ;;
 	esac
 done

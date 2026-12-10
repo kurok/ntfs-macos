@@ -37,37 +37,54 @@ making 100,000 entries this way stalls in B (`docs/LIMITATIONS.md`); that is rec
 
 ## Remount stalls in B (owner decision 2026-12-10)
 
-On macFUSE 5.5.0 a remount in B can stall after a heavy write phase: the unmount does not finish, the hook fails with
-"not Appeared after 90 s (state Mounted)", and minutes later the volume is back by itself. It was seen twice: in the
-first smoke check on 2026-12-10 after `seq_write`, and in the criterion run on 58f6687 after `rnd_write` of repetition 2,
-where the volume came back about 50 minutes later (`docs/spikes/M5-perf.md`, section "Criterion run 1 (2026-12-10)";
-`docs/LIMITATIONS.md`). It does not depend on `dir_100000_stat`. The bench waits it out and repeats the work:
+On macFUSE 5.5.0 a remount in B can stall after a heavy write phase: the unmount does not finish and the hook fails with
+"not Appeared after 90 s (state Mounted)". It was seen twice. In the first smoke check on 2026-12-10 (after
+`seq_write`) the unmount was still blocked 30 minutes later; no recovery was recorded. In criterion run 1 on 58f6687
+(after `rnd_write` of repetition 2) the volume came back by itself: that repetition took about 52 minutes (wall 405 s to
+3498 s), the other four about 26 minutes together (`docs/spikes/M5-perf.md`, section "Criterion run 1 (2026-12-10)";
+`docs/LIMITATIONS.md`). So one recovery after about 50 minutes is all the evidence there is; the default wait of 3600 s
+may be too short. It does not depend on `dir_100000_stat`. The bench waits it out and repeats the work:
 
 - A phase group is one call of `seq`, `rnd`, `small`, `dirN` or one baseline target, for one repetition.
-- When the mount hook fails in a group (mount, remount, unmount or pids fails, prints no mount point, or the volume is
-  not mounted when a phase starts), `bench.py` calls the hook's `settle SECONDS` (`--stall-wait`, default 3600) and,
-  when the volume settled, remounts and runs the whole group of that repetition again, at most `--stall-retries` times
-  (default 2). A retry never starts after the wall limit (`--max-wall`, set by `run.sh` from the deadline) has passed,
-  and the wait is cut to what is left of it. Before a retry the files the failed attempt made in `perfbench/small` (or
-  in `perfbench/dirN`, with `--dirs-in-run`) are removed; the pre-built directories are never touched.
-- The samples and errors of the failed attempt are discarded from the results and kept in the stall record. Every stall
-  is in the result (`stalls`: rep, group, phase whose hook step failed, error, `wait_s`, settled, attempt, retry,
-  discarded phases, recovered) and on stderr (`perf: rep N GROUP: STALL in PHASE ...`, `perf: rep N GROUP: retry K
-  after S s`). `--stall-wait` and `--stall-retries` are in the parameters of the result (not part of the A/B parameter
-  comparison).
-- A stall whose volume does not settle, or whose retries are used up, stays an error as before. A phase that fails for
-  another reason (wrong data, an `OSError` not from the hook) is never retried.
+- A stall: the mount hook fails in a group (mount, remount, unmount or pids fails or does not return within 1800 s,
+  prints no mount point, or the volume is not mounted when a phase starts). `bench.py` records it, saves the result
+  file, calls the hook's `settle` and then remounts. When that remount fails again with a hook error, the stall is
+  still going on: it settles again, and this does not count as a retry. All this waiting is bounded by `--stall-wait`
+  (default 3600 s) for the stall and by the wall limit (`--max-wall`, set by `run.sh` from the deadline).
+- When the volume is back, the whole group of that repetition runs again, at most `--stall-retries` times (default 2).
+  The wall limit only bounds the start of a retry (and the wait); a retry that has started runs to its end. Before a
+  retry, untimed and after the remount, the group's starting state is put back: no `seq.bin` for `seq`, no
+  `perfbench/small` for `small`, no `perfbench/dirN` with `--dirs-in-run`. `rnd` keeps `seq.bin`: the failed attempt
+  wrote the same blocks at the same offsets as the retry will, and removing the file would leave a sparse one. The
+  pre-built directories are never touched.
+- The samples and errors of the failed attempt are discarded from the results and kept in the stall record (`bench.json`,
+  `stalls`). The samples of a retried group therefore come from a later time than the rest of that repetition, on a
+  volume that has just recovered, after a long idle time and with a warm host cache of the image file.
+- An attempt that also has an error that is not the hook's (wrong data, a failed step) is never discarded or retried: its
+  errors stay, and the stall is recorded with "a data error in the same attempt". A phase that fails for another reason
+  without a stall is never retried either.
+- A stall whose volume does not come back within the wait, or whose retries are used up, aborts the run: the remaining
+  groups and repetitions are recorded as skipped errors and the result is written. The first mount and the final
+  unmount of the run are not retried (a failure there is an error, the first one aborts the run).
+- Every stall is in the result (`stalls`: rep, group, phase whose hook step failed, error, `hook_s` (how long that hook
+  step took), `wait_s`, settled, `settle_rounds`, `remount_failures`, attempt, retry, discarded phases, recovered,
+  `no_retry`) and on stderr (`perf: rep N GROUP: STALL in PHASE ...`, `perf: rep N GROUP: retry K after S s`); the
+  result file is rewritten whenever a stall record is added or changes, so a run killed while it waits keeps it.
+  `--stall-wait` and `--stall-retries` are in the parameters of the result (not part of the A/B parameter comparison).
 - Case `P-STALL-01`: pass with "no stall", or with the list ("1 stall(s), all recovered: rep 2 rnd waited 312 s") when
-  every stall recovered; fail when one did not. `P-RUN-01` passes when every group finished with verified data, also
-  after a retry. `report.py` lists the stalls in a section "Remount stalls" (environment, repetition, group, phase,
-  wait) and treats the stalls of an environment as one flagged item, keyed `stalls_A` or `stalls_B` (case
-  `P-STALL-01`), which needs an explanation keyed to the run like a phase above 2x. A recovered stall does not make the
-  comparison invalid; one that did not recover fails `P-STALL-01`, which does.
+  every stall recovered (its retry finished with no error); fail when one did not. `P-RUN-01` passes when every group
+  finished with verified data, also after a retry; an attempt with a data error keeps its error, so the case of that
+  phase and `P-RUN-01` fail. `report.py` lists the stalls in a section "Remount stalls" (environment, repetition, group,
+  phase, hook step time, wait) and treats the stalls of an environment as one flagged item, keyed `stalls_A` or
+  `stalls_B` (case `P-STALL-01`), which needs an explanation keyed to the run like a phase above 2x. A recovered stall
+  does not make the comparison invalid; one that did not recover fails `P-STALL-01`, which does, and so does a result
+  without `P-STALL-01` (made by an older `bench.py`: the report then says there is no stall record).
 
-The hook verb `settle SECONDS` (both hooks): wait until the volume is in a stable state for 3 checks in a row, 1 s apart,
-at most SECONDS; print `settled N` (the seconds waited) and exit 0, or exit 1. B: the daemon's state is `Appeared`
+The hook verb `settle SECONDS` (both hooks): wait until the volume is in a stable state for 10 checks in a row, 1 s
+apart, at most SECONDS; print `settled N` (the seconds waited) and exit 0, or exit 1. B: the daemon's state is `Appeared`
 (unmounted), or `Mounted` with its mount point in the mount table (after a stalled unmount the daemon can say `Mounted`
-while the mount is gone). A: not mounted and no `ntfs-3g` left, or mounted with its `ntfs-3g` running.
+while the mount is gone). A: not mounted and no `ntfs-3g` left, or mounted with its `ntfs-3g` running. `bench.py` gives
+the call SECONDS + 60 s and counts a call that takes longer as not settled.
 
 The criterion B command (every phase runs, `dir_100000_stat` included):
 
@@ -99,8 +116,8 @@ stall does not depend on that phase (section above), so it runs again.
 | `bench.py` | the workload: phases, verification of every read, sampling of worker CPU and peak RSS (worker, and in the guest the FSKit module processes), JSON out. `--dir DIR` runs on a plain directory (self-test only); `make-dirs ROOT N,N` writes the pre-built directories |
 | `env_a.sh` | runs in the container: unpacks the image, mount hook with `settle` (`ntfs-3g -o rw,norecover,...`, the product's option list), runs `bench.py`; `make-image` makes the image with the pre-built directories |
 | `perf_guest.sh` | runs in the guest (suite `perf` of `tests/integration/daemon/dmn_vm.sh`): daemon, image attached as a virtual disk, mount hook through `ntfsmac mount` / `unmount`, `settle` on the daemon's state |
-| `result.py` | `bench.json` to a harness result (`ntfsmac-test-result/1`): cases `P-RUN-01`, `P-STALL-01`, `P-SEQ-01..02`, `P-RND-01..02`, `P-SMALL-01..04`, `P-DIR-01..`, `P-RES-01`; the numbers are in the note after `data=`. `result.py selftest` shows that a corrupted read, a short read, a missing directory entry and a missing pre-built directory make the matching case FAIL, that the directory phases leave the pre-built directories unchanged, and, with a fake hook, the stall recovery (one stall recovered, a stall in the small group, a volume that does not settle, retries used up, wrong data not retried) |
-| `report.py` | `docs/PERFORMANCE.md` from the two results, with the slowdown and a flag above 2x, and the check of the explanations (below); `report.py selftest` (also: a directory mode mismatch is invalid, exit 1; remount stalls in A and in B are listed and need a keyed entry, one that did not recover is invalid) |
+| `result.py` | `bench.json` to a harness result (`ntfsmac-test-result/1`): cases `P-RUN-01`, `P-STALL-01`, `P-SEQ-01..02`, `P-RND-01..02`, `P-SMALL-01..04`, `P-DIR-01..`, `P-RES-01`; the numbers are in the note after `data=`. `result.py selftest` shows that a corrupted read, a short read, a missing directory entry and a missing pre-built directory make the matching case FAIL, that the directory phases leave the pre-built directories unchanged, and, with a fake hook, the stall recovery (a stall recovered in the seq, rnd, small and directory groups, also with `--dirs-in-run`; a remount that fails again after the settle; the wall limit cutting the wait or leaving none; a volume that does not settle or does not come back; retries used up; a data error in the stalled attempt; wrong data not retried); it also expands the guest hook, checks both hooks with `sh -n` and runs a dry `settle` against a stub CLI |
+| `report.py` | `docs/PERFORMANCE.md` from the two results, with the slowdown and a flag above 2x, and the check of the explanations (below); `report.py selftest` (also: a directory mode mismatch is invalid, exit 1; remount stalls in A and in B are listed and need a keyed entry, one that did not recover is invalid, a result without a stall record is invalid) |
 | `run.sh` | the entry point above; the guest is named `ntfsmac-perf-PID` and deleted on every exit path |
 
 The baseline (`P-RAW-*`): the same block sizes on what the file system sits on, on scratch images (never the image of

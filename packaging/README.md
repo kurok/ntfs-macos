@@ -298,8 +298,12 @@ and `ntfs-macos postinstall:`):
   section 8.4).
   **Owner decision 2026-11-26 (issue #10):** it also refuses a downgrade: when this package's
   version (`packaging/build-pkg.sh` writes it into the `new_version` line of the script) is older
-  than the installed one, read from the receipt `org.ntfs-macos.pkg.v2` (`pkgutil --pkg-info`) or,
-  without a receipt, from the installed `BUILD-INFO` of a developer install. The check runs before
+  than the installed one. The installed files, not the receipt alone, are compared (owner decision
+  2026-12-10, T-M7-48): preinstall reads both the receipt `org.ntfs-macos.pkg.v2` (`pkgutil
+  --pkg-info`) and the installed `BUILD-INFO` (of a package or of a developer install, which leaves
+  the receipt as it is), and the newer readable one decides; the refusal and the log line name both
+  sources when both are there, and a source whose version cannot be read is named and the other one
+  decides. The check runs before
   the daemon is stopped, so a refusal changes nothing; the same version installs again. An older
   daemon does not read the format-2 session journal (ADR-006 amendment), so after a downgrade a
   volume left open could be mounted read/write (ADR-011 amendment). The same root-safety rules
@@ -528,6 +532,14 @@ link `/usr/local/bin/ntfsmac` under the same rule as postinstall, installs the a
 plist, for example `--automount-mode=ro`; an argument wins over the file `/var/db/ntfs-macos/automount-mode`)
 and, for the VM test drivers only, `--allow-seams` (accept a build with
 test seams, which the default refuses).
+
+`dev-install.sh` refuses a downgrade as the package's preinstall does (owner decision 2026-12-10,
+T-M7-48): before it builds or changes anything, it compares the version of the checkout
+(`CMakeLists.txt`) with the receipt `org.ntfs-macos.pkg.v2` and the installed `BUILD-INFO`, the
+newer readable one deciding, and stops when the checkout is older, because an older daemon does
+not read the session journal that a newer one wrote. `--allow-downgrade` installs it anyway; check
+every NTFS volume that was left open with Windows chkdsk before you attach it then. The comparison
+is the same text as in preinstall (`ver_older`, `installed_pick`; U-PKG-14 keeps the copies equal).
 
 `uninstall.sh` removes exactly the paths of the manifest, boots out the job and removes the right.
 It checks the whole manifest first and refuses (removing nothing) a path that is not one of the

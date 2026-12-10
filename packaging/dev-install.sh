@@ -25,7 +25,7 @@
 # given to the Unix Makefiles generator.
 #
 # Usage: packaging/dev-install.sh [--deps DIR] [--build-dir DIR] [--jobs N] [--no-build] [--no-load]
-#                                 [--job-arg ARG]... [--allow-seams]
+#                                 [--job-arg ARG]... [--allow-seams] [--allow-downgrade]
 #   --deps DIR       NTFS-3G install prefix (default build/deps); scripts/build-ntfs3g.sh builds or
 #                    brings it up to date on every run (it is idempotent)
 #   --build-dir DIR  CMake build tree (default build/product)
@@ -39,6 +39,11 @@
 #   --allow-seams    for the VM test drivers only: accept a build tree with test seams (a daemon
 #                    with --console-uid, --child-log, --journal-dir, no sandbox switch...), which
 #                    the default refuses. The result is not a product install.
+#   --allow-downgrade  install although this checkout's version is older than the installed one
+#                    (T-M7-48, owner decision 2026-12-10). Without it, that is refused before
+#                    anything is built or changed, as the package's preinstall refuses it: the
+#                    receipt org.ntfs-macos.pkg.v2 and the installed BUILD-INFO are compared, and
+#                    the newer readable one decides.
 # Exit: 0 installed, 1 error, 2 usage error.
 set -eu
 
@@ -53,7 +58,7 @@ root=$(CDPATH='' cd -- "$here/.." && pwd)
 
 die() { printf 'dev-install: error: %s\n' "$1" >&2; exit "${2:-1}"; }
 log() { printf 'dev-install: %s\n' "$*"; }
-usage() { printf 'usage: %s [--deps DIR] [--build-dir DIR] [--jobs N] [--no-build] [--no-load] [--job-arg ARG] [--allow-seams]\n' "$0" >&2; }
+usage() { printf 'usage: %s [--deps DIR] [--build-dir DIR] [--jobs N] [--no-build] [--no-load] [--job-arg ARG] [--allow-seams] [--allow-downgrade]\n' "$0" >&2; }
 
 deps=$root/build/deps
 build=$root/build/product
@@ -61,6 +66,7 @@ jobs=4
 do_build=1
 do_load=1
 allow_seams=0
+allow_downgrade=0
 job_args=
 manifest=$here/manifest.txt
 job=org.ntfs-macos.ntfsmacd
@@ -76,6 +82,7 @@ while [ $# -gt 0 ]; do
 	--no-build) do_build=0 ;;
 	--no-load) do_load=0 ;;
 	--allow-seams) allow_seams=1 ;;
+	--allow-downgrade) allow_downgrade=1 ;;
 	--job-arg)
 		[ $# -ge 2 ] || { usage; die "--job-arg needs a value" 2; }
 		case $2 in '' | *[!A-Za-z0-9._=/:,@+-]*) die "--job-arg: only letters, digits and . _ = / : , @ + - are accepted: $2" 2 ;; esac
@@ -100,7 +107,7 @@ trap 'exit 130' INT TERM HUP
 [ "$(uname -m)" = arm64 ] || die "the product target is arm64 (ARCHITECTURE.md section 10)"
 major=$(sw_vers -productVersion | sed 's/\..*//')
 [ "$major" -ge 27 ] 2>/dev/null || die "macOS 27 or newer is required (this is $(sw_vers -productVersion))"
-for t in codesign install launchctl security plutil sudo awk sed strings stat env mktemp; do
+for t in codesign install launchctl security plutil pkgutil sudo awk sed strings stat env mktemp; do
 	command -v "$t" >/dev/null 2>&1 || die "missing tool: $t"
 done
 if [ "$do_build" -eq 1 ]; then
@@ -566,6 +573,103 @@ if ! lib_root_only "$libfuse"; then
 	die "the macFUSE library $(ro_show "$libfuse") is not root-only: $(ro_show "$ro_bad") $ro_why. The ntfs-macos worker loads this library for every NTFS volume, so the library and every directory above it must be owned by root and not writable by group or others, with no symbolic link on the way (the library itself may be a link to an absolute path or to a name in its own directory, whose directory and file pass the same test); otherwise another user could replace the code that runs for every NTFS volume. Give the directory to root and remove the write permission of group and others, or reinstall macFUSE, then run this again."
 fi
 
+# ---- no downgrade (T-M7-48, owner decision 2026-12-10): the check of step 6 of preinstall ----
+# Before anything is built or changed, this checkout's version is compared with the installed one:
+# the receipt org.ntfs-macos.pkg.v2 of a package install and the installed BUILD-INFO (written by
+# a package or by this script, which leaves the receipt as it is) are both read, and the newer
+# readable one decides. An older ntfs-macos does not read the session journal that a newer one
+# wrote, so it could mount read/write a volume that was left open. --allow-downgrade installs it
+# anyway. An installed version that cannot be read is named and not compared.
+pkg_id=org.ntfs-macos.pkg.v2
+build_info='/Library/Application Support/ntfs-macos/doc/BUILD-INFO'
+version=$(sed -n 's/^project(ntfs-macos VERSION \([0-9][0-9.]*\).*/\1/p' "$root/CMakeLists.txt")
+
+# ver_older A B: 0 when version A is older than version B, 1 when it is not, 2 when either is not
+# 1 to 4 numbers separated by dots (a missing number counts as 0, so 0.1 equals 0.1.0)
+ver_older() {
+	/usr/bin/awk -v a="$1" -v b="$2" 'function ok(v,  n, i, c) {
+		if (v !~ /^[0-9]+(\.[0-9]+)*$/) return 0
+		n = split(v, c, ".")
+		if (n > 4) return 0
+		for (i = 1; i <= n; i++) if (length(c[i]) > 9) return 0
+		return 1
+	}
+	BEGIN {
+		if (!ok(a) || !ok(b)) exit 2
+		na = split(a, x, "."); nb = split(b, y, ".")
+		for (i = 1; i <= 4; i++) {
+			p = (i <= na) ? x[i] + 0 : 0; q = (i <= nb) ? y[i] + 0 : 0
+			if (p < q) exit 0
+			if (p > q) exit 1
+		}
+		exit 1
+	}'
+}
+
+# installed_pick R_VER B_VER (T-M7-48, owner decision 2026-12-10): the installed version that the
+# downgrade check compares. R_VER is the version of the receipt $pkg_id, B_VER that of the
+# installed BUILD-INFO; an empty one is absent. Sets inst_ver, inst_from (empty when both are
+# absent: nothing is compared) and inst_note (a line for the log, or empty). The newer readable
+# one decides, the receipt when both are equal, and inst_from then names both; a value that
+# ver_older cannot read decides only when no other is readable (inst_note names it otherwise), so
+# that "cannot be read" is logged and nothing is compared. Only a readable value is put into
+# inst_from. The same text in packaging/scripts/preinstall and packaging/dev-install.sh (U-PKG-14
+# keeps them equal).
+installed_pick() {
+	inst_ver=
+	inst_from=
+	inst_note=
+	ip_r=
+	ip_b=
+	if [ -n "$1" ]; then ver_older "$1" 0 && ip_r=1 || ip_r=$?; fi
+	if [ -n "$2" ]; then ver_older "$2" 0 && ip_b=1 || ip_b=$?; fi
+	case $ip_r/$ip_b in
+	/) ;;
+	?/) inst_ver=$1; inst_from="the receipt $pkg_id" ;;
+	/?) inst_ver=$2; inst_from="the installed BUILD-INFO" ;;
+	1/1)
+		if ver_older "$1" "$2"; then
+			inst_ver=$2; inst_from="the installed BUILD-INFO; the receipt $pkg_id says $1"
+		else
+			inst_ver=$1; inst_from="the receipt $pkg_id; the installed BUILD-INFO says $2"
+		fi
+		;;
+	2/1) inst_ver=$2; inst_from="the installed BUILD-INFO"; inst_note="the version in the receipt $pkg_id cannot be read; the installed BUILD-INFO decides" ;;
+	1/2) inst_ver=$1; inst_from="the receipt $pkg_id"; inst_note="the version in the installed BUILD-INFO cannot be read; the receipt $pkg_id decides" ;;
+	*) inst_ver=$1; inst_from="the receipt $pkg_id and the installed BUILD-INFO" ;;
+	esac
+}
+
+ver_older "$version" 0 && rc_v=0 || rc_v=$?
+if [ "$rc_v" -eq 2 ]; then
+	[ "$allow_downgrade" -eq 1 ] || die "the version of this checkout cannot be read from $root/CMakeLists.txt ('$version'), so it cannot be compared with the installed one; run again with --allow-downgrade to install it anyway"
+	log "WARNING: --allow-downgrade: the version of this checkout cannot be read; it is not compared with the installed one"
+fi
+r_ver=
+if pkgutil --pkg-info "$pkg_id" >/dev/null 2>&1; then
+	r_ver=$(pkgutil --pkg-info "$pkg_id" | sed -n 's/^version: //p' | head -n 1)
+	[ -n "$r_ver" ] || r_ver=none
+fi
+b_ver=
+if [ -f "$build_info" ] && [ ! -L "$build_info" ] && [ "$(stat -f %Su "$build_info")" = root ] &&
+	root_only_dir "${build_info%/*}"; then
+	b_ver=$(sed -n 's/^version[[:space:]][[:space:]]*//p' "$build_info" | head -n 1)
+	[ -n "$b_ver" ] || b_ver=none
+fi
+installed_pick "$r_ver" "$b_ver"
+if [ -n "$inst_from" ] && [ "$rc_v" -ne 2 ]; then
+	[ -z "$inst_note" ] || log "$inst_note"
+	ver_older "$version" "$inst_ver" && rc_v=0 || rc_v=$?
+	case $rc_v in
+	0)
+		[ "$allow_downgrade" -eq 1 ] || die "this checkout is ntfs-macos $version, older than the installed $inst_ver ($inst_from). A downgrade is refused: an older ntfs-macos does not read the session journal that a newer one wrote, so it could mount read/write a volume that was left open. Nothing was built or changed. Install from a checkout of version $inst_ver or newer, or run again with --allow-downgrade to install it anyway (then check every NTFS volume that was left open with Windows chkdsk before you attach it)."
+		log "WARNING: --allow-downgrade: installing ntfs-macos $version over the newer installed $inst_ver ($inst_from)"
+		;;
+	2) log "the installed version ($inst_from) cannot be read; it is not compared with $version" ;;
+	*) log "installed version $inst_ver ($inst_from); this checkout is $version" ;;
+	esac
+fi
+
 # ---- 1. NTFS-3G (worker and ntfsprogs) ----
 # always called when building is allowed: a prefix that another build filled is built again (its
 # prefix stamp differs, T-M7-44); nothing is done when it is up to date
@@ -630,7 +734,6 @@ hash=$(codesign -d -vvv "$stage/ntfsmac" 2>&1 | sed -n 's/^CDHash=//p')
 [ -n "$hash" ] || die "no cdhash for the CLI"
 printf 'cdhash H"%s"\n' "$hash" >"$stage/cli-requirement"
 
-version=$(sed -n 's/^project(ntfs-macos VERSION \([0-9][0-9.]*\).*/\1/p' "$root/CMakeLists.txt")
 ntfs3g_ver=$(awk '$1 == "ntfs-3g" { print $2 }' "$root/third_party/deps.lock")
 {
 	printf 'install      developer install (packaging/dev-install.sh)\n'

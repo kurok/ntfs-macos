@@ -40,11 +40,13 @@
 #      /usr/local/bin/ntfsmac only when /usr/local/bin is root-only). /usr/local/lib does matter
 #      although the package puts nothing there: it holds the library the worker loads (step 2).
 #   6. a downgrade (owner decision 2026-11-26, issue #10): this package's version (build-pkg.sh
-#      writes it into new_version below) is older than the installed one, read from the receipt
-#      org.ntfs-macos.pkg.v2 (pkgutil --pkg-info) or, without that receipt, from the installed
-#      BUILD-INFO of a developer install. An older daemon does not read the format-2 journal
-#      entries of a newer one, so it could mount read/write a volume that was left open.
-#      An installed version that cannot be read is named in the log and not compared.
+#      writes it into new_version below) is older than the installed one. Both the receipt
+#      org.ntfs-macos.pkg.v2 (pkgutil --pkg-info) and the installed BUILD-INFO (of a package or of
+#      a developer install) are read, and the newer readable one decides (installed_pick; owner
+#      decision 2026-12-10, T-M7-48): the receipt records only the last package install, and
+#      dev-install.sh may have installed newer files since. An older daemon does not read the
+#      format-2 journal entries of a newer one, so it could mount read/write a volume that was left
+#      open. An installed version that cannot be read is named in the log and not compared.
 # An install of ours (an earlier package, or dev-install.sh) is upgraded; the same version is
 # installed again.
 #
@@ -150,6 +152,40 @@ ver_older() {
 		}
 		exit 1
 	}'
+}
+
+# installed_pick R_VER B_VER (T-M7-48, owner decision 2026-12-10): the installed version that the
+# downgrade check compares. R_VER is the version of the receipt $pkg_id, B_VER that of the
+# installed BUILD-INFO; an empty one is absent. Sets inst_ver, inst_from (empty when both are
+# absent: nothing is compared) and inst_note (a line for the log, or empty). The newer readable
+# one decides, the receipt when both are equal, and inst_from then names both; a value that
+# ver_older cannot read decides only when no other is readable (inst_note names it otherwise), so
+# that "cannot be read" is logged and nothing is compared. Only a readable value is put into
+# inst_from. The same text in packaging/scripts/preinstall and packaging/dev-install.sh (U-PKG-14
+# keeps them equal).
+installed_pick() {
+	inst_ver=
+	inst_from=
+	inst_note=
+	ip_r=
+	ip_b=
+	if [ -n "$1" ]; then ver_older "$1" 0 && ip_r=1 || ip_r=$?; fi
+	if [ -n "$2" ]; then ver_older "$2" 0 && ip_b=1 || ip_b=$?; fi
+	case $ip_r/$ip_b in
+	/) ;;
+	?/) inst_ver=$1; inst_from="the receipt $pkg_id" ;;
+	/?) inst_ver=$2; inst_from="the installed BUILD-INFO" ;;
+	1/1)
+		if ver_older "$1" "$2"; then
+			inst_ver=$2; inst_from="the installed BUILD-INFO; the receipt $pkg_id says $1"
+		else
+			inst_ver=$1; inst_from="the receipt $pkg_id; the installed BUILD-INFO says $2"
+		fi
+		;;
+	2/1) inst_ver=$2; inst_from="the installed BUILD-INFO"; inst_note="the version in the receipt $pkg_id cannot be read; the installed BUILD-INFO decides" ;;
+	1/2) inst_ver=$1; inst_from="the receipt $pkg_id"; inst_note="the version in the installed BUILD-INFO cannot be read; the receipt $pkg_id decides" ;;
+	*) inst_ver=$1; inst_from="the receipt $pkg_id and the installed BUILD-INFO" ;;
+	esac
 }
 
 # plist_arg_kind ARG (T-M7-22): what an extra entry of ProgramArguments in the installed plist
@@ -644,17 +680,24 @@ case $new_version in
 esac
 ver_older "$new_version" 0 && rc_v=0 || rc_v=$?
 [ "$rc_v" -ne 2 ] || refuse "the version of this package cannot be read"
-inst_ver=
-inst_from=
+# Both sources are read (T-M7-48, owner decision 2026-12-10): the receipt records the last package
+# install, the installed BUILD-INFO what is on disk (dev-install.sh writes it and leaves the
+# receipt as it is); installed_pick takes the newer readable one. A source that exists without a
+# version line counts as the unreadable text "none".
+r_ver=
 if /usr/sbin/pkgutil --pkg-info "$pkg_id" >/dev/null 2>&1; then
-	inst_ver=$(/usr/sbin/pkgutil --pkg-info "$pkg_id" | /usr/bin/sed -n 's/^version: //p' | /usr/bin/head -n 1)
-	inst_from="the receipt $pkg_id"
-elif [ -f "$build_info" ] && [ ! -L "$build_info" ] && [ "$(/usr/bin/stat -f %Su "$build_info")" = root ] &&
-	root_only_dir "${build_info%/*}"; then
-	inst_ver=$(/usr/bin/sed -n 's/^version[[:space:]][[:space:]]*//p' "$build_info" | /usr/bin/head -n 1)
-	inst_from="the installed BUILD-INFO"
+	r_ver=$(/usr/sbin/pkgutil --pkg-info "$pkg_id" | /usr/bin/sed -n 's/^version: //p' | /usr/bin/head -n 1)
+	[ -n "$r_ver" ] || r_ver=none
 fi
+b_ver=
+if [ -f "$build_info" ] && [ ! -L "$build_info" ] && [ "$(/usr/bin/stat -f %Su "$build_info")" = root ] &&
+	root_only_dir "${build_info%/*}"; then
+	b_ver=$(/usr/bin/sed -n 's/^version[[:space:]][[:space:]]*//p' "$build_info" | /usr/bin/head -n 1)
+	[ -n "$b_ver" ] || b_ver=none
+fi
+installed_pick "$r_ver" "$b_ver"
 if [ -n "$inst_from" ]; then
+	[ -z "$inst_note" ] || say "$inst_note"
 	ver_older "$new_version" "$inst_ver" && rc_v=0 || rc_v=$?
 	case $rc_v in
 	0) refuse "this package is ntfs-macos $new_version, older than the installed $inst_ver ($inst_from). A downgrade is refused: an older ntfs-macos does not read the session journal that a newer one wrote, so it could mount read/write a volume that was left open. Install version $inst_ver or newer. To go back on purpose, uninstall first (uninstall.sh) and check every NTFS volume with Windows chkdsk before you attach it." ;;

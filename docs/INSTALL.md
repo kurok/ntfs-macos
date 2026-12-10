@@ -191,17 +191,22 @@ for example because the daemon does not start within 30 s, the installer says "T
 failed" and the install log (`/var/log/install.log`) has a line with `ntfs-macos postinstall:
 FAILED:` and the reason. In that case the package stops the daemon's launchd job and removes its
 plist `/Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist`, so no daemon runs, now or after a
-restart, and no NTFS volume is mounted by ntfs-macos. The other installed files stay. The next log
-line says so: "the launchd job was unloaded and its plist removed, so the daemon does not run".
-This is the same for a first install and an upgrade. Then either:
+restart, and no NTFS volume is mounted by ntfs-macos. The other installed files stay, and so do
+the authorization right and `/Library/Application Support/ntfs-macos/cli-requirement` when their
+steps had run. The next log line says so: "the launchd job was unloaded and its plist removed, so
+the daemon does not run". This is the same for a first install and an upgrade. macOS writes no
+package receipt in this case (checked on macOS 27); both remedies below work without one. Then
+either:
 
 - fix the cause named in the log and run the installer again (it repeats every step and puts the
   plist back), or
 - remove the rest with `sudo /usr/local/libexec/ntfs-macos/uninstall.sh` (see "Uninstall" below).
 
-If the log says instead that the plist could not be removed, or that the job could not be
-unloaded, the daemon may run at the next start: remove the named file by hand
-(`sudo rm /Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist`) or run `uninstall.sh`.
+If the log says instead that the plist could not be removed, the daemon would run at the next
+start: remove the named file by hand
+(`sudo rm /Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist`) or run `uninstall.sh`. If it says
+that the job could not be unloaded, the daemon may run now: run
+`sudo /usr/local/libexec/ntfs-macos/uninstall.sh` (it boots the job out).
 
 ## First use
 

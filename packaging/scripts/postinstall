@@ -19,8 +19,9 @@
 #   4. loads the launchd job org.ntfs-macos.ntfsmacd and waits until the daemon serves its control
 #      socket
 #
-# A failure after the target check (T-M7-49) leaves no job that runs or loads: fail() boots the
-# job out if it is loaded, removes the plist from /Library/LaunchDaemons (a regular file in a
+# A failure after the target check (T-M7-49), through fail() or a command that ends the script
+# under set -e (the EXIT trap), leaves no job that runs or loads: undo_launchd boots the job out
+# if it is loaded, removes the plist from /Library/LaunchDaemons (a regular file in a
 # root-only directory only), and says how to finish: run the installer again, or remove the rest
 # with uninstall.sh. The files of the payload stay. A first install and an upgrade are the same
 # here: preinstall has already stopped an earlier daemon.
@@ -36,43 +37,59 @@ export PATH
 
 tag='ntfs-macos postinstall'
 say() { /usr/bin/printf '%s: %s\n' "$tag" "$*"; }
-# fail TEXT: prints the failure; once undo is 1 (the target check passed) it also unloads the job
-# and removes its plist, so that a failed install leaves no daemon that runs now or at the next
-# start. Each command is guarded: fail never stops early under set -eu and never calls itself.
+# undo_launchd: once undo is 1 (the target check passed), unloads the job and removes its plist,
+# so that a failed install leaves no daemon that runs now or at the next start, and says so. Run by
+# fail and, for a command that ends the script under set -e, by the EXIT trap (on_exit). Each
+# command is guarded: it never stops early under set -eu, never calls fail, and runs once.
+undo_launchd() {
+	[ "$undo" -eq 1 ] || return 0
+	undo=0
+	if /bin/launchctl print "system/$job" >/dev/null 2>&1; then
+		/bin/launchctl bootout "system/$job" >/dev/null 2>&1 || true
+		i=0
+		while /bin/launchctl print "system/$job" >/dev/null 2>&1 && [ "$i" -lt 70 ]; do
+			/bin/sleep 1 || true
+			i=$((i + 1))
+		done
+	fi
+	kept_why='it is not a regular file'
+	if [ -f "$plist" ] && [ ! -L "$plist" ]; then
+		if root_only_dir "${plist%/*}"; then
+			/bin/rm -f "$plist" || true
+			kept_why='rm failed'
+		else
+			kept_why="the directory $(ro_show "$ro_bad") $ro_why" || true
+		fi
+	fi
+	remedy="run the installer again, or remove the rest with /usr/local/libexec/ntfs-macos/uninstall.sh"
+	if /bin/launchctl print "system/$job" >/dev/null 2>&1; then
+		undo_msg="the launchd job $job could not be unloaded, so the daemon may run now; run /usr/local/libexec/ntfs-macos/uninstall.sh (it boots the job out), or run the installer again"
+	elif [ -e "$plist" ] || [ -L "$plist" ]; then
+		undo_msg="the launchd job is not loaded, but its plist $plist could not be removed ($kept_why), so launchd loads the job at the next start; remove that file, then $remedy"
+	else
+		undo_msg="the launchd job was unloaded and its plist removed, so the daemon does not run; $remedy"
+	fi
+	/usr/bin/printf '%s: %s\n' "$tag" "$undo_msg" || true
+	/usr/bin/printf '%s: %s\n' "$tag" "$undo_msg" >&2 || true
+}
+# fail TEXT: prints the failure, then undo_launchd, then exits 1
 fail() {
 	/usr/bin/printf '%s: FAILED: %s\n' "$tag" "$*" || true
 	/usr/bin/printf '%s: FAILED: %s\n' "$tag" "$*" >&2 || true
-	if [ "$undo" -eq 1 ]; then
-		undo=0
-		if /bin/launchctl print "system/$job" >/dev/null 2>&1; then
-			/bin/launchctl bootout "system/$job" >/dev/null 2>&1 || true
-			i=0
-			while /bin/launchctl print "system/$job" >/dev/null 2>&1 && [ "$i" -lt 70 ]; do
-				/bin/sleep 1 || true
-				i=$((i + 1))
-			done
-		fi
-		kept_why='it is not a regular file'
-		if [ -f "$plist" ] && [ ! -L "$plist" ]; then
-			if root_only_dir "${plist%/*}"; then
-				/bin/rm -f "$plist" || true
-				kept_why='rm failed'
-			else
-				kept_why="the directory $(ro_show "$ro_bad") $ro_why" || true
-			fi
-		fi
-		remedy="run the installer again, or remove the rest with /usr/local/libexec/ntfs-macos/uninstall.sh"
-		if /bin/launchctl print "system/$job" >/dev/null 2>&1; then
-			undo_msg="the launchd job $job could not be unloaded, so the daemon may run; $remedy"
-		elif [ -e "$plist" ] || [ -L "$plist" ]; then
-			undo_msg="the launchd job is not loaded, but its plist $plist could not be removed ($kept_why), so launchd loads the job at the next start; remove that file, then $remedy"
-		else
-			undo_msg="the launchd job was unloaded and its plist removed, so the daemon does not run; $remedy"
-		fi
-		/usr/bin/printf '%s: %s\n' "$tag" "$undo_msg" || true
-		/usr/bin/printf '%s: %s\n' "$tag" "$undo_msg" >&2 || true
-	fi
+	undo_launchd
 	exit 1
+}
+# on_exit (the EXIT trap): removes the temporary file of step 2; on a non-zero exit that did not
+# come through fail (a command that failed under set -e) it reports that and runs undo_launchd
+# shellcheck disable=SC2329 # run by the EXIT trap
+on_exit() {
+	oe_rc=$?
+	[ -z "$tmp" ] || /bin/rm -f "$tmp" || true
+	if [ "$oe_rc" -ne 0 ] && [ "$undo" -eq 1 ]; then
+		/usr/bin/printf '%s: FAILED: a command failed (exit %s)\n' "$tag" "$oe_rc" || true
+		/usr/bin/printf '%s: FAILED: a command failed (exit %s)\n' "$tag" "$oe_rc" >&2 || true
+		undo_launchd
+	fi
 }
 
 job=org.ntfs-macos.ntfsmacd
@@ -86,7 +103,8 @@ req=$support/cli-requirement
 sock=/var/run/ntfs-macos/ntfsmacd.sock
 
 tmp=
-trap '[ -z "$tmp" ] || /bin/rm -f "$tmp"' EXIT
+undo=0
+trap on_exit EXIT
 
 # >>> root-only check (M6-F01). The same text in packaging/scripts/preinstall,
 # packaging/scripts/postinstall, packaging/uninstall.sh and packaging/dev-install.sh: a package
@@ -156,9 +174,8 @@ ro_show() {
 }
 # <<< root-only check
 
-undo=0
 [ "${3:-}" = / ] || fail "ntfs-macos installs only on the startup volume /"
-# from here on a failure unloads the job and removes its plist (fail above)
+# from here on a failure unloads the job and removes its plist (fail and on_exit above)
 undo=1
 
 # ---- 1. the authorization right ----

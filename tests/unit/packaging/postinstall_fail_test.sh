@@ -18,6 +18,9 @@
 #   6. every stand-in succeeds: exit 0, the plist is still there, no bootout after the bootstrap
 #   7. the directory of the plist is group-writable (through the stat stand-in) and the case of 1
 #      fails: the plist is kept and the output says that it could not be removed, naming it
+#   8. bootstrap succeeds and the first sleep of the start wait fails, which ends the script under
+#      set -e outside fail: the EXIT trap still boots the job out and removes the plist (exit
+#      not 0, a "a command failed" FAILED line, the remedy line)
 #
 # Usage: postinstall_fail_test.sh ROOT [POSTINSTALL]
 #   POSTINSTALL defaults to ROOT/packaging/scripts/postinstall (another copy, such as the script of
@@ -100,7 +103,8 @@ if [ -e "$T/flags/groupwritable" ] && [ "$p" = "$T/Library/LaunchDaemons" ]; the
 stand_in ls '
 echo "drwxr-xr-x  2 root  wheel  64 Jan  1 00:00 $2"'
 stand_in chown 'exit 0'
-stand_in sleep 'exit 0'
+stand_in sleep '[ ! -e "$T/flags/sleep" ] || exit 1
+exit 0'
 
 # ---- the copy: programs and fixed paths below $tmp ----
 T=$tmp/t
@@ -247,6 +251,19 @@ verdict "7. a group-writable directory of the plist: exit 1, the plist kept, the
 	"grep -q -F 'its plist $T/Library/LaunchDaemons/$job.plist could not be removed' \"\$tmp/out\"" \
 	"grep -q -F 'with mode 775' \"\$tmp/out\"" \
 	"! grep -q -F 'and its plist removed' \"\$tmp/out\""
+
+# 8. a command that fails under set -e outside fail (the EXIT trap)
+reset
+: >"$T/flags/sleep"
+run
+verdict "8. sleep fails in the start wait (set -e, not fail): the EXIT trap boots the job out and removes the plist" \
+	"[ $rc -ne 0 ]" \
+	"grep -q '^launchctl bootstrap system ' \"\$T/calls\"" \
+	"[ \"\$(grep -v -E '^(launchctl print|stat|ls|sleep) ' \"\$T/calls\" | tail -n 1)\" = 'launchctl bootout system/$job' ]" \
+	"[ ! -e \"\$T/loaded\" ]" \
+	"[ ! -e \"\$T/Library/LaunchDaemons/\$job.plist\" ]" \
+	"grep -q 'FAILED: a command failed (exit ' \"\$tmp/out\"" \
+	"grep -q -F '$remedy' \"\$tmp/out\""
 
 [ "$fail" -eq 0 ] && echo "postinstall_fail_test: all cases passed" || echo "postinstall_fail_test: a case failed"
 exit "$fail"

@@ -267,7 +267,7 @@ in root-only directories; nothing goes into a directory that may belong to a use
 | Path | Content | Mode |
 |---|---|---|
 | `/usr/local/libexec/ntfs-macos/` | `ntfsmacd` (daemon), `ntfsmac` (the CLI, ad-hoc signed with the hardened runtime), `ntfsmac-worker` (NTFS-3G with the patch series), `ntfsmac-probe`, `ntfsmac-volmark`, `mkntfs`, `ntfsfix`, `ntfsinfo`, `ntfslabel`, `uninstall.sh` (0755); `manifest.txt` (0644) | dir 0755 |
-| `/Library/Application Support/ntfs-macos/` | `cli-requirement` (written by postinstall), `sandbox/probe.sb`, `sandbox/volmark.sb`, `sandbox/worker.sb`, `doc/COPYING`, `doc/README.md`, `doc/BUILD-INFO` (0644) | dirs 0755 (`.`, `sandbox`, `doc`) |
+| `/Library/Application Support/ntfs-macos/` | `cli-requirement` (written by postinstall), `sandbox/probe.sb`, `sandbox/volmark.sb`, `sandbox/worker.sb`, `doc/COPYING`, `doc/Unicode-3.0.txt`, `doc/README.md`, `doc/BUILD-INFO` (0644) | dirs 0755 (`.`, `sandbox`, `doc`) |
 | `/Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist` | the launchd job | 0644 |
 | `/usr/local/bin/ntfsmac` | optional symbolic link to `/usr/local/libexec/ntfs-macos/ntfsmac`, made by postinstall (see below) | link |
 
@@ -275,8 +275,9 @@ The documents are in `/Library/Application Support/ntfs-macos/doc` rather than i
 `/usr/local/libexec/ntfs-macos/doc`: `/Library` and `/Library/Application Support` are the system's
 own root-owned directories on every Mac, Homebrew never changes them, and the project already owns
 `/Library/Application Support/ntfs-macos` (the profiles and the requirement), while `libexec` is for
-programs. There is no `LICENSES/` directory in the package (`COPYING` is the licence of everything
-it ships). The daemon makes `/var/db/ntfs-macos` (journal) and launchd writes
+programs. There is no `LICENSES/` directory in the package: `COPYING` is the licence of everything
+it ships, and `Unicode-3.0.txt` is the notice that the Unicode License v3 asks for, because the
+probe, the daemon and the worker contain tables generated from Unicode data. The daemon makes `/var/db/ntfs-macos` (journal) and launchd writes
 `/var/log/ntfsmacd.log`; both are state that `uninstall.sh` keeps unless `--purge-state` is given.
 
 The package scripts run as root and log to `/var/log/install.log` (lines `ntfs-macos preinstall:`

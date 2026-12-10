@@ -101,7 +101,9 @@ offer the corresponding source, including the exact NTFS-3G tarball and patch
 series. Mac App Store distribution is out of scope.
 
 Every new source file starts with `SPDX-License-Identifier: GPL-2.0-or-later`.
-Code under `third_party/` keeps its own licence. Details are in
+Code under `third_party/` keeps its own licence. The Unicode tables generated from
+the Unicode Character Database (`src/probe/nfc_data.h`, `src/common/label_cp_data.h`)
+are also under the Unicode License v3 (`Unicode-3.0`). Details are in
 [LICENSES/README.md](LICENSES/README.md).
 
 **macFUSE notice.** macFUSE is a prerequisite that you install yourself. It is not

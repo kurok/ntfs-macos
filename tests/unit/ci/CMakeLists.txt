@@ -46,6 +46,11 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/gate_cases_check.py ${PROJECT_SOURCE_DIR} M5)
   set_tests_properties(ci.local ci.local_full PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS ci)
   set_tests_properties(ci.gate_cases PROPERTIES TIMEOUT 60 LABELS ci)
+  # every test script under tests/unit and every selftest of tests/stress and tests/perf is named by a
+  # CMakeLists.txt (T-M7-55), plus the lint's own self-test on a fixture tree
+  add_test(NAME ci.tests_registered
+    COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_tests_registered.py --self-test ${PROJECT_SOURCE_DIR})
+  set_tests_properties(ci.tests_registered PROPERTIES TIMEOUT 60 LABELS ci)
   # the short fuzz stage (ci-local.sh fuzz-short): findings classified with the campaign's matcher and known.tsv
   # (tests/fuzz/campaign/shortcheck.py), and run.sh --known-ok, on fake logs and a fake container (no Docker)
   add_test(NAME ci.fuzz_short

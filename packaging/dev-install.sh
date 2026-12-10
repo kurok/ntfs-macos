@@ -663,7 +663,7 @@ if [ -n "$inst_from" ] && [ "$rc_v" -ne 2 ]; then
 	case $rc_v in
 	0)
 		[ "$allow_downgrade" -eq 1 ] || die "this checkout is ntfs-macos $version, older than the installed $inst_ver ($inst_from). A downgrade is refused: an older ntfs-macos does not read the session journal that a newer one wrote, so it could mount read/write a volume that was left open. Nothing was built or changed. Install from a checkout of version $inst_ver or newer, or run again with --allow-downgrade to install it anyway (then check every NTFS volume that was left open with Windows chkdsk before you attach it)."
-		log "WARNING: --allow-downgrade: installing ntfs-macos $version over the newer installed $inst_ver ($inst_from)"
+		log "WARNING: --allow-downgrade: installing ntfs-macos $version over the newer installed $inst_ver ($inst_from). The newer version still decides afterwards: a later run of this checkout needs --allow-downgrade again, and a package older than $inst_ver is refused, until you uninstall (uninstall.sh) or install version $inst_ver or newer"
 		;;
 	2) log "the installed version ($inst_from) cannot be read; it is not compared with $version" ;;
 	*) log "installed version $inst_ver ($inst_from); this checkout is $version" ;;

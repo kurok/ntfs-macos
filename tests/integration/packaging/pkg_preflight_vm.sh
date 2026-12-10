@@ -4,9 +4,12 @@
 # T-M6-01: I-PKG-05, the preflight of the release package, in a FRESH clone of the golden VM
 # (Environment B): the install is refused without macFUSE, with a macFUSE that is too old, with
 # another NTFS driver, with files in the way and with a user-owned directory above an installed
-# path; then it works as an upgrade over an older package of ours. The package is built beforehand
-# (scripts/release-local.sh); this script never builds. Nothing touches the host. The guest checks
-# are in tests/integration/packaging/pkg_preflight_vm_guest.sh. The VM is always deleted.
+# path; I-PKG-10 (T-M7-49): a variant whose CLI has no hardened runtime, built in the guest from the
+# package, fails in postinstall and leaves no launchd job that runs or loads, and uninstall.sh
+# removes the rest; then it works as an upgrade over an older package of ours. The package is
+# built beforehand (scripts/release-local.sh); this script never builds. Nothing touches the host.
+# The guest checks are in tests/integration/packaging/pkg_preflight_vm_guest.sh. The VM is always
+# deleted.
 #
 # This script starts one VM. Run it through the VM slot protocol (vm/macos/run-suite.sh) when other
 # runs may use the VMs.

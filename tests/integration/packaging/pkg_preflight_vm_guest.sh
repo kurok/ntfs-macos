@@ -24,6 +24,14 @@
 #   T-M7-50: a user-owned /usr/local/lib, which holds macFUSE's libfuse.2.dylib that the worker
 #   loads (the refusal names "/usr/local/lib"; its owner and mode are put back, on an early exit
 #   too).
+# I-PKG-10 (T-M7-49), still with no install: a variant of the package whose CLI is signed without
+# the hardened runtime, built here from the package (pkgutil --expand, the CLI re-signed with
+# codesign --force -s -, the payload made again by pkgbuild --ownership recommended, its bill of
+# materials checked against the original, pkgutil --flatten), makes postinstall fail at step 2:
+# installer exits non-zero, the install log has the FAILED line and the remedy line, the job is not
+# loaded, the plist is gone, no ntfsmacd runs (also after the launchd throttle interval); whether
+# a receipt was written is a NOTE; the installed uninstall.sh then exits 0 and leaves nothing of
+# the manifest. If the variant cannot be built here, that is a FAIL that names the step.
 # After each case the guest is put back. Then the real install works over an older package of ours
 # in the earlier layout (receipt 0.0.1: the CLI as the file /usr/local/bin/ntfsmac, documents and
 # LICENSES in /usr/local/share/doc/ntfs-macos, a file this package does not ship): it passes the
@@ -443,6 +451,84 @@ check "...the refusal names the library and suggests no command (audit M6-F06)" 
 restore_lib
 trap - EXIT INT TERM HUP
 check "$LIBDIR is back ($liborig_was)" [ "$(stat -f '%Su:%Sg %Lp' "$LIBDIR")" = "$liborig_was" ]
+
+# =====================================================================================
+echo "== I-PKG-10: a failed postinstall leaves no launchd job that runs or loads (T-M7-49)"
+# =====================================================================================
+# The variant: the same package with its CLI signed ad hoc without the hardened runtime, so that
+# step 2 of postinstall fails ("has no hardened runtime") after the payload is in place. Built from
+# the expansion of the package; the payload is made again by pkgbuild --ownership recommended
+# (pkgutil --flatten-full as a normal user would record the user's uid), and its bill of materials
+# must equal the original's.
+f10_built=0
+f10_why=
+f10=$work/f10
+f10_build() {
+	mkdir -p "$f10" || { f10_why='mkdir'; return 1; }
+	pkgutil --expand "$pkg" "$f10/x" >/dev/null 2>&1 || { f10_why='pkgutil --expand of the package'; return 1; }
+	f10_pi=$(find "$f10/x" -maxdepth 2 -name PackageInfo)
+	[ "$(printf '%s\n' "$f10_pi" | grep -c .)" -eq 1 ] || { f10_why="not exactly one component in the package: $f10_pi"; return 1; }
+	f10_comp=${f10_pi%/PackageInfo}
+	f10_full=$(find "$work/exp" -maxdepth 3 -type d -name Payload -path "*/${f10_comp##*/}/Payload")
+	[ -n "$f10_full" ] && [ -f "$f10_full$CLI" ] || { f10_why="no $CLI in the expanded payload ($work/exp)"; return 1; }
+	ditto --norsrc --noextattr "$f10_full" "$f10/root" || { f10_why='ditto of the payload'; return 1; }
+	xattr -cr "$f10/root" 2>/dev/null
+	codesign --force -s - "$f10/root$CLI" >"$f10/cs.out" 2>&1 || { f10_why="codesign --force -s - of the CLI: $(head -n 3 "$f10/cs.out" | tr '\n' ' ')"; return 1; }
+	codesign -d -vvv "$f10/root$CLI" >"$f10/cs.d" 2>&1 || { f10_why='codesign -d of the re-signed CLI'; return 1; }
+	if grep -q '^CodeDirectory .*flags=.*runtime' "$f10/cs.d"; then f10_why='the re-signed CLI still has the hardened runtime'; return 1; fi
+	grep -q '^CDHash=' "$f10/cs.d" || { f10_why='the re-signed CLI has no cdhash'; return 1; }
+	f10_id=$(sed -n 's/.* identifier="\([^"]*\)".*/\1/p' "$f10_pi" | head -n 1)
+	f10_ver=$(sed -n 's/.* version="\([^"]*\)".*/\1/p' "$f10_pi" | head -n 1)
+	[ "$f10_id" = "$PKGID" ] && [ -n "$f10_ver" ] || { f10_why="PackageInfo has identifier '$f10_id' version '$f10_ver'"; return 1; }
+	pkgbuild --root "$f10/root" --identifier "$f10_id" --version "$f10_ver" --install-location / \
+		--ownership recommended --filter '\.DS_Store$' "$f10/payload.pkg" >"$f10/pb.out" 2>&1 || { f10_why="pkgbuild of the new payload: $(tail -n 2 "$f10/pb.out" | tr '\n' ' ')"; return 1; }
+	pkgutil --expand "$f10/payload.pkg" "$f10/p" >/dev/null 2>&1 && [ -f "$f10/p/Payload" ] && [ -f "$f10/p/Bom" ] || { f10_why='pkgutil --expand of the new payload'; return 1; }
+	lsbom -p MUGf "$f10_comp/Bom" | sort >"$f10/bom.old"
+	lsbom -p MUGf "$f10/p/Bom" | sort >"$f10/bom.new"
+	if [ ! -s "$f10/bom.old" ] || ! cmp -s "$f10/bom.old" "$f10/bom.new"; then
+		diff "$f10/bom.old" "$f10/bom.new" | head -n 10 | sed 's/^/  /'
+		f10_why='the bill of materials of the new payload differs from the original (paths, modes, owners)'
+		return 1
+	fi
+	cp "$f10/p/Payload" "$f10_comp/Payload" && cp "$f10/p/Bom" "$f10_comp/Bom" || { f10_why='copy of the new Payload and Bom'; return 1; }
+	xattr -cr "$f10/x" 2>/dev/null
+	pkgutil --flatten "$f10/x" "$f10/ntfs-macos-fail.pkg" >"$f10/fl.out" 2>&1 || { f10_why="pkgutil --flatten: $(tail -n 2 "$f10/fl.out" | tr '\n' ' ')"; return 1; }
+	pkgutil --payload-files "$f10/ntfs-macos-fail.pkg" | grep -q "^\.$CLI\$" || { f10_why="the flattened variant has no $CLI"; return 1; }
+	return 0
+}
+if f10_build; then
+	f10_built=1
+	pass "built the variant with the CLI signed without the hardened runtime (pkgutil --expand, codesign --force -s -, pkgutil --flatten; bill of materials as the original)"
+else
+	failf "I-PKG-10 not run: the failing variant cannot be built in the guest: $f10_why (U-PKG-15 remains the acceptance test of T-M7-49)"
+fi
+if [ "$f10_built" -eq 1 ]; then
+	logmark=$(sudo -n wc -l </var/log/install.log | tr -d ' ')
+	sudo -n /usr/sbin/installer -pkg "$f10/ntfs-macos-fail.pkg" -target / >"$f10/inst.out" 2>&1
+	rc=$?
+	cat "$f10/inst.out"
+	install_log "$f10/inst.log"
+	if [ "$rc" -ne 0 ]; then pass "installer of the variant exits $rc (not 0)"; else failf "installer of the variant exits 0"; fi
+	check "the install log has the postinstall FAILED line (no hardened runtime)" grep -q "ntfs-macos postinstall: FAILED: $CLI has no hardened runtime" "$f10/inst.log"
+	check "the install log has the remedy line" grep -q -F 'ntfs-macos postinstall: the launchd job was unloaded and its plist removed, so the daemon does not run; run the installer again, or remove the rest with /usr/local/libexec/ntfs-macos/uninstall.sh' "$f10/inst.log"
+	check "launchctl print system/$LABEL fails (the job is not loaded)" sh -c "! sudo -n launchctl print system/$LABEL >/dev/null 2>&1"
+	check "$PLIST does not exist (no load at the next start)" sh -c "[ ! -e $PLIST ] && [ ! -L $PLIST ]"
+	check "no ntfsmacd process runs" sh -c "! pgrep -x ntfsmacd >/dev/null"
+	sleep 12
+	check "...nor 12 s later (longer than the job's ThrottleInterval of 10 s)" sh -c "! pgrep -x ntfsmacd >/dev/null && ! sudo -n launchctl print system/$LABEL >/dev/null 2>&1"
+	check "the payload is in place (the installed uninstall.sh is there)" test -x "$LIBEXEC/uninstall.sh"
+	if pkgutil --pkg-info "$PKGID" >/dev/null 2>&1; then
+		note "I-PKG-10: after the failed postinstall the receipt $PKGID EXISTS: $(pkgutil --pkg-info "$PKGID" | tr '\n' ' ')"
+	else
+		note "I-PKG-10: after the failed postinstall there is NO receipt $PKGID"
+	fi
+	sudo -n "$LIBEXEC/uninstall.sh" >"$f10/un.out" 2>&1
+	rc=$?
+	cat "$f10/un.out"
+	if [ "$rc" -eq 0 ]; then pass "the installed uninstall.sh exits 0 after the failed install"; else failf "the installed uninstall.sh exits $rc after the failed install"; fi
+	check "nothing of the manifest is left (files, plist, link, receipt, job, authorization right)" sh -c "[ ! -e $LIBEXEC ] && [ ! -e '/Library/Application Support/ntfs-macos' ] && [ ! -e $PLIST ] && [ ! -L $LINK ] && ! pkgutil --pkg-info $PKGID >/dev/null 2>&1 && ! sudo -n launchctl print system/$LABEL >/dev/null 2>&1 && ! sudo -n security authorizationdb read org.ntfs-macos.journal-modify >/dev/null 2>&1"
+fi
+check "the guest has no install again (for the cases below)" nothing_installed
 
 # =====================================================================================
 echo "== I-PKG-05: an upgrade of an older package of ours"

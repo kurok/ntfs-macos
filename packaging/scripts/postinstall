@@ -19,6 +19,12 @@
 #   4. loads the launchd job org.ntfs-macos.ntfsmacd and waits until the daemon serves its control
 #      socket
 #
+# A failure after the target check (T-M7-49) leaves no job that runs or loads: fail() boots the
+# job out if it is loaded, removes the plist from /Library/LaunchDaemons (a regular file in a
+# root-only directory only), and says how to finish: run the installer again, or remove the rest
+# with uninstall.sh. The files of the payload stay. A first install and an upgrade are the same
+# here: preinstall has already stopped an earlier daemon.
+#
 # Root-safe by construction: absolute program paths, a fixed PATH, no environment variable is
 # read, no argument but the target volume ($3, compared with "/") is used, no string from outside
 # is executed. The only file written is the requirement, through a new file in its root-only
@@ -30,9 +36,42 @@ export PATH
 
 tag='ntfs-macos postinstall'
 say() { /usr/bin/printf '%s: %s\n' "$tag" "$*"; }
+# fail TEXT: prints the failure; once undo is 1 (the target check passed) it also unloads the job
+# and removes its plist, so that a failed install leaves no daemon that runs now or at the next
+# start. Each command is guarded: fail never stops early under set -eu and never calls itself.
 fail() {
-	/usr/bin/printf '%s: FAILED: %s\n' "$tag" "$*"
-	/usr/bin/printf '%s: FAILED: %s\n' "$tag" "$*" >&2
+	/usr/bin/printf '%s: FAILED: %s\n' "$tag" "$*" || true
+	/usr/bin/printf '%s: FAILED: %s\n' "$tag" "$*" >&2 || true
+	if [ "$undo" -eq 1 ]; then
+		undo=0
+		if /bin/launchctl print "system/$job" >/dev/null 2>&1; then
+			/bin/launchctl bootout "system/$job" >/dev/null 2>&1 || true
+			i=0
+			while /bin/launchctl print "system/$job" >/dev/null 2>&1 && [ "$i" -lt 70 ]; do
+				/bin/sleep 1 || true
+				i=$((i + 1))
+			done
+		fi
+		kept_why='it is not a regular file'
+		if [ -f "$plist" ] && [ ! -L "$plist" ]; then
+			if root_only_dir "${plist%/*}"; then
+				/bin/rm -f "$plist" || true
+				kept_why='rm failed'
+			else
+				kept_why="the directory $(ro_show "$ro_bad") $ro_why" || true
+			fi
+		fi
+		remedy="run the installer again, or remove the rest with /usr/local/libexec/ntfs-macos/uninstall.sh"
+		if /bin/launchctl print "system/$job" >/dev/null 2>&1; then
+			undo_msg="the launchd job $job could not be unloaded, so the daemon may run; $remedy"
+		elif [ -e "$plist" ] || [ -L "$plist" ]; then
+			undo_msg="the launchd job is not loaded, but its plist $plist could not be removed ($kept_why), so launchd loads the job at the next start; remove that file, then $remedy"
+		else
+			undo_msg="the launchd job was unloaded and its plist removed, so the daemon does not run; $remedy"
+		fi
+		/usr/bin/printf '%s: %s\n' "$tag" "$undo_msg" || true
+		/usr/bin/printf '%s: %s\n' "$tag" "$undo_msg" >&2 || true
+	fi
 	exit 1
 }
 
@@ -49,55 +88,6 @@ sock=/var/run/ntfs-macos/ntfsmacd.sock
 tmp=
 trap '[ -z "$tmp" ] || /bin/rm -f "$tmp"' EXIT
 
-[ "${3:-}" = / ] || fail "ntfs-macos installs only on the startup volume /"
-
-# ---- 1. the authorization right ----
-right_def='<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-	<key>class</key><string>user</string>
-	<key>comment</key><string>Clear a session journal entry or repair an NTFS volume with ntfsmac.</string>
-	<key>group</key><string>admin</string>
-	<key>shared</key><false/>
-	<key>timeout</key><integer>0</integer>
-	<key>authenticate-user</key><true/>
-	<key>version</key><integer>1</integer>
-</dict></plist>'
-/usr/bin/printf '%s\n' "$right_def" | /usr/bin/security authorizationdb write "$right" >/dev/null 2>&1 ||
-	fail "could not install the authorization right $right"
-stored=$(/usr/bin/security authorizationdb read "$right" 2>/dev/null) || fail "cannot read back the right $right"
-key() { /usr/bin/printf '%s\n' "$stored" | /usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null || true; }
-for kv in class=user group=admin shared=false timeout=0; do
-	[ "$(key "${kv%%=*}")" = "${kv#*=}" ] || fail "the stored right $right has ${kv%%=*}='$(key "${kv%%=*}")', not '${kv#*=}'"
-done
-if /usr/bin/printf '%s\n' "$stored" | /usr/bin/plutil -extract rule raw -o - - >/dev/null 2>&1; then
-	fail "the stored right $right has a rule key"
-fi
-for kv in allow-root=false session-owner=false authenticate-user=true; do
-	v=$(key "${kv%%=*}")
-	[ -z "$v" ] || [ "$v" = "${kv#*=}" ] || fail "the stored right $right has ${kv%%=*}='$v', not '${kv#*=}'"
-done
-say "authorization right $right installed"
-
-# ---- 2. the requirement of the installed CLI ----
-[ -f "$cli" ] && [ ! -L "$cli" ] || fail "$cli is missing"
-[ -d "$support" ] && [ ! -L "$support" ] || fail "$support is missing"
-sig=$(/usr/bin/codesign -d -vvv "$cli" 2>&1) || fail "$cli is not signed"
-hash=$(/usr/bin/printf '%s\n' "$sig" | /usr/bin/sed -n 's/^CDHash=//p')
-case $hash in
-'' | *[!0-9a-f]*) fail "no cdhash for $cli" ;;
-esac
-[ "${#hash}" -eq 40 ] || fail "unexpected cdhash length for $cli"
-/usr/bin/printf '%s\n' "$sig" | /usr/bin/grep -q '^CodeDirectory .*flags=.*runtime' ||
-	fail "$cli has no hardened runtime; the daemon would refuse it"
-tmp=$(/usr/bin/mktemp "$support/.cli-requirement.XXXXXX") || fail "cannot write in $support"
-/usr/bin/printf 'cdhash H"%s"\n' "$hash" >"$tmp"
-/usr/sbin/chown root:wheel "$tmp"
-/bin/chmod 0644 "$tmp"
-/bin/mv -f "$tmp" "$req"
-say "recorded the requirement of $cli: cdhash $hash"
-
-# ---- 3. the convenience link ----
 # >>> root-only check (M6-F01). The same text in packaging/scripts/preinstall,
 # packaging/scripts/postinstall, packaging/uninstall.sh and packaging/dev-install.sh: a package
 # script cannot source a file of the repository, so each carries a copy, and the unit test
@@ -165,6 +155,59 @@ ro_show() {
 	/usr/bin/printf '"%s"' "$(/usr/bin/printf '%s' "$1" | LC_ALL=C /usr/bin/tr -c 'A-Za-z0-9 /._,:@+=-' '?')"
 }
 # <<< root-only check
+
+undo=0
+[ "${3:-}" = / ] || fail "ntfs-macos installs only on the startup volume /"
+# from here on a failure unloads the job and removes its plist (fail above)
+undo=1
+
+# ---- 1. the authorization right ----
+right_def='<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+	<key>class</key><string>user</string>
+	<key>comment</key><string>Clear a session journal entry or repair an NTFS volume with ntfsmac.</string>
+	<key>group</key><string>admin</string>
+	<key>shared</key><false/>
+	<key>timeout</key><integer>0</integer>
+	<key>authenticate-user</key><true/>
+	<key>version</key><integer>1</integer>
+</dict></plist>'
+/usr/bin/printf '%s\n' "$right_def" | /usr/bin/security authorizationdb write "$right" >/dev/null 2>&1 ||
+	fail "could not install the authorization right $right"
+stored=$(/usr/bin/security authorizationdb read "$right" 2>/dev/null) || fail "cannot read back the right $right"
+key() { /usr/bin/printf '%s\n' "$stored" | /usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null || true; }
+for kv in class=user group=admin shared=false timeout=0; do
+	[ "$(key "${kv%%=*}")" = "${kv#*=}" ] || fail "the stored right $right has ${kv%%=*}='$(key "${kv%%=*}")', not '${kv#*=}'"
+done
+if /usr/bin/printf '%s\n' "$stored" | /usr/bin/plutil -extract rule raw -o - - >/dev/null 2>&1; then
+	fail "the stored right $right has a rule key"
+fi
+for kv in allow-root=false session-owner=false authenticate-user=true; do
+	v=$(key "${kv%%=*}")
+	[ -z "$v" ] || [ "$v" = "${kv#*=}" ] || fail "the stored right $right has ${kv%%=*}='$v', not '${kv#*=}'"
+done
+say "authorization right $right installed"
+
+# ---- 2. the requirement of the installed CLI ----
+[ -f "$cli" ] && [ ! -L "$cli" ] || fail "$cli is missing"
+[ -d "$support" ] && [ ! -L "$support" ] || fail "$support is missing"
+sig=$(/usr/bin/codesign -d -vvv "$cli" 2>&1) || fail "$cli is not signed"
+hash=$(/usr/bin/printf '%s\n' "$sig" | /usr/bin/sed -n 's/^CDHash=//p')
+case $hash in
+'' | *[!0-9a-f]*) fail "no cdhash for $cli" ;;
+esac
+[ "${#hash}" -eq 40 ] || fail "unexpected cdhash length for $cli"
+/usr/bin/printf '%s\n' "$sig" | /usr/bin/grep -q '^CodeDirectory .*flags=.*runtime' ||
+	fail "$cli has no hardened runtime; the daemon would refuse it"
+tmp=$(/usr/bin/mktemp "$support/.cli-requirement.XXXXXX") || fail "cannot write in $support"
+/usr/bin/printf 'cdhash H"%s"\n' "$hash" >"$tmp" || fail "cannot write $req"
+/usr/sbin/chown root:wheel "$tmp" || fail "cannot write $req"
+/bin/chmod 0644 "$tmp" || fail "cannot write $req"
+/bin/mv -f "$tmp" "$req" || fail "cannot write $req"
+say "recorded the requirement of $cli: cdhash $hash"
+
+# ---- 3. the convenience link ----
 howto="run the CLI as $cli, or add /usr/local/libexec/ntfs-macos to PATH (for example: echo 'export PATH=\"\$PATH:/usr/local/libexec/ntfs-macos\"' >> ~/.zprofile)"
 if ! root_only_dir "$bin"; then
 	why=$(ro_show "$ro_bad")
@@ -178,7 +221,7 @@ elif [ -L "$link" ]; then
 elif [ -e "$link" ]; then
 	say "no link: $link exists and is not ours; it is left as it is; $howto"
 else
-	/bin/ln -s "$cli" "$link"
+	/bin/ln -s "$cli" "$link" || fail "cannot make the link $link"
 	say "linked $link -> $cli"
 fi
 

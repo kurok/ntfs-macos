@@ -338,6 +338,8 @@ rawdone) rm -f "$d/raw.bin" ;;
 esac
 """
 
+        sent = {}
+
         def hook_run(name, fail_at, settle_ok=True, extra=(), files=None, term_at_settle=False):
             hd = os.path.join(t, name)
             os.makedirs(os.path.join(hd, "vol"))
@@ -364,8 +366,15 @@ esac
                         break
                     time.sleep(0.05)
                 time.sleep(0.3)
+                sent["at"] = time.time()
                 p.send_signal(signal.SIGTERM)
-            err = p.communicate(timeout=100)[1]
+            try:
+                err = p.communicate(timeout=100)[1]
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.communicate()
+                raise
+            sent["end"] = time.time()
             with open(out) as f:
                 return p.returncode, json.load(f), err, hd
 
@@ -445,11 +454,17 @@ esac
         aborted(doc, rc, "did not come back within the 13 s of --stall-wait")
         st = doc["stalls"][0]
         assert st["settle_rounds"] >= 1 and len(st["remount_failures"]) == st["settle_rounds"], st
-        assert 1 <= st["wait_s"] < 13, st
+        assert 0.5 <= st["wait_s"] < 13, st  # it ends once a 0.2 s back-off would not leave 12 s: after about 1 s
+        # the first retry stalls again, the second one finishes: both stalls recovered, no reason left open
+        rc, doc, err, hd = hook_run("stall-twice", [2, 4])
+        assert rc == 0 and [(x["attempt"], x["retry"], x["recovered"], "no_retry" in x) for x in doc["stalls"]] == [
+            (1, 1, True, False), (2, 2, True, False)], (rc, doc["stalls"], doc["errors"])
         # the retries are used up (the retry stalls again): two stalls, neither recovered, aborted
         rc, doc, err, hd = hook_run("exhausted", [2, 4], extra=["--stall-retries", "1"])
         aborted(doc, rc, "retries are used up")
         assert [(s["retry"], s["recovered"]) for s in doc["stalls"]] == [(1, False), (0, False)], doc["stalls"]
+        assert doc["stalls"][0]["no_retry"] == "the retry stalled again", doc["stalls"]
+        assert "?" not in cases_of(doc, rc)["P-STALL-01"]["note"].split("; data=")[0], cases_of(doc, rc)["P-STALL-01"]
         # no wall time left when the stall comes: no settle at all, aborted
         rc, doc, err, hd = hook_run("nowall", [2], extra=["--max-wall", "1"], files={"fail-sleep": "1.5"})
         aborted(doc, rc, "no wall time left to wait")
@@ -488,9 +503,10 @@ esac
         assert cs["P-RND-01"]["status"] == "fail" and cs["P-STALL-01"]["status"] == "fail", cs["P-RND-01"]
         # SIGTERM while it waits for a stall: the hook call is killed, the run is aborted, the final unmount, the
         # baseline clean-up and the result write still run, exit 130
-        t1 = time.time()
         rc, doc, err, hd = hook_run("sigterm", [2], files={"settle-sleep": "60"}, term_at_settle=True)
-        assert rc == 130 and time.time() - t1 < 8, (rc, time.time() - t1, err)
+        assert rc == 130 and sent["end"] - sent["at"] < 8, (rc, sent["end"] - sent["at"], err)
+        assert [x.get("no_retry") for x in doc["stalls"]] == ["interrupted by a signal"], doc["stalls"]
+        assert "?" not in cases_of(doc, rc)["P-STALL-01"]["note"].split("; data=")[0], cases_of(doc, rc)["P-STALL-01"]
         assert doc["aborted"] == "interrupted by a signal" and doc["stalls"], (doc["aborted"], doc["stalls"])
         assert os.path.exists(os.path.join(hd, "unmounts")) and not os.path.exists(os.path.join(hd, "raw.bin")), hd
         assert cases_of(doc, rc)["P-RUN-01"]["status"] == "fail"

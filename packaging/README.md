@@ -388,8 +388,9 @@ and `ntfs-macos postinstall:`):
 - **A failed postinstall (T-M7-49).** When a step of postinstall fails after its check of the
   target volume (the right cannot be installed or read back, the CLI is missing, unsigned or has no
   hardened runtime, the requirement or the link cannot be written, the job does not load, or the
-  daemon does not serve its socket within 30 s), the Installer reports "The installation failed",
-  and postinstall first undoes the launchd part: if the job `system/org.ntfs-macos.ntfsmacd` is
+  daemon does not serve its socket within 30 s; or any command ends the script under `set -e`,
+  for which the EXIT trap runs the same undo, U-PKG-15 case 8), the Installer reports "The
+  installation failed", and postinstall first undoes the launchd part: if the job `system/org.ntfs-macos.ntfsmacd` is
   loaded it is booted out (with a wait of up to 70 s), and the plist
   `/Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist` is removed when it is a regular file and
   `/Library/LaunchDaemons` is root-only. Without that the job would stay loaded (`KeepAlive`
@@ -402,7 +403,8 @@ and `ntfs-macos postinstall:`):
   "the launchd job was unloaded and its plist removed, so the daemon does not run; run the
   installer again, or remove the rest with /usr/local/libexec/ntfs-macos/uninstall.sh". If the
   plist could not be removed, that line says so and names the file and the reason (remove it by
-  hand); if the job could not be booted out, it says that the daemon may run. The two remedies:
+  hand); if the job could not be booted out, it says that the daemon may run now and to run
+  `uninstall.sh`, which boots it out. The two remedies:
   fix the cause and run the installer again (it puts the plist back and repeats every step), or
   `sudo /usr/local/libexec/ntfs-macos/uninstall.sh`, which works from the installed manifest and
   skips the missing plist. A failure of the target check itself (`$3` is not `/`) changes

@@ -82,16 +82,19 @@ These are recorded in the repository and are not part of the table above.
   that time does not complete within 90 s. It was seen twice. In a smoke run on 2026-12-10 (after a
   32 MiB sequential write at the start of repetition 2) the unmount was still blocked 30 minutes
   later. In the criterion run of 2026-12-10 (repetition 2 of 5, after 16,384 random 4 KiB writes
-  over a 1 GiB file) the volume came back by itself: that repetition took about 50 minutes, the
-  other four about 27 minutes together, and creating small files on the volume in that time ran at
-  19 files per second instead of 460. A second smoke run and the other four repetitions had no
+  over a 1 GiB file) the volume came back by itself: that repetition took about 52 minutes, the
+  other four about 26 minutes together, and creating small files on the volume in that time ran at
+  19 files per second instead of 460. So there is one recorded recovery, after about 50 minutes,
+  and one case still blocked at 30 minutes with no recovery recorded; how long a stall can last is
+  not known. A second smoke run and the other four repetitions had no
   stall. It does not depend on a stat of the 100,000-entry directory: the criterion run did not run
   that phase, and an earlier note that inferred this is withdrawn.
 - **Cause, as far as the evidence goes.** The macFUSE FSKit module, as for the directory case above:
   its synchronize of the volume runs long after many writes. Not reproduced on demand.
 - **Status.** A known limitation of macFUSE 5.5.0; the product code is not changed for it. The
-  performance benchmark waits for the volume to settle (up to 1 hour) and repeats the phase group
-  of that repetition; every stall and its wait are recorded and listed in `docs/PERFORMANCE.md`,
+  performance benchmark waits for the volume to settle (up to 1 hour by default, which may be too
+  short) and repeats the phase group of that repetition; a stall that outlasts the wait aborts
+  the run; every stall and its wait are recorded and listed in `docs/PERFORMANCE.md`,
   where each environment with a stall needs an explanation (`tests/perf/README.md`, section
   "Remount stalls in B").
 - **Source.** `docs/spikes/M5-perf.md`, sections "Pre-built directories in B (2026-12-10)" and

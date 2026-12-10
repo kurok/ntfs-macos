@@ -46,7 +46,7 @@ Decisions that are open. None of them stops the M6 work in the list below.
    2026-12-10: the directories of the directory phases are pre-built in the image in Environment A and both environments
    only list them (`tests/perf/README.md`, section "Pre-built directories"); creating 100,000 entries through macFUSE
    5.5.0 is a known limitation, not measured (`docs/LIMITATIONS.md`). Criterion run 1 on 58f6687 (2026-12-10): A passed;
-   in B a remount stalled after `rnd_write` of repetition 2 and recovered by itself about 50 minutes later, so five cases
+   in B a remount stalled after `rnd_write` of repetition 2 and recovered by itself (the repetition took about 52 minutes), so five cases
    had 4 of 5 repetitions and the comparison was invalid (`docs/spikes/M5-perf.md`, section "Criterion run 1"). The
    stall is intermittent, comes after heavy writes and is not caused by `dir_100000_stat`. Owner decision: retry, run all
    phases. `bench.py` now waits for the volume to settle and runs the phase group again, records every stall

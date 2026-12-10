@@ -51,7 +51,7 @@ do_unmount() {
 	wait_state Appeared 90 || { echo "hook: not Appeared after 90 s (state \$(get state))" >&2; exit 1; }
 }
 # a stable state: Appeared (unmounted), or Mounted with its mount in the mount table (after a stalled unmount the
-# daemon can say Mounted while the mount is gone); it must hold for 3 checks in a row, 1 s apart
+# daemon can say Mounted while the mount is gone); it must hold for 10 checks in a row, 1 s apart
 stable() {
 	s=\$(get state)
 	[ "\$s" = Appeared ] && return 0
@@ -66,7 +66,7 @@ do_settle() {
 	while :; do
 		if stable; then ok=\$((ok + 1)); else ok=0; fi
 		w=\$((\$(date +%s) - t0))
-		[ "\$ok" -lt 3 ] || { echo "hook: settled after \$w s (state \$(get state))" >&2; echo "settled \$w"; exit 0; }
+		[ "\$ok" -lt 10 ] || { echo "hook: settled after \$w s (state \$(get state))" >&2; echo "settled \$w"; exit 0; }
 		[ "\$w" -lt "\$1" ] || { echo "hook: not settled after \$w s (state \$(get state))" >&2; exit 1; }
 		sleep 1
 	done

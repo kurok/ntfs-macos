@@ -7,7 +7,8 @@
 # T-M7-51: the input check before any signing step, in real mode against a copy of the script whose
 # PATH starts with stand-in tools (each records its call and exits 0; nothing is signed, no keychain
 # is read), and the output list with BUILD-INFO. The signed-input cases use throw-away ssh keys made
-# here (SSH_AUTH_SOCK unset).
+# here (SSH_AUTH_SOCK unset). Where a case needs what only macOS has (BSD sed -i '' in the full run)
+# or ssh-keygen is missing (the Linux container), it prints SKIP: <reason> and the others still run.
 #
 # Usage: sign_and_notarize_test.sh SCRIPT
 # Exit: 0 all passed, 1 a check failed, 2 usage error.
@@ -380,6 +381,8 @@ if command -v ssh-keygen >/dev/null 2>&1; then
 	printf 'extra\n' >"$si/NOTES.txt"
 	simrun sim-signed-extra-file 1 'no Mach-O' "$si"
 	reached sim-signed-extra-file
+else
+	echo "SKIP: the signed-input cases (sim-good-signed and the others): ssh-keygen not found"
 fi
 # the release line of an unsigned input: another label is refused, no line is allowed
 mkin "$si"
@@ -400,44 +403,57 @@ refused sim-sixth-file
 # A full run with the stand-ins: the input directory is changed after the check (by the stand-in
 # pkgutil), and the output is still made of the checked copies: the package is expanded from the
 # scratch copy, the published files equal the originals, and the output SHA256SUMS (with BUILD-INFO)
-# describes them.
-mkin "$si"
-mkdir -p "$tmp/orig"
-cp "$si"/* "$tmp/orig/"
-printf '%s\n' "$si" >"$tmp/full"
-: >"$tmp/calls.log"
-rm -rf "$tmp/fullout"
-check sim-full-run 0 'wrote' sh "$sim/packaging/sign-and-notarize.sh" --pkg "$si/ntfs-macos-x.pkg" --profile p \
-	--app-identity "$APP" --installer-identity "$INST" --out-dir "$tmp/fullout"
-: >"$tmp/full"
-if grep -q 'changed after the check' "$si/uninstall.sh"; then pass=$((pass + 1)); else echo "FAIL: sim-full-run: the stand-in did not change the input"; fail=$((fail + 1)); fi
-if grep -q "^pkgutil --expand-full $si/" "$tmp/calls.log" || ! grep -q '^pkgutil --expand-full .*/in/ntfs-macos-x.pkg ' "$tmp/calls.log"; then
-	echo "FAIL: sim-full-run: the package was not expanded from the checked copy"
-	grep '^pkgutil' "$tmp/calls.log" | sed 's/^/    /'
-	fail=$((fail + 1))
+# describes them. The script edits BUILD-INFO with BSD sed (`sed -i ''`, macOS only; GNU sed reads
+# '' as the script): where the sed of the script's PATH does not take that form, the case is skipped.
+printf 'a\n' >"$tmp/sedprobe"
+if (PATH=/usr/bin:/bin:/usr/sbin:/sbin && sed -i '' 's/a/b/' "$tmp/sedprobe") >/dev/null 2>&1 &&
+	[ "$(cat "$tmp/sedprobe")" = b ]; then
+	bsdsed=1
 else
-	pass=$((pass + 1))
+	bsdsed=0
+	echo "SKIP: sim-full-run and sim-full-run-sign-output: the sed of the script's PATH does not take BSD sed -i '' (not macOS)"
 fi
-for f in uninstall.sh manifest.txt ntfs-macos-x-source.tar.gz; do
-	if cmp -s "$tmp/orig/$f" "$tmp/fullout/$f"; then pass=$((pass + 1)); else echo "FAIL: sim-full-run: the output $f is not the checked copy"; fail=$((fail + 1)); fi
-done
-if grep -q 'changed after the check' "$tmp/fullout/BUILD-INFO" || ! grep -q '^signature    Developer ID, notarized' "$tmp/fullout/BUILD-INFO"; then
-	echo "FAIL: sim-full-run: the output BUILD-INFO is not the checked copy with the signature line changed"
-	fail=$((fail + 1))
-else
-	pass=$((pass + 1))
-fi
-if (cd "$tmp/fullout" && shasum -a 256 -c SHA256SUMS >/dev/null 2>&1) &&
-	[ "$(sed 's/^[0-9a-f]*  //' "$tmp/fullout/SHA256SUMS" | tr '\n' ' ')" = "ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz " ]; then
-	pass=$((pass + 1))
-else
-	echo "FAIL: sim-full-run: the output SHA256SUMS does not list and match the five output files"
-	sed 's/^/    /' "$tmp/fullout/SHA256SUMS"
-	fail=$((fail + 1))
-fi
-# the output directory is accepted by sign-release.sh --label (every file listed, BUILD-INFO included)
-if command -v ssh-keygen >/dev/null 2>&1; then
-	check sim-full-run-sign-output 0 'SHA256SUMS.sig verifies' sh "$sim/scripts/sign-release.sh" --key "$tmp/key" --label x "$tmp/fullout"
+if [ "$bsdsed" = 1 ]; then
+	mkin "$si"
+	mkdir -p "$tmp/orig"
+	cp "$si"/* "$tmp/orig/"
+	printf '%s\n' "$si" >"$tmp/full"
+	: >"$tmp/calls.log"
+	rm -rf "$tmp/fullout"
+	check sim-full-run 0 'wrote' sh "$sim/packaging/sign-and-notarize.sh" --pkg "$si/ntfs-macos-x.pkg" --profile p \
+		--app-identity "$APP" --installer-identity "$INST" --out-dir "$tmp/fullout"
+	: >"$tmp/full"
+	if grep -q 'changed after the check' "$si/uninstall.sh"; then pass=$((pass + 1)); else echo "FAIL: sim-full-run: the stand-in did not change the input"; fail=$((fail + 1)); fi
+	if grep -q "^pkgutil --expand-full $si/" "$tmp/calls.log" || ! grep -q '^pkgutil --expand-full .*/in/ntfs-macos-x.pkg ' "$tmp/calls.log"; then
+		echo "FAIL: sim-full-run: the package was not expanded from the checked copy"
+		grep '^pkgutil' "$tmp/calls.log" | sed 's/^/    /'
+		fail=$((fail + 1))
+	else
+		pass=$((pass + 1))
+	fi
+	for f in uninstall.sh manifest.txt ntfs-macos-x-source.tar.gz; do
+		if cmp -s "$tmp/orig/$f" "$tmp/fullout/$f"; then pass=$((pass + 1)); else echo "FAIL: sim-full-run: the output $f is not the checked copy"; fail=$((fail + 1)); fi
+	done
+	if grep -q 'changed after the check' "$tmp/fullout/BUILD-INFO" || ! grep -q '^signature    Developer ID, notarized' "$tmp/fullout/BUILD-INFO"; then
+		echo "FAIL: sim-full-run: the output BUILD-INFO is not the checked copy with the signature line changed"
+		fail=$((fail + 1))
+	else
+		pass=$((pass + 1))
+	fi
+	if (cd "$tmp/fullout" && shasum -a 256 -c SHA256SUMS >/dev/null 2>&1) &&
+		[ "$(sed 's/^[0-9a-f]*  //' "$tmp/fullout/SHA256SUMS" | tr '\n' ' ')" = "ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz " ]; then
+		pass=$((pass + 1))
+	else
+		echo "FAIL: sim-full-run: the output SHA256SUMS does not list and match the five output files"
+		sed 's/^/    /' "$tmp/fullout/SHA256SUMS"
+		fail=$((fail + 1))
+	fi
+	# the output directory is accepted by sign-release.sh --label (every file listed, BUILD-INFO included)
+	if command -v ssh-keygen >/dev/null 2>&1; then
+		check sim-full-run-sign-output 0 'SHA256SUMS.sig verifies' sh "$sim/scripts/sign-release.sh" --key "$tmp/key" --label x "$tmp/fullout"
+	else
+		echo "SKIP: sim-full-run-sign-output: ssh-keygen not found"
+	fi
 fi
 
 # The entitlements file is a valid plist with the one entitlement (plutil exists on macOS only).

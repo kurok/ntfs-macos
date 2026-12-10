@@ -37,8 +37,10 @@ if(NTFSMAC_SH)
   # U-PKG-15 (T-M7-49): a failed postinstall unloads the job and removes its plist; a copy of
   # postinstall with stand-ins for launchctl, security, codesign, plutil, stat, ls, chown and sleep
   # and every fixed path below a temporary directory (never as root; nothing of the system changes).
+  # Exit 77 (a skip) as root outside macOS: the Linux container runs ctest as root (linux-build-test).
   add_test(NAME packaging.postinstall_fail
            COMMAND ${NTFSMAC_SH} ${CMAKE_CURRENT_SOURCE_DIR}/postinstall_fail_test.sh ${PROJECT_SOURCE_DIR})
+  set_tests_properties(packaging.postinstall_fail PROPERTIES SKIP_RETURN_CODE 77)
   # U-PKG-09 (audit M6-F07): bom-check.sh compares the owners and modes of a built component's Bom
   # with the manifest (small packages made by pkgbuild here; nothing is installed). macOS only:
   # pkgbuild and lsbom exist nowhere else.

@@ -25,7 +25,8 @@
 # Usage: postinstall_fail_test.sh ROOT [POSTINSTALL]
 #   POSTINSTALL defaults to ROOT/packaging/scripts/postinstall (another copy, such as the script of
 #   an earlier commit, shows which cases it fails).
-# Exit: 0 all cases passed, 1 a case failed, 2 usage or setup error.
+# Exit: 0 all cases passed, 1 a case failed, 2 usage or setup error (or run as root on macOS),
+#   77 skipped: run as root on another system (the Linux container of linux-build-test).
 # The stand-ins and the sed scripts hold a literal $.
 # shellcheck disable=SC2016
 set -u
@@ -33,7 +34,14 @@ set -u
 root=${1:?usage: postinstall_fail_test.sh ROOT [POSTINSTALL]}
 src=${2:-$root/packaging/scripts/postinstall}
 [ -f "$src" ] || { echo "postinstall_fail_test: no $src" >&2; exit 2; }
+# Never as root: the copy must not be able to change the system. On macOS (the only system that
+# runs postinstall) a root run is a mistake and fails. Elsewhere root is how the Linux container
+# of linux-build-test runs ctest: the case cannot run there, so it is a skip (exit 77).
 if [ "$(id -u)" -eq 0 ]; then
+	if [ "$(uname -s)" != Darwin ]; then
+		echo "SKIP: running as root on $(uname -s) (the copy of postinstall is never run as root)"
+		exit 77
+	fi
 	echo "postinstall_fail_test: refusing to run as root (the copy of postinstall must not be able to change the system)" >&2
 	exit 2
 fi

@@ -115,6 +115,7 @@ file /Library/Application Support/ntfs-macos/sandbox/volmark.sb
 file /Library/Application Support/ntfs-macos/sandbox/worker.sb
 dir /Library/Application Support/ntfs-macos/doc
 file /Library/Application Support/ntfs-macos/doc/COPYING
+file /Library/Application Support/ntfs-macos/doc/Unicode-3.0.txt
 file /Library/Application Support/ntfs-macos/doc/README.md
 file /Library/Application Support/ntfs-macos/doc/BUILD-INFO
 file /Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist'

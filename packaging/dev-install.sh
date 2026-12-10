@@ -802,6 +802,7 @@ source_of() { # installed path: where the file comes from
 	"/Library/Application Support/ntfs-macos/sandbox/"*.sb) echo "$root/integration/sandbox/${1##*/}" ;;
 	"/Library/LaunchDaemons/$job.plist") echo "$job_plist" ;;
 	"/Library/Application Support/ntfs-macos/doc/COPYING") echo "$root/COPYING" ;;
+	"/Library/Application Support/ntfs-macos/doc/Unicode-3.0.txt") echo "$root/LICENSES/Unicode-3.0.txt" ;;
 	"/Library/Application Support/ntfs-macos/doc/README.md") echo "$root/README.md" ;;
 	"/Library/Application Support/ntfs-macos/doc/BUILD-INFO") echo "$stage/BUILD-INFO" ;;
 	*) return 1 ;;

@@ -90,7 +90,9 @@ else
 	bad "the payload plan differs from the manifest"
 	diff "$tmp/want" "$tmp/plan.paths" | sed 's/^/  /'
 fi
-if grep -q -e 'LICENSES' -e '<- *$' "$tmp/plan"; then bad "the plan has an entry without a source or outside the manifest"; fi
+# the installed paths only: a source may come from LICENSES/ (the Unicode notice), but no installed
+# path may be a LICENSES directory
+if grep -q -e 'LICENSES' "$tmp/plan.paths" || grep -q -e '<- *$' "$tmp/plan"; then bad "the plan has an entry without a source or outside the manifest"; fi
 
 # ---- b. payload-check.sh ----
 cut -d' ' -f3- "$tmp/want" >"$tmp/paths"

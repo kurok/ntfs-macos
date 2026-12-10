@@ -21,9 +21,11 @@ Exit: 0 every case passed, 1 a case failed, 2 usage or setup error.
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -317,7 +319,7 @@ remount)
 	fi
 	: >"$d/vol/.fake-mount"
 	echo "$d/vol" ;;
-unmount) ;;
+unmount) echo x >>"$d/unmounts" ;;
 pids)
 	# the volume goes away at the start of the timed phase number N (its directory and files stay, as on a real disk)
 	n=$(($(cat "$d/pids" 2>/dev/null || echo 0) + 1))
@@ -325,6 +327,7 @@ pids)
 	[ "$(cat "$d/vanish-at" 2>/dev/null)" != "$n" ] || rm -f "$d/vol/.fake-mount" ;;
 settle)
 	echo "$2" >>"$d/settle-arg"
+	[ ! -f "$d/settle-sleep" ] || sleep "$(cat "$d/settle-sleep")"
 	[ ! -f "$d/settle-fails" ] || exit 1
 	[ ! -f "$d/settle-rm-seq" ] || rm -f "$d/vol/perfbench/seq.bin"
 	: >"$d/vol/.fake-mount"
@@ -335,7 +338,7 @@ rawdone) rm -f "$d/raw.bin" ;;
 esac
 """
 
-        def hook_run(name, fail_at, settle_ok=True, extra=(), files=None):
+        def hook_run(name, fail_at, settle_ok=True, extra=(), files=None, term_at_settle=False):
             hd = os.path.join(t, name)
             os.makedirs(os.path.join(hd, "vol"))
             subprocess.run([py, "-I", bench, "make-dirs", os.path.join(hd, "vol"), "30,60"], check=True,
@@ -352,10 +355,19 @@ esac
                 f.write(hook_sh % hd)
             out = os.path.join(hd, "bench.json")
             args = ["--stall-wait", "30", "--stall-backoff", "0.2,0.2"] + list(extra)
-            r = subprocess.run([py, "-I", bench, "--hook", "sh " + hook, "--fake-mounts", "--out", out] + small + args,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, universal_newlines=True)
+            p = subprocess.Popen([py, "-I", bench, "--hook", "sh " + hook, "--fake-mounts", "--out", out] + small + args,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, universal_newlines=True)
+            if term_at_settle:
+                # SIGTERM while the bench waits in the hook's settle (the bench reads the hook's pipe meanwhile)
+                for _i in range(600):
+                    if os.path.exists(os.path.join(hd, "settle-arg")):
+                        break
+                    time.sleep(0.05)
+                time.sleep(0.3)
+                p.send_signal(signal.SIGTERM)
+            err = p.communicate(timeout=100)[1]
             with open(out) as f:
-                return r.returncode, json.load(f), r.stderr, hd
+                return p.returncode, json.load(f), err, hd
 
         def settle_args(hd):
             p = os.path.join(hd, "settle-arg")
@@ -451,6 +463,10 @@ esac
         assert doc["errors"] == [] and len(doc["stalls"][0]["discarded"]) == 0, doc["errors"]
         rc, doc, err, hd = hook_run("vanish-small", [], files={"vanish-at": "4"})
         assert rc == 0 and [(x["group"], x["phase"]) for x in doc["stalls"]] == [("small", "small_create")], doc["stalls"]
+        # before a directory group with the pre-built directories: a stall, not "the image lacks the directory"
+        rc, doc, err, hd = hook_run("vanish-dir", [], files={"vanish-at": "8"})
+        assert rc == 0 and [(x["group"], x["phase"], x["recovered"]) for x in doc["stalls"]] == [("dir30", "dir30", True)], \
+            (rc, doc["stalls"], doc["errors"])
         rc, doc, err, hd = hook_run("vanish-inrun", [], files={"vanish-at": "8"}, extra=["--dirs-in-run"])
         assert rc == 0 and [(x["group"], x["phase"]) for x in doc["stalls"]] == [("dir30", "dir30 setup")], doc["stalls"]
         # gone and not back: aborted, and the setup made nothing below the mount point that is gone
@@ -463,8 +479,25 @@ esac
         assert rc == 1 and not doc["aborted"] and len(doc["stalls"]) == 1, (rc, doc["stalls"])
         assert doc["stalls"][0]["retry"] == 1 and not doc["stalls"][0]["recovered"], doc["stalls"]
         assert any("rnd retry: the file of the sequential phase is gone" in e for e in doc["errors"]), doc["errors"]
+        assert doc["stalls"][0]["no_retry"].startswith("the retry failed: rep 1 rnd_write: rnd retry: the file"), doc["stalls"]
+        # both phases of that repetition say why they have no number
+        assert [r["phase"] for r in doc["samples"] if r["rep"] == 1 and r["phase"].startswith("rnd_") and "error" in r] == [
+            "rnd_write", "rnd_read"], doc["samples"]
+        assert "?" not in cases_of(doc, rc)["P-STALL-01"]["note"].split("; data=")[0], cases_of(doc, rc)["P-STALL-01"]
         cs = cases_of(doc, rc)
         assert cs["P-RND-01"]["status"] == "fail" and cs["P-STALL-01"]["status"] == "fail", cs["P-RND-01"]
+        # SIGTERM while it waits for a stall: the hook call is killed, the run is aborted, the final unmount, the
+        # baseline clean-up and the result write still run, exit 130
+        t1 = time.time()
+        rc, doc, err, hd = hook_run("sigterm", [2], files={"settle-sleep": "60"}, term_at_settle=True)
+        assert rc == 130 and time.time() - t1 < 8, (rc, time.time() - t1, err)
+        assert doc["aborted"] == "interrupted by a signal" and doc["stalls"], (doc["aborted"], doc["stalls"])
+        assert os.path.exists(os.path.join(hd, "unmounts")) and not os.path.exists(os.path.join(hd, "raw.bin")), hd
+        assert cases_of(doc, rc)["P-RUN-01"]["status"] == "fail"
+        # a wait below what a settle needs is refused
+        r = subprocess.run([py, "-I", bench, "--dir", os.path.join(t, "w"), "--out", os.path.join(t, "u.json"),
+                            "--stall-wait", "11"] + small, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        assert r.returncode == 2, r.returncode
         # a data error and a stall in the same attempt (dir_30_list lists wrong names, then the remount before
         # dir_30_stat fails): the attempt is kept with its error, not retried; the run goes on (the volume settled)
         rc, doc, err, hd = hook_run("data-and-stall", [5], extra=["--fault", "drop-entry"])

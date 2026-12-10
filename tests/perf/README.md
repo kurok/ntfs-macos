@@ -54,10 +54,12 @@ may be too short. It does not depend on `dir_100000_stat`. The bench waits it ou
   table with state `Mounted`, which `settle` accepts, so it returns after its 10 checks. The wait is in fact a loop:
   remount; when that remount fails again (a hook error, or an `OSError` when the bench directory is made), the stall
   goes on, so the bench backs off (`--stall-backoff FIRST,MAX`, default 60 s after the first failure and 300 s after
-  each later one, never past the time left), settles and remounts again. Each round sends one more unmount request to
-  the stuck volume. This does not count as a retry. All of it is bounded by `--stall-wait` (default 3600 s) for the stall
-  and by the wall limit (`--max-wall`, set by `run.sh` from the deadline); less than 12 s left counts as no time left.
-  The report shows the rounds (`Settle rounds`).
+  each later one; a back-off never eats into the last 12 s, and when it would, the wait ends), settles and remounts
+  again. Each round sends one more unmount request to the stuck volume. This does not count as a retry. All of it is
+  bounded by `--stall-wait` (default 3600 s, at least 12 s: a settle needs 10 checks) for the stall and by the wall
+  limit (`--max-wall`, set by `run.sh` from the deadline); less than 12 s left counts as no time left. Each remount in
+  this loop may take max(time left, 120 s) before it is killed. The `makedirs` of the bench directory after a remount
+  that answered has no bound: on a stalled FUSE volume it can block. The report shows the rounds (`Settle rounds`).
 - When the volume is back, the whole group of that repetition runs again, at most `--stall-retries` times (default 2).
   The wall limit only bounds the start of a retry (and the wait); a retry that has started runs to its end. Before a
   retry, untimed and after the remount, the group's starting state is put back: no `seq.bin` for `seq`, no
@@ -78,8 +80,16 @@ may be too short. It does not depend on `dir_100000_stat`. The bench waits it ou
   at once, without settling. After an abort the remaining groups and repetitions are recorded as skipped errors, the
   final unmount and the clean-up of the baseline still run, and the result is written; the reason is in `aborted`, in
   `P-RUN-01` and on its own line in the report. The first mount and the final unmount of the run are not retried (a
-  failure there is an error, the first one aborts the run). Nothing is written below a mount point that is gone: the
-  bench directory of a repetition is only made on the mounted volume (otherwise the run is aborted).
+  failure there is an error, the first one aborts the run). No bench file or directory is created below a mount point
+  that is gone: the bench directory of a repetition is only made on the mounted volume (otherwise the run is aborted),
+  and the untimed setups (`rnd`, `small`, the directory groups) check the mount first (a gone volume is a stall). Steps
+  that only delete bench files run without that check: the unlink of `seq.bin` after `rnd`, the `rmdir` of
+  `perfbench/small` at the end of `small`, the teardown of a directory made with `--dirs-in-run`, and the removal of a
+  failed attempt's files before a retry (that one runs after a successful remount).
+- SIGINT (Ctrl-C) and SIGTERM: the hook call in progress is killed (its process group), the run is aborted ("interrupted
+  by a signal"), the final unmount and the clean-up of the baseline run, the result is written, and `bench.py` exits
+  130. A second signal ends it at once, without that clean-up; so does SIGKILL (the `timeout -s KILL` of Environment
+  A's deadline), which leaves only the result as last written.
 - Every stall is in the result (`stalls`: rep, group, phase whose hook step failed, error, `hook_s` (how long that hook
   step took), `wait_s`, settled, `settle_rounds`, `remount_failures`, attempt, retry, discarded phases, recovered,
   `no_retry`) and on stderr (`perf: rep N GROUP: STALL in PHASE ...`, `perf: rep N GROUP: retry K after S s`); the

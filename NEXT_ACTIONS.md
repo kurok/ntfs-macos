@@ -21,16 +21,11 @@ current golden VM `ntfsmac-golden`; a rebuilt golden image needs H3 again, `vm/m
 
 Decisions that are open. None of them stops the M6 work in the list below.
 
-1. **Perf `dir100000` (criterion 5.6).** In Environment B the 100,000-entry directory case cannot pass with
-   macFUSE 5.5.0 as measured (`docs/spikes/M5-perf.md`, section "Criterion 5.6 at ac5cf2b"; 0f3357f changed the
-   test only). The options listed there: pre-populate the directories in the image in Environment A, record the
-   case as not runnable on this macFUSE version, or extend the daemon's unmount wait to a module that is still
-   unmounting. No choice is made, and `docs/LIMITATIONS.md` states the behaviour only.
-2. **ADR-028 (Spotlight and Quick Look wait at unmount): Proposed.** Code is on main (647c18f); the owner has not
+1. **ADR-028 (Spotlight and Quick Look wait at unmount): Proposed.** Code is on main (647c18f); the owner has not
    accepted it as a product choice. `docs/LIMITATIONS.md` describes it as proposed.
-3. **ADR-002 and ADR-026 amendment for patch 0016 (F9, `INDEX_ROOT.index_block_size`): Proposed.** The patch is on
+2. **ADR-002 and ADR-026 amendment for patch 0016 (F9, `INDEX_ROOT.index_block_size`): Proposed.** The patch is on
    main (14241bd) and edits index code, which the scope sentence of ADR-002 excludes unless amended.
-4. **Upstream report drafts are not posted, by owner decision:** NTFS-3G F2, F5, F6, F7, F8, F9, the stale
+3. **Upstream report drafts are not posted, by owner decision:** NTFS-3G F2, F5, F6, F7, F8, F9, the stale
    `$MFTMirr` report, and the reports for patches 0007 and 0008 (`docs/UPSTREAM_REPORTS.md`); and the macFUSE
    report on synchronize after every request with directory handles held (draft in the same file). Sending is a
    human act.
@@ -47,7 +42,11 @@ Decisions that are open. None of them stops the M6 work in the list below.
    - T-M6-04 (`scripts/repro-check.sh`, criterion 6.2) and T-M6-05 (`scripts/make-source-release.sh`, criterion 6.5; the GPL
      source archive is needed before any binary is distributed, ADR-015).
    - T-M6-06 M6 audit (independent; root-run package scripts, package contents, uninstall manifest), after T-M6-01 to 05.
-2. Open M5 follow-up: `docs/PERFORMANCE.md` needs the criterion 5.6 run and the owner's decision on item 1 above.
+2. Open M5 follow-up: `docs/PERFORMANCE.md` needs the criterion 5.6 run. Perf `dir100000` was decided by the owner on
+   2026-12-10: the directories of the directory phases are pre-built in the image in Environment A and both environments
+   only list them (`tests/perf/README.md`, section "Pre-built directories"); creating 100,000 entries through macFUSE
+   5.5.0 is a known limitation, not measured (`docs/LIMITATIONS.md`). If listing the pre-built 100,000-entry directory
+   also cannot complete in B, that phase alone is recorded as not runnable on macFUSE 5.5.0. No product code changes.
 3. Run `scripts/ci-local.sh --quick` before every push (ADR-015). Packages are built locally and published, if
    at all, only by the owner as a GitHub pre-release.
 4. Milestone 7 (release readiness, `docs/RELEASE_READINESS.md`, audit M7) follows M6.

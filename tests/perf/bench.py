@@ -8,7 +8,8 @@ Python 3.6+, standard library only. Never run it on a physical disk: it writes i
 
 Usage: bench.py --out FILE (--hook CMD | --dir DIR) [--label TEXT] [--reps N] [--seq-mib N] [--block-kib N]
                 [--rnd-mib N] [--rnd-ops N] [--small-files N] [--small-kib N] [--dir-entries N,N] [--seed N]
-                [--fault corrupt-read|short-read|drop-entry|dir-setup]
+                [--dirs-in-run] [--fault corrupt-read|short-read|drop-entry|dir-setup]
+       bench.py make-dirs ROOT N,N    make the pre-built directories ROOT/perfdirs/dirN (the image step of run.sh)
 
 The hook is a command line, called as `CMD VERB`:
   mount     make sure the volume is mounted read-write, print the mount point (last line of stdout)
@@ -31,9 +32,14 @@ Phases and units (every phase is repeated --reps times; median, min and max are 
   small_delete unlink of every file, fsync of the directory                          files/s
   dir_N_list   cold readdir of a directory with N empty files, names checked          entries/s
   dir_N_stat   cold readdir plus stat of every entry                                  entries/s
-The N files of a directory phase are made (with an fsync of the directory) and removed outside the timed phases;
-their rate is printed (`dirN setup`, `dirN teardown`), and an error there names the step, the file and whether
-the volume is still mounted (--fault dir-setup fails the last create of the first directory, for the self-test).
+The directories of the directory phases are pre-built in the image (`perfdirs/dirN` at the root of the volume,
+the names of dir_names(N)), written by NTFS-3G in Environment A before the image is saved (`make-dirs`), so A and B
+list the same on-disk directories. The phases only read them: no create, no unlink, no rmdir. A pre-built directory
+that is missing fails its phases (it is never made here). --dirs-in-run is the old way, for diagnosis only: the N
+files are made in `perfbench/dirN` (with an fsync of the directory) and removed outside the timed phases; their rate
+is printed (`dirN setup`, `dirN teardown`), and an error there names the step, the file and whether the volume is
+still mounted (--fault dir-setup fails the last create of the first directory, for the self-test). The mode is in
+the parameters of the result (`dirs_mode`: prebuilt or in-run).
 Resources per phase: CPU seconds (user+sys) and peak resident set of the worker (and, in the macOS guest, the
 sum of all macFUSE FSKit module processes), sampled while the phase runs. CPU of a process that starts during
 the phase counts from its first sample.
@@ -57,6 +63,32 @@ import zlib
 SCHEMA = "ntfsmac-perf/1"
 MIB = 1 << 20
 IS_LINUX = sys.platform.startswith("linux")
+PREBUILT = "perfdirs"  # the pre-built directories, at the root of the volume (outside `perfbench`, which is removed)
+
+
+def dir_names(n):
+    """The names of the N empty files of a directory phase (pre-built and in-run alike)."""
+    return ["e%07d" % i for i in range(n)]
+
+
+def make_dirs(root, sizes):
+    """The image step: ROOT/perfdirs/dirN with the files dir_names(N), an fsync of each directory. Refuses a
+    directory that is already there (an image is made once)."""
+    for n in sizes:
+        d = os.path.join(root, PREBUILT, "dir%d" % n)
+        os.makedirs(d)
+        t0 = time.perf_counter()
+        for nm in dir_names(n):
+            os.close(os.open(os.path.join(d, nm), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
+        fd = os.open(d, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        if sorted(os.listdir(d)) != dir_names(n):
+            raise PhaseError("%s: the listing differs from the names made" % d)
+        secs = time.perf_counter() - t0
+        sys.stderr.write("perf: make-dirs %s: %d files in %.1f s\n" % (d, n, secs))
 
 
 class PhaseError(Exception):
@@ -308,6 +340,13 @@ class Bench(object):
         self.results.append(rec)
         self.errors.append("rep %d %s: %s" % (rep, name, rec["error"]))
 
+    def failed(self, rep, name, unit, count, why):
+        """A phase that cannot run (its input is missing): an error of the result, never a number."""
+        rec = {"rep": rep, "phase": name, "unit": unit, "count": count, "error": why}
+        self.results.append(rec)
+        self.errors.append("rep %d %s: %s" % (rep, name, why))
+        sys.stderr.write("perf: rep %d %-22s ERROR %s\n" % (rep, name, why))
+
     def dirsync(self, d):
         fd = os.open(d, os.O_RDONLY)
         try:
@@ -504,22 +543,27 @@ class Bench(object):
         return ok
 
     def dirs(self, rep, n):
+        if self.a.dirs_in_run:
+            return self.dirs_in_run(rep, n)
+
+        def where():
+            return os.path.join(os.path.dirname(self.root), PREBUILT, "dir%d" % n)
+
+        d = where()
+        if not os.path.isdir(d):
+            msg = ("the pre-built directory %s/dir%d is missing in the image: make the image with tests/perf/run.sh "
+                   "--env A (without --image), or run with --dirs-in-run" % (PREBUILT, n))
+            for ph in ("dir_%d_list" % n, "dir_%d_stat" % n):
+                self.failed(rep, ph, "entries/s", n, msg)
+            return False
+        return self.list_phases(rep, n, where)
+
+    def list_phases(self, rep, n, where):
+        """The two timed phases of a directory of N entries, each after a remount (cold); where() is the path of the
+        directory below the current mount. They only read: the directory is the same afterwards."""
         a = self.a
-        d = self.path("dir%d" % n)
-        names = ["e%07d" % i for i in range(n)]
-        t0 = time.perf_counter()
-        self.untimed("dir%d setup: mkdir" % n, lambda: os.makedirs(d, exist_ok=True))
-
-        def mk(nm):
-            if a.fault == "dir-setup" and n == a.dir_entries[0] and nm == names[-1]:
-                raise OSError(errno.ENOENT, os.strerror(errno.ENOENT))
-            os.close(os.open(os.path.join(d, nm), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
-
-        for i, nm in enumerate(names):
-            self.untimed("dir%d setup: create %s (%d of %d)" % (n, nm, i + 1, n), lambda: mk(nm))
-        self.untimed("dir%d setup: fsync of the directory" % n, lambda: self.dirsync(d))
-        self.note(rep, "dir%d setup: %d files made" % (n, n), n, time.perf_counter() - t0)
-        want = sorted(names)
+        want = dir_names(n)
+        d = None
 
         def lst():
             got = os.listdir(d)
@@ -538,18 +582,39 @@ class Bench(object):
                 raise PhaseError("listing has %d names, expected %d" % (len(got), n))
 
         self.mount_root(True)
-        d = self.path("dir%d" % n)
+        d = where()
         ok = self.timed(rep, "dir_%d_list" % n, "entries/s", n, lst)
         self.mount_root(True)
-        d = self.path("dir%d" % n)
+        d = where()
         ok2 = self.timed(rep, "dir_%d_stat" % n, "entries/s", n, lst_stat)
+        return ok and ok2
+
+    def dirs_in_run(self, rep, n):
+        """--dirs-in-run (diagnosis only): make the N files, list, remove them."""
+        a = self.a
+        d = self.path("dir%d" % n)
+        names = dir_names(n)
+        t0 = time.perf_counter()
+        self.untimed("dir%d setup: mkdir" % n, lambda: os.makedirs(d, exist_ok=True))
+
+        def mk(nm):
+            if a.fault == "dir-setup" and n == a.dir_entries[0] and nm == names[-1]:
+                raise OSError(errno.ENOENT, os.strerror(errno.ENOENT))
+            os.close(os.open(os.path.join(d, nm), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
+
+        for i, nm in enumerate(names):
+            self.untimed("dir%d setup: create %s (%d of %d)" % (n, nm, i + 1, n), lambda: mk(nm))
+        self.untimed("dir%d setup: fsync of the directory" % n, lambda: self.dirsync(d))
+        self.note(rep, "dir%d setup: %d files made" % (n, n), n, time.perf_counter() - t0)
+        ok = self.list_phases(rep, n, lambda: self.path("dir%d" % n))
+        d = self.path("dir%d" % n)
         t0 = time.perf_counter()
         for i, nm in enumerate(names):
             self.untimed("dir%d teardown: unlink %s (%d of %d)" % (n, nm, i + 1, n),
                          lambda: os.unlink(os.path.join(d, nm)))
         self.untimed("dir%d teardown: rmdir" % n, lambda: os.rmdir(d))
         self.note(rep, "dir%d teardown: %d files removed" % (n, n), n, time.perf_counter() - t0)
-        return ok and ok2
+        return ok
 
     def clean_root(self):
         if os.path.isdir(self.root):
@@ -749,10 +814,15 @@ def parse_args(argv):
     ap.add_argument("--meta", action="append", default=[], help="KEY=VALUE recorded in the result (versions, image hash)")
     ap.add_argument("--max-wall", type=int, default=0, help="stop after a repetition when the next would pass this many seconds")
     ap.add_argument("--emit-json", action="store_true", help="print `PERF-JSON {...}` on stdout after every repetition")
+    ap.add_argument("--dirs-in-run", action="store_true",
+                    help="make and remove the directories of the directory phases in the run (diagnosis only; the "
+                         "default lists the directories pre-built in the image)")
     ap.add_argument("--fault", choices=("corrupt-read", "short-read", "drop-entry", "dir-setup"))
     a = ap.parse_args(argv)
     if bool(a.hook) == bool(a.dir):
         ap.error("exactly one of --hook and --dir")
+    if a.fault == "dir-setup" and not a.dirs_in_run:
+        ap.error("--fault dir-setup needs --dirs-in-run")
     try:
         a.dir_entries = [int(x) for x in a.dir_entries.split(",") if x]
     except ValueError:
@@ -779,7 +849,7 @@ def build_doc(a, b, started, t0, complete):
             "params": {"reps": a.reps, "seq_mib": a.seq_mib, "block_kib": a.block_kib,
                        "rnd_mib": a.rnd_mib if a.rnd_mib is not None else a.seq_mib, "rnd_ops": a.rnd_ops,
                        "small_files": a.small_files, "small_kib": a.small_kib, "dir_entries": a.dir_entries,
-                       "seed": a.seed, "fault": a.fault},
+                       "seed": a.seed, "fault": a.fault, "dirs_mode": "in-run" if a.dirs_in_run else "prebuilt"},
             "raw_targets": b.raw_names, "raw_skipped": [list(x) for x in b.raw_skipped],
             "meta": dict(m.split("=", 1) for m in a.meta if "=" in m),
             "phases": summarize(b.results, a.reps, expect), "samples": b.results, "errors": b.errors}
@@ -812,4 +882,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "make-dirs":
+        if len(sys.argv) != 4 or not all(x.isdigit() for x in sys.argv[3].split(",") if x):
+            sys.stderr.write("usage: bench.py make-dirs ROOT N,N\n")
+            sys.exit(2)
+        make_dirs(sys.argv[2], [int(x) for x in sys.argv[3].split(",") if x])
+        sys.exit(0)
     sys.exit(main(sys.argv[1:]))

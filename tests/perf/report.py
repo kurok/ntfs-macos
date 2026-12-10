@@ -20,8 +20,9 @@ run, one without a key: `unkeyed`) is printed as "(from run KEY, not re-confirme
 To confirm an entry for the current run, a person re-reads it against the numbers, changes the key in the brackets to the
 current run key, and generates the report again; nothing else confirms an entry. The edit is a change in a commit that a
 reviewer sees: it is the review that makes the confirmation count. The report says "comparison invalid"
-when the parameters, the image or the commit (`git_sha`) of A and B differ, a tree was dirty or a case failed, "smoke
-parameters" when they are below the criterion's, and that VM numbers are not hardware numbers.
+when the parameters, the directory mode (`dirs_mode`: pre-built in the image, or made in the run), the image or the commit
+(`git_sha`) of A and B differ, a tree was dirty or a case failed, "smoke parameters" when they are below the criterion's
+(the criterion lists pre-built directories), and that VM numbers are not hardware numbers.
 Exit: 0 when the document was written and nothing is open; 1 when the comparison is invalid or a flagged phase (above 2x)
 has a placeholder or an unconfirmed carried-over entry, or the results use smoke parameters (the document is written
 anyway, so that it can be edited); an unreadable or invalid result file exits 1 with a message; 2 for usage errors. `--template` always exits 0.
@@ -38,7 +39,7 @@ import sys
 LIMIT = 2.0
 FULL = {"reps": 5, "seq_mib": 1024, "rnd_mib": 1024, "rnd_ops": 16384, "small_files": 10000, "small_kib": 4,
         "dir_entries": [10000, 100000]}
-FULL_EQ = {"block_kib": 1024, "seed": 20260, "fault": None}
+FULL_EQ = {"block_kib": 1024, "seed": 20260, "fault": None, "dirs_mode": "prebuilt"}
 PLACEHOLDER = "PLACEHOLDER: explanation needed"
 GEN_CMD = "python3 tests/perf/report.py --a <A result.json> --b <B result.json> --out docs/PERFORMANCE.md"
 ROWS = [("seq_write", "Sequential write"), ("seq_read", "Sequential read (cold)"), ("rnd_write", "Random 4 KiB write"),
@@ -217,6 +218,9 @@ def render_ex(a, b, prev):
     if a["doc"].get("git_sha") != b["doc"].get("git_sha"):
         invalid.append("A and B are not the same commit (A %s, B %s)" % ((a["doc"].get("git_sha") or "?")[:7],
                                                                         (b["doc"].get("git_sha") or "?")[:7]))
+    mode_a, mode_b = ((r.get("params") or {}).get("dirs_mode") for r in (run_a, run_b))
+    if mode_a != mode_b:
+        invalid.append("the directory mode of A and B differs (A %s, B %s)" % (mode_a, mode_b))
     if run_a.get("params") != run_b.get("params"):
         invalid.append("the parameters of A and B differ")
     if meta_a.get("image_sha256") != meta_b.get("image_sha256"):
@@ -279,6 +283,11 @@ def render_ex(a, b, prev):
     out += ["- One tool, `tests/perf/bench.py`, in both environments with the same parameters; the same fixture image "
             "(SHA-256 A `%s`, B `%s`)." % ((meta_a.get("image_sha256") or "?")[:16], (meta_b.get("image_sha256") or "?")[:16]),
             "- Parameters (A / B): %s / %s." % (json.dumps(run_a.get("params")), json.dumps(run_b.get("params"))),
+            "- Directory phases: %s." % ("the directories are pre-built in the image (`perfdirs/dirN`, written by NTFS-3G "
+                                        "in Environment A before the image was saved); the phases only list them, so A "
+                                        "and B list the same on-disk directories" if mode_a == mode_b == "prebuilt" else
+                                        "directory mode A %s, B %s (`in-run`: made and removed around the timed phases, "
+                                        "diagnosis only)" % (mode_a, mode_b)),
             "- Every phase is repeated; the table shows the median (min..max in the data files). Writes end with `fsync` "
             "(the directory for create and delete); the time of that `fsync` is recorded separately (`fsync_s`) so that "
             "durability cost is visible. Every read is verified against what was written.",
@@ -477,6 +486,14 @@ def selftest():
     assert len(open_items) == 1 and "seq_write: placeholder" in open_items[0], open_items
     assert "COMPARISON INVALID" in render(fa, mk(flat, "bb", True), {})
     assert "COMPARISON INVALID" in render(fa, mk(flat, "aa", True, extra={"block_kib": 4}), {})
+    # A with the pre-built directories, B with the directories made in the run: invalid, and the reason says so
+    t_m, o_m = render_ex(fa, mk(flat, "aa", True, extra={"dirs_mode": "in-run"}), {})
+    assert "the directory mode of A and B differs (A prebuilt, B in-run)" in t_m, t_m
+    assert any("directory mode" in x for x in o_m), o_m
+    assert "the directories are pre-built in the image" in render(fa, mk(flat, "aa", True), {})
+    # both in-run (the diagnosis mode): a valid pair, but not the criterion run
+    assert any("dirs_mode in-run" in x for x in render_ex(mk(flat, "aa", True, extra={"dirs_mode": "in-run"}),
+                                                          mk(flat, "aa", True, extra={"dirs_mode": "in-run"}), {})[1])
     # A and B of different commits: invalid, also when no phase is flagged
     t2, o2 = render_ex(fa, mk(flat, "aa", True, sha_commit="1" * 40), {})
     assert "COMPARISON INVALID: A and B are not the same commit (A 0000000, B 1111111)" in t2, t2
@@ -575,6 +592,9 @@ def selftest():
         # different commits: invalid, exit 1
         rc, t7, err = gen("- **seq_write** (P-SEQ-01) [run x]: explained", fa, mk(slow, "aa", True, sha_commit="1" * 40))
         assert rc == 1 and "COMPARISON INVALID" in t7 and "not the same commit" in err, (rc, err)
+        # a directory mode mismatch: exit 1, also with nothing flagged
+        rc, t7m, err = gen(None, fa, mk(flat, "aa", True, extra={"dirs_mode": "in-run"}))
+        assert rc == 1 and "OPEN: comparison invalid: the directory mode of A and B differs" in err, (rc, err)
         # no flagged phase, criterion parameters: exit 0, and the stale entries are kept with their keys, not counted
         rc, t8, err = gen("- **rnd_read** [run abc1234/abc1234/00000000]: an old entry", fa, mk(flat, "aa", True))
         assert rc == 0 and "No phase is more than 2x slower" in t8, (rc, err)

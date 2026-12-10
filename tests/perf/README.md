@@ -14,13 +14,36 @@ python3 tests/perf/report.py --a A-DIR/result.json --b B-DIR/result.json --out d
 defaults are the criterion run: 5 repetitions, 1 GiB sequential in 1 MiB blocks (fsync at the end), 16,384 random 4 KiB
 reads and writes over a 1 GiB file, 10,000 small files of 4 KiB, directories of 10,000 and 100,000 entries.
 
+## Pre-built directories (owner decision 2026-12-10)
+
+The directories of the directory phases are part of the image. When `run.sh` makes the image (no `--image`), it runs
+`env_a.sh make-image` in the container: `mkntfs`, a mount through the same NTFS-3G hook as the benchmark, then
+`bench.py make-dirs`, which writes `perfdirs/dirN` at the root of the volume with N empty files for every size in
+`--dir-entries` (smoke: 1,000; criterion: 10,000 and 100,000; the names `e0000000`, `e0000001`, ... of `dir_names()`), and
+an unmount that waits for `ntfs-3g` to exit. Only then is the image copied out (`--save-image`), hashed and given to
+A; B gets the saved file. So the image SHA-256 is the same for A and B, and both list the same on-disk directories. The
+step takes about 20 s for the criterion sizes; its messages are in `image.log` of the result directory.
+
+The phases `dir_N_list` and `dir_N_stat` only read these directories: no create, no unlink, no rmdir, so every
+repetition and both environments see the same content. The listing check still compares every name. A missing
+directory (an image made before this change, or another `--dir-entries`) fails the phase with a message that says so;
+the directory is never made in the run. The result records the mode (`dirs_mode` in the parameters: `prebuilt`), and
+`report.py` calls the comparison invalid when A and B differ in it. The criterion needs `prebuilt`.
+
+`--dirs-in-run` (of `run.sh` and `bench.py`) is the old way, for diagnosis only: the files are made in `perfbench/dirN`
+before the timed phases and removed after them, untimed (`dirN setup`, `dirN teardown` on stderr). With macFUSE 5.5.0
+making 100,000 entries this way stalls in B (`docs/LIMITATIONS.md`); that is recorded as a known limitation, not measured.
+If listing the pre-built 100,000-entry directory also cannot complete in B on macFUSE 5.5.0, those two phases alone are
+recorded in `docs/PERFORMANCE.md` as not runnable on that macFUSE version, with the reason; the other phases are still
+reported.
+
 | File | Role |
 |---|---|
-| `bench.py` | the workload: phases, verification of every read, sampling of worker CPU and peak RSS (worker, and in the guest the FSKit module processes), JSON out. `--dir DIR` runs on a plain directory (self-test only) |
-| `env_a.sh` | runs in the container: unpacks the image, mount hook (`ntfs-3g -o rw,norecover,...`, the product's option list), runs `bench.py` |
+| `bench.py` | the workload: phases, verification of every read, sampling of worker CPU and peak RSS (worker, and in the guest the FSKit module processes), JSON out. `--dir DIR` runs on a plain directory (self-test only); `make-dirs ROOT N,N` writes the pre-built directories |
+| `env_a.sh` | runs in the container: unpacks the image, mount hook (`ntfs-3g -o rw,norecover,...`, the product's option list), runs `bench.py`; `make-image` makes the image with the pre-built directories |
 | `perf_guest.sh` | runs in the guest (suite `perf` of `tests/integration/daemon/dmn_vm.sh`): daemon, image attached as a virtual disk, mount hook through `ntfsmac mount` / `unmount` |
-| `result.py` | `bench.json` to a harness result (`ntfsmac-test-result/1`): cases `P-RUN-01`, `P-SEQ-01..02`, `P-RND-01..02`, `P-SMALL-01..04`, `P-DIR-01..`, `P-RES-01`; the numbers are in the note after `data=`. `result.py selftest` shows that a corrupted read, a short read and a missing directory entry make the matching case FAIL |
-| `report.py` | `docs/PERFORMANCE.md` from the two results, with the slowdown and a flag above 2x, and the check of the explanations (below); `report.py selftest` |
+| `result.py` | `bench.json` to a harness result (`ntfsmac-test-result/1`): cases `P-RUN-01`, `P-SEQ-01..02`, `P-RND-01..02`, `P-SMALL-01..04`, `P-DIR-01..`, `P-RES-01`; the numbers are in the note after `data=`. `result.py selftest` shows that a corrupted read, a short read, a missing directory entry and a missing pre-built directory make the matching case FAIL, and that the directory phases leave the pre-built directories unchanged |
+| `report.py` | `docs/PERFORMANCE.md` from the two results, with the slowdown and a flag above 2x, and the check of the explanations (below); `report.py selftest` (also: a directory mode mismatch is invalid, exit 1) |
 | `run.sh` | the entry point above; the guest is named `ntfsmac-perf-PID` and deleted on every exit path |
 
 The baseline (`P-RAW-*`): the same block sizes on what the file system sits on, on scratch images (never the image of
@@ -54,7 +77,7 @@ docs/PERFORMANCE.md` reads the entries already in the file):
 
 The report is written in every case, so that it can be edited. It exits 1 while a flagged phase has a placeholder or an
 unconfirmed entry, while the results use smoke parameters, and when the comparison is invalid: A and B differ in `git_sha`,
-parameters or image, a tree was dirty or a case failed (the open items are listed on stderr). A result file that cannot be read
+parameters, directory mode or image, a tree was dirty or a case failed (the open items are listed on stderr). A result file that cannot be read
 or is not a valid result also exits 1, with a message. To confirm an entry for the current run, re-read it against the new
 numbers, change the key in its brackets to the printed run key, and run `report.py` again. Nothing else confirms an entry. The
 edit is a change in a commit that a reviewer sees: it is the review that makes the confirmation count, the tool cannot tell

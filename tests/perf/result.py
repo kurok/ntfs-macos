@@ -146,20 +146,31 @@ def main(argv):
 def selftest():
     py = sys.executable
     small = ["--reps", "2", "--seq-mib", "4", "--rnd-ops", "40", "--small-files", "20", "--dir-entries", "30,60"]
+    bench = os.path.join(HERE, "bench.py")
     with tempfile.TemporaryDirectory() as t:
         os.makedirs(os.path.join(t, "w"))
+        os.makedirs(os.path.join(t, "empty"))
+        # the image step: the pre-built directories of the directory phases
+        subprocess.run([py, "-I", bench, "make-dirs", os.path.join(t, "w"), "30,60"], check=True, stderr=subprocess.DEVNULL)
         cnt = [0]
 
-        def run(extra):
+        def run(extra, where="w"):
             cnt[0] += 1
             out = os.path.join(t, "b%d.json" % cnt[0])
-            r = subprocess.run([py, "-I", os.path.join(HERE, "bench.py"), "--dir", os.path.join(t, "w"), "--out", out]
+            r = subprocess.run([py, "-I", bench, "--dir", os.path.join(t, where), "--out", out]
                                + small + extra, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             with open(out) as f:
                 return r.returncode, json.load(f)
 
+        def tree(d):
+            return sorted((os.path.relpath(r, d), sorted(fs)) for r, _ds, fs in os.walk(os.path.join(d, "perfdirs")))
+
+        before = tree(os.path.join(t, "w"))
         rc, doc = run([])
         assert rc == 0, rc
+        assert doc["params"]["dirs_mode"] == "prebuilt", doc["params"]
+        # the directory phases only read: the pre-built directories are the same afterwards
+        assert tree(os.path.join(t, "w")) == before and len(before[1][1]) == 30, before[:2]
         cs = {c["id"]: c for c in build_cases(doc)}
         assert all(c["status"] == "pass" for c in cs.values() if c["id"] != "P-RES-01"), cs
         # no worker pid in the plain-directory mode: P-RES-01 must say so, not pass
@@ -180,13 +191,25 @@ def selftest():
             assert cs["P-SEQ-01"]["status"] == "pass", fault  # the write phase is not what the fault touches
         # an error while a directory phase makes its files (perf B at ac5cf2b: `dir100000: [Errno 2] No such file or
         # directory`, which named neither the call nor the file) names the step and the file; the next directory runs
-        rc, doc = run(["--fault", "dir-setup"])
+        rc, doc = run(["--fault", "dir-setup", "--dirs-in-run"])
         assert rc == 1, rc
+        assert doc["params"]["dirs_mode"] == "in-run", doc["params"]
         msg = [e for e in doc["errors"] if "dir30" in e]
         assert msg and "dir30 setup: create e0000029 (30 of 30): [Errno 2]" in msg[0], doc["errors"]
         cs = {c["id"]: c for c in build_cases(doc, rc)}
         assert cs["P-DIR-01"]["status"] == "fail" and cs["P-DIR-03"]["status"] == "pass", (cs["P-DIR-01"], cs["P-DIR-03"])
         assert cs["P-RUN-01"]["status"] == "fail"
+        # the old way still passes on its own (diagnosis only), and leaves the pre-built directories alone
+        rc, doc = run(["--dirs-in-run"])
+        assert rc == 0 and tree(os.path.join(t, "w")) == before, rc
+        # an image without the pre-built directories: every P-DIR case fails and says why; nothing is made
+        rc, doc = run([], where="empty")
+        assert rc == 1, rc
+        cs = {c["id"]: c for c in build_cases(doc, rc)}
+        for i in ("P-DIR-01", "P-DIR-02", "P-DIR-03", "P-DIR-04", "P-RUN-01"):
+            assert cs[i]["status"] == "fail", (i, cs[i])
+        assert "pre-built directory perfdirs/dir30 is missing" in cs["P-DIR-01"]["note"], cs["P-DIR-01"]
+        assert cs["P-SEQ-01"]["status"] == "pass" and not os.path.exists(os.path.join(t, "empty", "perfdirs"))
         # a partial result (killed run) must fail P-RUN-01
         doc["complete"] = False
         assert {c["id"]: c for c in build_cases(doc)}["P-RUN-01"]["status"] == "fail"

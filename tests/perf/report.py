@@ -27,6 +27,10 @@ A phase that B declares not runnable (bench.py --not-runnable; its case is a ski
 as "not runnable in B" with the reason and no ratio. It counts as flagged: it needs an explanation keyed to the run, like a
 phase above 2x. The set of not-runnable phases is not part of the parameter comparison; a phase not runnable in A makes the
 comparison invalid.
+Remount stalls (case P-STALL-01, bench.py waits for the volume and runs the phase group again) are listed in the section
+"Remount stalls" with environment, repetition, group, phase and wait. Every environment with a stall counts as flagged,
+with one entry for all its stalls keyed `stalls_A` or `stalls_B` (case P-STALL-01), keyed to the run like a phase
+above 2x. A recovered stall does not make the comparison invalid; one that did not recover fails P-STALL-01, which does.
 Exit: 0 when the document was written and nothing is open; 1 when the comparison is invalid or a flagged phase (above 2x)
 has a placeholder or an unconfirmed carried-over entry, or the results use smoke parameters (the document is written
 anyway, so that it can be edited); an unreadable or invalid result file exits 1 with a message; 2 for usage errors. `--template` always exits 0.
@@ -226,8 +230,9 @@ def render_ex(a, b, prev):
     if mode_a != mode_b:
         invalid.append("the directory mode of A and B differs (A %s, B %s)" % (mode_a, mode_b))
     # the directory mode is reported once, above, not again as a parameter difference; the phases B cannot run are
-    # judged per phase below (A runs them, B does not), not as a parameter difference
-    own = ("dirs_mode", "not_runnable")
+    # judged per phase below (A runs them, B does not), not as a parameter difference; the stall recovery settings do
+    # not change what is measured
+    own = ("dirs_mode", "not_runnable", "stall_wait", "stall_retries")
     if ({k: v for k, v in (run_a.get("params") or {}).items() if k not in own} !=
             {k: v for k, v in (run_b.get("params") or {}).items() if k not in own}):
         invalid.append("the parameters of A and B differ")
@@ -369,6 +374,30 @@ def render_ex(a, b, prev):
             fmt(y.get("worker_cpu_s")), sb, mib(y.get("worker_rss_kib")), fmt(y.get("module_cpu_s")), sb,
             mib(y.get("module_rss_kib")), fmt(y.get("helper_cpu_s")), sb, fmt(y.get("sys_cpu_s")), sb))
     out.append("")
+    stalls = {env: (r["data"].get("P-STALL-01") or {}).get("stalls") or [] for env, r in (("A", a), ("B", b))}
+    out += ["## Remount stalls", ""]
+    if not stalls["A"] and not stalls["B"]:
+        out += ["No remount stalled in either environment (case P-STALL-01).", ""]
+    else:
+        out += ["A remount (or another step of the mount hook) that failed: the bench waited for the volume to settle "
+                "and ran the phase group of that repetition again; the samples of the failed attempt are not in the "
+                "tables (they are in `bench.json`, `stalls`). macFUSE 5.5.0 shows this after heavy write phases "
+                "(`docs/LIMITATIONS.md`).", "",
+                "| Environment | Repetition | Group | Phase | Wait s | Settled | Retry | Recovered | Discarded |",
+                "|---|---|---|---|---|---|---|---|---|"]
+        for env in ("A", "B"):
+            for st in stalls[env]:
+                out.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                    env, st.get("rep"), st.get("group"), st.get("phase"), fmt(st.get("wait_s")),
+                    "yes" if st.get("settled") else "no", st.get("retry") or "none",
+                    "yes" if st.get("recovered") else "**no**: %s" % st.get("no_retry", "?"),
+                    ", ".join(st.get("discarded") or []) or "-"))
+        out.append("")
+        for env in ("A", "B"):
+            if stalls[env]:
+                flagged.append(("stalls_" + env, "P-STALL-01", "Remount stalls in %s" % env, "%d stall(s): %s" % (
+                    len(stalls[env]), ", ".join("rep %s %s %s s" % (st.get("rep"), st.get("group"), fmt(st.get("wait_s")))
+                                                for st in stalls[env]))))
     notes = []
     for env, r in (("A", a), ("B", b)):
         for c in r["doc"]["cases"]:
@@ -382,9 +411,11 @@ def render_ex(a, b, prev):
     if why:
         open_items.append("smoke parameters, not the criterion run (%s)" % "; ".join(why))
     if not flagged:
-        out.append("No phase is more than 2x slower than the Linux reference in these results, and none is not runnable in B.")
+        out.append("No phase is more than 2x slower than the Linux reference in these results, none is not runnable in B, "
+                   "and no remount stalled.")
     else:
-        out.append("Every phase with a slowdown above 2, and every phase not runnable in B, needs an entry here (criterion 5.6), keyed by the phase name and by "
+        out.append("Every phase with a slowdown above 2, every phase not runnable in B, and the remount stalls of each "
+                   "environment (`stalls_A`, `stalls_B`) need an entry here (criterion 5.6), keyed by the phase name and by "
                    "the run it was written for: `- **phase** (case) [run KEY]: text`. The run key of these results is "
                    "`%s`. The entries are written by a person (they may be several lines long). An entry whose key is not "
                    "`%s` is text from another run: it is printed as not re-confirmed and does not count as explained, and "
@@ -458,7 +489,7 @@ def main(argv):
 def selftest():
     import tempfile
 
-    def mk(rate, sha, fullp=False, extra=None, sha_commit="0" * 40, raw="r1", nr=()):
+    def mk(rate, sha, fullp=False, extra=None, sha_commit="0" * 40, raw="r1", nr=(), stalls=None):
         phases = [("P-SEQ-01", "seq_write", "MiB/s"), ("P-SEQ-02", "seq_read", "MiB/s"), ("P-RND-01", "rnd_write", "ops/s"),
                   ("P-RND-02", "rnd_read", "ops/s"), ("P-SMALL-01", "small_create", "files/s"),
                   ("P-SMALL-02", "small_stat", "files/s"), ("P-SMALL-03", "small_read", "files/s"),
@@ -479,6 +510,10 @@ def selftest():
         params["not_runnable"] = {ph: "stalls the unmount" for ph in nr}
         run = {"params": params, "platform": {}, "meta": {"image_sha256": sha}, "raw_targets": ["t"], "raw_skipped": [["loop", "no"]]}
         cases.append({"id": "P-RUN-01", "status": "pass", "duration_s": 0, "evidence": [], "note": "x; data=" + json.dumps(run)})
+        if stalls is not None:
+            st = "pass" if all(x["recovered"] for x in stalls) else "fail"
+            cases.append({"id": "P-STALL-01", "status": st, "duration_s": 0, "evidence": [],
+                          "note": "x; data=" + json.dumps({"stalls": stalls})})
         doc = {"schema": "ntfsmac-test-result/1", "git_sha": sha_commit, "dirty_tree": False, "env": "B", "host_os": "h",
                "guest_os": None, "macfuse_version": None, "ntfs3g_version": None, "started": "2026-01-01T00:00:00Z",
                "finished": "2026-01-01T00:00:01Z", "cases": cases}
@@ -636,6 +671,34 @@ def selftest():
         # not runnable in B and the parameters otherwise differ: still invalid
         rc, tn4, err = gen(None, fa, mk(flat, "aa", True, extra={"block_kib": 4}, nr=("dir_10_stat",)))
         assert rc == 1 and "the parameters of A and B differ" in tn4, (rc, tn4)
+        # a recovered remount stall in B: listed, flagged (key stalls_B), a placeholder until explained, exit 1; not invalid
+        stl = [{"rep": 2, "group": "rnd", "phase": "rnd_read", "error": "HookError: hook remount failed with status 1",
+                "wait_s": 312.4, "settled": True, "attempt": 1, "retry": 1, "discarded": ["rnd_write"], "recovered": True}]
+        sb = mk(flat, "aa", True, stalls=stl)
+        rc, ts, err = gen(None, fa, sb)
+        assert rc == 1 and "## Remount stalls" in ts and "| B | 2 | rnd | rnd_read | 312 | yes | 1 | yes | rnd_write |" in ts, ts
+        assert "COMPARISON INVALID" not in ts and "OPEN: stalls_B: placeholder" in err, (ts, err)
+        assert "- **stalls_B** (P-STALL-01) [run " in ts and "1 stall(s): rep 2 rnd 312 s" in ts, ts
+        put(pa, fa)
+        put(pb, sb)
+        KS = run_key(load(pa), load(pb))
+        rc, ts2, err = gen("- **stalls_B** (P-STALL-01) [run %s]: macFUSE 5.5.0 unmount stall, recovered" % KS, fa, sb)
+        assert rc == 0 and err == "" and "macFUSE 5.5.0 unmount stall, recovered" in ts2, (rc, err)
+        # a stall in A, the reference, needs its own entry too; it does not make the comparison invalid
+        sa = mk(flat, "aa", True, stalls=stl)
+        rc, ts3, err = gen(None, sa, mk(flat, "aa", True, stalls=[]))
+        assert rc == 1 and "OPEN: stalls_A: placeholder" in err and "COMPARISON INVALID" not in ts3, (rc, err)
+        assert "No remount stalled" not in ts3 and "| A | 2 | rnd |" in ts3
+        # no stall in either: the section says so, nothing open
+        rc, ts4, err = gen(None, mk(flat, "aa", True, stalls=[]), mk(flat, "aa", True, stalls=[]))
+        assert rc == 0 and "No remount stalled in either environment" in ts4, (rc, err)
+        # a stall that did not recover fails P-STALL-01: the comparison is invalid
+        bad_st = [dict(stl[0], recovered=False, retry=0, no_retry="the volume did not settle within 3600 s")]
+        rc, ts5, err = gen(None, fa, mk(flat, "aa", True, stalls=bad_st))
+        assert rc == 1 and "B has failed cases: P-STALL-01" in ts5 and "**no**: the volume did not settle" in ts5, ts5
+        # the stall recovery settings are not a parameter difference
+        rc, ts6, err = gen(None, fa, mk(flat, "aa", True, extra={"stall_wait": 60}))
+        assert rc == 0 and "COMPARISON INVALID" not in ts6, (rc, err)
         # a directory mode mismatch: exit 1, also with nothing flagged
         rc, t7m, err = gen(None, fa, mk(flat, "aa", True, extra={"dirs_mode": "in-run"}))
         assert rc == 1 and "OPEN: comparison invalid: the directory mode of A and B differs" in err, (rc, err)

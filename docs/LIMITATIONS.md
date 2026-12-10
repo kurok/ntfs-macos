@@ -65,23 +65,37 @@ These are recorded in the repository and are not part of the table above.
 - **Status.** Decided by the owner on 2026-12-10. Creating 100,000 entries through macFUSE 5.5.0 is
   this known limitation; it is not measured. For criterion 5.6 the directories of the directory
   phases are made in the image by NTFS-3G in the Linux container environment before the image is
-  shared, and both environments only list them. In a first smoke run on 2026-12-10 a stat of every
-  entry of the 100,000-entry directory finished once (34 s, about 2,950 entries per second, with
-  44 s of system CPU). The first unmount after it (in the next repetition, after the sequential
-  write) did not complete: the daemon's unmount gave up after 7 s and the volume stayed mounted, the
-  unmount call itself was still blocked in the kernel 30 minutes later, and the macFUSE module had
-  used 93 minutes of CPU, busy in its volume synchronize. This was seen once; that the stat of
-  100,000 entries left the module in that state is inferred from that run and from the cause above.
-  A second smoke run (2 repetitions) without that phase completed every remount and listed the
-  100,000-entry directory at 340,608 and 409,524 entries per second. So on macFUSE 5.5.0 the case
-  "stat of every entry of a 100,000-entry directory" is recorded as not runnable for criterion 5.6
-  (`dir_100000_stat`, with the reason); the other cases, the 100,000-entry listing included, are
-  measured. The product code is not changed for this. A
-  report to macFUSE is drafted and not sent.
+  shared, and both environments only list them. Listing and a stat of every entry of the
+  100,000-entry directory are measured (about 2,950 entries per second for the stat in a smoke run).
+  The product code is not changed for this. A report to macFUSE is drafted and not sent.
 - **Source.** `docs/spikes/M5-perf.md`, sections "Criterion 5.6 at ac5cf2b" and "Pre-built
   directories in B (2026-12-10)", and
   `docs/UPSTREAM_REPORTS.md`. Measured only in virtual machines on disk images; a physical drive was
   not measured.
+
+### A remount can stall for minutes after heavy writes with macFUSE 5.5.0
+
+- **Behaviour.** In the test environment that runs through the macFUSE module, an unmount right
+  after a write phase with an fsync at the end sometimes does not finish. The daemon's bounded
+  unmount gives up after 7 s and the volume stays `Mounted`, while the unmount call stays blocked in
+  the kernel and the FSKit module spends minutes of CPU in its volume synchronize. A mount request in
+  that time does not complete within 90 s. It was seen twice. In a smoke run on 2026-12-10 (after a
+  32 MiB sequential write at the start of repetition 2) the unmount was still blocked 30 minutes
+  later. In the criterion run of 2026-12-10 (repetition 2 of 5, after 16,384 random 4 KiB writes
+  over a 1 GiB file) the volume came back by itself: that repetition took about 50 minutes, the
+  other four about 27 minutes together, and creating small files on the volume in that time ran at
+  19 files per second instead of 460. A second smoke run and the other four repetitions had no
+  stall. It does not depend on a stat of the 100,000-entry directory: the criterion run did not run
+  that phase, and an earlier note that inferred this is withdrawn.
+- **Cause, as far as the evidence goes.** The macFUSE FSKit module, as for the directory case above:
+  its synchronize of the volume runs long after many writes. Not reproduced on demand.
+- **Status.** A known limitation of macFUSE 5.5.0; the product code is not changed for it. The
+  performance benchmark waits for the volume to settle (up to 1 hour) and repeats the phase group
+  of that repetition; every stall and its wait are recorded and listed in `docs/PERFORMANCE.md`,
+  where each environment with a stall needs an explanation (`tests/perf/README.md`, section
+  "Remount stalls in B").
+- **Source.** `docs/spikes/M5-perf.md`, sections "Pre-built directories in B (2026-12-10)" and
+  "Criterion run 1 (2026-12-10)". Measured only in virtual machines on disk images.
 
 ### `ntfsmac unmount` can wait for Spotlight and Quick Look (ADR-028, still proposed)
 

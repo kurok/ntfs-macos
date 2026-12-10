@@ -10,7 +10,7 @@
 #   --env A    NTFS-3G (`norecover`, the product's option list) in the Linux container (vm/linux/run.sh), no VM
 #   --env B    this product (daemon, sandboxed worker, macFUSE FSKit) in a clone of ntfsmac-golden
 #   --out DIR  result.json (ntfsmac-test-result/1: P-RUN-01, P-SEQ-01..02, P-RND-01..02, P-SMALL-01..04,
-#              P-DIR-01.., P-RES-01), bench.json (every sample), summary.txt, driver.log
+#              P-DIR-01.., P-RES-01, P-STALL-01), bench.json (every sample), summary.txt, driver.log
 #   --smoke    reduced parameters (32 MiB, 1,000 random ops, 200 small files, 1,000 entries, 2 repetitions) for a
 #              check of the tooling: the numbers are NOT the criterion run
 #   defaults (the criterion run): 5 repetitions, sequential 1 GiB in 1 MiB blocks with fsync at the end, 16,384
@@ -24,7 +24,8 @@
 #   --dirs-in-run  make and remove the directories in the run instead (the old way, diagnosis only, not the criterion)
 #   --not-runnable PHASE  (repeatable) a directory phase that is never run in this environment, recorded as not
 #              runnable (its P-DIR case is a skip); needs --not-runnable-reason TEXT (one reason for all). report.py shows
-#              it as "not runnable in B" and needs an explanation for it; in A it makes the comparison invalid
+#              it as "not runnable in B" and needs an explanation for it. B only: refused with --env A (the reference
+#              runs every phase)
 #   --check-args  check the options and exit (0 when they are valid, 2 when not; no image, container or guest)
 #   --save-image FILE  keep the raw image that was made or given
 #   --deps-tar FILE  tar of the guest's ~/ntfsmac/deps (B), as for the other stress entries
@@ -32,9 +33,11 @@
 # same physical host as A (a VM is not the hardware: see docs/PERFORMANCE.md). B takes no VM slot here: the caller holds
 # it. A clone named ntfsmac-perf-PID is deleted on every exit path, by name as a last resort; there is no --keep.
 # Then: python3 tests/perf/report.py --a A/result.json --b B/result.json --out docs/PERFORMANCE.md
-# Time: smoke about 5 minutes in A and about 12 minutes in B (a guest with --deps-tar); the full run is expected to take
-# hours in B, mostly the 1 GiB files (the directories are only listed there; not measured yet). Exit: 0 every case passed, 1 a case failed,
-# 2 setup error. Perf is NOT a stress entry (no ENVS file): scripts/test-all.sh does not run it; see tests/perf/README.md.
+# Time: smoke about 5 minutes in A and about 12 minutes in B (a guest with --deps-tar); the criterion run took 77 minutes
+# in B on 2026-12-10, plus the wait of any remount stall. A remount stall (macFUSE 5.5.0) is waited out and its phase
+# group run again by bench.py (--stall-wait, --stall-retries, through --bench-args; tests/perf/README.md).
+# Exit: 0 every case passed, 1 a case failed or was skipped (a not-runnable phase is a skip), 2 setup error.
+# Perf is NOT a stress entry (no ENVS file): scripts/test-all.sh does not run it; see tests/perf/README.md.
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -88,7 +91,7 @@ while [ $# -gt 0 ]; do
 		;;
 	--not-runnable-reason) need "$@"; nr_reason=$2; shift 2 ;;
 	--check-args) check_args=1; shift ;;
-	-h | --help) sed -n '4,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '4,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "perf: unknown option $1" >&2; exit 2 ;;
 	esac
 done
@@ -116,6 +119,7 @@ for ph in $nr_phases; do
 	nr_args="$nr_args --not-runnable $ph"
 done
 if [ -n "$nr_phases" ]; then
+	[ "$env_name" = B ] || { echo "perf: --not-runnable is for --env B only: A, the reference, runs every phase" >&2; exit 2; }
 	case $nr_reason in *[![:space:]]*) ;; *) echo "perf: --not-runnable needs a non-empty --not-runnable-reason" >&2; exit 2 ;; esac
 	hex=$("$py" -c 'import sys; print(sys.argv[1].encode("utf-8").hex())' "$nr_reason") || exit 2
 	nr_args="$nr_args --not-runnable-reason-hex $hex"

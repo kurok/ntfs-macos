@@ -171,8 +171,8 @@ What remains:
   saved and hashed; `bench.py` only lists them (`dirs_mode` `prebuilt` in the result; `--dirs-in-run` keeps the old way
   for diagnosis, and `report.py` calls a mode mismatch between A and B invalid). Creating 100,000 entries through
   macFUSE 5.5.0 is recorded as a known limitation in `docs/LIMITATIONS.md`, not measured. The check of the pre-built
-  directories in B is below: `dir_100000_stat` is recorded as not runnable on macFUSE 5.5.0 (`--not-runnable`), every
-  other phase is reported. The third option (a longer unmount wait in the
+  directories in B is below: `dir_100000_stat` was first recorded as not runnable on macFUSE 5.5.0 (`--not-runnable`);
+  after criterion run 1 every phase runs again, and a remount stall is waited out and its phase group repeated. The third option (a longer unmount wait in the
   daemon) is rejected: no product code changes.
 - Report to macFUSE (draft in `docs/UPSTREAM_REPORTS.md`): synchronize as a barrier with one FSYNCDIR per held
   directory handle after every request, and synchronize failing with `ENOENT` after a mass delete.
@@ -209,3 +209,36 @@ synchronize finding above (one `FSYNCDIR` per held directory handle); it was not
 of a repeated run in B on macFUSE 5.5.0. `bench.py --not-runnable
 dir_100000_stat` (with a reason) records it as not runnable: its case `P-DIR-04` is a skip, and `report.py` shows it as
 "not runnable in B" and needs an explanation keyed to the run. No product code changes.
+
+The inference above, that the hang was caused by the stat of 100,000 entries, is withdrawn: see the next section.
+
+## Criterion run 1 (2026-12-10)
+
+Both environments at 58f6687, criterion parameters (5 repetitions, 1 GiB sequential, 16,384 random operations, 10,000
+small files, directories of 10,000 and 100,000 entries, pre-built), the same image. B ran with `--not-runnable
+dir_100000_stat`, so that phase never ran in B.
+
+- A: every case passed over 5 repetitions (`P-RAW-LOOP` is a skip by design: the container may not make a loop device).
+- B: 77 minutes. Repetitions 1, 3, 4 and 5 were clean. In repetition 2, right after `rnd_write`, the hook's remount
+  failed: "hook: not Appeared after 90 s (state Mounted)". The bench went on as it did then: `small_create` ran on the
+  still-mounted volume at 19 files/s (repetition 1: 460) with 1770 s of system CPU, and the remounts before
+  `small_read` and before the 10,000-entry phases failed the same way. By `dir_100000_list` the volume was back (the
+  hook saw "state: Mounting", then the phase ran). Repetition 3 started about 50 minutes after repetition 2 had begun.
+  So `P-RND-02`, `P-SMALL-03`, `P-SMALL-04`, `P-DIR-01` and `P-DIR-02` had 4 of 5 repetitions, `P-RUN-01` failed, and
+  `report.py` called the comparison invalid.
+
+Check 1 of the previous section also stalled in repetition 2, after `seq_write`, following a repetition 1 that did run
+`dir_100000_stat`; there the unmount child stayed in `unmount(2)`, the FSKit module spent long CPU in
+`Volume.synchronize`, and the daemon's bounded unmount (7 s) timed out, logged "mount gone afterwards" and set the state
+back to `Mounted`. This run stalled without that phase.
+
+Conclusion: the remount stall is intermittent, comes after heavy write phases, recovers by itself after minutes, and is
+not caused by `dir_100000_stat`. The earlier inference that tied the hang to `dir_100000_stat` is withdrawn.
+
+Owner decision (2026-12-10): retry, and run all phases. When a remount stalls, `bench.py` waits for the volume to settle
+(the hook verb `settle`, `--stall-wait`, default 3600 s) and runs that repetition's phase group again (at most
+`--stall-retries`, default 2); the failed attempt's samples are discarded, and every stall and its wait are recorded in
+the result (case `P-STALL-01`) and listed in the report, where the stalls of an environment need a keyed explanation
+(`tests/perf/README.md`, section "Remount stalls in B"). The stall is a known macFUSE 5.5.0 limitation
+(`docs/LIMITATIONS.md`). The criterion B command no longer declares `dir_100000_stat` not runnable; the `--not-runnable`
+mechanism stays. No product code changes.

@@ -35,46 +35,72 @@ hardware protocol, H-PERF-01, runs on a volume formatted on Windows); it is not 
 before the timed phases and removed after them, untimed (`dirN setup`, `dirN teardown` on stderr). With macFUSE 5.5.0
 making 100,000 entries this way stalls in B (`docs/LIMITATIONS.md`); that is recorded as a known limitation, not measured.
 
-## Phases that cannot run in B (`--not-runnable`)
+## Remount stalls in B (owner decision 2026-12-10)
 
-Two smoke runs in B on 2026-12-10 (macFUSE 5.5.0, pre-built image; `docs/spikes/M5-perf.md`, section "Pre-built
-directories in B (2026-12-10)"):
+On macFUSE 5.5.0 a remount in B can stall after a heavy write phase: the unmount does not finish, the hook fails with
+"not Appeared after 90 s (state Mounted)", and minutes later the volume is back by itself. It was seen twice: in the
+first smoke check on 2026-12-10 after `seq_write`, and in the criterion run on 58f6687 after `rnd_write` of repetition 2,
+where the volume came back about 50 minutes later (`docs/spikes/M5-perf.md`, section "Criterion run 1 (2026-12-10)";
+`docs/LIMITATIONS.md`). It does not depend on `dir_100000_stat`. The bench waits it out and repeats the work:
 
-- The first ran `dir_100000_stat` once (2951 entries per second, once). The first unmount after it, in the next
-  repetition after the sequential write, never finished and the run hung. This hang was seen once. That the cause is
-  the module after a stat of 100,000 entries is inferred from that run and from the earlier finding on the module's
-  synchronize with one `FSYNCDIR` per held directory handle.
-- The second (smoke parameters, 2 repetitions, `--dir-entries 10000,100000`, `--not-runnable dir_100000_stat`) completed
-  every remount: `dir_10000_list` 433,562 and 424,169 entries per second, `dir_10000_stat` 2,932 and 3,012,
-  `dir_100000_list` 340,608 and 409,524.
+- A phase group is one call of `seq`, `rnd`, `small`, `dirN` or one baseline target, for one repetition.
+- When the mount hook fails in a group (mount, remount, unmount or pids fails, prints no mount point, or the volume is
+  not mounted when a phase starts), `bench.py` calls the hook's `settle SECONDS` (`--stall-wait`, default 3600) and,
+  when the volume settled, remounts and runs the whole group of that repetition again, at most `--stall-retries` times
+  (default 2). A retry never starts after the wall limit (`--max-wall`, set by `run.sh` from the deadline) has passed,
+  and the wait is cut to what is left of it. Before a retry the files the failed attempt made in `perfbench/small` (or
+  in `perfbench/dirN`, with `--dirs-in-run`) are removed; the pre-built directories are never touched.
+- The samples and errors of the failed attempt are discarded from the results and kept in the stall record. Every stall
+  is in the result (`stalls`: rep, group, phase whose hook step failed, error, `wait_s`, settled, attempt, retry,
+  discarded phases, recovered) and on stderr (`perf: rep N GROUP: STALL in PHASE ...`, `perf: rep N GROUP: retry K
+  after S s`). `--stall-wait` and `--stall-retries` are in the parameters of the result (not part of the A/B parameter
+  comparison).
+- A stall whose volume does not settle, or whose retries are used up, stays an error as before. A phase that fails for
+  another reason (wrong data, an `OSError` not from the hook) is never retried.
+- Case `P-STALL-01`: pass with "no stall", or with the list ("1 stall(s), all recovered: rep 2 rnd waited 312 s") when
+  every stall recovered; fail when one did not. `P-RUN-01` passes when every group finished with verified data, also
+  after a retry. `report.py` lists the stalls in a section "Remount stalls" (environment, repetition, group, phase,
+  wait) and treats the stalls of an environment as one flagged item, keyed `stalls_A` or `stalls_B` (case
+  `P-STALL-01`), which needs an explanation keyed to the run like a phase above 2x. A recovered stall does not make the
+  comparison invalid; one that did not recover fails `P-STALL-01`, which does.
 
-So `dir_100000_stat` is not part of a repeated run in B on that macFUSE version. The criterion B run declares it not
-runnable:
+The hook verb `settle SECONDS` (both hooks): wait until the volume is in a stable state for 3 checks in a row, 1 s apart,
+at most SECONDS; print `settled N` (the seconds waited) and exit 0, or exit 1. B: the daemon's state is `Appeared`
+(unmounted), or `Mounted` with its mount point in the mount table (after a stalled unmount the daemon can say `Mounted`
+while the mount is gone). A: not mounted and no `ntfs-3g` left, or mounted with its `ntfs-3g` running.
+
+The criterion B command (every phase runs, `dir_100000_stat` included):
 
 ```
-sh tests/perf/run.sh --env B --out B-DIR --image IMG [--deps-tar FILE] --not-runnable dir_100000_stat \
-	--not-runnable-reason "macFUSE 5.5.0: after a stat of every entry of the 100,000-entry directory the FSKit module cannot unmount the volume (docs/LIMITATIONS.md)"
+sh tests/perf/run.sh --env B --out B-DIR --image IMG [--deps-tar FILE]
 ```
+
+Other stall settings go through `--bench-args`, for example `--bench-args "--stall-wait 1800 --stall-retries 1"`.
+
+## Phases that cannot run (`--not-runnable`)
 
 `--not-runnable PHASE` (repeatable, directory phases only: `dir_N_list` or `dir_N_stat` of a size in `--dir-entries`)
 with `--not-runnable-reason TEXT` (one text for all of them): the phase is never run, in no repetition, and neither is the
 remount before it. The result records it (`not_runnable` in the parameters and in the phase), its P-DIR case is a skip
-with the reason, and P-RUN-01 does not fail because of it. `run.sh` accepts only exactly `dir_N_list` or `dir_N_stat` for a size N of
+with the reason, and P-RUN-01 does not fail because of it. `run.sh` accepts it with `--env B` only (A, the reference, runs
+every phase), only exactly `dir_N_list` or `dir_N_stat` for a size N of
 `--dir-entries` and a reason that is not empty, and stops with exit 2 before any work otherwise; `--check-args` checks the
 options and exits (no image, container or guest; the `perf.result` self-test uses it). It passes the reason to
 `bench.py` as hex of its UTF-8 bytes (`--not-runnable-reason-hex`), so spaces and quotes survive. `report.py` shows a phase that B did not run and A did
 as "not runnable in B" with the reason and no ratio, and treats it like a phase above 2x: it needs an explanation keyed to
 the run (a placeholder until one is written, exit 1 until it is confirmed). It does not make the comparison invalid and
-is not part of the parameter comparison; a phase not runnable in A (the reference) does make it invalid. No phase is
-declared not runnable by default: A runs every phase.
+is not part of the parameter comparison; a phase not runnable in A (a `bench.py` run not made by `run.sh`) does make it
+invalid. No phase is declared not runnable by default, and the criterion run declares none. The mechanism was used for
+`dir_100000_stat` in B after the first smoke check on 2026-12-10 had stalled after it; the criterion run showed that the
+stall does not depend on that phase (section above), so it runs again.
 
 | File | Role |
 |---|---|
 | `bench.py` | the workload: phases, verification of every read, sampling of worker CPU and peak RSS (worker, and in the guest the FSKit module processes), JSON out. `--dir DIR` runs on a plain directory (self-test only); `make-dirs ROOT N,N` writes the pre-built directories |
-| `env_a.sh` | runs in the container: unpacks the image, mount hook (`ntfs-3g -o rw,norecover,...`, the product's option list), runs `bench.py`; `make-image` makes the image with the pre-built directories |
-| `perf_guest.sh` | runs in the guest (suite `perf` of `tests/integration/daemon/dmn_vm.sh`): daemon, image attached as a virtual disk, mount hook through `ntfsmac mount` / `unmount` |
-| `result.py` | `bench.json` to a harness result (`ntfsmac-test-result/1`): cases `P-RUN-01`, `P-SEQ-01..02`, `P-RND-01..02`, `P-SMALL-01..04`, `P-DIR-01..`, `P-RES-01`; the numbers are in the note after `data=`. `result.py selftest` shows that a corrupted read, a short read, a missing directory entry and a missing pre-built directory make the matching case FAIL, and that the directory phases leave the pre-built directories unchanged |
-| `report.py` | `docs/PERFORMANCE.md` from the two results, with the slowdown and a flag above 2x, and the check of the explanations (below); `report.py selftest` (also: a directory mode mismatch is invalid, exit 1) |
+| `env_a.sh` | runs in the container: unpacks the image, mount hook with `settle` (`ntfs-3g -o rw,norecover,...`, the product's option list), runs `bench.py`; `make-image` makes the image with the pre-built directories |
+| `perf_guest.sh` | runs in the guest (suite `perf` of `tests/integration/daemon/dmn_vm.sh`): daemon, image attached as a virtual disk, mount hook through `ntfsmac mount` / `unmount`, `settle` on the daemon's state |
+| `result.py` | `bench.json` to a harness result (`ntfsmac-test-result/1`): cases `P-RUN-01`, `P-STALL-01`, `P-SEQ-01..02`, `P-RND-01..02`, `P-SMALL-01..04`, `P-DIR-01..`, `P-RES-01`; the numbers are in the note after `data=`. `result.py selftest` shows that a corrupted read, a short read, a missing directory entry and a missing pre-built directory make the matching case FAIL, that the directory phases leave the pre-built directories unchanged, and, with a fake hook, the stall recovery (one stall recovered, a stall in the small group, a volume that does not settle, retries used up, wrong data not retried) |
+| `report.py` | `docs/PERFORMANCE.md` from the two results, with the slowdown and a flag above 2x, and the check of the explanations (below); `report.py selftest` (also: a directory mode mismatch is invalid, exit 1; remount stalls in A and in B are listed and need a keyed entry, one that did not recover is invalid) |
 | `run.sh` | the entry point above; the guest is named `ntfsmac-perf-PID` and deleted on every exit path |
 
 The baseline (`P-RAW-*`): the same block sizes on what the file system sits on, on scratch images (never the image of
@@ -104,7 +130,8 @@ docs/PERFORMANCE.md` reads the entries already in the file):
 - an entry whose key is the current run key counts as explained;
 - an entry with another key, or with none (`[run unkeyed]`, the entries written about the smoke run), is printed as
   "(from run KEY, not re-confirmed)" and does not count;
-- a flagged phase (above 2x) with no entry gets `PLACEHOLDER: explanation needed` and does not count.
+- a flagged phase (above 2x, not runnable in B) or the remount stalls of an environment (`stalls_A`, `stalls_B`) with no
+  entry get `PLACEHOLDER: explanation needed` and do not count.
 
 The report is written in every case, so that it can be edited. It exits 1 while a flagged phase has a placeholder or an
 unconfirmed entry, while the results use smoke parameters, and when the comparison is invalid: A and B differ in `git_sha`,

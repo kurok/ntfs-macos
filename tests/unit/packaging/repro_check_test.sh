@@ -23,6 +23,9 @@ for t in pkgbuild productbuild codesign cc git; do
 done
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/repro-check-test.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
+# the scripts under test never use the real default VM slot directory (~/.cache/ntfsmac-vm/slots, T-M7-56)
+NTFSMAC_VM_SLOT_DIR=$tmp/default-slots
+export NTFSMAC_VM_SLOT_DIR
 fail=0
 pass() { echo "PASS: $1"; }
 bad() { echo "FAIL: $1"; fail=1; }

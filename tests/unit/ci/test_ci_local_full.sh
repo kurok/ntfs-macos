@@ -20,6 +20,9 @@ command -v python3 >/dev/null 2>&1 || skip "python3 is not installed"
 work=$(mktemp -d "${TMPDIR:-/tmp}/ci-local-full-test.XXXXXX")
 bgpid=
 trap '[ -z "$bgpid" ] || { kill "$bgpid" 2>/dev/null; wait "$bgpid" 2>/dev/null; }; rm -rf "$work"' EXIT INT TERM
+# the scripts under test never use the real default VM slot directory (~/.cache/ntfsmac-vm/slots, T-M7-56)
+NTFSMAC_VM_SLOT_DIR=$work/default-slots
+export NTFSMAC_VM_SLOT_DIR
 
 fails=0
 check() { # description, condition-exit-code

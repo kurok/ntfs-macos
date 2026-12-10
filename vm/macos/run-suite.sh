@@ -49,7 +49,8 @@
 #   --slot-dir DIR  directory of the VM slot locks: slot-N is taken with mkdir for the whole run
 #                   (a `pid` file names the holder; a lock whose holder is gone is removed). The
 #                   slots are those of NTFSMAC_VM_SLOTS (default "1 2"). Default directory:
-#                   ${NTFSMAC_VM_SLOT_DIR:-${TMPDIR:-/tmp}/ntfsmac-vm-slots}, so a run always takes a slot.
+#                   $NTFSMAC_VM_SLOT_DIR, else $NTFSMAC_STATE/slots, else ~/.cache/ntfsmac-vm/slots (one per
+#                   user whatever TMPDIR is; two users on one machine do not see each other's slots).
 #   --lanes N       1: every stage one after the other in plan order (debugging, timing comparisons);
 #                   2 (default, or NTFSMAC_LANES): two lanes as above; only full runs use the second lane
 #   --no-guest-build  do not run the guest-build stage
@@ -75,7 +76,7 @@ cases=
 fixtures=
 deps_tar=
 guest_build=1
-slot_dir=${NTFSMAC_VM_SLOT_DIR:-${TMPDIR:-/tmp}/ntfsmac-vm-slots}
+slot_dir=
 dry=0
 lanes=${NTFSMAC_LANES:-2}
 while [ $# -gt 0 ]; do
@@ -99,6 +100,10 @@ case $lanes in 1 | 2) ;; *) die "--lanes (or NTFSMAC_LANES) must be 1 or 2, not 
 case $work in '' | /*) ;; *) work=$(pwd)/$work ;; esac
 case $fixtures in '' | /*) ;; *) fixtures=$(pwd)/$fixtures ;; esac
 case $deps_tar in '' | /*) ;; *) deps_tar=$(pwd)/$deps_tar ;; esac
+if [ -z "$slot_dir" ]; then
+	[ -n "${NTFSMAC_VM_SLOT_DIR:-}${NTFSMAC_STATE:-}${HOME:-}" ] || die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or pass --slot-dir DIR"
+	slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}
+fi
 case $slot_dir in /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
 
 n_stage=0
@@ -207,7 +212,7 @@ take_slot() {
 		[ -n "$slot" ] || sleep "${NTFSMAC_SLOT_WAIT:-30}"
 		[ "$terminating" -eq 0 ] || exit 130
 	done
-	echo "run-suite: holding slot-$slot" >&2
+	echo "run-suite: holding slot-$slot in $slot_dir" >&2
 }
 # try_second_slot: the slot of the second lane. NEVER waits: two runs that each hold one slot and wait for another
 # would never finish. 0 when this run holds a second slot now, 1 when it does not (the lanes then run one after the other)
@@ -217,7 +222,7 @@ try_second_slot() {
 		[ "$t2_s" != "$slot" ] || continue
 		if grab_slot "$t2_s"; then
 			slot2=$t2_s
-			echo "run-suite: holding slot-$slot2 as well (second lane)" >&2
+			echo "run-suite: holding slot-$slot2 as well (second lane) in $slot_dir" >&2
 			return 0
 		fi
 	done

@@ -21,6 +21,9 @@ NTFSMAC_CI_NESTED=1
 export NTFSMAC_CI_NESTED
 work=$(mktemp -d "${TMPDIR:-/tmp}/ci-local-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT INT TERM
+# the scripts under test never use the real default VM slot directory (~/.cache/ntfsmac-vm/slots, T-M7-56)
+NTFSMAC_VM_SLOT_DIR=$work/default-slots
+export NTFSMAC_VM_SLOT_DIR
 
 fails=0
 check() { # description, condition-exit-code

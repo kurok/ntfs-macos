@@ -411,7 +411,8 @@ git -c tar.umask=022 -c core.autocrlf=false -c core.eol=lf archive --format=tar 
 	die "git archive of the tree failed"
 
 # ---- VM slot (the protocol of vm/macos/run-suite.sh: mkdir slot-N, pid file with this shell's pid) ----
-slot_dir=${NTFSMAC_VM_SLOT_DIR:-${TMPDIR:-/tmp}/ntfsmac-vm-slots}
+[ -n "${NTFSMAC_VM_SLOT_DIR:-}${NTFSMAC_STATE:-}${HOME:-}" ] || die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or set NTFSMAC_VM_SLOT_DIR (the --slot-dir of run-suite.sh)" 2
+slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}
 case $slot_dir in /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
 slot=
 terminating=0
@@ -494,7 +495,7 @@ take_slot() {
 		[ -n "$slot" ] || sleep "${NTFSMAC_SLOT_WAIT:-30}"
 		[ "$terminating" -eq 0 ] || exit 130
 	done
-	echo "repro-check: holding slot-$slot" >&2
+	echo "repro-check: holding slot-$slot in $slot_dir" >&2
 }
 
 vms=

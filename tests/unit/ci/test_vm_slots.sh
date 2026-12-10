@@ -4,6 +4,8 @@
 # retry of vm/macos/tart.sh run, with stubs only: no VM is started, nothing is built.
 #   - a stale slot taken over by two contenders at once: exactly one wins, the live slot is never removed;
 #   - a holder that kill -0 cannot signal (EPERM, a live process of another user) counts as alive;
+#   - the default slot directory (T-M7-56) is one expression in the four scripts, under HOME, the same for two
+#     TMPDIR values, and NTFSMAC_VM_SLOT_DIR wins; without HOME it is a usage error;
 #   - tart run fails once with VZErrorDomain Code=1, then starts: retried once; Code=6 and others: not retried;
 #   - tart delete after a failed tart list: the list is asked again, then the delete is tried anyway (T-M7-53);
 #     sweep_clones of run-suite.sh warns when the list never answers;
@@ -213,6 +215,80 @@ EOT
 fi
 if pid_gone 1; then r=1; else r=0; fi; check "pid_gone 1 is false" $r
 if pid_gone "$dead"; then r=0; else r=1; fi; check "pid_gone of an exited pid is true" $r
+
+# ---- the default slot directory (T-M7-56): one per user, never under TMPDIR ---------------------------------------
+# a cron or launchd job or a tool with its own TMPDIR must see the slots of a Terminal run of the same user
+slot_expr='${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}'
+slot_scripts='scripts/test-all.sh vm/macos/run-suite.sh scripts/ci-local.sh scripts/repro-check.sh'
+r=0
+for f in $slot_scripts; do
+	n=$(grep -cF -- "$slot_expr" "$repo/$f" || true)
+	[ "$n" -eq 1 ] || { echo "  $f: the default expression is there $n times, not once" >&2; r=1; }
+	if grep 'slot_dir=' "$repo/$f" | grep -q TMPDIR; then echo "  $f: a line that sets slot_dir holds TMPDIR" >&2; r=1; fi
+done
+check "default slot dir: the four scripts use the same expression and no TMPDIR" $r
+# slot_default FILE TMPDIR [NTFSMAC_VM_SLOT_DIR]: the default assignment of FILE, cut out and evaluated with
+# HOME=$work/home, NTFSMAC_STATE unset and that TMPDIR (never the real HOME)
+slot_default() {
+	_e=$(sed -n 's/^.*slot_dir=\(\${NTFSMAC_VM_SLOT_DIR:-.*\)$/\1/p' "$repo/$1" | head -n 1)
+	[ -n "$_e" ] || { echo "  $1: no default assignment of slot_dir found" >&2; return 1; }
+	(
+		unset NTFSMAC_VM_SLOT_DIR NTFSMAC_STATE
+		HOME=$work/home TMPDIR=$2
+		# shellcheck disable=SC2034 # read by the eval below
+		[ -z "${3:-}" ] || NTFSMAC_VM_SLOT_DIR=$3
+		_v=
+		eval "_v=$_e"
+		printf '%s\n' "$_v"
+	)
+}
+r=0
+for f in $slot_scripts; do
+	a=$(slot_default "$f" "$work/t1") || { r=1; continue; }
+	b=$(slot_default "$f" "$work/t2") || { r=1; continue; }
+	case $a in "$work/home"/*) ;; *) echo "  $f: '$a' is not under HOME" >&2; r=1 ;; esac
+	[ "$a" = "$b" ] || { echo "  $f: TMPDIR=t1 gives '$a', TMPDIR=t2 gives '$b'" >&2; r=1; }
+done
+check "default slot dir: two TMPDIR values give one directory" $r
+# a live run holds slot-1 in the directory of TMPDIR=t1; a second run with TMPDIR=t2 (its take_slot makes the
+# directory first) must find the slot taken
+r=0
+for lib in rs:grab_slot:vm/macos/run-suite.sh cl:slot_try:scripts/ci-local.sh; do
+	IFS=: read -r l fn f <<EOT
+$lib
+EOT
+	d1=$(slot_default "$f" "$work/t1") && d2=$(slot_default "$f" "$work/t2") || { r=1; continue; }
+	sleep 30 & live=$!
+	mkdir -p "$d1/slot-1"; echo "$live" >"$d1/slot-1/pid"
+	# shellcheck disable=SC1090
+	. "$work/$l.sh"
+	slot_dir=$d2
+	mkdir -p "$slot_dir"
+	rc=0; $fn 1 2>/dev/null || rc=$?
+	if [ "$rc" -ne 1 ] || [ "$(command cat "$d1/slot-1/pid" 2>/dev/null)" != "$live" ]; then
+		echo "  $l: the second contender (slot dir $d2) got rc=$rc next to the holder in $d1" >&2; r=1
+	fi
+	kill "$live" 2>/dev/null || true; wait "$live" 2>/dev/null || true
+	rm -rf "${work:?}/home" "${work:?}/t1" "${work:?}/t2"
+done
+check "default slot dir: the second contender finds the slot taken" $r
+r=0
+for f in $slot_scripts; do
+	a=$(slot_default "$f" "$work/t1" "$work/explicit") || { r=1; continue; }
+	[ "$a" = "$work/explicit" ] || { echo "  $f: NTFSMAC_VM_SLOT_DIR gives '$a'" >&2; r=1; }
+done
+check "default slot dir: NTFSMAC_VM_SLOT_DIR wins" $r
+# no HOME, NTFSMAC_STATE or NTFSMAC_VM_SLOT_DIR: a usage error that names --slot-dir, before anything runs
+r=0
+for c in "scripts/test-all.sh --env B --dry-run" "vm/macos/run-suite.sh --dry-run"; do
+	rc=0
+	# shellcheck disable=SC2086
+	env -u HOME -u NTFSMAC_STATE -u NTFSMAC_VM_SLOT_DIR sh "$repo/"$c >"$work/nohome.out" 2>&1 || rc=$?
+	if [ "$rc" -ne 2 ] || ! grep -q -- 'needs HOME.*--slot-dir' "$work/nohome.out"; then
+		echo "  $c without HOME: rc=$rc" >&2; sed 's/^/    | /' "$work/nohome.out" | tail -n 3 >&2; r=1
+	fi
+done
+check "default slot dir: no HOME and no NTFSMAC_STATE is a usage error naming --slot-dir" $r
 
 # ---- tart.sh run: the VZErrorDomain Code=1 retry -------------------------------------------------------------------
 if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then

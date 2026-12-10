@@ -30,8 +30,9 @@
 # materials checked against the original, pkgutil --flatten), makes postinstall fail at step 2:
 # installer exits non-zero, the install log has the FAILED line and the remedy line, the job is not
 # loaded, the plist is gone, no ntfsmacd runs (also after the launchd throttle interval); whether
-# a receipt was written is a NOTE; the installed uninstall.sh then exits 0 and leaves nothing of
-# the manifest. If the variant cannot be built here, that is a FAIL that names the step.
+# a receipt was written is a NOTE (on macOS 27: none). The remedy holds: the original package
+# then installs again (exit 0, the job loaded, the daemon serving, the receipt and exactly the
+# manifest's set), and the installed uninstall.sh exits 0 and leaves nothing of the manifest. If the variant cannot be built here, that is a FAIL that names the step.
 # After each case the guest is put back. Then the real install works over an older package of ours
 # in the earlier layout (receipt 0.0.1: the CLI as the file /usr/local/bin/ntfsmac, documents and
 # LICENSES in /usr/local/share/doc/ntfs-macos, a file this package does not ship): it passes the
@@ -522,10 +523,22 @@ if [ "$f10_built" -eq 1 ]; then
 	else
 		note "I-PKG-10: after the failed postinstall there is NO receipt $PKGID"
 	fi
+	# the first remedy of the log line: the original package installed again over that state (the
+	# installed manifest.txt makes preinstall take it as a developer install, and BUILD-INFO gives
+	# the same version, so it is not a downgrade)
+	pkg_install "$f10/re.out"
+	rc=$?
+	if [ "$rc" -eq 0 ]; then pass "the original package installs again over the failed install (exit 0)"; else failf "the original package over the failed install exits $rc"; fi
+	check "...its preflight passed as an upgrade" grep -q 'ntfs-macos preinstall: preflight passed (upgrading the ' "$f10/re.out.log"
+	check "...postinstall did not fail" sh -c "! grep -q 'FAILED' '$f10/re.out.log'"
+	check "...the job is loaded and the plist is back" sh -c "sudo -n launchctl print system/$LABEL >/dev/null 2>&1 && [ -f $PLIST ]"
+	check "...the daemon serves its socket" wait_for 30 test -S /var/run/ntfs-macos/ntfsmacd.sock
+	check "...the receipt $PKGID is there" pkgutil --pkg-info "$PKGID"
+	if set_ok; then pass "...exactly the manifest's set is installed"; else failf "the installed set differs after the reinstall"; fi
 	sudo -n "$LIBEXEC/uninstall.sh" >"$f10/un.out" 2>&1
 	rc=$?
 	cat "$f10/un.out"
-	if [ "$rc" -eq 0 ]; then pass "the installed uninstall.sh exits 0 after the failed install"; else failf "the installed uninstall.sh exits $rc after the failed install"; fi
+	if [ "$rc" -eq 0 ]; then pass "the installed uninstall.sh exits 0 after the failed install and the reinstall"; else failf "the installed uninstall.sh exits $rc after the failed install and the reinstall"; fi
 	check "nothing of the manifest is left (files, plist, link, receipt, job, authorization right)" sh -c "[ ! -e $LIBEXEC ] && [ ! -e '/Library/Application Support/ntfs-macos' ] && [ ! -e $PLIST ] && [ ! -L $LINK ] && ! pkgutil --pkg-info $PKGID >/dev/null 2>&1 && ! sudo -n launchctl print system/$LABEL >/dev/null 2>&1 && ! sudo -n security authorizationdb read org.ntfs-macos.journal-modify >/dev/null 2>&1"
 fi
 check "the guest has no install again (for the cases below)" nothing_installed

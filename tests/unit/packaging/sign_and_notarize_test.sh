@@ -4,6 +4,10 @@
 # U-PKG-05 (T-M6-02): argument handling and dry run of packaging/sign-and-notarize.sh. It never
 # signs, notarizes or reads a keychain: a real run is refused here (no credentials are given) or
 # is a dry run, which executes nothing. The tests use fake identity names.
+# T-M7-51: the input check before any signing step, in real mode against a copy of the script whose
+# PATH starts with stand-in tools (each records its call and exits 0; nothing is signed, no keychain
+# is read), and the output list with BUILD-INFO. The signed-input cases use throw-away ssh keys made
+# here (SSH_AUTH_SOCK unset).
 #
 # Usage: sign_and_notarize_test.sh SCRIPT
 # Exit: 0 all passed, 1 a check failed, 2 usage error.
@@ -16,6 +20,7 @@ pass=0
 
 APP='Developer ID Application: Test Name (TEST000000)'
 INST='Developer ID Installer: Test Name (TEST000000)'
+unset SSH_AUTH_SOCK
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/sign-test.XXXXXX") || exit 2
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
@@ -99,16 +104,18 @@ esac
 if [ -e "$tmp/in2/signed" ]; then echo "FAIL: a refused run wrote the output directory"; fail=$((fail + 1)); else pass=$((pass + 1)); fi
 # The source archive must match its SHA256SUMS line: a wrong digest is refused (exit 1; 3 without the tools),
 # a missing line is refused, a right digest passes this check (the run then stops later or at the tools).
+# The other four files have right lines, so the source archive is the one refused.
 printf 'source\n' >"$tmp/in2/ntfs-macos-x-source.tar.gz"
-printf '%s  ntfs-macos-x-source.tar.gz\n' 0000000000000000000000000000000000000000000000000000000000000000 >"$tmp/in2/SHA256SUMS"
+(cd "$tmp/in2" && shasum -a 256 ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO) >"$tmp/four.sums"
+{ cat "$tmp/four.sums"; printf '%s  ntfs-macos-x-source.tar.gz\n' 0000000000000000000000000000000000000000000000000000000000000000; } >"$tmp/in2/SHA256SUMS"
 sh "$script" --pkg "$tmp/in2/ntfs-macos-x.pkg" --profile p --app-identity "$APP" --installer-identity "$INST" --out-dir "$tmp/in2/signed" >"$tmp/out" 2>&1
 rc=$?
 case $rc in
-1) if grep -q 'does not match its line' "$tmp/out"; then pass=$((pass + 1)); else echo "FAIL: wrong source digest: wrong message"; cat "$tmp/out"; fail=$((fail + 1)); fi ;;
+1) if grep -q 'ntfs-macos-x-source.tar.gz does not match its line' "$tmp/out"; then pass=$((pass + 1)); else echo "FAIL: wrong source digest: wrong message"; cat "$tmp/out"; fail=$((fail + 1)); fi ;;
 3) pass=$((pass + 1)) ;;
 *) echo "FAIL: wrong source digest: exit $rc, want 1 or 3"; fail=$((fail + 1)) ;;
 esac
-: >"$tmp/in2/SHA256SUMS"
+cp "$tmp/four.sums" "$tmp/in2/SHA256SUMS"
 sh "$script" --pkg "$tmp/in2/ntfs-macos-x.pkg" --profile p --app-identity "$APP" --installer-identity "$INST" --out-dir "$tmp/in2/signed" >"$tmp/out" 2>&1
 rc=$?
 case $rc in
@@ -151,9 +158,30 @@ has "$tmp/signed/ntfs-macos-x.pkg" 'output name ntfs-macos-<label>.pkg in signed
 has "SHA256SUMS" 'SHA256SUMS'
 has "$tmp/ntfs-macos-x-source.tar.gz" 'copy of the source archive of the input directory'
 has "$tmp/signed/" 'output directory of the copy'
-# the SHA256SUMS line of the source archive is in the dry-run command
-if grep -F 'shasum -a 256' "$tmp/dry.txt" | grep -qF 'ntfs-macos-x-source.tar.gz'; then pass=$((pass + 1)); else echo "FAIL: SHA256SUMS command lacks the source archive"; fail=$((fail + 1)); fi
+# the output list: the dry-run command that writes the new SHA256SUMS names the source archive and
+# BUILD-INFO (T-M7-51: the signature of SHA256SUMS covers BUILD-INFO too, as docs/INSTALL.md says)
+grep '^+ (cd' "$tmp/dry.txt" | grep -F 'shasum -a 256' | grep -F '> SHA256SUMS)' >"$tmp/outlist"
+if grep -qF ' ntfs-macos-x-source.tar.gz ' "$tmp/outlist"; then pass=$((pass + 1)); else echo "FAIL: SHA256SUMS command lacks the source archive"; fail=$((fail + 1)); fi
+if grep -qF ' BUILD-INFO ' "$tmp/outlist"; then pass=$((pass + 1)); else echo "FAIL: SHA256SUMS command lacks BUILD-INFO"; cat "$tmp/outlist"; fail=$((fail + 1)); fi
 has "BUILD-INFO" 'BUILD-INFO'
+# the input check (T-M7-51) is printed before the package is expanded: shasum -c of the lines of the
+# whole input set, and sign-release.sh --verify of the input directory
+xn=$(grep -nF -- "'--expand-full'" "$tmp/dry.txt" | sed -n '1s/:.*//p')
+for w in 'shasum -a 256 -c' "/scripts/sign-release.sh' '--verify' '$tmp'"; do
+	n=$(grep -nF -- "$w" "$tmp/dry.txt" | sed -n '1s/:.*//p')
+	if [ -n "$n" ] && [ -n "$xn" ] && [ "$n" -lt "$xn" ]; then
+		pass=$((pass + 1))
+	else
+		echo "FAIL: dry run lacks the input check '$w' before --expand-full (line ${n:-none}, expand ${xn:-none})"
+		fail=$((fail + 1))
+	fi
+done
+if grep -F 'shasum -a 256 -c' "$tmp/dry.txt" | grep -F 'ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz' >/dev/null; then
+	pass=$((pass + 1))
+else
+	echo "FAIL: the dry-run input check does not name the five input files"
+	fail=$((fail + 1))
+fi
 # The flatten that writes the user's uid must not be used.
 if grep -q -- 'flatten-full' "$tmp/dry.txt"; then
 	echo "FAIL: dry run uses flatten-full"
@@ -164,7 +192,7 @@ fi
 # Order of the main steps by line number.
 prev=0
 ok=1
-for w in "'--expand-full'" "options runtime" "'pkgbuild'" "'productbuild'" "lsbom" "'productsign'" "'notarytool' 'submit'" "'staple'" "'spctl'" "SHA256SUMS"; do
+for w in "'--expand-full'" "options runtime" "'pkgbuild'" "'productbuild'" "lsbom" "'productsign'" "'notarytool' 'submit'" "'staple'" "'spctl'" "> SHA256SUMS)"; do
 	n=$(grep -nF -- "$w" "$tmp/dry.txt" | sed -n '1s/:.*//p')
 	if [ -z "$n" ] || [ "$n" -le "$prev" ]; then
 		ok=0
@@ -182,6 +210,115 @@ else
 fi
 # --out-dir is honoured.
 check dry-outdir 0 "$tmp/custom/ntfs-macos-x.pkg" sh "$script" --dry-run --pkg "$tmp/ntfs-macos-x.pkg" --profile p --app-identity "$APP" --installer-identity "$INST" --out-dir "$tmp/custom"
+
+# ---- T-M7-51: the input check in real mode, with stand-in tools ----
+# A copy of the script whose PATH starts with stand-ins for every tool it checks for and every tool
+# that signs, submits or reads a keychain. Each stand-in appends its name and arguments to calls.log
+# and exits 0. Only `xcrun --find ...` (the availability check) may be called before the input check
+# ends; after it, the stand-in pkgutil is the first call (the run then stops: the stand-in find lists
+# no Mach-O file).
+sim=$tmp/sim
+bin=$tmp/bin
+mkdir -p "$sim/packaging" "$sim/scripts" "$bin"
+sed "s|^PATH=/usr/bin:/bin:/usr/sbin:/sbin\$|PATH=$bin:/usr/bin:/bin:/usr/sbin:/sbin|" "$script" >"$sim/packaging/sign-and-notarize.sh"
+if grep -qx "PATH=$bin:/usr/bin:/bin:/usr/sbin:/sbin" "$sim/packaging/sign-and-notarize.sh"; then
+	pass=$((pass + 1))
+else
+	echo "FAIL: the copy of the script does not put the stand-ins first on PATH"
+	fail=$((fail + 1))
+fi
+cp "$(dirname -- "$script")/entitlements-libfuse.plist" "$sim/packaging/"
+cp "$(dirname -- "$script")/../scripts/sign-release.sh" "$sim/scripts/"
+for t in pkgutil pkgbuild productbuild productsign codesign lsbom otool spctl file find xattr xcrun security; do
+	printf '#!/bin/sh\nprintf "%%s %%s\\n" %s "$*" >>"%s/calls.log"\nexit 0\n' "$t" "$tmp" >"$bin/$t"
+	chmod 755 "$bin/$t"
+done
+# mkin DIR: an input directory as release-local.sh leaves it (label line, five files, each listed once)
+mkin() {
+	rm -rf "$1"
+	mkdir -p "$1"
+	printf 'package bytes\n' >"$1/ntfs-macos-x.pkg"
+	printf '#!/bin/sh\n' >"$1/uninstall.sh"
+	printf 'file x\n' >"$1/manifest.txt"
+	printf 'signature    none\n' >"$1/BUILD-INFO"
+	printf 'source\n' >"$1/ntfs-macos-x-source.tar.gz"
+	(cd "$1" && { echo '# release x'; shasum -a 256 ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz; } >SHA256SUMS)
+}
+# simrun NAME WANT_EXIT PATTERN INDIR: a real run of the copy; exit and message as check does
+simrun() {
+	: >"$tmp/calls.log"
+	rm -rf "$tmp/simout"
+	check "$1" "$2" "$3" sh "$sim/packaging/sign-and-notarize.sh" --pkg "$4/ntfs-macos-x.pkg" --profile p \
+		--app-identity "$APP" --installer-identity "$INST" --out-dir "$tmp/simout"
+	if [ -e "$tmp/simout" ]; then echo "FAIL: $1: wrote the output directory"; fail=$((fail + 1)); else pass=$((pass + 1)); fi
+}
+# refused NAME: nothing but the availability checks was called
+refused() {
+	if grep -v '^xcrun --find ' "$tmp/calls.log" | grep -q .; then
+		echo "FAIL: $1: a tool was called before the input check refused:"
+		sed 's/^/    /' "$tmp/calls.log"
+		fail=$((fail + 1))
+	else
+		pass=$((pass + 1))
+	fi
+}
+# reached NAME: the run passed the input check (the stand-in pkgutil was called first)
+reached() {
+	if [ "$(grep -v '^xcrun --find ' "$tmp/calls.log" | head -n 1 | cut -d' ' -f1-2)" = "pkgutil --expand-full" ]; then
+		pass=$((pass + 1))
+	else
+		echo "FAIL: $1: the run did not get past the input check to pkgutil:"
+		sed 's/^/    /' "$tmp/calls.log" "$tmp/out"
+		fail=$((fail + 1))
+	fi
+}
+si=$tmp/simin
+# control: a complete unsigned input passes the check, says it is unsigned, and reaches pkgutil
+mkin "$si"
+simrun sim-good-unsigned 1 'SHA256SUMS.sig not found: the input is unsigned' "$si"
+reached sim-good-unsigned
+# the package differs from its line
+mkin "$si"
+printf 'x' >>"$si/ntfs-macos-x.pkg"
+simrun sim-changed-pkg 1 'ntfs-macos-x.pkg does not match its line' "$si"
+refused sim-changed-pkg
+# a changed uninstall.sh
+mkin "$si"
+printf 'rm -rf /\n' >>"$si/uninstall.sh"
+simrun sim-changed-uninstall 1 'uninstall.sh does not match its line' "$si"
+refused sim-changed-uninstall
+# no BUILD-INFO line
+mkin "$si"
+grep -v '  BUILD-INFO$' "$si/SHA256SUMS" >"$tmp/sums" && cp "$tmp/sums" "$si/SHA256SUMS"
+simrun sim-no-buildinfo-line 1 'has no line for BUILD-INFO' "$si"
+refused sim-no-buildinfo-line
+# a repeated line
+mkin "$si"
+grep '  manifest.txt$' "$si/SHA256SUMS" >"$tmp/sums" && cat "$tmp/sums" >>"$si/SHA256SUMS"
+simrun sim-repeated-line 1 'more than one line for manifest.txt' "$si"
+refused sim-repeated-line
+# a signed input: a SHA256SUMS.sig that verifies (throw-away key; the copy's release-signers holds it)
+# passes; one by a key that is not in release-signers is refused before any tool runs
+if command -v ssh-keygen >/dev/null 2>&1; then
+	ssh-keygen -q -t ed25519 -N '' -C throwaway-test -f "$tmp/key"
+	ssh-keygen -q -t ed25519 -N '' -C throwaway-other -f "$tmp/other"
+	printf 'ntfs-macos-release namespaces="ntfs-macos-release" %s\n' "$(cut -d' ' -f1,2 "$tmp/key.pub")" >"$sim/packaging/release-signers"
+	mkin "$si"
+	sh "$sim/scripts/sign-release.sh" --key "$tmp/key" "$si" >"$tmp/out" 2>&1 || { echo "FAIL: signing the sample input"; cat "$tmp/out"; fail=$((fail + 1)); }
+	simrun sim-good-signed 1 'no Mach-O' "$si"
+	absent sim-good-signed 'the input is unsigned'
+	reached sim-good-signed
+	rm -f "$si/SHA256SUMS.sig"
+	ssh-keygen -q -Y sign -f "$tmp/other" -n ntfs-macos-release "$si/SHA256SUMS"
+	simrun sim-bad-signature 1 'SHA256SUMS.sig does not verify' "$si"
+	refused sim-bad-signature
+	# a signed input with a file SHA256SUMS does not list is refused by sign-release.sh --verify
+	mkin "$si"
+	sh "$sim/scripts/sign-release.sh" --key "$tmp/key" "$si" >"$tmp/out" 2>&1 || { echo "FAIL: signing the sample input"; cat "$tmp/out"; fail=$((fail + 1)); }
+	printf 'extra\n' >"$si/NOTES.txt"
+	simrun sim-signed-extra-file 1 'NOTES.txt is not listed' "$si"
+	refused sim-signed-extra-file
+fi
 
 # The entitlements file is a valid plist with the one entitlement (plutil exists on macOS only).
 ents=$(dirname -- "$script")/entitlements-libfuse.plist

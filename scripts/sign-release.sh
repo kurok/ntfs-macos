@@ -21,16 +21,22 @@
 # --label L       sign only: when SHA256SUMS has no '# release L' line yet, add it as the first line
 #                 (for a directory that release-local.sh did not write, e.g. the output of
 #                 packaging/sign-and-notarize.sh); when it has one, it must be L.
-# DIR             the release directory (dist/<label>/): SHA256SUMS and every file it names.
+# DIR             the release directory (dist/<label>/): SHA256SUMS and every file it names, and no
+#                 other plain file (SHA256SUMS.sig and release-signers excepted).
 #
 # SHA256SUMS: lines '<64 hex>  <plain file name>' and exactly one line '# release <label>' that binds
 # the release label into the signed content (shasum -c skips it), so an old release's signed files
 # cannot be passed off as another release. The file ntfs-macos-<label>.pkg must be listed.
 #
-# Sign: checks every line of DIR/SHA256SUMS against the files (shasum -a 256 -c), writes
-# DIR/SHA256SUMS.sig, verifies it against the signers file, and prints the label and the fingerprint
-# of the key that made the signature (from ssh-keygen -Y verify) for the release notes. Verify: the
-# same checks without signing.
+# Every entry of DIR that is not a directory must be listed in SHA256SUMS: a file published next to
+# the others that the signature does not cover is refused (exit 1, naming it). Exempt are SHA256SUMS,
+# SHA256SUMS.sig and release-signers. Directories (for example signed/ of sign-and-notarize.sh) and
+# names that start with a dot are not looked at.
+#
+# Sign: checks every line of DIR/SHA256SUMS against the files (shasum -a 256 -c) and that no file of
+# DIR is left out of it, writes DIR/SHA256SUMS.sig, verifies it against the signers file, and prints
+# the label and the fingerprint of the key that made the signature (from ssh-keygen -Y verify) for
+# the release notes. Verify: the same checks without signing.
 # Exit: 0 ok, 1 a check failed, 2 usage error, 3 no release key in the signers file (owner setup).
 set -eu
 
@@ -114,6 +120,16 @@ awk '/^# release [A-Za-z0-9][A-Za-z0-9._+-]*$/ { next }
 	die "$sums has a malformed line, a repeated name or a path that is not a plain file name"
 grep -q "  ntfs-macos-$have\.pkg\$" "$sums" || die "$sums does not list ntfs-macos-$have.pkg, the package of release $have"
 (cd "$dir" && shasum -a 256 -c SHA256SUMS) || die "the files in $dir do not match SHA256SUMS"
+# ... and every file in this directory is listed: none is published without being covered by the signature
+listed=$(awk '/^# release / { next } { sub(/^[0-9a-f]{64}  /, ""); print }' "$sums")
+for f in "$dir"/*; do
+	[ -e "$f" ] || [ -L "$f" ] || continue # no match: an empty glob
+	[ ! -d "$f" ] || continue              # directories (signed/) are not looked at
+	n=${f##*/}
+	case $n in SHA256SUMS | SHA256SUMS.sig | release-signers) continue ;; esac
+	printf '%s\n' "$listed" | grep -qxF -- "$n" ||
+		die "$dir/$n is not listed in $sums: every file of a release directory must be listed (or removed)"
+done
 
 # 3. sign
 if [ "$mode" = sign ]; then

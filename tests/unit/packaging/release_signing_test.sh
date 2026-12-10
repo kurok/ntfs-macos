@@ -89,6 +89,28 @@ mkrel "$t/r5"
 printf '%s  ../escape\n' "$(shasum -a 256 "$t/r5/uninstall.sh" | cut -c1-64)" >>"$t/r5/SHA256SUMS"
 expect 1 "a path outside the directory in SHA256SUMS is refused" sh "$sign" --key "$t/key" --signers "$t/signers" "$t/r5"
 
+# --- every file of the directory is listed (T-M7-51): an unlisted plain file is refused by sign and
+#     by --verify; a subdirectory, release-signers and a dot name are not looked at ---
+mkrel "$t/r15"
+printf 'not covered\n' >"$t/r15/EXTRA.txt"
+expect 1 "sign refuses a plain file that SHA256SUMS does not list" sh "$sign" --key "$t/key" --signers "$t/signers" "$t/r15"
+chk "the refusal names the unlisted file" grep -q "EXTRA.txt is not listed" "$t/out"
+chk "nothing signed when a file is not listed" test ! -e "$t/r15/SHA256SUMS.sig"
+cp -R "$r" "$t/r16"
+printf 'not covered\n' >"$t/r16/EXTRA.txt"
+expect 1 "--verify refuses a plain file that SHA256SUMS does not list" sh "$sign" --verify --signers "$t/signers" "$t/r16"
+chk "the --verify refusal names the unlisted file" grep -q "EXTRA.txt is not listed" "$t/out"
+mkrel "$t/r17"
+mkdir "$t/r17/signed"
+printf 'package bytes\n' >"$t/r17/signed/ntfs-macos-1.0.pkg"
+expect 0 "sign accepts a subdirectory signed/" sh "$sign" --key "$t/key" --signers "$t/signers" "$t/r17"
+expect 0 "--verify accepts a subdirectory signed/" sh "$sign" --verify --signers "$t/signers" "$t/r17"
+mkrel "$t/r18"
+cp "$t/signers" "$t/r18/release-signers"
+printf 'x\n' >"$t/r18/.DS_Store"
+expect 0 "sign accepts a copy of release-signers and a dot name" sh "$sign" --key "$t/key" --signers "$t/signers" "$t/r18"
+expect 0 "--verify accepts a copy of release-signers and a dot name" sh "$sign" --verify --signers "$t/signers" "$t/r18"
+
 # --- the release label (replay and downgrade) ---
 cp -R "$r" "$t/r7"
 sed -i '' 's/^# release 1.0$/# release 2.0/' "$t/r7/SHA256SUMS"

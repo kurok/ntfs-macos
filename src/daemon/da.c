@@ -38,6 +38,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "nfc_utf8.h" /* src/probe: the normaliser alone (T-M7-59) */
 #include <time.h>
 
 #define OP_TIMEOUT_S 30
@@ -593,6 +595,30 @@ ntfsmac_dmn_status ntfsmac_da_eject(ntfsmac_da *da, const char *bsd_name)
 	return wait_for(w);
 }
 
+/*
+ * NFC of both paths by the probe's tables (Unicode 17.0.0), then a byte comparison: the path of
+ * ntfsmac_da_same_path() for strings with a code point at or above U+10000, where
+ * CFStringNormalize composes a supplementary starter with a following mark as if it were its low
+ * 16 bits (U+10044 U+0323 would equal U+1E0C; ADR-023 amendment item 4(b), T-M7-59). Patch 0017
+ * makes the same choice for the worker's lookups. An input that ntfsmac_nfc_utf8() cannot
+ * normalise (invalid UTF-8, too long) comes back as given and is compared as given. Without
+ * memory the answer is "not the same": a missing bind only removes evidence (fail closed).
+ */
+static bool same_path_own_nfc(const char *a, const char *b)
+{
+	char *na = NULL, *nb = NULL;
+	bool same;
+
+	if (ntfsmac_nfc_utf8(a, &na) < 0 || ntfsmac_nfc_utf8(b, &nb) < 0) {
+		free(na);
+		return false;
+	}
+	same = strcmp(na, nb) == 0;
+	free(na);
+	free(nb);
+	return same;
+}
+
 bool ntfsmac_da_same_path(const char *a, const char *b)
 {
 	CFStringRef x, y;
@@ -603,6 +629,8 @@ bool ntfsmac_da_same_path(const char *a, const char *b)
 		return false;
 	if (strcmp(a, b) == 0)
 		return true;
+	if (ntfsmac_utf8_has_supplementary(a) || ntfsmac_utf8_has_supplementary(b))
+		return same_path_own_nfc(a, b);
 	x = CFStringCreateWithCString(kCFAllocatorDefault, a, kCFStringEncodingUTF8);
 	y = CFStringCreateWithCString(kCFAllocatorDefault, b, kCFStringEncodingUTF8);
 	if (x == NULL || y == NULL) {

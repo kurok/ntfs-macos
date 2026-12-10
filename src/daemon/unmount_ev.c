@@ -47,6 +47,8 @@ bool ntfsmac_uev_bind(ntfsmac_unmount_ev *e, uint64_t current_session, const cha
 	if (e->session_id == 0 || e->session_id != current_session || bsd == NULL || bsd[0] == '\0' ||
 	    strlen(bsd) >= sizeof e->fuse_bsd)
 		return false;
+	if (e->fuse_bsd[0] != '\0') /* bound already: keep the first disk (T-M7-59) */
+		return strcmp(e->fuse_bsd, bsd) == 0;
 	strcpy(e->fuse_bsd, bsd);
 	return true;
 }
@@ -63,6 +65,26 @@ bool ntfsmac_uev_da_gone(ntfsmac_unmount_ev *e, uint64_t current_session, const 
 bool ntfsmac_uev_have(const ntfsmac_unmount_ev *e)
 {
 	return e->requested || e->da_seen;
+}
+
+const void *ntfsmac_fuse_bind_target(const void *first, const ntfsmac_fuse_bind_ops *ops,
+				     const char *mount_path, unsigned *matches)
+{
+	const void *v, *found = NULL;
+	const char *mp;
+	unsigned n = 0;
+
+	if (ops != NULL && mount_path != NULL)
+		for (v = first; v != NULL; v = ops->next(v)) {
+			mp = ops->live_mountpoint(v);
+			if (mp != NULL && mp[0] != '\0' && ntfsmac_da_same_path(mp, mount_path)) {
+				found = v;
+				n++;
+			}
+		}
+	if (matches != NULL)
+		*matches = n;
+	return n == 1 ? found : NULL;
 }
 
 bool ntfsmac_uev_wait_more(const ntfsmac_unmount_ev *e, unsigned waited_ms, unsigned max_ms,

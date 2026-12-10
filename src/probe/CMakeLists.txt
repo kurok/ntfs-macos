@@ -8,9 +8,16 @@
 # without it, as on a plain host checkout, it is skipped and the host build stays
 # independent of the dependency. Environment A builds it (tests/unit/probe/run.sh).
 
-add_library(ntfsmac_probe_pure STATIC nfc.c nfc_utf8.c state.c text.c json.c)
+# The normaliser alone (NFC tables and the UTF-8 wrapper): the probe and the daemon link it
+# (T-M7-59: ntfsmac_da_same_path() compares paths with a supplementary code point by these tables,
+# as patch 0017 does in the worker). It needs nothing else of the probe.
+add_library(ntfsmac_nfc STATIC nfc.c nfc_utf8.c)
+target_include_directories(ntfsmac_nfc PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ntfsmac_nfc PRIVATE ntfsmac_options)
+
+add_library(ntfsmac_probe_pure STATIC state.c text.c json.c)
 target_include_directories(ntfsmac_probe_pure PUBLIC ${PROJECT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(ntfsmac_probe_pure PUBLIC ntfsmac_state_rank PRIVATE ntfsmac_options)
+target_link_libraries(ntfsmac_probe_pure PUBLIC ntfsmac_nfc ntfsmac_state_rank PRIVATE ntfsmac_options)
 
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)

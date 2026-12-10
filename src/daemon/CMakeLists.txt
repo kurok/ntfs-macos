@@ -20,6 +20,10 @@ target_include_directories(ntfsmac_daemon PUBLIC ${PROJECT_SOURCE_DIR}/include
 target_link_libraries(ntfsmac_daemon PUBLIC
   ntfsmac_policy ntfsmac_journal ntfsmac_sanitize ntfsmac_worker_options Threads::Threads)
 target_link_libraries(ntfsmac_daemon PRIVATE ntfsmac_options)
+# T-M7-59: da.c normalises paths with a supplementary code point by the probe's NFC tables. Only
+# the normaliser (src/probe/nfc.c, nfc_utf8.c), never the probe's binary or its CLI. PRIVATE: the
+# include directory of src/probe is not passed on to the daemon's users.
+target_link_libraries(ntfsmac_daemon PRIVATE ntfsmac_nfc)
 
 # T-M4-06: test seams of the spawn module (spawn_config.h): another sandbox directory or tool,
 # no sandbox at all, a hook after argv_check(). They are on for the build that runs the tests and

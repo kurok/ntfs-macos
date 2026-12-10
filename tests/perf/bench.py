@@ -75,7 +75,9 @@ is written. The first mount and the final unmount are not retried. Every stall i
 group, phase, error, hook_s (how long the failed hook step took), wait_s, settled, settle_rounds, remount_failures,
 attempt, retry, discarded, recovered (the retry finished with no error), no_retry) and on stderr (`perf: rep N GROUP:
 STALL ...`, `perf: rep N GROUP: retry K after S s`); the result file is rewritten after every change of a stall record.
-Exit: 0 every phase of every repetition finished, 1 otherwise (the output file is written either way), 2 usage.
+Exit: 0 every phase of every repetition finished, 1 otherwise (the output file is written either way), 2 usage, 130
+interrupted: on SIGINT or SIGTERM the hook call in progress is killed (its process group), the run is aborted, and the
+final unmount, the baseline clean-up and the result write still run (a second signal ends the bench at once).
 """
 import argparse
 import errno
@@ -291,10 +293,10 @@ class Env(object):
         except subprocess.TimeoutExpired:
             p.stdout.close()
 
-    def mount(self, verb="mount"):
+    def mount(self, verb="mount", timeout=None):
         if self.plain:
             return self.plain
-        lines = [x for x in self._call(verb).splitlines() if x.strip()]
+        lines = [x for x in self._call(verb, timeout).splitlines() if x.strip()]
         if not lines or not self.ismount(lines[-1].strip()):
             raise HookError("hook %s printed no mount point, or it is not a mount" % verb, hook_s=self.last_s)
         return lines[-1].strip()
@@ -312,8 +314,8 @@ class Env(object):
         except HookError:
             return False
 
-    def remount(self):
-        return self.mount("remount")
+    def remount(self, timeout=None):
+        return self.mount("remount", timeout)
 
     def unmount(self):
         if not self.plain:
@@ -376,15 +378,17 @@ class Bench(object):
         self.stalls = []
         self.aborted = None  # why the run stopped early (a stall that did not recover)
         self.retrying = False  # the group runs again after a stall
+        self.interrupted = False
 
     # ---- helpers
     def path(self, *p):
         return os.path.join(self.root, *p)
 
-    def mount_root(self, remount=False, phase=None):
-        """phase: the phase the remount is for, named in a stall record when the hook fails"""
+    def mount_root(self, remount=False, phase=None, timeout=None):
+        """phase: the phase the remount is for, named in a stall record when the hook fails; timeout: of the hook call
+        (default Env.TIMEOUT). The makedirs after it is not bounded: on a stalled FUSE volume it can block."""
         try:
-            mp = self.env.remount() if remount else self.env.mount()
+            mp = self.env.remount(timeout) if remount else self.env.mount(timeout=timeout)
         except HookError as e:
             e.phase = phase
             raise
@@ -575,11 +579,16 @@ class Bench(object):
             # starts warm like a normal rnd_write after seq_read
             try:
                 size = os.path.getsize(f)
+                why = None if size >= a.seq_mib * MIB else (
+                    "rnd retry: the file of the sequential phase has %d bytes after the stall, %d were written" % (
+                        size, a.seq_mib * MIB))
             except OSError as e:
-                raise PhaseError("rnd retry: the file of the sequential phase is gone after the stall: %s" % e)
-            if size < a.seq_mib * MIB:
-                raise PhaseError("rnd retry: the file of the sequential phase has %d bytes after the stall, %d were "
-                                 "written" % (size, a.seq_mib * MIB))
+                why = "rnd retry: the file of the sequential phase is gone after the stall: %s" % e
+            if why:
+                # a data error of this repetition: both phases say why they have no number (never a sparse file)
+                self.failed(rep, "rnd_write", "ops/s", ops, why)
+                self.failed(rep, "rnd_read", "ops/s", ops, why)
+                return False
 
             def warm():
                 with open(f, "rb") as fh:
@@ -674,6 +683,7 @@ class Bench(object):
         def where():
             return os.path.join(os.path.dirname(self.root), PREBUILT, "dir%d" % n)
 
+        self.need_mount("dir%d" % n)  # a gone volume is a stall, not a directory missing in the image
         d = where()
         if not os.path.isdir(d):
             msg = ("the pre-built directory %s/dir%d is missing in the image: use an image made by tests/perf/run.sh "
@@ -883,7 +893,8 @@ class Bench(object):
         still in the table: criterion run 1), so "settled" does not mean the stall has cleared; a remount that fails
         again right after a settle means it goes on: back off (--stall-backoff: first FIRST s, then MAX s, never past
         the time left), settle again, remount again; this is not a retry. Bounded by --stall-wait for this stall and
-        by --max-wall; less than 12 s left (a settle needs 10) is no time left. Returns None when the volume is back
+        by --max-wall; less than 12 s left (a settle needs 10) is no time left, and a back-off never eats into those 12 s.
+        The remount after a settle gets max(time left, 120 s). Returns None when the volume is back
         and mounted, or why not."""
         a = self.a
         t0 = time.time()
@@ -916,11 +927,14 @@ class Bench(object):
                 return done("the volume did not settle within %d s" % secs)
             st["settled"] = True
             try:
-                self.mount_root(True, "remount after the settle")
+                self.mount_root(True, "remount after the settle", timeout=max(int(left()), 120))
                 return done(None)
             except (HookError, OSError) as e:
                 st["remount_failures"].append("%s: %s (%s s)" % (type(e).__name__, e, getattr(e, "hook_s", None)))
-                pause = min(first if len(st["remount_failures"]) == 1 else most, max(left(), 0))
+                # the back-off leaves the 12 s a settle needs; without them the wait is over now
+                pause = min(first if len(st["remount_failures"]) == 1 else most, left() - 12)
+                if pause <= 0:
+                    return out_of_time()
                 st["wait_s"] = round(time.time() - t0, 1)
                 sys.stderr.write("perf: the remount after the settle failed (%s): the stall goes on; next settle in "
                                  "%.0f s\n" % (e, pause))
@@ -958,6 +972,8 @@ class Bench(object):
                     for st in self.stalls:
                         if st["rep"] == rep and st["group"] == name and st["retry"]:
                             st["recovered"] = len(self.errors) == emark
+                            if not st["recovered"]:
+                                st["no_retry"] = "the retry failed: " + self.errors[emark]
                     self.save()
                 return
             # an error that is not the hook's (wrong data, a failed step): that attempt is never discarded
@@ -1025,19 +1041,14 @@ class Bench(object):
     def run(self):
         a = self.a
         t_start = time.time()
-        mib = max(a.seq_mib, a.rnd_mib or 0) + 16
         try:
-            targets, self.raw_skipped = self.env.raw_targets(mib)
-        except Exception as e:  # noqa: BLE001
-            targets = []
-            self.errors.append("baseline targets: %s" % e)
-        self.raw_names = [n for n, _p in targets]
-        try:
-            self.mount_root()  # the first mount is not retried
-        except Exception as e:  # noqa: BLE001
-            self.abort("the first mount failed: %s" % e)
-        try:
-            self.reps_loop(targets, t_start)
+            self.start_and_loop(t_start)
+        except KeyboardInterrupt:  # SIGINT, or SIGTERM (main installs a handler that raises it)
+            self.interrupted = True
+            self.abort("interrupted by a signal")
+            # a second signal ends the bench at once (the clean-up below is then skipped)
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                signal.signal(sig, signal.SIG_DFL)
         except Exception as e:  # noqa: BLE001 - recorded; the unmount, the baseline clean-up and the result still run
             self.abort("unexpected %s: %s" % (type(e).__name__, e))
         try:
@@ -1049,8 +1060,19 @@ class Bench(object):
         except Exception as e:  # noqa: BLE001
             self.errors.append("rawdone: %s" % e)
 
-    def reps_loop(self, targets, t_start):
+    def start_and_loop(self, t_start):
         a = self.a
+        mib = max(a.seq_mib, a.rnd_mib or 0) + 16
+        try:
+            targets, self.raw_skipped = self.env.raw_targets(mib)
+        except Exception as e:  # noqa: BLE001
+            targets = []
+            self.errors.append("baseline targets: %s" % e)
+        self.raw_names = [n for n, _p in targets]
+        try:
+            self.mount_root()  # the first mount is not retried
+        except Exception as e:  # noqa: BLE001
+            self.abort("the first mount failed: %s" % e)
         for rep in range(1, a.reps + 1):
             if self.aborted:
                 self.errors.append("repetitions %d..%d skipped: the run was aborted" % (rep, a.reps))
@@ -1148,7 +1170,8 @@ def parse_args(argv):
     ap.add_argument("--not-runnable-reason", help="why the --not-runnable phases cannot run (one text for all)")
     ap.add_argument("--not-runnable-reason-hex", help="the same text, hex of its UTF-8 bytes")
     ap.add_argument("--stall-wait", type=int, default=3600,
-                    help="after a hook failure (a remount stall), wait up to this many seconds for the volume to settle")
+                    help="after a hook failure (a remount stall), wait up to this many seconds (at least 12) for the "
+                         "volume to come back")
     ap.add_argument("--stall-retries", type=int, default=2,
                     help="run a phase group of a repetition again at most this many times after a stall")
     ap.add_argument("--stall-backoff", default="60,300", metavar="FIRST,MAX",
@@ -1167,6 +1190,8 @@ def parse_args(argv):
     for k in ("reps", "seq_mib", "block_kib", "rnd_ops", "small_files", "small_kib", "stall_wait"):
         if getattr(a, k) < 1:
             ap.error("--%s must be positive" % k.replace("_", "-"))
+    if a.stall_wait < 12:
+        ap.error("--stall-wait must be at least 12 s (a settle needs 10 checks 1 s apart)")
     if a.stall_retries < 0:
         ap.error("--stall-retries must not be negative")
     try:
@@ -1239,11 +1264,19 @@ def main(argv):
             sys.stdout.flush()
         return doc
 
+    def on_term(_sig, _frame):
+        raise KeyboardInterrupt("SIGTERM")
+
+    # SIGTERM like Ctrl-C: the hook call in progress is killed (its process group), then the final unmount, the
+    # baseline clean-up and the result write run; a second signal ends the bench at once
+    signal.signal(signal.SIGTERM, on_term)
     b.on_rep = write
     b.run()
     doc = write(not b.errors and len(set(r["rep"] for r in b.results)) == a.reps)
     ok = not b.errors and all(p["n"] == a.reps or "not_runnable" in p for p in doc["phases"].values())
     sys.stderr.write("perf: %s, %d error(s)\n" % ("done" if ok else "INCOMPLETE", len(b.errors)))
+    if b.interrupted:
+        return 130
     return 0 if ok else 1
 
 

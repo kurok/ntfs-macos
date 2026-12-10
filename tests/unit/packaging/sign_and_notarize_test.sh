@@ -167,7 +167,7 @@ has "BUILD-INFO" 'BUILD-INFO'
 # the input check (T-M7-51) is printed before the package is expanded: shasum -c of the lines of the
 # whole input set, and sign-release.sh --verify of the input directory
 xn=$(grep -nF -- "'--expand-full'" "$tmp/dry.txt" | sed -n '1s/:.*//p')
-for w in 'shasum -a 256 -c' "/scripts/sign-release.sh' '--verify' '$tmp'"; do
+for w in 'shasum -a 256 -c' "/scripts/sign-release.sh' '--verify' '<scratch dir>/in'" "'cp' '--' '$tmp/ntfs-macos-x.pkg'"; do
 	n=$(grep -nF -- "$w" "$tmp/dry.txt" | sed -n '1s/:.*//p')
 	if [ -n "$n" ] && [ -n "$xn" ] && [ "$n" -lt "$xn" ]; then
 		pass=$((pass + 1))
@@ -229,10 +229,49 @@ else
 fi
 cp "$(dirname -- "$script")/entitlements-libfuse.plist" "$sim/packaging/"
 cp "$(dirname -- "$script")/../scripts/sign-release.sh" "$sim/scripts/"
+# In "full" mode (the file $tmp/full holds the input directory) the stand-ins act enough like the
+# real tools for a run to end: pkgutil --expand-full makes a payload with one "Mach-O" file that
+# links libfuse and then CHANGES the five files of the input directory (a change after the check),
+# productbuild and productsign write their output file, notarytool reports Accepted.
+cat >"$tmp/stand-in" <<STANDIN
+#!/bin/sh
+t=\${0##*/}
+printf '%s %s\\n' "\$t" "\$*" >>"$tmp/calls.log"
+[ -s "$tmp/full" ] || exit 0
+for a in "\$@"; do last=\$a; done
+case \$t in
+pkgutil)
+	case \$1 in
+	--expand-full)
+		c=\$3/component.pkg
+		mkdir -p "\$c/Payload/Library/Application Support/ntfs-macos/doc" "\$c/Scripts"
+		printf 'signature    none\\n' >"\$c/Payload/Library/Application Support/ntfs-macos/doc/BUILD-INFO"
+		printf 'bin\\n' >"\$c/Payload/prog"
+		printf '<pkg-info identifier="org.test" version="1.0">\\n' >"\$c/PackageInfo"
+		: >"\$c/Bom"
+		: >"\$3/Distribution"
+		d=\$(cat "$tmp/full")
+		for f in ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz; do
+			printf 'changed after the check\\n' >>"\$d/\$f"
+		done
+		;;
+	--expand) mkdir -p "\$3/component.pkg" && : >"\$3/component.pkg/Bom" ;;
+	esac
+	;;
+find) printf '%s/prog\\n' "\$1" ;;
+file) echo 'Mach-O 64-bit executable arm64' ;;
+otool) printf '\\t/usr/local/lib/libfuse.2.dylib (compatibility version 12.0.0)\\n' ;;
+lsbom) echo '100755	0	0	./prog' ;;
+productbuild | productsign) printf 'package from %s\\n' "\$t" >"\$last" ;;
+xcrun) [ "\$1 \$2" != "notarytool submit" ] || printf '  id: 0000-test\\n  status: Accepted\\n' ;;
+esac
+exit 0
+STANDIN
 for t in pkgutil pkgbuild productbuild productsign codesign lsbom otool spctl file find xattr xcrun security; do
-	printf '#!/bin/sh\nprintf "%%s %%s\\n" %s "$*" >>"%s/calls.log"\nexit 0\n' "$t" "$tmp" >"$bin/$t"
+	cp "$tmp/stand-in" "$bin/$t"
 	chmod 755 "$bin/$t"
 done
+: >"$tmp/full"
 # mkin DIR: an input directory as release-local.sh leaves it (label line, five files, each listed once)
 mkin() {
 	rm -rf "$1"
@@ -312,12 +351,93 @@ if command -v ssh-keygen >/dev/null 2>&1; then
 	ssh-keygen -q -Y sign -f "$tmp/other" -n ntfs-macos-release "$si/SHA256SUMS"
 	simrun sim-bad-signature 1 'SHA256SUMS.sig does not verify' "$si"
 	refused sim-bad-signature
-	# a signed input with a file SHA256SUMS does not list is refused by sign-release.sh --verify
+	# a signed input whose release line names another label than the package (signed directly, so
+	# only this check can refuse it)
+	mkin "$si"
+	sed 's/^# release x$/# release y/' "$si/SHA256SUMS" >"$tmp/sums" && cp "$tmp/sums" "$si/SHA256SUMS"
+	ssh-keygen -q -Y sign -f "$tmp/key" -n ntfs-macos-release "$si/SHA256SUMS"
+	simrun sim-signed-label-mismatch 1 "is for release 'y', not 'x'" "$si"
+	refused sim-signed-label-mismatch
+	# a signed input without a release line
+	mkin "$si"
+	grep -v '^# release ' "$si/SHA256SUMS" >"$tmp/sums" && cp "$tmp/sums" "$si/SHA256SUMS"
+	ssh-keygen -q -Y sign -f "$tmp/key" -n ntfs-macos-release "$si/SHA256SUMS"
+	simrun sim-signed-no-release-line 1 "exactly one '# release <label>' line" "$si"
+	refused sim-signed-no-release-line
+	# release-signers without a key: a setup error, reported as such, not as a bad signature
+	mkin "$si"
+	sh "$sim/scripts/sign-release.sh" --key "$tmp/key" "$si" >"$tmp/out" 2>&1 || { echo "FAIL: signing the sample input"; cat "$tmp/out"; fail=$((fail + 1)); }
+	cp "$sim/packaging/release-signers" "$tmp/signers.keep"
+	printf '# no key yet\n' >"$sim/packaging/release-signers"
+	simrun sim-no-release-key 1 'has no release key yet' "$si"
+	absent sim-no-release-key 'does not verify'
+	refused sim-no-release-key
+	cp "$tmp/signers.keep" "$sim/packaging/release-signers"
+	# a file in the input directory that SHA256SUMS does not list is not part of the input set: it is
+	# not copied, not checked and not published, so a signed input with one is still accepted
 	mkin "$si"
 	sh "$sim/scripts/sign-release.sh" --key "$tmp/key" "$si" >"$tmp/out" 2>&1 || { echo "FAIL: signing the sample input"; cat "$tmp/out"; fail=$((fail + 1)); }
 	printf 'extra\n' >"$si/NOTES.txt"
-	simrun sim-signed-extra-file 1 'NOTES.txt is not listed' "$si"
-	refused sim-signed-extra-file
+	simrun sim-signed-extra-file 1 'no Mach-O' "$si"
+	reached sim-signed-extra-file
+fi
+# the release line of an unsigned input: another label is refused, no line is allowed
+mkin "$si"
+sed 's/^# release x$/# release y/' "$si/SHA256SUMS" >"$tmp/sums" && cp "$tmp/sums" "$si/SHA256SUMS"
+simrun sim-unsigned-label-mismatch 1 "is for release 'y', not 'x'" "$si"
+refused sim-unsigned-label-mismatch
+mkin "$si"
+grep -v '^# release ' "$si/SHA256SUMS" >"$tmp/sums" && cp "$tmp/sums" "$si/SHA256SUMS"
+simrun sim-unsigned-no-release-line 1 'the input is unsigned' "$si"
+reached sim-unsigned-no-release-line
+# SHA256SUMS that lists a sixth file
+mkin "$si"
+printf 'notes\n' >"$si/NOTES.txt"
+(cd "$si" && shasum -a 256 NOTES.txt) >>"$si/SHA256SUMS"
+simrun sim-sixth-file 1 "lists 'NOTES.txt'" "$si"
+refused sim-sixth-file
+
+# A full run with the stand-ins: the input directory is changed after the check (by the stand-in
+# pkgutil), and the output is still made of the checked copies: the package is expanded from the
+# scratch copy, the published files equal the originals, and the output SHA256SUMS (with BUILD-INFO)
+# describes them.
+mkin "$si"
+mkdir -p "$tmp/orig"
+cp "$si"/* "$tmp/orig/"
+printf '%s\n' "$si" >"$tmp/full"
+: >"$tmp/calls.log"
+rm -rf "$tmp/fullout"
+check sim-full-run 0 'wrote' sh "$sim/packaging/sign-and-notarize.sh" --pkg "$si/ntfs-macos-x.pkg" --profile p \
+	--app-identity "$APP" --installer-identity "$INST" --out-dir "$tmp/fullout"
+: >"$tmp/full"
+if grep -q 'changed after the check' "$si/uninstall.sh"; then pass=$((pass + 1)); else echo "FAIL: sim-full-run: the stand-in did not change the input"; fail=$((fail + 1)); fi
+if grep -q "^pkgutil --expand-full $si/" "$tmp/calls.log" || ! grep -q '^pkgutil --expand-full .*/in/ntfs-macos-x.pkg ' "$tmp/calls.log"; then
+	echo "FAIL: sim-full-run: the package was not expanded from the checked copy"
+	grep '^pkgutil' "$tmp/calls.log" | sed 's/^/    /'
+	fail=$((fail + 1))
+else
+	pass=$((pass + 1))
+fi
+for f in uninstall.sh manifest.txt ntfs-macos-x-source.tar.gz; do
+	if cmp -s "$tmp/orig/$f" "$tmp/fullout/$f"; then pass=$((pass + 1)); else echo "FAIL: sim-full-run: the output $f is not the checked copy"; fail=$((fail + 1)); fi
+done
+if grep -q 'changed after the check' "$tmp/fullout/BUILD-INFO" || ! grep -q '^signature    Developer ID, notarized' "$tmp/fullout/BUILD-INFO"; then
+	echo "FAIL: sim-full-run: the output BUILD-INFO is not the checked copy with the signature line changed"
+	fail=$((fail + 1))
+else
+	pass=$((pass + 1))
+fi
+if (cd "$tmp/fullout" && shasum -a 256 -c SHA256SUMS >/dev/null 2>&1) &&
+	[ "$(sed 's/^[0-9a-f]*  //' "$tmp/fullout/SHA256SUMS" | tr '\n' ' ')" = "ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz " ]; then
+	pass=$((pass + 1))
+else
+	echo "FAIL: sim-full-run: the output SHA256SUMS does not list and match the five output files"
+	sed 's/^/    /' "$tmp/fullout/SHA256SUMS"
+	fail=$((fail + 1))
+fi
+# the output directory is accepted by sign-release.sh --label (every file listed, BUILD-INFO included)
+if command -v ssh-keygen >/dev/null 2>&1; then
+	check sim-full-run-sign-output 0 'SHA256SUMS.sig verifies' sh "$sim/scripts/sign-release.sh" --key "$tmp/key" --label x "$tmp/fullout"
 fi
 
 # The entitlements file is a valid plist with the one entitlement (plutil exists on macOS only).

@@ -45,11 +45,14 @@ Decisions that are open. None of them stops the M6 work in the list below.
 2. Open M5 follow-up: `docs/PERFORMANCE.md` needs the criterion 5.6 run. Perf `dir100000` was decided by the owner on
    2026-12-10: the directories of the directory phases are pre-built in the image in Environment A and both environments
    only list them (`tests/perf/README.md`, section "Pre-built directories"); creating 100,000 entries through macFUSE
-   5.5.0 is a known limitation, not measured (`docs/LIMITATIONS.md`). In a smoke run in B on 2026-12-10 the first
-   unmount after `dir_100000_stat` did not complete (seen once; the cause is inferred); a second smoke run (2
-   repetitions) without that phase listed the pre-built 100,000-entry directory with every remount; the criterion B run
-   declares that phase not runnable (`--not-runnable dir_100000_stat`, command in `tests/perf/README.md`), and the
-   report needs an explanation for it. No product code changes.
+   5.5.0 is a known limitation, not measured (`docs/LIMITATIONS.md`). Criterion run 1 on 58f6687 (2026-12-10): A passed;
+   in B a remount stalled after `rnd_write` of repetition 2 and recovered by itself about 50 minutes later, so five cases
+   had 4 of 5 repetitions and the comparison was invalid (`docs/spikes/M5-perf.md`, section "Criterion run 1"). The
+   stall is intermittent, comes after heavy writes and is not caused by `dir_100000_stat`. Owner decision: retry, run all
+   phases. `bench.py` now waits for the volume to settle and runs the phase group again, records every stall
+   (`P-STALL-01`) and the report needs an explanation for the stalls of each environment; the criterion B command runs
+   every phase (`sh tests/perf/run.sh --env B --out B-DIR --image IMG`, `tests/perf/README.md`). Next: the criterion run
+   again in A and B on the new commit. No product code changes.
 3. Run `scripts/ci-local.sh --quick` before every push (ADR-015). Packages are built locally and published, if
    at all, only by the owner as a GitHub pre-release.
 4. Milestone 7 (release readiness, `docs/RELEASE_READINESS.md`, audit M7) follows M6.

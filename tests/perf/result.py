@@ -12,7 +12,9 @@ worker (and macOS FSKit module) CPU seconds and peak RSS of every phase. A case 
 every repetition with verified data; the numbers are in the note after `data=` as JSON (the report generator
 reads them from there). A phase that did not finish is a fail, never a missing case. A phase declared not runnable
 (bench.py --not-runnable) is a skip with the reason (data= holds the phase and `not_runnable`); P-RUN-01 and P-RES-01
-do not count it.
+do not count it. P-STALL-01: the remount stalls of the run (bench.py `stalls`; data= holds them as `stalls`): pass with
+"no stall" or with the list when every stall recovered (the group ran again and finished), fail when one did not.
+A group that recovered after a stall counts for P-RUN-01 like any other (its failed attempt is not in the samples).
 Exit: 0 every case passed, 1 a case failed, 2 usage or setup error.
 """
 import argparse
@@ -103,10 +105,33 @@ def build_cases(doc, rc=0):
                   "evidence": ["bench.json"],
                   "note": ("; ".join(bad[:4]) if bad else "every phase of every repetition finished with verified data")
                   + "; data=" + json.dumps(run, separators=(",", ":"))})
+    cases.append(stall_case(doc))
     for i, (nm, why) in enumerate(doc.get("raw_skipped", [])):
         cases.append({"id": "P-RAW-" + "".join(c for c in nm.upper() if c.isalnum()), "status": "skip", "duration_s": 0.0,
                       "evidence": ["bench.json"], "note": "baseline target %s not available: %s" % (nm, why or "no reason given")})
     return cases
+
+
+def stall_text(st):
+    return "rep %s %s waited %.0f s%s" % (st.get("rep"), st.get("group"), st.get("wait_s") or 0,
+                                          "" if st.get("recovered") else " (NOT recovered: %s)" % st.get("no_retry", "?"))
+
+
+def stall_case(doc):
+    """P-STALL-01 from the `stalls` of bench.py (the discarded samples stay in bench.json only)"""
+    sts = doc.get("stalls") or []
+    keep = ("rep", "group", "phase", "error", "wait_s", "settled", "attempt", "retry", "discarded", "recovered", "no_retry")
+    d = {"stalls": [{k: st[k] for k in keep if k in st} for st in sts]}
+    bad = [st for st in sts if not st.get("recovered")]
+    if not sts:
+        txt = "no stall"
+    elif bad:
+        txt = "%d stall(s), %d not recovered: %s" % (len(sts), len(bad), ", ".join(stall_text(st) for st in sts))
+    else:
+        txt = "%d stall(s), all recovered: %s" % (len(sts), ", ".join(stall_text(st) for st in sts))
+    return {"id": "P-STALL-01", "status": "fail" if bad else "pass", "duration_s": 0.0, "evidence": ["bench.json"],
+            "note": "remount stalls (the group waited for the volume and ran again): " + txt + "; data="
+            + json.dumps(d, separators=(",", ":"))}
 
 
 def main(argv):
@@ -261,6 +286,98 @@ def selftest():
                 hx = "a 'b' \"c\"".encode().hex()
                 assert "--not-runnable dir_100000_stat --not-runnable-reason-hex %s" % hx in r.stdout, r.stdout
         assert not os.path.exists(os.path.join(t, "x")) and not os.path.exists(os.path.join(t, "never"))
+        # --not-runnable is for B only: A is the reference and runs every phase
+        r = subprocess.run(["sh", run_sh, "--env", "A", "--out", os.path.join(t, "never"), "--check-args",
+                            "--not-runnable", "dir_100000_stat", "--not-runnable-reason", "x"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env, universal_newlines=True)
+        assert r.returncode == 2 and "--env B only" in r.stderr, (r.returncode, r.stderr)
+        assert not os.path.exists(os.path.join(t, "never"))
+
+        # remount stalls, with a fake hook (no mount: --fake-mounts lets its directory stand for the mount point).
+        # Remounts of repetition 1 are numbered: 1 before seq_read, 2 before rnd_read, 3.. after that.
+        def hook_run(name, fail_at, settle_ok=True, extra=()):
+            hd = os.path.join(t, name)
+            os.makedirs(os.path.join(hd, "vol"))
+            subprocess.run([py, "-I", bench, "make-dirs", os.path.join(hd, "vol"), "30,60"], check=True,
+                           stderr=subprocess.DEVNULL)
+            with open(os.path.join(hd, "fail-at"), "w") as f:
+                f.write(" ".join(str(x) for x in fail_at) + "\n")
+            if not settle_ok:
+                open(os.path.join(hd, "settle-fails"), "w").close()
+            hook = os.path.join(hd, "hook.sh")
+            with open(hook, "w") as f:
+                f.write("""#!/bin/sh
+d='%s'
+case $1 in
+mount) echo "$d/vol" ;;
+remount)
+	n=$(($(cat "$d/remounts" 2>/dev/null || echo 0) + 1))
+	echo "$n" >"$d/remounts"
+	for k in $(cat "$d/fail-at"); do
+		[ "$k" != "$n" ] || { echo "hook: not Appeared after 90 s (state Mounted)" >&2; exit 1; }
+	done
+	echo "$d/vol" ;;
+unmount | pids) ;;
+settle) echo "$2" >"$d/settle-arg"; [ ! -f "$d/settle-fails" ] || exit 1; echo "settled 0" ;;
+raw) echo "TARGET file $d/raw.bin" ;;
+rawdone) rm -f "$d/raw.bin" ;;
+*) exit 2 ;;
+esac
+""" % hd)
+            out = os.path.join(hd, "bench.json")
+            r = subprocess.run([py, "-I", bench, "--hook", "sh " + hook, "--fake-mounts", "--out", out, "--stall-wait", "7"]
+                               + small + list(extra), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                               universal_newlines=True)
+            with open(out) as f:
+                return r.returncode, json.load(f), r.stderr, hd
+
+        # one stall (the remount before rnd_read of repetition 1), the volume settles: the group runs again, the
+        # failed attempt's rnd_write is discarded, every case passes and P-STALL-01 lists the stall
+        rc, doc, err, hd = hook_run("stall1", [2])
+        assert rc == 0, (rc, doc["errors"], err)
+        assert doc["params"]["stall_wait"] == 7 and doc["params"]["stall_retries"] == 2, doc["params"]
+        with open(os.path.join(hd, "settle-arg")) as f:
+            assert f.read().strip() == "7"
+        assert len(doc["stalls"]) == 1, doc["stalls"]
+        st = doc["stalls"][0]
+        assert (st["rep"], st["group"], st["phase"], st["settled"], st["attempt"], st["retry"], st["recovered"]) == (
+            1, "rnd", "rnd_read", True, 1, 1, True), st
+        assert st["discarded"] == ["rnd_write"] and len(st["discarded_samples"]) == 1, st
+        assert "hook remount failed" in st["error"], st
+        assert "perf: rep 1 rnd: STALL in rnd_read" in err and "perf: rep 1 rnd: retry 1 after" in err, err
+        rw = [r for r in doc["samples"] if r["phase"] == "rnd_write"]
+        assert len(rw) == 2 and all("error" not in r for r in rw) and doc["errors"] == [], (rw, doc["errors"])
+        assert doc["phases"]["rnd_write"]["n"] == 2 and doc["phases"]["rnd_read"]["n"] == 2
+        cs = {c["id"]: c for c in build_cases(doc, rc)}
+        assert cs["P-RUN-01"]["status"] == "pass", cs["P-RUN-01"]
+        assert cs["P-STALL-01"]["status"] == "pass" and "1 stall(s), all recovered: rep 1 rnd waited" in cs["P-STALL-01"]["note"], \
+            cs["P-STALL-01"]
+        assert all(c["status"] == "pass" for i, c in cs.items() if i != "P-RES-01"), cs
+        # no stall: P-STALL-01 passes with "no stall"
+        rc, doc, err, hd = hook_run("nostall", [])
+        cs = {c["id"]: c for c in build_cases(doc, rc)}
+        assert rc == 0 and doc["stalls"] == [] and "no stall" in cs["P-STALL-01"]["note"], (rc, cs["P-STALL-01"])
+        # the stall in the small group: the retry starts from an empty `small` (its files are made with O_EXCL)
+        rc, doc, err, hd = hook_run("stall-small", [3])
+        assert rc == 0 and [s["group"] for s in doc["stalls"]] == ["small"], (rc, doc["stalls"], doc["errors"])
+        assert doc["stalls"][0]["discarded"] == ["small_create", "small_stat"], doc["stalls"]
+        # the volume does not settle: no retry, an error as before, P-STALL-01 and P-RUN-01 fail
+        rc, doc, err, hd = hook_run("nosettle", [2], settle_ok=False)
+        assert rc == 1 and len(doc["stalls"]) == 1, (rc, doc["stalls"])
+        st = doc["stalls"][0]
+        assert not st["settled"] and not st["recovered"] and st["retry"] == 0 and "did not settle" in st["no_retry"], st
+        cs = {c["id"]: c for c in build_cases(doc, rc)}
+        assert cs["P-STALL-01"]["status"] == "fail" and "NOT recovered" in cs["P-STALL-01"]["note"], cs["P-STALL-01"]
+        assert cs["P-RUN-01"]["status"] == "fail" and cs["P-RND-02"]["status"] == "fail", (cs["P-RUN-01"], cs["P-RND-02"])
+        # the retries are used up (the remount before the retry stalls too): two stalls, neither recovered
+        rc, doc, err, hd = hook_run("exhausted", [2, 3], extra=["--stall-retries", "1"])
+        assert rc == 1 and [(s["retry"], s["recovered"]) for s in doc["stalls"]] == [(1, False), (0, False)], doc["stalls"]
+        assert doc["stalls"][1]["phase"] == "remount before retry 1" and "used up" in doc["stalls"][1]["no_retry"], doc["stalls"]
+        assert {c["id"]: c for c in build_cases(doc, rc)}["P-STALL-01"]["status"] == "fail"
+        # wrong data is not a stall: never retried
+        rc, doc, err, hd = hook_run("corrupt", [], extra=["--fault", "corrupt-read"])
+        assert rc == 1 and doc["stalls"] == [] and "retry" not in err, (rc, doc["stalls"])
+        assert {c["id"]: c for c in build_cases(doc, rc)}["P-SEQ-02"]["status"] == "fail"
         # a partial result (killed run) must fail P-RUN-01
         doc["complete"] = False
         assert {c["id"]: c for c in build_cases(doc)}["P-RUN-01"]["status"] == "fail"

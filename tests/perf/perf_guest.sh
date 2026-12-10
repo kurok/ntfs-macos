@@ -50,6 +50,27 @@ do_unmount() {
 	fi
 	wait_state Appeared 90 || { echo "hook: not Appeared after 90 s (state \$(get state))" >&2; exit 1; }
 }
+# a stable state: Appeared (unmounted), or Mounted with its mount in the mount table (after a stalled unmount the
+# daemon can say Mounted while the mount is gone); it must hold for 3 checks in a row, 1 s apart
+stable() {
+	s=\$(get state)
+	[ "\$s" = Appeared ] && return 0
+	[ "\$s" = Mounted ] || return 1
+	mp=\$(get mountpoint)
+	[ -n "\$mp" ] && mount | grep -qF " on \$mp ("
+}
+# settle SECONDS: wait up to SECONDS for a stable state; prints "settled N" (seconds waited), exit 0, or exit 1
+do_settle() {
+	t0=\$(date +%s)
+	ok=0
+	while :; do
+		if stable; then ok=\$((ok + 1)); else ok=0; fi
+		w=\$((\$(date +%s) - t0))
+		[ "\$ok" -lt 3 ] || { echo "hook: settled after \$w s (state \$(get state))" >&2; echo "settled \$w"; exit 0; }
+		[ "\$w" -lt "\$1" ] || { echo "hook: not settled after \$w s (state \$(get state))" >&2; exit 1; }
+		sleep 1
+	done
+}
 # the baseline: scratch zero-filled image files (never the image of the file system): one attached as a virtual disk
 # (the buffered node /dev/diskN and the raw node /dev/rdiskN the file system sits on) and one plain file
 do_raw() {
@@ -71,6 +92,7 @@ case \$1 in
 mount) do_mount ;;
 unmount) do_unmount ;;
 remount) do_unmount && do_mount ;;
+settle) do_settle "\$2" ;;
 raw) do_raw "\$2" ;;
 rawdone) do_rawdone ;;
 pids) ps -axo pid=,comm= | awk -v c="$INSTALL/ntfsmac-worker" '\$2 == c { print \$1 }' ;;

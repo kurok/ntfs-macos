@@ -159,6 +159,7 @@ Environment column: where the test must pass to count. `A*` means "also run on L
 | Small files | `P-SMALL-*` | create, stat, read, delete 10,000 files of 4 KiB | B, A* | T-M5-07 |
 | Directory enumeration | `P-DIR-*` | list 10,000 and 100,000 entries | B, A* | T-M5-07 |
 | CPU and memory | `P-RES-*` | worker and FSModule CPU seconds, peak RSS per benchmark | B | T-M5-07 |
+| Remount stalls | `P-STALL-01` | every remount stall of the run (macFUSE 5.5.0 after heavy writes): the bench waits for the volume to settle and runs the phase group of that repetition again; passes when every stall recovered, each environment with a stall needs an explanation in the report | B, A* | T-M5-07 |
 | **Safety and security** | | | | |
 | Policy and options | `U-POL-*`, `U-ARGV-06` | every policy row; banned options unreachable; argv validator against the measured option classes | H, A | T-M3-03, T-M3-19 |
 | Journal | `U-JRN-*` | kill at each step; entry fields; `marker`/`state` transitions; four removal paths; tombstones; file names only from the parsed serial (section 4.1) | H, A | T-M3-13 |

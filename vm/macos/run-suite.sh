@@ -305,7 +305,16 @@ gone_wait() {
 # own PID): a last resort when a script was killed before its own cleanup ran. Golden VMs never match.
 sweep_clones() {
 	command -v tart >/dev/null 2>&1 || return 0
-	sw_list=$(tart list --quiet 2>/dev/null) || return 0
+	# a failed list is asked again, up to 5 times one second apart; if it never answers, the guests are not checked
+	sw_i=1
+	until sw_list=$(tart list --quiet 2>/dev/null); do
+		if [ "$sw_i" -ge 5 ]; then
+			echo "run-suite: WARNING: tart list failed: the guests of PID $* could not be checked" >&2
+			return 0
+		fi
+		sleep 1
+		sw_i=$((sw_i + 1))
+	done
 	for sw_p in "$@"; do
 		for sw_v in $(printf '%s\n' "$sw_list" | grep -E "^ntfsmac-[a-z0-9-]+-$sw_p\$" | grep -v golden || true); do
 			echo "run-suite: deleting the guest $sw_v that its script left behind" >&2

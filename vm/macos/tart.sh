@@ -55,7 +55,8 @@ vm_exists() {
 }
 # vm_present NAME: vm_exists for a VM that must be there. Right after a clone a single `tart list` can miss it
 # or fail (seen once: "cloned X" then "X does not exist"), so a miss is asked again, up to 5 times one second
-# apart. Where the VM is expected to be absent (clone target, delete), vm_exists stays a single question.
+# apart. Where the VM is expected to be absent (clone target, delete), vm_exists stays a single question; delete
+# asks again only when the list itself failed (a failed list is no answer).
 vm_present() {
     local i=0
     while [ "$i" -lt 5 ]; do
@@ -244,9 +245,24 @@ cmd_stop() {
 cmd_delete() {
     local vm; vm=$(vmname "${1:-}")
     case $vm in "$VM_PREFIX"?*) ;; *) die "refusing to delete without prefix $VM_PREFIX" ;; esac
-    vm_exists "$vm" || { log "$vm not present"; return 0; }
-    cmd_stop "$vm" || true
-    tart delete "$vm"
+    # a list that answers is asked once; a failed list is asked again, up to 5 times one second apart (as
+    # vm_present), and if it never answers the delete is tried anyway: a failed list must not count as "absent"
+    local i=1 present=0
+    if vm_exists "$vm"; then present=1; fi
+    while [ "$present" -eq 0 ] && [ -n "${_vm_list_err:-}" ] && [ "$i" -lt 5 ]; do
+        sleep 1
+        i=$((i + 1))
+        if vm_exists "$vm"; then present=1; fi
+    done
+    if [ "$present" -eq 0 ]; then
+        [ -n "${_vm_list_err:-}" ] || { log "$vm not present"; return 0; }
+        log "$_vm_list_err"
+        cmd_stop "$vm" || true
+        tart delete "$vm" || { log "could not confirm that $vm is gone (tart list failed)"; return 1; }
+    else
+        cmd_stop "$vm" || true
+        tart delete "$vm"
+    fi
     rm -f "$STATE/$vm.log" "$STATE/$vm.pid"
     log "deleted $vm"
 }

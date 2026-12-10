@@ -449,7 +449,7 @@ packaging/sign-and-notarize.sh --pkg dist/<label>/ntfs-macos-<label>.pkg \
 
 | Step | Command |
 |---|---|
-| check the input | before any tool that signs or submits: the package, `uninstall.sh`, `manifest.txt`, `BUILD-INFO` and the source archive must each have exactly one line in the input `SHA256SUMS` and match it (`shasum -a 256 -c`); if the input has `SHA256SUMS.sig`, `scripts/sign-release.sh --verify` must pass on the input directory (an unsigned input is allowed and the script says so). Otherwise exit 1, naming the file |
+| check the input | the package, `uninstall.sh`, `manifest.txt`, `BUILD-INFO`, the source archive, `SHA256SUMS` and (if there) `SHA256SUMS.sig` are copied once into the scratch directory; the checks and every later step (expand, output) read only these copies, so a change of the input directory after the check, for example during the notarization wait, changes nothing. Before any tool that signs or submits: `SHA256SUMS` lists exactly these five files, one line each, and each copy matches its line (`shasum -a 256 -c`); its `# release` line names the label of the package (required for a signed input; an unsigned one may have none); if the input has `SHA256SUMS.sig`, `scripts/sign-release.sh --verify` must pass on the copies (an unsigned input is allowed and the script says so; a `release-signers` without a key is reported as a setup error, not as a bad signature). Otherwise exit 1, naming the cause |
 | unpack | `pkgutil --expand-full` |
 | sign each Mach-O file of the payload | `codesign --force --timestamp --options runtime --sign <Application identity>`; a file whose `otool -L` lists `/usr/local/lib/libfuse*` (the worker) also gets `--entitlements packaging/entitlements-libfuse.plist` (`com.apple.security.cs.disable-library-validation`), because with library validation the signed worker refuses macFUSE's libfuse |
 | rebuild | `pkgbuild --ownership recommended` and `productbuild` from the signed payload, with the original scripts, identifier, version and Distribution. `pkgutil --flatten-full` is not used: run as a normal user it writes the user's uid into the bill of materials and adds `._` files |
@@ -458,7 +458,7 @@ packaging/sign-and-notarize.sh --pkg dist/<label>/ntfs-macos-<label>.pkg \
 | notarize | `xcrun notarytool submit --keychain-profile NAME --wait`; on a status other than Accepted it prints `notarytool log` for the submission and stops |
 | staple | `xcrun stapler staple`, then `stapler validate` |
 | Gatekeeper check | `spctl -a -t install -vv` (criterion 6.4) |
-| output | `ntfs-macos-<label>.pkg`, `uninstall.sh`, `manifest.txt`, `BUILD-INFO` (signature line changed), the source archive `ntfs-macos-<label>-source.tar.gz` (copied unchanged) and a new `SHA256SUMS` that lists all five, `BUILD-INFO` included, in `--out-dir` (default `signed/` next to the input) |
+| output | `ntfs-macos-<label>.pkg`, `uninstall.sh`, `manifest.txt`, `BUILD-INFO` (signature line changed), the source archive `ntfs-macos-<label>-source.tar.gz` (the checked copies, unchanged) and a new `SHA256SUMS` that lists all five, `BUILD-INFO` included, in `--out-dir` (default `signed/` next to the input) |
 
 `--dry-run` prints these commands and runs none. Without a profile or an identity (or without the
 tools) the script exits 3 and points to the unsigned path above; exit 2 is a usage error and exit 1

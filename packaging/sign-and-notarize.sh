@@ -7,12 +7,18 @@
 # directory. The input directory is not changed.
 #
 # Steps:
-#   0. input check                before any tool that signs or submits runs: each of the package,
-#                                 uninstall.sh, manifest.txt, BUILD-INFO and the source archive
-#                                 ntfs-macos-<label>-source.tar.gz must have exactly one line in the
-#                                 input SHA256SUMS and match it (shasum -a 256 -c); when the input has
-#                                 SHA256SUMS.sig, scripts/sign-release.sh --verify must pass on the input
-#                                 directory (an unsigned input is allowed; the script says so)
+#   0. input check                the package, uninstall.sh, manifest.txt, BUILD-INFO, the source
+#                                 archive ntfs-macos-<label>-source.tar.gz, SHA256SUMS and (if there)
+#                                 SHA256SUMS.sig are copied once into the scratch directory; the checks
+#                                 and every later step read only these copies, so a change of the input
+#                                 directory after the check changes nothing. Before any tool that signs
+#                                 or submits runs: SHA256SUMS lists exactly these five files, one line
+#                                 each, and each copy matches its line (shasum -a 256 -c); its
+#                                 '# release' line names <label> (required for a signed input; an
+#                                 unsigned one may have none); a SHA256SUMS.sig must pass
+#                                 scripts/sign-release.sh --verify on the copies (an unsigned input is
+#                                 allowed; the script says so). A release-signers without a key is
+#                                 reported as a setup error, not as a bad signature. All exit 1
 #   1. pkgutil --expand-full      unpack the package into a scratch directory
 #   2. codesign                   every Mach-O file of the payload: Developer ID Application,
 #                                 hardened runtime, secure timestamp. A file whose `otool -L` lists
@@ -34,9 +40,10 @@
 #   8. spctl -a -t install -vv    Gatekeeper's verdict on the result (must say "accepted")
 #   9. output directory           ntfs-macos-<label>.pkg, uninstall.sh, manifest.txt, BUILD-INFO
 #                                 (signature line changed), the GPL source archive
-#                                 ntfs-macos-<label>-source.tar.gz (copied unchanged; T-M6-05) and a
-#                                 new SHA256SUMS that lists all five, BUILD-INFO included (sign it with
-#                                 scripts/sign-release.sh --label LABEL before publishing)
+#                                 ntfs-macos-<label>-source.tar.gz (the checked copies, unchanged;
+#                                 T-M6-05) and a new SHA256SUMS that lists all five, BUILD-INFO
+#                                 included (sign it with scripts/sign-release.sh --label LABEL before
+#                                 publishing)
 #
 # Credentials are never stored. The names of the two Developer ID identities and the name of a
 # notarytool keychain profile are passed as arguments, and the script only hands them to
@@ -143,6 +150,8 @@ ntfs-macos-*.pkg) ;;
 esac
 indir=$(dirname -- "$pkg")
 srcname=${name%.pkg}-source.tar.gz
+label=${name#ntfs-macos-}
+label=${label%.pkg}
 
 # The credentials. All three are required; none is read from the environment or a file.
 need=
@@ -194,32 +203,67 @@ if [ "$dry" = 0 ]; then
 	for f in uninstall.sh manifest.txt BUILD-INFO SHA256SUMS "$srcname"; do
 		[ -f "$indir/$f" ] || die "the input directory lacks $f (it is copied to the output; the source archive and its SHA256SUMS line come from scripts/make-source-release.sh)" 1
 	done
-	# Step 0: the whole input set must be the one its SHA256SUMS names, before anything is expanded,
-	# signed or submitted: exactly one line per file, and the file matches it (the '# release' line is
-	# skipped by shasum -c). An input SHA256SUMS.sig must verify.
-	for f in "$name" uninstall.sh manifest.txt BUILD-INFO "$srcname"; do
-		lines=$(awk -v n="  $f" 'length($0) > length(n) && substr($0, length($0) - length(n) + 1) == n' "$indir/SHA256SUMS")
-		[ -n "$lines" ] || die "$indir/SHA256SUMS has no line for $f" 1
-		[ "$(printf '%s\n' "$lines" | wc -l | tr -d ' ')" = 1 ] || die "$indir/SHA256SUMS has more than one line for $f" 1
-		printf '%s\n' "$lines" | (cd "$indir" && shasum -a 256 -c - >/dev/null 2>&1) ||
-			die "$f does not match its line in $indir/SHA256SUMS" 1
-	done
-	if [ -f "$indir/SHA256SUMS.sig" ]; then
-		[ -f "$relsign" ] || die "missing $relsign (needed to check $indir/SHA256SUMS.sig)" 1
-		sh "$relsign" --verify "$indir" || die "$indir/SHA256SUMS.sig does not verify (scripts/sign-release.sh --verify); refusing" 1
-	else
-		printf '%s: %s/SHA256SUMS.sig not found: the input is unsigned; its files were checked against SHA256SUMS only\n' "$prog" "$indir"
-	fi
 	work=$(mktemp -d "${TMPDIR:-/tmp}/ntfsmac-sign.XXXXXX") || die "cannot make a scratch directory" 1
 	trap cleanup EXIT
 	trap 'exit 130' INT
 	trap 'exit 143' HUP TERM
+	# Step 0: the five input files, SHA256SUMS and (if there) SHA256SUMS.sig are copied into the
+	# scratch directory once; the checks below and every later step read only these copies, so a
+	# change of the input directory after the check (for example during the notarization wait)
+	# changes nothing. Then, before anything is expanded, signed or submitted: SHA256SUMS lists
+	# exactly these five files, one line each, and each copy matches its line (the '# release' line
+	# is skipped by shasum -c); its '# release' line names the label of the package; an input
+	# SHA256SUMS.sig must verify.
+	in=$work/in
+	mkdir "$in" || die "cannot make $in" 1
+	cp -- "$pkg" "$indir/uninstall.sh" "$indir/manifest.txt" "$indir/BUILD-INFO" "$indir/$srcname" "$indir/SHA256SUMS" "$in/" ||
+		die "cannot copy the input set into $in" 1
+	sig=0
+	if [ -f "$indir/SHA256SUMS.sig" ]; then
+		cp -- "$indir/SHA256SUMS.sig" "$in/" || die "cannot copy $indir/SHA256SUMS.sig into $in" 1
+		sig=1
+	fi
+	for f in "$name" uninstall.sh manifest.txt BUILD-INFO "$srcname"; do
+		lines=$(awk -v n="  $f" 'length($0) > length(n) && substr($0, length($0) - length(n) + 1) == n' "$in/SHA256SUMS")
+		[ -n "$lines" ] || die "$indir/SHA256SUMS has no line for $f" 1
+		[ "$(printf '%s\n' "$lines" | wc -l | tr -d ' ')" = 1 ] || die "$indir/SHA256SUMS has more than one line for $f" 1
+		printf '%s\n' "$lines" | (cd "$in" && shasum -a 256 -c - >/dev/null 2>&1) ||
+			die "$f does not match its line in $indir/SHA256SUMS" 1
+	done
+	other=$(awk -v a="$name" -v b="$srcname" '/^# release / { next }
+		{ n = $0; sub(/^[0-9a-f]{64}  /, "", n)
+		  if (n != a && n != b && n != "uninstall.sh" && n != "manifest.txt" && n != "BUILD-INFO") { print n; exit } }' "$in/SHA256SUMS")
+	[ -z "$other" ] || die "$indir/SHA256SUMS lists '$other', which is not one of the five files of the input set" 1
+	# The release line: signed input must have exactly one, naming the label of the package; unsigned
+	# input may have none (a directory release-local.sh did not write), else the same rule.
+	nrel=$(grep -c '^# release ' "$in/SHA256SUMS" || true)
+	have=$(sed -n 's/^# release //p' "$in/SHA256SUMS" | head -n 1)
+	if [ "$sig" = 1 ] || [ "$nrel" != 0 ]; then
+		[ "$nrel" = 1 ] || die "$indir/SHA256SUMS must have exactly one '# release <label>' line (has $nrel)" 1
+		[ "$have" = "$label" ] || die "$indir/SHA256SUMS is for release '$have', not '$label' (the label of $name); refusing" 1
+	fi
+	if [ "$sig" = 1 ]; then
+		[ -f "$relsign" ] || die "missing $relsign (needed to check $indir/SHA256SUMS.sig)" 1
+		rc=0
+		sh "$relsign" --verify "$in" || rc=$?
+		case $rc in
+		0) ;;
+		3) die "cannot check $indir/SHA256SUMS.sig: $(dirname -- "$relsign")/../packaging/release-signers has no release key yet (owner setup, packaging/README.md 'Release signing key'); this is a setup error, not a bad signature" 1 ;;
+		2) die "cannot check $indir/SHA256SUMS.sig: scripts/sign-release.sh --verify stopped with a usage or setup error (exit 2, message above)" 1 ;;
+		*) die "$indir/SHA256SUMS.sig does not verify (scripts/sign-release.sh --verify, exit $rc); refusing" 1 ;;
+		esac
+	else
+		printf '%s: %s/SHA256SUMS.sig not found: the input is unsigned; its files were checked against SHA256SUMS only\n' "$prog" "$indir"
+	fi
 else
 	work='<scratch dir>'
+	in=$work/in
 	printf '# dry run: nothing below is executed; no keychain is read\n'
-	printf '+ (cd %s && shasum -a 256 -c -) < <the one SHA256SUMS line of each of %s uninstall.sh manifest.txt BUILD-INFO %s; refuse if a line is missing, repeated or does not match>\n' \
-		"$indir" "$name" "$srcname"
-	printf "+ 'sh' '%s' '--verify' '%s'   (only if %s/SHA256SUMS.sig exists; refuse if it fails)\n" "$relsign" "$indir" "$indir"
+	run cp -- "$pkg" "$indir/uninstall.sh" "$indir/manifest.txt" "$indir/BUILD-INFO" "$indir/$srcname" "$indir/SHA256SUMS" "$in/"
+	printf '+ cp -- %s/SHA256SUMS.sig %s/   (if it exists; every step below reads only these copies)\n' "$indir" "$in"
+	printf '+ (cd %s && shasum -a 256 -c -) < <the one SHA256SUMS line of each of %s uninstall.sh manifest.txt BUILD-INFO %s; refuse if a line is missing, repeated or does not match, if another file is listed, or if the release line does not name %s>\n' \
+		"$in" "$name" "$srcname" "$label"
+	printf "+ 'sh' '%s' '--verify' '%s'   (only if %s/SHA256SUMS.sig exists; refuse if it fails)\n" "$relsign" "$in" "$indir"
 fi
 
 expanded=$work/expanded
@@ -229,7 +273,7 @@ flat=$build/$name
 signed=$work/signed.pkg
 notary=$work/notary.txt
 
-run pkgutil --expand-full "$pkg" "$expanded"
+run pkgutil --expand-full "$in/$name" "$expanded"
 
 # Every Mach-O file of the payload gets the hardened runtime and a timestamp. `file -b` is run on
 # each path on its own, so a name with ": " or a universal binary is handled. A file that links
@@ -319,17 +363,17 @@ run xcrun stapler staple "$signed"
 run xcrun stapler validate "$signed"
 run spctl -a -t install -vv "$signed"
 
-# The output set: the signed package under its own name, the files of the input, a new BUILD-INFO
-# and SHA256SUMS.
+# The output set: the signed package under its own name, the checked copies of the input files (not
+# the input directory, which may have changed since step 0), a new BUILD-INFO and SHA256SUMS.
 run mkdir -p "$outdir"
 run cp "$signed" "$outdir/$name"
-run cp "$indir/uninstall.sh" "$indir/manifest.txt" "$indir/$srcname" "$outdir/"
+run cp "$in/uninstall.sh" "$in/manifest.txt" "$in/$srcname" "$outdir/"
 if [ "$dry" = 1 ]; then
-	printf '+ sed (signature line of BUILD-INFO) %s/BUILD-INFO > %s/BUILD-INFO\n' "$indir" "$outdir"
+	printf '+ sed (signature line of BUILD-INFO) %s/BUILD-INFO > %s/BUILD-INFO\n' "$in" "$outdir"
 	printf '+ (cd %s && shasum -a 256 %s uninstall.sh manifest.txt BUILD-INFO %s > SHA256SUMS)\n' "$outdir" "$name" "$srcname"
 	printf '# dry run done; the result would be in %s\n' "$outdir"
 else
-	sed 's/^signature .*/signature    Developer ID, notarized, stapled; every program with hardened runtime, libfuse users with disable-library-validation/' "$indir/BUILD-INFO" >"$outdir/BUILD-INFO"
+	sed 's/^signature .*/signature    Developer ID, notarized, stapled; every program with hardened runtime, libfuse users with disable-library-validation/' "$in/BUILD-INFO" >"$outdir/BUILD-INFO"
 	(cd "$outdir" && shasum -a 256 "$name" uninstall.sh manifest.txt BUILD-INFO "$srcname" >SHA256SUMS)
 	printf '%s: wrote %s\n' "$prog" "$outdir"
 fi

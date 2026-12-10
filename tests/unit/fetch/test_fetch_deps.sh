@@ -8,6 +8,13 @@ fetch=$here/../../../scripts/fetch-deps.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/fetch-deps-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT INT TERM
 
+# The convention of TEST_STRATEGY.md section 9: a test that cannot run says why and exits 77 (a ctest skip).
+# fetch-deps.sh needs curl even for file:// URLs; the Linux container image has none.
+command -v curl >/dev/null 2>&1 || { echo "SKIP: curl not installed (scripts/fetch-deps.sh needs it)"; exit 77; }
+if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+    echo "SKIP: neither sha256sum nor shasum installed"; exit 77
+fi
+
 if command -v sha256sum >/dev/null 2>&1; then sum() { sha256sum "$1" | cut -d' ' -f1; }
 else sum() { shasum -a 256 "$1" | cut -d' ' -f1; }; fi
 

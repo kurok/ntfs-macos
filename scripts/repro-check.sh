@@ -98,6 +98,9 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
+# the default VM slot directory (set below, before the first guest) needs HOME; checked before any work. --compare takes no slot
+[ "$mode" = compare ] || [ -n "${NTFSMAC_VM_SLOT_DIR:-}${NTFSMAC_STATE:-}${HOME:-}" ] ||
+	die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or set NTFSMAC_VM_SLOT_DIR (the --slot-dir of run-suite.sh)" 2
 [ "$(uname -s)" = Darwin ] || die "needs macOS (pkgutil, xar, lsbom, codesign)" 2
 for t in pkgutil xar lsbom codesign otool nm strings shasum file perl cmp; do
 	command -v "$t" >/dev/null 2>&1 || die "missing tool: $t" 2
@@ -411,7 +414,6 @@ git -c tar.umask=022 -c core.autocrlf=false -c core.eol=lf archive --format=tar 
 	die "git archive of the tree failed"
 
 # ---- VM slot (the protocol of vm/macos/run-suite.sh: mkdir slot-N, pid file with this shell's pid) ----
-[ -n "${NTFSMAC_VM_SLOT_DIR:-}${NTFSMAC_STATE:-}${HOME:-}" ] || die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or set NTFSMAC_VM_SLOT_DIR (the --slot-dir of run-suite.sh)" 2
 slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}
 case $slot_dir in /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
 slot=

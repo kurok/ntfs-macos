@@ -70,7 +70,8 @@ die() {
 }
 
 usage() {
-	sed -n '4,56p' "$0" | sed 's/^# \{0,1\}//' >&2
+	# the whole comment header from line 4 to the line before `set -eu` (no fixed end line: it drifts)
+	sed -n '4,/^set -eu$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2
 }
 
 # stress_entries ENV: names of the registered tests/stress/* entry points for ENV
@@ -122,11 +123,12 @@ esac
 case $lanes in '' | 1 | 2) ;; *) die "--lanes needs 1 or 2, not $lanes" ;; esac
 case $out in '' | /*) ;; *) out=$(pwd)/$out ;; esac
 case $fixtures in '' | /*) ;; *) fixtures=$(pwd)/$fixtures ;; esac
-case $slot_dir in '' | /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
 if [ "$env_name" = B ] && [ -z "$slot_dir" ]; then
 	[ -n "${NTFSMAC_VM_SLOT_DIR:-}${NTFSMAC_STATE:-}${HOME:-}" ] || { usage; die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or pass --slot-dir DIR"; }
 	slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}
 fi
+# after the default: a relative NTFSMAC_VM_SLOT_DIR or NTFSMAC_STATE is made absolute too (the script cds to $root later)
+case $slot_dir in '' | /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
 
 n_stage=0
 work=

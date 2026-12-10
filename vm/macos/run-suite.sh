@@ -90,7 +90,7 @@ while [ $# -gt 0 ]; do
 	--lanes) [ $# -ge 2 ] || die "--lanes needs 1 or 2"; lanes=$2; shift ;;
 	--no-guest-build) guest_build=0 ;;
 	--dry-run) dry=1 ;;
-	-h | --help) sed -n '4,55p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '4,/^set -eu$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) die "unknown option: $1" ;;
 	esac
 	shift

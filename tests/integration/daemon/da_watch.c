@@ -7,9 +7,10 @@
  * descriptor and close it again.
  *
  * Build (guest):
- *   cc -std=c17 -Wall -Wextra -I src/daemon -I include -o da_watch \
+ *   cc -std=c17 -Wall -Wextra -I src/daemon -I include -I src/probe -o da_watch \
  *      tests/integration/daemon/da_watch.c src/daemon/da.c src/daemon/da_filter.c src/daemon/status.c \
- *      src/common/log.c -framework DiskArbitration -framework CoreFoundation
+ *      src/probe/nfc.c src/probe/nfc_utf8.c src/common/log.c \
+ *      -framework DiskArbitration -framework CoreFoundation
  *
  * Usage: da_watch [--size BYTES] [--dissent] [--unmount] [--open-test]
  *                 [--handback S] [--duration S]

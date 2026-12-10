@@ -850,8 +850,9 @@ bool ntfsmac_uev_have(const ntfsmac_unmount_ev *e);
  * T-M7-59). The volumes are walked from `first` with `next`; `live_mountpoint` gives the mount point
  * of a volume that is Mounting or Mounted and has one, else NULL. Returns the one volume whose mount
  * point is the same path (ntfsmac_da_same_path()); NULL when none is, and also NULL when more than
- * one is (an ambiguous match binds nothing: a missing bind only removes evidence, so the session
- * ends not clean). `*matches` (may be NULL) receives the number of matching volumes.
+ * one is (an ambiguous match binds nothing: a missing bind only removes evidence, so none of those
+ * sessions can be proven clean by that disk's disappearance; the daemon's own unmount call, rule
+ * 3 (a), still counts). `*matches` (may be NULL) receives the number of matching volumes.
  */
 typedef struct ntfsmac_fuse_bind_ops {
 	const void *(*next)(const void *vol);

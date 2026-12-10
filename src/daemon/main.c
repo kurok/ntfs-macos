@@ -3722,8 +3722,8 @@ static const char *fuse_bind_live_mountpoint(const void *p)
  * or Mounted is that session's disk: its BSD name is bound to the session (the path is compared
  * with the normalisation rule of the worker's lookups, ntfsmac_da_same_path(); nothing later depends
  * on the path). A path that matches more than one such volume binds none of them (T-M7-59): a
- * missing bind only removes evidence, so those sessions end not clean (fail closed). A session
- * that has its disk already keeps it.
+ * missing bind only removes evidence (fail closed): none of those sessions can be proven clean by
+ * that disk's disappearance. A session that has its disk already keeps it.
  */
 static void cb_fuse_volume_mounted(const char *bsd, const char *mount_path, void *ctx)
 {
@@ -3742,7 +3742,8 @@ static void cb_fuse_volume_mounted(const char *bsd, const char *mount_path, void
 	if (t != NULL) {
 		v = (vol *)t;
 		if (!ntfsmac_uev_bind(&v->uev, v->session_id, bsd) && v->uev.session_id != 0 &&
-		    v->uev.session_id == v->session_id && v->uev.fuse_bsd[0] != '\0') {
+		    v->uev.session_id == v->session_id && v->uev.fuse_bsd[0] != '\0' &&
+		    strcmp(v->uev.fuse_bsd, bsd) != 0) {
 			refused = true;
 			copy_str(names, sizeof names, v->bsd);
 			copy_str(kept, sizeof kept, v->uev.fuse_bsd);

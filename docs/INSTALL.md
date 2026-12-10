@@ -183,6 +183,26 @@ The package checks the Mac before it copies anything and stops with a reason in 
 An upgrade over an install of this package is not refused for any other reason. Idle NTFS volumes
 are unmounted before the upgrade and mounted again by the new version.
 
+### If the installation fails after the files are copied
+
+The last step of the package (its postinstall script) sets up the authorization right, records the
+installed command line tool, makes the `ntfsmac` link and starts the daemon. If one of these fails,
+for example because the daemon does not start within 30 s, the installer says "The installation
+failed" and the install log (`/var/log/install.log`) has a line with `ntfs-macos postinstall:
+FAILED:` and the reason. In that case the package stops the daemon's launchd job and removes its
+plist `/Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist`, so no daemon runs, now or after a
+restart, and no NTFS volume is mounted by ntfs-macos. The other installed files stay. The next log
+line says so: "the launchd job was unloaded and its plist removed, so the daemon does not run".
+This is the same for a first install and an upgrade. Then either:
+
+- fix the cause named in the log and run the installer again (it repeats every step and puts the
+  plist back), or
+- remove the rest with `sudo /usr/local/libexec/ntfs-macos/uninstall.sh` (see "Uninstall" below).
+
+If the log says instead that the plist could not be removed, or that the job could not be
+unloaded, the daemon may run at the next start: remove the named file by hand
+(`sudo rm /Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist`) or run `uninstall.sh`.
+
 ## First use
 
 1. **Approve macFUSE once.** After you install macFUSE, turn its file system extension on in System

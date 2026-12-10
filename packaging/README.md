@@ -372,7 +372,8 @@ and `ntfs-macos postinstall:`):
   `uninstall.sh --old-receipt` after fixing the directory (see "Package identifier" below). If the daemon does not stop within 70 s the install stops before any file is copied;
   unmount the NTFS volumes and run the installer again, or start the earlier daemon again with
   `sudo launchctl bootstrap system /Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist`. If an
-  upgrade fails later (in postinstall), run the installer again; it repeats every step.
+  upgrade fails later (in postinstall), see the failed postinstall below; running the installer
+  again repeats every step.
 - `scripts/postinstall` installs the authorization right `org.ntfs-macos.journal-modify`, records
   the cdhash of the installed CLI in `cli-requirement` (ADR-019 check 3; recorded at install so a
   re-signed payload stays valid), makes the link `/usr/local/bin/ntfsmac`, loads the job and waits
@@ -384,6 +385,32 @@ and `ntfs-macos postinstall:`):
   `/usr/local/bin/ntfsmac` (for example the CLI file of the earlier layout, which preinstall leaves
   when `/usr/local/bin` is not root-only), the last line of postinstall is a WARNING that says so,
   with the remedy: remove it by hand, or run the CLI by its full path.
+- **A failed postinstall (T-M7-49).** When a step of postinstall fails after its check of the
+  target volume (the right cannot be installed or read back, the CLI is missing, unsigned or has no
+  hardened runtime, the requirement or the link cannot be written, the job does not load, or the
+  daemon does not serve its socket within 30 s), the Installer reports "The installation failed",
+  and postinstall first undoes the launchd part: if the job `system/org.ntfs-macos.ntfsmacd` is
+  loaded it is booted out (with a wait of up to 70 s), and the plist
+  `/Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist` is removed when it is a regular file and
+  `/Library/LaunchDaemons` is root-only. Without that the job would stay loaded (`KeepAlive`
+  restarts the daemon every 10 s) or would load at the next start of the Mac, and a root daemon
+  that mounts NTFS volumes read/write would run in an install reported as failed. A first install
+  and an upgrade are the same here: preinstall has already stopped the earlier daemon. What is
+  left: the other files of the payload (the programs, `uninstall.sh`, the manifest, the documents
+  and profiles), and the authorization right and `cli-requirement` when their steps had run. No
+  job runs and none loads at the next start. The log has the `FAILED:` line and then
+  "the launchd job was unloaded and its plist removed, so the daemon does not run; run the
+  installer again, or remove the rest with /usr/local/libexec/ntfs-macos/uninstall.sh". If the
+  plist could not be removed, that line says so and names the file and the reason (remove it by
+  hand); if the job could not be booted out, it says that the daemon may run. The two remedies:
+  fix the cause and run the installer again (it puts the plist back and repeats every step), or
+  `sudo /usr/local/libexec/ntfs-macos/uninstall.sh`, which works from the installed manifest and
+  skips the missing plist. A failure of the target check itself (`$3` is not `/`) changes
+  nothing. `launchctl disable` is not used and the plist is not renamed: a disabled state would
+  outlive the files, and a renamed file would be a path the manifest does not list. Whether the
+  Installer writes the receipt `org.ntfs-macos.pkg.v2` after postinstall failed is printed by
+  I-PKG-10 as a NOTE; it is not recorded here yet (to be filled in from the first I-PKG-10 run).
+  Either way `uninstall.sh` removes the install, and forgets the receipt when there is one.
 
 Only the macFUSE checks (missing, too old) and the named drivers (Paragon, Tuxera) are also in the
 installation check of `distribution.xml`, so only those reasons show in the Installer window and in

@@ -407,10 +407,13 @@ and `ntfs-macos postinstall:`):
   `sudo /usr/local/libexec/ntfs-macos/uninstall.sh`, which works from the installed manifest and
   skips the missing plist. A failure of the target check itself (`$3` is not `/`) changes
   nothing. `launchctl disable` is not used and the plist is not renamed: a disabled state would
-  outlive the files, and a renamed file would be a path the manifest does not list. Whether the
-  Installer writes the receipt `org.ntfs-macos.pkg.v2` after postinstall failed is printed by
-  I-PKG-10 as a NOTE; it is not recorded here yet (to be filled in from the first I-PKG-10 run).
-  Either way `uninstall.sh` removes the install, and forgets the receipt when there is one.
+  outlive the files, and a renamed file would be a path the manifest does not list. On macOS 27 the
+  Installer writes no receipt `org.ntfs-macos.pkg.v2` when postinstall fails (I-PKG-10,
+  2026-12-10). Running the installer again works in that state: the installed `manifest.txt` (a
+  regular file of root) makes preinstall take the files as a developer install, and the installed
+  `BUILD-INFO` gives the version, so the same or a newer package is not refused (I-PKG-10 installs
+  the package again and the daemon runs). `uninstall.sh` removes the install with or without a
+  receipt (it forgets one when there is one).
 
 Only the macFUSE checks (missing, too old) and the named drivers (Paragon, Tuxera) are also in the
 installation check of `distribution.xml`, so only those reasons show in the Installer window and in

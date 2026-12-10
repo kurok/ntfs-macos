@@ -8,7 +8,7 @@ licence, named by its SPDX identifier.
 | `GPL-2.0-or-later.txt` | Licence of all code in this repository (ADR-010). Same text as `/COPYING`. |
 | `LGPL-2.1.txt` | Reference text for macFUSE's libfuse, which is not shipped here. |
 | `LicenseRef-macFUSE-notice.txt` | Notice that macFUSE is a user-installed prerequisite, not bundled (ADR-013), plus its licence text. |
-| `Unicode-3.0.txt` | Unicode License v3, the terms of the Unicode Character Database. The generated tables `src/probe/nfc_data.h` and `src/common/label_cp_data.h` are derived from Unicode 17.0.0 data (through Python's `unicodedata`), so they carry `GPL-2.0-or-later AND Unicode-3.0`. The probe, the daemon and the worker contain these tables, so the package installs this notice as `doc/Unicode-3.0.txt`. Text copied unchanged from <https://www.unicode.org/license.txt>. |
+| `Unicode-3.0.txt` | Unicode License v3, the terms of the Unicode Character Database. The generated tables `src/probe/nfc_data.h`, `src/common/label_cp_data.h` and `tests/unit/sanitize/oracle_data.h` (test only) are derived from Unicode 17.0.0 data (through Python's `unicodedata`), so they carry `GPL-2.0-or-later AND Unicode-3.0`. The probe, the daemon and the worker contain the first two, so the package installs this notice as `doc/Unicode-3.0.txt`. Text copied unchanged from <https://www.unicode.org/license.txt>. |
 
 ## SPDX policy
 

@@ -127,7 +127,7 @@ signed and notarized). The release notes say which it is.
 | `/usr/local/libexec/ntfs-macos/` (0755) | `ntfsmacd` (the daemon), `ntfsmac` (the command line tool, ad hoc signed with the hardened runtime), `ntfsmac-worker` (NTFS-3G with this project's patch series), `ntfsmac-probe`, `ntfsmac-volmark`, `mkntfs`, `ntfsfix`, `ntfsinfo`, `ntfslabel`, `uninstall.sh` (all 0755), and `manifest.txt` (0644) |
 | `/Library/Application Support/ntfs-macos/` (0755) | `cli-requirement` (0644; written by the package's postinstall script from the installed CLI's cdhash) |
 | `/Library/Application Support/ntfs-macos/sandbox/` (0755) | `probe.sb`, `volmark.sb`, `worker.sb` (0644) |
-| `/Library/Application Support/ntfs-macos/doc/` (0755) | `COPYING`, `README.md`, `BUILD-INFO` (0644). There is no `LICENSES/` directory |
+| `/Library/Application Support/ntfs-macos/doc/` (0755) | `COPYING`, `Unicode-3.0.txt` (the Unicode License v3 notice for the Unicode tables in the programs), `README.md`, `BUILD-INFO` (0644). There is no `LICENSES/` directory |
 | `/Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist` (0644) | the launchd job that runs the daemon as root |
 | `/usr/local/bin/ntfsmac` | **optional** symbolic link to `/usr/local/libexec/ntfs-macos/ntfsmac`. The postinstall script makes it only when `/usr/local/bin` is owned by root and not writable by others and nothing exists at that path. Otherwise the install still succeeds and has no link (the install log says so) |
 | authorization right `org.ntfs-macos.journal-modify` | in the system authorization database, not a file |

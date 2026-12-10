@@ -248,7 +248,7 @@ Safety: no unclean session of a volume turns read/write by this rule, because it
 | GPL-3.0-or-later | Allowed by "or later", but patches could not go back to a GPL-2.0+ upstream without relicensing. |
 | Permissive for daemon/CLI, GPL for probe | Two licences to track for no user benefit. |
 
-**Decision.** **GPL-2.0-or-later** for all code in this repository. `LICENSES/` carries GPL-2.0, LGPL-2.1 (libfuse notice), and the macFUSE licence text as a third-party notice. Source files carry `SPDX-License-Identifier: GPL-2.0-or-later`.
+**Decision.** **GPL-2.0-or-later** for all code in this repository. `LICENSES/` carries GPL-2.0, LGPL-2.1 (libfuse notice), and the macFUSE licence text as a third-party notice. Source files carry `SPDX-License-Identifier: GPL-2.0-or-later`. *Amendment 2026-12-10:* `LICENSES/` also carries `Unicode-3.0.txt`; the tables generated from Unicode data carry `GPL-2.0-or-later AND Unicode-3.0`, and the package installs the notice as `doc/Unicode-3.0.txt`.
 
 **Consequences.** Every binary release must offer corresponding source, including the exact NTFS-3G tarball and patch series. Mac App Store distribution is out of scope.
 

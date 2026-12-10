@@ -21,8 +21,8 @@ The directories of the directory phases are part of the image. When `run.sh` mak
 `bench.py make-dirs`, which writes `perfdirs/dirN` at the root of the volume with N empty files for every size in
 `--dir-entries` (smoke: 1,000; criterion: 10,000 and 100,000; the names `e0000000`, `e0000001`, ... of `dir_names()`), and
 an unmount that waits for `ntfs-3g` to exit. Only then is the image copied out (`--save-image`), hashed and given to
-A; B gets the saved file. So the image SHA-256 is the same for A and B, and both list the same on-disk directories. The
-step takes about 20 s for the criterion sizes; its messages are in `image.log` of the result directory.
+A; B gets the saved file. So the image SHA-256 is the same for A and B, and both list the same on-disk directories.
+Measured once, `env_a.sh make-image 1536 10000,100000` took about 19 s in the container; its messages are in `image.log` of the result directory.
 
 The phases `dir_N_list` and `dir_N_stat` only read these directories: no create, no unlink, no rmdir, so every
 repetition and both environments see the same content. The listing check still compares every name. A missing
@@ -30,7 +30,8 @@ directory (an image made before this change, or another `--dir-entries`) fails t
 the directory is never made in the run. The result records the mode (`dirs_mode` in the parameters: `prebuilt`), and
 `report.py` calls the comparison invalid when A and B differ in it. The criterion needs `prebuilt`.
 
-`--dirs-in-run` (of `run.sh` and `bench.py`) is the old way, for diagnosis only: the files are made in `perfbench/dirN`
+`--dirs-in-run` (of `run.sh` and `bench.py`) is the old way, for diagnosis and for a volume made elsewhere (the
+hardware protocol, H-PERF-01, runs on a volume formatted on Windows); it is not the criterion run: the files are made in `perfbench/dirN`
 before the timed phases and removed after them, untimed (`dirN setup`, `dirN teardown` on stderr). With macFUSE 5.5.0
 making 100,000 entries this way stalls in B (`docs/LIMITATIONS.md`); that is recorded as a known limitation, not measured.
 If listing the pre-built 100,000-entry directory also cannot complete in B on macFUSE 5.5.0, those two phases alone are

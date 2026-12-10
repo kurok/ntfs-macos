@@ -221,7 +221,9 @@ def render_ex(a, b, prev):
     mode_a, mode_b = ((r.get("params") or {}).get("dirs_mode") for r in (run_a, run_b))
     if mode_a != mode_b:
         invalid.append("the directory mode of A and B differs (A %s, B %s)" % (mode_a, mode_b))
-    if run_a.get("params") != run_b.get("params"):
+    # the directory mode is reported once, above, not again as a parameter difference
+    if ({k: v for k, v in (run_a.get("params") or {}).items() if k != "dirs_mode"} !=
+            {k: v for k, v in (run_b.get("params") or {}).items() if k != "dirs_mode"}):
         invalid.append("the parameters of A and B differ")
     if meta_a.get("image_sha256") != meta_b.get("image_sha256"):
         invalid.append("the images of A and B differ")
@@ -489,6 +491,7 @@ def selftest():
     # A with the pre-built directories, B with the directories made in the run: invalid, and the reason says so
     t_m, o_m = render_ex(fa, mk(flat, "aa", True, extra={"dirs_mode": "in-run"}), {})
     assert "the directory mode of A and B differs (A prebuilt, B in-run)" in t_m, t_m
+    assert "the parameters of A and B differ" not in t_m, t_m
     assert any("directory mode" in x for x in o_m), o_m
     assert "the directories are pre-built in the image" in render(fa, mk(flat, "aa", True), {})
     # both in-run (the diagnosis mode): a valid pair, but not the criterion run

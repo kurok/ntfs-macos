@@ -165,7 +165,7 @@ What remains:
   handles, and a module still busy in its synchronize is not covered by that wait. Options for the owner: pre-populate
   the directories in the image in Environment A (both environments then list the same on-disk directory and only the
   listing goes through the module), record the 100,000-entry case as not runnable on this macFUSE version, or extend
-  the daemon's unmount wait to a module that is still unmounting (a product decision beyond ADR-028). None is done here.
+  the daemon's unmount wait to a module that is still unmounting (a product decision beyond ADR-028). None was done at the time.
 - Owner decision 2026-12-10: the first option. `tests/perf/run.sh` now makes the image with the directories of the
   directory phases pre-built by NTFS-3G in Environment A (`perfdirs/dirN`, `env_a.sh make-image`), before the image is
   saved and hashed; `bench.py` only lists them (`dirs_mode` `prebuilt` in the result; `--dirs-in-run` keeps the old way

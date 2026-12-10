@@ -29,7 +29,8 @@
 #                (refused unless every image in DIR is stamped by the generators of this checkout and unchanged since,
 #                .fixtures-key; the key and a manifest of the images go into the fixtures stage note and evidence)
 #   --slot-dir DIR  env B: directory of the VM slot locks, taken with mkdir around the VMs
-#                (default: ${NTFSMAC_VM_SLOT_DIR:-${TMPDIR:-/tmp}/ntfsmac-vm-slots})
+#                (default: $NTFSMAC_VM_SLOT_DIR, else $NTFSMAC_STATE/slots, else ~/.cache/ntfsmac-vm/slots; one per
+#                user whatever TMPDIR is: runs of two users on one machine do not see each other's slots)
 #   --lanes N    env B: 2 (default): after guest-build the stages run in two lanes, two guests at a time (integration and
 #                compat || daemon; soak || kill and leaks; parallel || disconnect); 1: strictly one stage after the
 #                other in plan order (debugging, timing comparisons). Same stages, same result either way; NTFSMAC_LANES
@@ -123,7 +124,8 @@ case $out in '' | /*) ;; *) out=$(pwd)/$out ;; esac
 case $fixtures in '' | /*) ;; *) fixtures=$(pwd)/$fixtures ;; esac
 case $slot_dir in '' | /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
 if [ "$env_name" = B ] && [ -z "$slot_dir" ]; then
-	slot_dir=${NTFSMAC_VM_SLOT_DIR:-${TMPDIR:-/tmp}/ntfsmac-vm-slots}
+	[ -n "${NTFSMAC_VM_SLOT_DIR:-}${NTFSMAC_STATE:-}${HOME:-}" ] || { usage; die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or pass --slot-dir DIR"; }
+	slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}
 fi
 
 n_stage=0

@@ -754,7 +754,10 @@ if [ "$quick" -eq 0 ]; then
 	if want fuzz-short && [ "$fuzz_seconds" -lt "$fuzz_seconds_gate" ]; then
 		printf 'ci-local: WARNING: --fuzz-seconds %s is below %s: fuzz-short is recorded as the shortened case STAGE-A-FUZZ-SHORT-SHORT, which the gate rejects. This run cannot pass the gate.\n' "$fuzz_seconds" "$fuzz_seconds_gate" >&2
 	fi
-	[ -n "$slot_dir" ] || slot_dir=${NTFSMAC_VM_SLOT_DIR:-${TMPDIR:-/tmp}/ntfsmac-vm-slots}
+	if [ -z "$slot_dir" ]; then
+		[ -n "${NTFSMAC_VM_SLOT_DIR:-}${NTFSMAC_STATE:-}${HOME:-}" ] || { usage; die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or pass --slot-dir DIR"; }
+		slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}
+	fi
 
 	# the environments (and the stages ci-local runs itself) the final verification demands; the table of
 	# own stages is report.OWN_STAGES, the same one --require-env uses
@@ -1177,7 +1180,7 @@ CLEAN
 			done
 			[ -n "$slot_held" ] || sleep "${NTFSMAC_SLOT_WAIT:-30}"
 		done
-		echo "package: holding VM slot-$slot_held"
+		echo "package: holding VM slot-$slot_held in $slot_dir"
 	}
 	release_slot() {
 		[ -z "$slot_held" ] || slot_rel "$slot_held"

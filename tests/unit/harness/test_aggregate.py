@@ -519,8 +519,11 @@ def plan_lines(text):
 
 class DryRunTest(unittest.TestCase):
     def run_all(self, *args):
-        return subprocess.run(["sh", os.path.join(REPO, "scripts", "test-all.sh")] + list(args),
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=REPO)
+        # never the real default VM slot directory (~/.cache/ntfsmac-vm/slots, T-M7-56)
+        with tempfile.TemporaryDirectory() as d:
+            e = dict(os.environ, NTFSMAC_VM_SLOT_DIR=os.path.join(d, "slots"))
+            return subprocess.run(["sh", os.path.join(REPO, "scripts", "test-all.sh")] + list(args),
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=REPO, env=e)
 
     def names(self, *args):
         r = self.run_all(*args, "--dry-run")
@@ -880,7 +883,7 @@ class RunSuiteTest(unittest.TestCase):
 
     def test_slot_default_directory_is_used(self):
         with open(os.path.join(REPO, "vm", "macos", "run-suite.sh")) as f:
-            self.assertIn("ntfsmac-vm-slots", f.read())
+            self.assertIn("slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}", f.read())
 
 
 STAGE_STUB = r'''# a fake stage: one "guest" (a directory) for its whole run, an event log with times, and the exit status and the

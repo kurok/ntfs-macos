@@ -13,6 +13,9 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 repo=$(CDPATH='' cd -- "$here/../../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/ci-local-tools-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT INT TERM
+# the scripts under test never use the real default VM slot directory (~/.cache/ntfsmac-vm/slots, T-M7-56)
+NTFSMAC_VM_SLOT_DIR=$work/default-slots
+export NTFSMAC_VM_SLOT_DIR
 fails=0
 check() { if [ "$2" -eq 0 ]; then echo "PASS  $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 

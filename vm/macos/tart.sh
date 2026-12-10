@@ -74,9 +74,16 @@ free_kb() { df -k "${TART_HOME:-$HOME/.tart}" | awk 'NR==2{print $4}'; }
 
 # Run ssh with the image's public test password via SSH_ASKPASS (no sshpass needed).
 askpass=$STATE/askpass.sh
+# The script is written to a temp file (mktemp: mode 600, then 700) and moved into place, and only when it is
+# missing or differs: a concurrent exec never sees a truncated or not yet executable askpass.sh.
 mk_askpass() {
-    printf '#!/bin/sh\necho "%s"\n' "$GUEST_PASS" > "$askpass"
-    chmod 700 "$askpass"
+    local want tmp
+    want=$(printf '#!/bin/sh\necho "%s"\n' "$GUEST_PASS")
+    if [ -x "$askpass" ] && [ "$(cat "$askpass" 2>/dev/null)" = "$want" ]; then return 0; fi
+    tmp=$(mktemp "$STATE/askpass.XXXXXX")
+    chmod 700 "$tmp"
+    printf '%s\n' "$want" > "$tmp"
+    mv -f "$tmp" "$askpass"
 }
 guest_ssh() { # guest_ssh IP [ssh-flags] -- CMD...  (flags before IP not supported)
     local ip=$1; shift
@@ -221,6 +228,7 @@ cmd_ssh() {
     guest "$vm" "$@"
 }
 
+# cmd_stop NAME: with _stop_keep_pidf=1 (set by cmd_delete) the pid file is kept
 cmd_stop() {
     local vm; vm=$(vmname "${1:-}")
     local pidf=$STATE/$vm.pid
@@ -237,7 +245,7 @@ cmd_stop() {
         local p; p=$(cat "$pidf")
         for _ in $(seq 1 30); do kill -0 "$p" 2>/dev/null || break; sleep 1; done
         kill -0 "$p" 2>/dev/null && kill "$p" 2>/dev/null || true
-        rm -f "$pidf"
+        [ "${_stop_keep_pidf:-0}" -eq 1 ] || rm -f "$pidf"
     fi
     log "stopped $vm"
 }
@@ -257,7 +265,8 @@ cmd_delete() {
     if [ "$present" -eq 0 ]; then
         [ -n "${_vm_list_err:-}" ] || { log "$vm not present"; return 0; }
         log "$_vm_list_err"
-        cmd_stop "$vm" || true
+        # the pid and log files stay until the delete is confirmed: cmd_stop keeps the pid file here
+        _stop_keep_pidf=1 cmd_stop "$vm" || true
         tart delete "$vm" || { log "could not confirm that $vm is gone (tart list failed)"; return 1; }
     else
         cmd_stop "$vm" || true

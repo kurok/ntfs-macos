@@ -369,6 +369,10 @@ if [ "$rc" -ne 0 ] && [ "$runs" -eq 1 ]; then r=0; else r=1; fi; check "tart run
 tart_delete() { # tart_delete VAR=VALUE...: tart.sh delete t1 with the stub settings given
 	rm -f "$work/tart.log" "$work/lists" "$work/ready" "$work/state/"*
 	: >"$work/tart.log"
+	# the state files of a guest that has exited (a pid that is certainly dead, so cmd_stop signals nothing)
+	sh -c 'exit 0' & _dp=$!
+	wait "$_dp" || true
+	echo "$_dp" >"$work/state/ntfsmac-t1.pid"; echo log >"$work/state/ntfsmac-t1.log"
 	rc=0
 	env "$@" STUB_DIR="$work" NTFSMAC_STATE="$work/state" NTFSMAC_TRANSPORT=exec \
 		bash "$work/vm/tart.sh" delete t1 >"$work/tout" 2>"$work/terr" || rc=$?
@@ -377,8 +381,10 @@ tart_delete() { # tart_delete VAR=VALUE...: tart.sh delete t1 with the stub sett
 tart_delete STUB_LIST_FAILS=all STUB_DELETE_RC=1
 if [ "$rc" -ne 0 ] && grep -qx 'delete ntfsmac-t1' "$work/tart.log" && grep -q 'could not confirm' "$work/terr"; then r=0; else r=1; fi
 check "tart delete: a list that always fails and a delete that fails: exit non-zero, a delete was tried" $r
+if [ -f "$work/state/ntfsmac-t1.pid" ] && [ -f "$work/state/ntfsmac-t1.log" ]; then r=0; else r=1; fi
+check "tart delete: an unconfirmed delete keeps the pid and log files" $r
 tart_delete STUB_LIST_FAILS=all STUB_DELETE_RC=0
-if [ "$rc" -eq 0 ] && grep -qx 'delete ntfsmac-t1' "$work/tart.log"; then r=0; else r=1; fi
+if [ "$rc" -eq 0 ] && grep -qx 'delete ntfsmac-t1' "$work/tart.log" && [ ! -e "$work/state/ntfsmac-t1.pid" ] && [ ! -e "$work/state/ntfsmac-t1.log" ]; then r=0; else r=1; fi
 check "tart delete: a list that always fails and a delete that works: exit 0" $r
 tart_delete STUB_LIST_FAILS=1 STUB_LIST=ntfsmac-t1
 if [ "$rc" -eq 0 ] && grep -qx 'stop ntfsmac-t1' "$work/tart.log" && grep -qx 'delete ntfsmac-t1' "$work/tart.log"; then r=0; else r=1; fi
@@ -418,6 +424,9 @@ tart_ssh() { # tart_ssh VAR=VALUE...: tart.sh exec t1 -- true over ssh under a 1
 tart_ssh STUB_SSH_RC=0
 if [ "$ips" -eq 1 ] && [ "$sshs" -eq 1 ] && grep -q 'admin@192\.0\.2\.7 .*-- true$' "$work/ssh.log"; then r=0; else r=1; fi
 check "tart exec (ssh): one tart ip call and one ssh call to the guest address" $r
+_left=$(find "$work/state" -name 'askpass.?*' ! -name askpass.sh | wc -l | tr -d ' ')
+if [ "$(stat -f %Lp "$work/state/askpass.sh" 2>/dev/null)" = 700 ] && [ "$_left" -eq 0 ]; then r=0; else r=1; fi
+check "tart exec (ssh): askpass.sh is mode 700 and no temp file is left" $r
 rc0=$rc
 tart_ssh STUB_SSH_RC=7
 if [ "$rc" -eq 7 ] && [ "$rc0" -eq 0 ]; then r=0; else r=1; fi

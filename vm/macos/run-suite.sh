@@ -323,7 +323,7 @@ sweep_clones() {
 	for sw_p in "$@"; do
 		for sw_v in $(printf '%s\n' "$sw_list" | grep -E "^ntfsmac-[a-z0-9-]+-$sw_p\$" | grep -v golden || true); do
 			echo "run-suite: deleting the guest $sw_v that its script left behind" >&2
-			sh "$here/tart.sh" delete "$sw_v" >&2 || echo "run-suite: WARNING: could not delete $sw_v" >&2
+			bash "$here/tart.sh" delete "$sw_v" >&2 || echo "run-suite: WARNING: could not delete $sw_v" >&2
 		done
 	done
 }

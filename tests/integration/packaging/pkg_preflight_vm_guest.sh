@@ -31,8 +31,11 @@
 # exactly the manifest's set and receipt with a running daemon. Then a downgrade is refused (owner
 # decision 2026-11-26, issue #10): with the receipt's version, and without a receipt with the
 # installed BUILD-INFO's version, set to 99.0.0, the install changes nothing and the daemon keeps
-# running; one patch above the real version is refused too, the earlier 0.1.0 is upgraded, and
-# the same version installs again.
+# running; T-M7-48 (owner decision 2026-12-10): with the real receipt (this package's version) and
+# the installed BUILD-INFO at 99.0.0 (a developer install over the package), the newer BUILD-INFO
+# decides and the install is refused the same way; one patch above the real version is refused
+# too, the earlier 0.1.0 (receipt and BUILD-INFO) is upgraded, and the same version installs again.
+# Where both sources are read, the log names both.
 #
 # userlocal, I-PKG-06: with a user-owned /usr/local/bin and /usr/local/share (a Homebrew moved from
 # an Intel Mac) the install succeeds, postinstall skips the link and logs how to run the CLI,
@@ -476,7 +479,10 @@ echo "== I-PKG-05: a downgrade is refused (owner decision 2026-11-26, issue #10)
 # =====================================================================================
 # The installed version is made newer than this package: first in the receipt (what pkgutil
 # --pkg-info reads), then, with the receipt moved aside, in the installed BUILD-INFO (a developer
-# install has no receipt). Each time the install is refused before anything changes.
+# install has no receipt), then in the installed BUILD-INFO with the real receipt in place (T-M7-48:
+# a developer install over the package leaves the receipt older than the files). Each time the
+# install is refused before anything changes. preinstall reads both sources and the newer readable
+# one decides, so the log names both whenever both are there.
 RCPT=/var/db/receipts/$PKGID
 BI="/Library/Application Support/ntfs-macos/doc/BUILD-INFO"
 newv=$(pkgutil --pkg-info "$PKGID" | sed -n 's/^version: //p')
@@ -490,7 +496,7 @@ logmark=$(sudo -n wc -l </var/log/install.log | tr -d ' ')
 sudo -n /usr/sbin/installer -pkg "$pkg" -target / >"$work/dg.out" 2>&1
 rc=$?
 install_log "$work/dg.log"
-want="this package is ntfs-macos $newv, older than the installed 99.0.0 (the receipt $PKGID)"
+want="this package is ntfs-macos $newv, older than the installed 99.0.0 (the receipt $PKGID; the installed BUILD-INFO says $newv)"
 if [ "$rc" -ne 0 ] && grep -q -F -- "$want" "$work/dg.log"; then pass "installer refuses the downgrade: $want"; else failf "downgrade: installer exit $rc, reason '$want' not found"; fi
 check "...the receipt still says 99.0.0" sh -c "pkgutil --pkg-info $PKGID | grep -qx 'version: 99.0.0'"
 have_set >"$work/dg.after"
@@ -516,24 +522,56 @@ if [ "$rc" -ne 0 ] && grep -q -F -- "$want" "$work/pre.out"; then pass "preinsta
 sudo -n cp "$work/bi.orig" "$BI"
 sudo -n mv "$work/rcpt.aside/$PKGID.plist" "$work/rcpt.aside/$PKGID.bom" /var/db/receipts/
 check "receipt and BUILD-INFO are back ($newv)" sh -c "pkgutil --pkg-info $PKGID | grep -qx 'version: $newv' && grep -qx 'version      $newv' '$BI'"
+echo "-- the real receipt ($newv) and a newer installed BUILD-INFO (T-M7-48): the BUILD-INFO decides"
+# a developer install of a later checkout over the package: BUILD-INFO says 99.0.0, the receipt
+# still says this package's version. Before T-M7-48 the receipt alone decided and this installed.
+bi_was=$(stat -f '%Su:%Sg %Lp' "$BI")
+sudo -n sed -i '' 's/^version .*/version      99.0.0/' "$BI"
+check "the receipt says $newv, BUILD-INFO says 99.0.0 (a regular file owned by root; it was $bi_was)" sh -c "pkgutil --pkg-info $PKGID | grep -qx 'version: $newv' && grep -qx 'version      99.0.0' '$BI' && [ -f '$BI' ] && [ ! -L '$BI' ] && [ \"\$(stat -f %Su '$BI')\" = root ]"
+have_set >"$work/bi.before"
+dpid=$(sudo -n launchctl print "system/$LABEL" 2>/dev/null | sed -n 's/^[[:space:]]*pid = //p' | head -n 1)
+logmark=$(sudo -n wc -l </var/log/install.log | tr -d ' ')
+sudo -n /usr/sbin/installer -pkg "$pkg" -target / >"$work/bi.out" 2>&1
+rc=$?
+install_log "$work/bi.log"
+want="this package is ntfs-macos $newv, older than the installed 99.0.0 (the installed BUILD-INFO"
+want_full="$want; the receipt $PKGID says $newv)"
+if [ "$rc" -ne 0 ] && grep -q -F -- "$want_full" "$work/bi.log"; then pass "installer refuses the downgrade below a newer BUILD-INFO: $want_full"; else failf "BUILD-INFO newer than the receipt: installer exit $rc, reason '$want_full' not found"; fi
+check "...the receipt still says $newv and BUILD-INFO 99.0.0" sh -c "pkgutil --pkg-info $PKGID | grep -qx 'version: $newv' && grep -qx 'version      99.0.0' '$BI'"
+have_set >"$work/bi.after"
+check "...the installed set is unchanged" cmp -s "$work/bi.before" "$work/bi.after"
+check "...the daemon was not stopped (pid $dpid)" sh -c "[ -n '$dpid' ] && [ \"\$(sudo -n launchctl print system/$LABEL 2>/dev/null | sed -n 's/^[[:space:]]*pid = //p' | head -n 1)\" = '$dpid' ]"
+check "...the install log has no line of a stop or a removal" sh -c "! grep -q -e 'stopping the running daemon' -e 'removing ' '$work/bi.log'"
+sudo -n /bin/sh "$PRE" "$pkg" / / / >"$work/pre.out" 2>&1
+rc=$?
+echo "  preinstall alone (exit $rc): $(grep -m1 REFUSED "$work/pre.out" | cut -c1-240)"
+if [ "$rc" -ne 0 ] && grep -q -F -- "$want_full" "$work/pre.out"; then pass "preinstall alone refuses the downgrade below a newer BUILD-INFO"; else failf "BUILD-INFO newer than the receipt: preinstall alone exit $rc, reason '$want_full' not found"; fi
+check "...the daemon still runs with pid $dpid" sh -c "[ \"\$(sudo -n launchctl print system/$LABEL 2>/dev/null | sed -n 's/^[[:space:]]*pid = //p' | head -n 1)\" = '$dpid' ]"
+sudo -n cp "$work/bi.orig" "$BI"
+sudo -n chown "${bi_was% *}" "$BI"
+sudo -n chmod "${bi_was#* }" "$BI"
+check "BUILD-INFO is back ($newv, $bi_was)" sh -c "grep -qx 'version      $newv' '$BI' && [ \"\$(stat -f '%Su:%Sg %Lp' '$BI')\" = '$bi_was' ] && pkgutil --pkg-info $PKGID | grep -qx 'version: $newv'"
 echo "-- the real version next to this one: one patch newer is refused, the earlier 0.1.0 is upgraded"
 nextv=$(printf '%s\n' "$newv" | awk -F. '{ $NF = $NF + 1; print }' OFS=.)
 sudo -n plutil -replace PackageVersion -string "$nextv" "$RCPT.plist"
 sudo -n /bin/sh "$PRE" "$pkg" / / / >"$work/pre.out" 2>&1
 rc=$?
-want="this package is ntfs-macos $newv, older than the installed $nextv (the receipt $PKGID)"
+want="this package is ntfs-macos $newv, older than the installed $nextv (the receipt $PKGID; the installed BUILD-INFO says $newv)"
 if [ "$rc" -ne 0 ] && grep -q -F -- "$want" "$work/pre.out"; then pass "preinstall refuses $newv over $nextv"; else failf "preinstall exit $rc over $nextv, reason '$want' not found"; fi
+# an installed 0.1.0: the receipt and the installed BUILD-INFO both say 0.1.0 (the payload's
+# BUILD-INFO replaces the changed one)
 sudo -n plutil -replace PackageVersion -string 0.1.0 "$RCPT.plist"
+sudo -n sed -i '' 's/^version .*/version      0.1.0/' "$BI"
 pkg_install "$work/up01.out"
 rc=$?
 if [ "$rc" -eq 0 ]; then pass "$newv installs over an installed 0.1.0 (exit 0)"; else failf "the upgrade from 0.1.0 exits $rc"; fi
-check "...the log names the installed 0.1.0 and this package $newv" grep -q "installed version 0.1.0 (the receipt $PKGID); this package is $newv" "$work/up01.out.log"
-check "...the receipt says $newv again" sh -c "pkgutil --pkg-info $PKGID | grep -qx 'version: $newv'"
+check "...the log names the installed 0.1.0 and this package $newv" grep -q "installed version 0.1.0 (the receipt $PKGID; the installed BUILD-INFO says 0.1.0); this package is $newv" "$work/up01.out.log"
+check "...the receipt and BUILD-INFO say $newv again" sh -c "pkgutil --pkg-info $PKGID | grep -qx 'version: $newv' && grep -qx 'version      $newv' '$BI'"
 echo "-- the same version again: installed (a reinstall is not a downgrade)"
 pkg_install "$work/re.out"
 rc=$?
 if [ "$rc" -eq 0 ]; then pass "the same version installs again (exit 0)"; else failf "the reinstall exits $rc"; fi
-check "...the log names the installed version $newv" grep -q "installed version $newv (the receipt $PKGID); this package is $newv" "$work/re.out.log"
+check "...the log names the installed version $newv" grep -q "installed version $newv (the receipt $PKGID; the installed BUILD-INFO says $newv); this package is $newv" "$work/re.out.log"
 if set_ok; then pass "...exactly the manifest's set is installed"; else failf "the installed set differs after the reinstall"; fi
 check "...the daemon runs" wait_for 30 test -S /var/run/ntfs-macos/ntfsmacd.sock
 

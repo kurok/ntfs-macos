@@ -47,6 +47,13 @@
 #      last automount entry counts, other entries named, an existing file kept, a state directory
 #      below another link refused); the shipped plist has exactly one ProgramArguments entry and
 #      its comment names the file and no longer tells the reader to add an argument
+#   m. U-PKG-14 (T-M7-48, owner decision 2026-12-10): installed_pick, extracted from preinstall
+#      with ver_older, picks the installed version from the receipt and the installed BUILD-INFO
+#      on a table (each source alone, both with either newer, both equal, one unreadable and the
+#      other readable, both unreadable, both absent; run under set -eu); preinstall calls it in
+#      step 6 with both sources; dev-install.sh carries the same text of ver_older and
+#      installed_pick, compares before its first launchctl bootout (and before it builds) and
+#      refuses with the way out --allow-downgrade
 #
 # The tool list of rule g has ps, mount and umount as well (T-M7-26), and ls and readlink (T-M7-50).
 #
@@ -864,6 +871,96 @@ if grep -q -e '<string>--automount-mode' -e 'after the program path' "$tmp/plist
 	bad "the comment of the shipped plist still tells the reader to add an argument, or does not name /var/db/ntfs-macos/automount-mode"; am=1
 fi
 [ "$am" -eq 1 ] || pass "U-PKG-13: plist_arg_kind ($((n_other + 3)) strings), the migration before the daemon is stopped writes only ro into $want_file, the shipped plist has one argument and points to the file"
+
+# ---- m. the installed version: receipt and BUILD-INFO (U-PKG-14, T-M7-48) ----
+ip=0
+dev=$root/packaging/dev-install.sh
+sed -n '/^installed_pick() {$/,/^}$/p' "$pre" >"$tmp/pick.pre"
+sed -n '/^installed_pick() {$/,/^}$/p' "$dev" >"$tmp/pick.dev"
+sed -n '/^ver_older() {$/,/^}$/p' "$dev" >"$tmp/ver.dev"
+if [ -s "$tmp/pick.pre" ]; then
+	cat "$tmp/ver.sh" "$tmp/pick.pre" >"$tmp/pick.sh"
+	pkg_id=$(sed -n 's/^pkg_id=//p' "$pre")
+	# pick R B: inst_ver|inst_from|inst_note after installed_pick R B, run under set -eu
+	# shellcheck disable=SC1091,SC2154 # the extracted functions, which set inst_ver, inst_from and inst_note
+	pick() { (set -eu; . "$tmp/pick.sh"; installed_pick "$1" "$2"; printf '%s|%s|%s' "$inst_ver" "$inst_from" "$inst_note"); }
+	n_pick=0
+	# receipt|BUILD-INFO|inst_ver|inst_from|inst_note (- for any non-empty note)
+	while IFS='|' read -r t_r t_b t_v t_f t_n; do
+		got=$(pick "$t_r" "$t_b")
+		g_v=${got%%|*}
+		g_rest=${got#*|}
+		g_f=${g_rest%%|*}
+		g_n=${g_rest#*|}
+		ok=1
+		[ "$got" != "" ] || ok=0
+		[ "$g_v" = "$t_v" ] && [ "$g_f" = "$t_f" ] || ok=0
+		case $t_n in
+		-) [ -n "$g_n" ] || ok=0 ;;
+		*) [ "$g_n" = "$t_n" ] || ok=0 ;;
+		esac
+		[ "$ok" -eq 1 ] || { bad "installed_pick '$t_r' '$t_b': '$got', expected '$t_v|$t_f|$t_n'"; ip=1; }
+		n_pick=$((n_pick + 1))
+	done <<EOF
+0.2.0||0.2.0|the receipt $pkg_id|
+|0.2.0|0.2.0|the installed BUILD-INFO|
+0.3.0|0.2.0|0.3.0|the receipt $pkg_id; the installed BUILD-INFO says 0.2.0|
+0.2.0|0.3.0|0.3.0|the installed BUILD-INFO; the receipt $pkg_id says 0.2.0|
+0.2.0|99.0.0|99.0.0|the installed BUILD-INFO; the receipt $pkg_id says 0.2.0|
+0.2.0|0.2.0|0.2.0|the receipt $pkg_id; the installed BUILD-INFO says 0.2.0|
+0.2|0.2.0|0.2|the receipt $pkg_id; the installed BUILD-INFO says 0.2.0|
+0.9|0.10|0.10|the installed BUILD-INFO; the receipt $pkg_id says 0.9|
+x|0.2.0|0.2.0|the installed BUILD-INFO|-
+none|0.2.0|0.2.0|the installed BUILD-INFO|-
+0.2.0|x|0.2.0|the receipt $pkg_id|-
+0.2.0|0.2.0-dev|0.2.0|the receipt $pkg_id|-
+x|y|x|the receipt $pkg_id and the installed BUILD-INFO|
+x||x|the receipt $pkg_id|
+|x|x|the installed BUILD-INFO|
+||||
+EOF
+	# the notes name the unreadable source
+	case $(pick x 0.2.0) in *"|the version in the receipt $pkg_id cannot be read"*) ;; *) bad "installed_pick: the note does not name the unreadable receipt"; ip=1 ;; esac
+	case $(pick 0.2.0 x) in *"|the version in the installed BUILD-INFO cannot be read"*) ;; *) bad "installed_pick: the note does not name the unreadable BUILD-INFO"; ip=1 ;; esac
+	# both unreadable: ver_older gives 2 for the picked value, so "cannot be read" is logged
+	ver_older 0.2.0 "$(pick x y | cut -d'|' -f1)"
+	[ $? = 2 ] || { bad "installed_pick of two unreadable values does not give a value that ver_older cannot read"; ip=1; }
+else
+	bad "preinstall has no function installed_pick"; ip=1; n_pick=0
+fi
+# the copies in dev-install.sh
+if [ -s "$tmp/pick.pre" ] && cmp -s "$tmp/pick.pre" "$tmp/pick.dev"; then :; else
+	bad "installed_pick differs between preinstall and dev-install.sh (or is missing)"; diff "$tmp/pick.pre" "$tmp/pick.dev" | sed 's/^/    /'; ip=1
+fi
+if [ -s "$tmp/ver.sh" ] && cmp -s "$tmp/ver.sh" "$tmp/ver.dev"; then :; else
+	bad "ver_older differs between preinstall and dev-install.sh (or is missing)"; diff "$tmp/ver.sh" "$tmp/ver.dev" | sed 's/^/    /'; ip=1
+fi
+[ "$(sed -n 's/^pkg_id=//p' "$dev")" = "$want_id" ] || { bad "dev-install.sh: pkg_id is not $want_id"; ip=1; }
+# shellcheck disable=SC2016 # the text of the scripts, not an expansion
+call_re='^installed_pick "$r_ver" "$b_ver"$'
+# shellcheck disable=SC2016 # the text of the scripts, not an expansion
+for f in "$pre" "$dev"; do
+	[ "$(grep -c "$call_re" "$f")" = 1 ] || { bad "${f##*/}: no single call installed_pick \"\$r_ver\" \"\$b_ver\""; ip=1; }
+	grep -q '^if [a-z/]*pkgutil --pkg-info "$pkg_id" >/dev/null 2>&1; then$' "$f" || { bad "${f##*/}: does not read the receipt"; ip=1; }
+	grep -q '^	b_ver=$([a-z/]*sed -n '"'"'s/^version\[\[:space:\]\]\[\[:space:\]\]\*//p'"'"' "$build_info"' "$f" || { bad "${f##*/}: does not read the installed BUILD-INFO"; ip=1; }
+done
+ln_call=$(grep -n "$call_re" "$pre" | head -n 1 | cut -d: -f1)
+if [ -n "$ln_call" ] && [ -n "$ln_dg" ] && [ -n "$ln_pass" ] && [ "$ln_dg" -lt "$ln_call" ] && [ "$ln_call" -lt "$ln_pass" ]; then :; else
+	bad "preinstall: the call of installed_pick is not in step 6 before 'preflight passed'"; ip=1
+fi
+d_call=$(grep -n "$call_re" "$dev" | head -n 1 | cut -d: -f1)
+d_stop=$(grep -n 'launchctl bootout' "$dev" | grep -v ':[[:space:]]*#' | head -n 1 | cut -d: -f1)
+d_build=$(grep -n '^# ---- 1. NTFS-3G' "$dev" | head -n 1 | cut -d: -f1)
+d_rel=$(grep -n '^	release_volumes' "$dev" | head -n 1 | cut -d: -f1)
+if [ -n "$d_call" ] && [ -n "$d_stop" ] && [ -n "$d_build" ] && [ -n "$d_rel" ] && [ "$d_call" -lt "$d_build" ] && [ "$d_call" -lt "$d_rel" ] && [ "$d_call" -lt "$d_stop" ]; then :; else
+	bad "dev-install.sh: the downgrade check (line $d_call) is not before its build ($d_build), release_volumes ($d_rel) and first launchctl bootout ($d_stop)"; ip=1
+fi
+grep -q -- '--allow-downgrade) allow_downgrade=1 ;;' "$dev" || { bad "dev-install.sh has no option --allow-downgrade"; ip=1; }
+# shellcheck disable=SC2016 # the text of the script, not an expansion
+grep -q 'die "this checkout is ntfs-macos $version, older than the installed $inst_ver ($inst_from).*run again with --allow-downgrade to install it anyway' "$dev" ||
+	{ bad "dev-install.sh does not refuse an older checkout with the way out --allow-downgrade"; ip=1; }
+grep -q '^usage() .*\[--allow-downgrade\]' "$dev" || { bad "the usage text of dev-install.sh does not name --allow-downgrade"; ip=1; }
+[ "$ip" -eq 1 ] || pass "U-PKG-14: installed_pick ($n_pick rows): the newer readable of receipt and BUILD-INFO decides; the same ver_older and installed_pick in dev-install.sh, which compares before it builds or boots out the job and names --allow-downgrade"
 
 [ "$fail" -eq 0 ] && echo "PASS: payload and package scripts agree with the manifest"
 exit "$fail"

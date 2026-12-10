@@ -25,6 +25,7 @@
 #   --not-runnable PHASE  (repeatable) a directory phase that is never run in this environment, recorded as not
 #              runnable (its P-DIR case is a skip); needs --not-runnable-reason TEXT (one reason for all). report.py shows
 #              it as "not runnable in B" and needs an explanation for it; in A it makes the comparison invalid
+#   --check-args  check the options and exit (0 when they are valid, 2 when not; no image, container or guest)
 #   --save-image FILE  keep the raw image that was made or given
 #   --deps-tar FILE  tar of the guest's ~/ntfsmac/deps (B), as for the other stress entries
 # Both environments run the same tests/perf/bench.py with the same parameters on the same image bytes; B must run on the
@@ -58,6 +59,7 @@ extra=
 inrun=0
 nr_phases=
 nr_reason=
+check_args=0
 need() { [ $# -ge 2 ] || { echo "perf: $1 needs a value" >&2; exit 2; }; }
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -77,9 +79,16 @@ while [ $# -gt 0 ]; do
 	--deadline) need "$@"; deadline=$2; shift 2 ;;
 	--dirs-in-run) inrun=1; shift ;;
 	--bench-args) need "$@"; extra=$2; shift 2 ;;
-	--not-runnable) need "$@"; nr_phases="$nr_phases $2"; shift 2 ;;
+	--not-runnable)
+		need "$@"
+		# only letters, digits and `_`: the names go into word-split and single-quoted argument strings (container, guest)
+		case $2 in '' | *[!a-z0-9_]*) echo "perf: --not-runnable $2: only dir_N_list or dir_N_stat" >&2; exit 2 ;; esac
+		nr_phases="$nr_phases $2"
+		shift 2
+		;;
 	--not-runnable-reason) need "$@"; nr_reason=$2; shift 2 ;;
-	-h | --help) sed -n '4,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	--check-args) check_args=1; shift ;;
+	-h | --help) sed -n '4,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "perf: unknown option $1" >&2; exit 2 ;;
 	esac
 done
@@ -94,6 +103,30 @@ for v in "$reps" "$seq" "$ops" "$small"; do
 	case $v in '' | *[!0-9]* | 0) echo "perf: reps, seq-mib, rnd-ops and small-files must be positive numbers" >&2; exit 2 ;; esac
 done
 case $dirs in '' | *[!0-9,]*) echo "perf: --dir-entries is a comma separated list of numbers" >&2; exit 2 ;; esac
+# not-runnable phases: exactly dir_N_list or dir_N_stat for a size N of --dir-entries (compared as strings), checked
+# before any work; the names hold only [a-z0-9_] (checked above), so the word splitting below cannot glob. The reason
+# goes as hex of its UTF-8 bytes, so that spaces and quotes survive the container's and the guest's argument strings.
+nr_args=
+for ph in $nr_phases; do
+	ok=0
+	for n in $(echo "$dirs" | tr ',' ' '); do
+		if [ "$ph" = "dir_${n}_list" ] || [ "$ph" = "dir_${n}_stat" ]; then ok=1; fi
+	done
+	[ "$ok" -eq 1 ] || { echo "perf: --not-runnable $ph: not dir_N_list or dir_N_stat of a size in --dir-entries ($dirs)" >&2; exit 2; }
+	nr_args="$nr_args --not-runnable $ph"
+done
+if [ -n "$nr_phases" ]; then
+	case $nr_reason in *[![:space:]]*) ;; *) echo "perf: --not-runnable needs a non-empty --not-runnable-reason" >&2; exit 2 ;; esac
+	hex=$("$py" -c 'import sys; print(sys.argv[1].encode("utf-8").hex())' "$nr_reason") || exit 2
+	nr_args="$nr_args --not-runnable-reason-hex $hex"
+elif [ -n "$nr_reason" ]; then
+	echo "perf: --not-runnable-reason without --not-runnable" >&2
+	exit 2
+fi
+if [ "$check_args" -eq 1 ]; then
+	echo "perf: arguments ok:$nr_args"
+	exit 0
+fi
 case $out in /*) ;; *) out=$(pwd)/$out ;; esac
 case $image in '' | /*) ;; *) image=$(pwd)/$image ;; esac
 case $save_image in '' | /*) ;; *) save_image=$(pwd)/$save_image ;; esac
@@ -127,20 +160,7 @@ maxwall=$((deadline - 600))
 [ "$maxwall" -gt 0 ] || maxwall=0
 bench_args="--reps $reps --seq-mib $seq --rnd-ops $ops --small-files $small --dir-entries $dirs --max-wall $maxwall $extra"
 [ "$inrun" -eq 0 ] || bench_args="$bench_args --dirs-in-run"
-# not-runnable phases: the names are checked here (they go into word-split argument strings); the reason goes as hex
-# of its UTF-8 bytes, so that spaces and quotes survive the container's and the guest's argument strings
-for ph in $nr_phases; do
-	case $ph in dir_[0-9]*_list | dir_[0-9]*_stat) ;; *) echo "perf: --not-runnable $ph: only dir_N_list or dir_N_stat" >&2; exit 2 ;; esac
-	bench_args="$bench_args --not-runnable $ph"
-done
-if [ -n "$nr_phases" ]; then
-	[ -n "$nr_reason" ] || { echo "perf: --not-runnable needs --not-runnable-reason" >&2; exit 2; }
-	hex=$("$py" -c 'import sys; print(sys.argv[1].encode("utf-8").hex())' "$nr_reason")
-	bench_args="$bench_args --not-runnable-reason-hex $hex"
-elif [ -n "$nr_reason" ]; then
-	echo "perf: --not-runnable-reason without --not-runnable" >&2
-	exit 2
-fi
+bench_args="$bench_args$nr_args"
 # a prebuilt NTFS-3G (B) must be the one this checkout builds (scripts/run-inputs.sh, audit M5-F07)
 rm -f "$out/inputs.key" # snapshot appends: a reused --out must not keep an older key
 [ "$env_name" != B ] || sh "$root/scripts/run-inputs.sh" snapshot "$out/inputs.key" --deps >&2 ||

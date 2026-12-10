@@ -294,11 +294,14 @@ def render_ex(a, b, prev):
     out += ["- One tool, `tests/perf/bench.py`, in both environments with the same parameters; the same fixture image "
             "(SHA-256 A `%s`, B `%s`)." % ((meta_a.get("image_sha256") or "?")[:16], (meta_b.get("image_sha256") or "?")[:16]),
             "- Parameters (A / B): %s / %s." % (json.dumps(run_a.get("params")), json.dumps(run_b.get("params"))),
-            "- Directory phases: %s." % ("the directories are pre-built in the image (`perfdirs/dirN`, written by NTFS-3G "
-                                        "in Environment A before the image was saved); the phases only list them, so A "
-                                        "and B list the same on-disk directories" if mode_a == mode_b == "prebuilt" else
-                                        "directory mode A %s, B %s (`in-run`: made and removed around the timed phases, "
-                                        "diagnosis only)" % (mode_a, mode_b)),
+            "- Directory phases: %s%s." % ("the directories are pre-built in the image (`perfdirs/dirN`, written by NTFS-3G "
+                                          "in Environment A before the image was saved); the phases only list them, so A "
+                                          "and B list the same on-disk directories" if mode_a == mode_b == "prebuilt" else
+                                          "directory mode A %s, B %s (`in-run`: made and removed around the timed phases, "
+                                          "diagnosis only)" % (mode_a, mode_b), "".join(
+                "; declared not runnable in %s: %s" % (env, ", ".join("`%s` (%s)" % (k, v) for k, v in sorted(nr.items())))
+                for env, nr in (("A", (run_a.get("params") or {}).get("not_runnable") or {}),
+                                ("B", (run_b.get("params") or {}).get("not_runnable") or {})) if nr)),
             "- Every phase is repeated; the table shows the median (min..max in the data files). Writes end with `fsync` "
             "(the directory for create and delete); the time of that `fsync` is recorded separately (`fsync_s`) so that "
             "durability cost is visible. Every read is verified against what was written.",
@@ -359,8 +362,8 @@ def render_ex(a, b, prev):
             "|---|---|---|---|---|---|---|---|---|---|"]
     for key, title in rows_for(a, b):
         x, y = ph_a.get(key) or {}, ph_b.get(key) or {}
-        sa = "*" if (x.get("secs_median") or 0) < 0.5 else ""
-        sb = "*" if (y.get("secs_median") or 0) < 0.5 else ""
+        sa = "*" if x.get("secs_median") is not None and x["secs_median"] < 0.5 else ""
+        sb = "*" if y.get("secs_median") is not None and y["secs_median"] < 0.5 else ""
         out.append("| %s | %s%s | %s | %s%s | %s%s | %s | %s%s | %s | %s%s | %s%s |" % (
             title, fmt(x.get("worker_cpu_s")), sa, mib(x.get("worker_rss_kib")), fmt(x.get("sys_cpu_s")), sa,
             fmt(y.get("worker_cpu_s")), sb, mib(y.get("worker_rss_kib")), fmt(y.get("module_cpu_s")), sb,
@@ -620,6 +623,7 @@ def selftest():
         rc, tn, err = gen(None, fa, nb)
         assert rc == 1 and "not runnable in B: stalls the unmount" in tn and "COMPARISON INVALID" not in tn, (rc, tn)
         assert "- **dir_10_stat** (P-DIR-02) [run " in tn and "OPEN: dir_10_stat: placeholder" in err, (tn, err)
+        assert "; declared not runnable in B: `dir_10_stat` (stalls the unmount)." in tn, tn
         put(pa, fa)
         put(pb, nb)
         KN = run_key(load(pa), load(pb))

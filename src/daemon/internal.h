@@ -679,7 +679,13 @@ ntfsmac_dmn_status ntfsmac_da_withdraw(ntfsmac_da *da, const char *bsd_name);
  * mount and did not mount the volume itself (T-M7-11). The answer of the mount is not awaited.
  */
 ntfsmac_dmn_status ntfsmac_da_release(ntfsmac_da *da, const char *bsd_name, bool mount_again);
-/* True if two file system paths name the same thing under Unicode normalisation (NFC/NFD). */
+/*
+ * True if two file system paths name the same thing under Unicode normalisation (NFC/NFD), by the
+ * rule of the worker's lookups (patch 0017, ADR-023 amendment item 4(b)): when either path holds a
+ * code point at or above U+10000, both are normalised by the probe's tables (ntfsmac_nfc_utf8())
+ * and compared byte by byte; otherwise CFStringNormalize NFC. NULL is never the same. On a host
+ * without CoreFoundation: byte equality.
+ */
 bool ntfsmac_da_same_path(const char *a, const char *b);
 /* Fresh description, for the binding check (step 6). */
 ntfsmac_dmn_status ntfsmac_da_describe(ntfsmac_da *da, const char *bsd_name,
@@ -829,11 +835,30 @@ void ntfsmac_uev_unmount_failed(ntfsmac_unmount_ev *e); /* the UNMOUNT_BUSY path
 ntfsmac_dmn_status ntfsmac_unmount_verify(ntfsmac_dmn_status st, bool still_mounted);
 /* A volume that has been Unmounting for `bound_ms` or longer (monotonic ms; 0 = not tracked). */
 bool ntfsmac_unmount_stuck(uint64_t since_ms, uint64_t now_ms, uint64_t bound_ms);
-/* False (nothing bound) unless `current_session` is the session of `e` and is not 0. */
+/*
+ * False (nothing bound) unless `current_session` is the session of `e` and is not 0. A disk already
+ * bound to the session is never replaced (T-M7-59): binding the same BSD name again is true and
+ * changes nothing, another BSD name is false (the caller logs it). A session has one macFUSE disk;
+ * keeping the first stops a later, unrelated disk from taking its evidence.
+ */
 bool ntfsmac_uev_bind(ntfsmac_unmount_ev *e, uint64_t current_session, const char *bsd);
 /* True and `da_seen` set only for the bound BSD name while the session is current. */
 bool ntfsmac_uev_da_gone(ntfsmac_unmount_ev *e, uint64_t current_session, const char *bsd);
 bool ntfsmac_uev_have(const ntfsmac_unmount_ev *e);
+/*
+ * Which volume a macFUSE disk with the volume path `mount_path` belongs to (cb_fuse_volume_mounted,
+ * T-M7-59). The volumes are walked from `first` with `next`; `live_mountpoint` gives the mount point
+ * of a volume that is Mounting or Mounted and has one, else NULL. Returns the one volume whose mount
+ * point is the same path (ntfsmac_da_same_path()); NULL when none is, and also NULL when more than
+ * one is (an ambiguous match binds nothing: a missing bind only removes evidence, so the session
+ * ends not clean). `*matches` (may be NULL) receives the number of matching volumes.
+ */
+typedef struct ntfsmac_fuse_bind_ops {
+	const void *(*next)(const void *vol);
+	const char *(*live_mountpoint)(const void *vol);
+} ntfsmac_fuse_bind_ops;
+const void *ntfsmac_fuse_bind_target(const void *first, const ntfsmac_fuse_bind_ops *ops,
+				     const char *mount_path, unsigned *matches);
 /* The bounded wait after a worker exit: keep waiting while nothing is known. */
 bool ntfsmac_uev_wait_more(const ntfsmac_unmount_ev *e, unsigned waited_ms, unsigned max_ms,
 			   bool stopping);

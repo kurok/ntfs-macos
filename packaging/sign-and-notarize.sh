@@ -231,6 +231,7 @@ if [ "$dry" = 0 ]; then
 			die "$f does not match its line in $indir/SHA256SUMS" 1
 	done
 	other=$(awk -v a="$name" -v b="$srcname" '/^# release / { next }
+		NF == 0 { print "(an empty line)"; exit }
 		{ n = $0; sub(/^[0-9a-f]{64}  /, "", n)
 		  if (n != a && n != b && n != "uninstall.sh" && n != "manifest.txt" && n != "BUILD-INFO") { print n; exit } }' "$in/SHA256SUMS")
 	[ -z "$other" ] || die "$indir/SHA256SUMS lists '$other', which is not one of the five files of the input set" 1

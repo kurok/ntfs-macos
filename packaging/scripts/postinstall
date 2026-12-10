@@ -105,6 +105,10 @@ sock=/var/run/ntfs-macos/ntfsmacd.sock
 tmp=
 undo=0
 trap on_exit EXIT
+# a signal (the Installer stopping the script) ends it through exit, so that on_exit runs the undo
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+trap 'exit 130' INT
 
 # >>> root-only check (M6-F01). The same text in packaging/scripts/preinstall,
 # packaging/scripts/postinstall, packaging/uninstall.sh and packaging/dev-install.sh: a package

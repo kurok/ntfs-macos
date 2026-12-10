@@ -98,7 +98,7 @@ guest() {
         tart exec "$vm" /bin/sh -c "$*" </dev/null
     else
         local ip; ip=$(vm_ip "$vm") || { echo "tart.sh: $vm has no IP" >&2; return 255; }
-        guest "$vm" "$*" </dev/null
+        guest_ssh "$ip" -- "$*" </dev/null
     fi
 }
 

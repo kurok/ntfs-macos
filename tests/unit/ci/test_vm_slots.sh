@@ -6,7 +6,8 @@
 #   - a holder that kill -0 cannot signal (EPERM, a live process of another user) counts as alive;
 #   - tart run fails once with VZErrorDomain Code=1, then starts: retried once; Code=6 and others: not retried;
 #   - tart delete after a failed tart list: the list is asked again, then the delete is tried anyway (T-M7-53);
-#     sweep_clones of run-suite.sh warns when the list never answers.
+#     sweep_clones of run-suite.sh warns when the list never answers;
+#   - tart exec with NTFSMAC_TRANSPORT=ssh calls ssh once, at the guest address, with its status (T-M7-57).
 # Registered with CTest as ci.vm_slots (tests/unit/ci/CMakeLists.txt); exit 77 = skip (tart.sh needs macOS arm64).
 # Usage: tests/unit/ci/test_vm_slots.sh   (exit 0 = all pass)
 set -eu
@@ -222,7 +223,8 @@ fi
 mkdir -p "$work/bin" "$work/state" "$work/vm"
 cp "$repo/vm/macos/tart.sh" "$repo/vm/macos/versions.env" "$work/vm/"
 # the stub tart: every call is appended to $STUB_DIR/tart.log. STUB_LIST_FAILS=N: the first N list calls exit 1
-# (all: every call); STUB_LIST: the list output; STUB_DELETE_RC: the exit status of delete
+# (all: every call); STUB_LIST: the list output; STUB_DELETE_RC: the exit status of delete; STUB_IP_RC: the exit status
+# of ip (not 0: no address printed). The stub ssh appends its arguments to $STUB_DIR/ssh.log and exits STUB_SSH_RC
 cat >"$work/bin/tart" <<'EOS'
 #!/bin/sh
 # stub (a started VM is 'ready' for tart exec): STUB_ERR = the text the first STUB_FAILS runs print before they exit 1
@@ -235,7 +237,7 @@ list)
 	*) if [ "$n" -le "${STUB_LIST_FAILS:-0}" ]; then echo "stub: list failed" >&2; exit 1; fi ;;
 	esac
 	printf '%s\n' "${STUB_LIST-ntfsmac-t1}" ;;
-ip) echo 192.0.2.7 ;;
+ip) [ "${STUB_IP_RC:-0}" -eq 0 ] || exit "$STUB_IP_RC"; echo 192.0.2.7 ;;
 exec) [ -e "$STUB_DIR/ready" ] ;;
 run)
 	n=$(cat "$STUB_DIR/runs" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$STUB_DIR/runs"
@@ -246,10 +248,17 @@ delete) exit "${STUB_DELETE_RC:-0}" ;;
 esac
 EOS
 chmod +x "$work/bin/tart"
+cat >"$work/bin/ssh" <<'EOS'
+#!/bin/sh
+echo "$*" >>"$STUB_DIR/ssh.log"
+exit "${STUB_SSH_RC:-0}"
+EOS
+chmod +x "$work/bin/ssh"
 # every run below finds the stub first; fail closed if it does not (the real tart must never be called here)
 PATH=$work/bin:$PATH
 export PATH
 if [ "$(command -v tart)" != "$work/bin/tart" ]; then echo "FAIL  the stub tart is not first on PATH: $(command -v tart)"; exit 1; fi
+if [ "$(command -v ssh)" != "$work/bin/ssh" ]; then echo "FAIL  the stub ssh is not first on PATH: $(command -v ssh)"; exit 1; fi
 tart_run() { # tart_run FAILS ERRTEXT
 	rm -f "$work/runs" "$work/ready" "$work/state/"*
 	rc=0
@@ -309,6 +318,27 @@ else
 	echo "sweep_clones not found in run-suite.sh" >&2; r=1
 fi
 check "sweep_clones: a failed list prints a warning that names the PID" $r
+
+# ---- tart.sh exec with the ssh transport: guest runs ssh, not itself (T-M7-57) -------------------------------------
+tart_ssh() { # tart_ssh VAR=VALUE...: tart.sh exec t1 -- true over ssh under a 10 s alarm (ends on a self-call too)
+	rm -f "$work/tart.log" "$work/ssh.log" "$work/lists" "$work/state/"*
+	: >"$work/tart.log"; : >"$work/ssh.log"
+	rc=0
+	env "$@" STUB_DIR="$work" NTFSMAC_STATE="$work/state" NTFSMAC_TRANSPORT=ssh \
+		perl -e 'alarm shift; exec @ARGV or exit 127' 10 bash "$work/vm/tart.sh" exec t1 -- true >"$work/tout" 2>"$work/terr" || rc=$?
+	ips=$(grep -c '^ip' "$work/tart.log" || true)
+	sshs=$(wc -l <"$work/ssh.log" | tr -d ' ')
+}
+tart_ssh STUB_SSH_RC=0
+if [ "$ips" -eq 1 ] && [ "$sshs" -eq 1 ] && grep -q 'admin@192\.0\.2\.7 .*-- true$' "$work/ssh.log"; then r=0; else r=1; fi
+check "tart exec (ssh): one tart ip call and one ssh call to the guest address" $r
+rc0=$rc
+tart_ssh STUB_SSH_RC=7
+if [ "$rc" -eq 7 ] && [ "$rc0" -eq 0 ]; then r=0; else r=1; fi
+check "tart exec (ssh): the exit status is that of ssh" $r
+tart_ssh STUB_IP_RC=1
+if [ "$rc" -eq 255 ] && [ "$sshs" -eq 0 ]; then r=0; else r=1; fi
+check "tart exec (ssh): no address gives 255 and no ssh call" $r
 
 if [ "$fails" -ne 0 ]; then echo "$fails FAILED"; exit 1; fi
 echo "ALL PASSED"

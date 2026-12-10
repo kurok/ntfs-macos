@@ -54,11 +54,12 @@ may be too short. It does not depend on `dir_100000_stat`. The bench waits it ou
   table with state `Mounted`, which `settle` accepts, so it returns after its 10 checks. The wait is in fact a loop:
   remount; when that remount fails again (a hook error, or an `OSError` when the bench directory is made), the stall
   goes on, so the bench backs off (`--stall-backoff FIRST,MAX`, default 60 s after the first failure and 300 s after
-  each later one; a back-off never eats into the last 12 s, and when it would, the wait ends), settles and remounts
+  each later one; when a full back-off would not leave the 12 s a settle needs, the wait ends at once), settles and remounts
   again. Each round sends one more unmount request to the stuck volume. This does not count as a retry. All of it is
   bounded by `--stall-wait` (default 3600 s, at least 12 s: a settle needs 10 checks) for the stall and by the wall
-  limit (`--max-wall`, set by `run.sh` from the deadline); less than 12 s left counts as no time left. Each remount in
-  this loop may take max(time left, 120 s) before it is killed. The `makedirs` of the bench directory after a remount
+  limit (`--max-wall`, set by `run.sh` from the deadline); less than 12 s left counts as no time left (the message
+  names the limit that binds). Each remount in this loop may take max(time left, 120 s), at most 1800 s, before it is
+  killed. The `makedirs` of the bench directory after a remount
   that answered has no bound: on a stalled FUSE volume it can block. The report shows the rounds (`Settle rounds`).
 - When the volume is back, the whole group of that repetition runs again, at most `--stall-retries` times (default 2).
   The wall limit only bounds the start of a retry (and the wait); a retry that has started runs to its end. Before a
@@ -87,9 +88,13 @@ may be too short. It does not depend on `dir_100000_stat`. The bench waits it ou
   `perfbench/small` at the end of `small`, the teardown of a directory made with `--dirs-in-run`, and the removal of a
   failed attempt's files before a retry (that one runs after a successful remount).
 - SIGINT (Ctrl-C) and SIGTERM: the hook call in progress is killed (its process group), the run is aborted ("interrupted
-  by a signal"), the final unmount and the clean-up of the baseline run, the result is written, and `bench.py` exits
-  130. A second signal ends it at once, without that clean-up; so does SIGKILL (the `timeout -s KILL` of Environment
-  A's deadline), which leaves only the result as last written.
+  by a signal"; every stall record still open gets that as `no_retry`), the final unmount and the clean-up of the
+  baseline run, the result is written, and `bench.py` exits 130. A first signal during one of those clean-up steps or
+  the result write ends that step and the next one runs (the result is written again). The first signal restores the
+  original handlers: a second SIGTERM ends `bench.py` at once, and a hook call running then (for example the final
+  unmount) is left running in its own process group; the wrappers unmount again afterwards (`perf_guest.sh` and
+  `env_a.sh` call the hook's `unmount` after `bench.py`). SIGKILL (the `timeout -s KILL` of Environment A's deadline)
+  also ends it at once and leaves only the result as last written.
 - Every stall is in the result (`stalls`: rep, group, phase whose hook step failed, error, `hook_s` (how long that hook
   step took), `wait_s`, settled, `settle_rounds`, `remount_failures`, attempt, retry, discarded phases, recovered,
   `no_retry`) and on stderr (`perf: rep N GROUP: STALL in PHASE ...`, `perf: rep N GROUP: retry K after S s`); the

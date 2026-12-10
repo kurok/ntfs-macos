@@ -77,7 +77,9 @@ attempt, retry, discarded, recovered (the retry finished with no error), no_retr
 STALL ...`, `perf: rep N GROUP: retry K after S s`); the result file is rewritten after every change of a stall record.
 Exit: 0 every phase of every repetition finished, 1 otherwise (the output file is written either way), 2 usage, 130
 interrupted: on SIGINT or SIGTERM the hook call in progress is killed (its process group), the run is aborted, and the
-final unmount, the baseline clean-up and the result write still run (a second signal ends the bench at once).
+final unmount, the baseline clean-up and the result write still run (a signal during one of those steps ends that step,
+and the next one runs). The first signal restores the original handlers, so a second SIGTERM ends the bench at once
+(a hook call then running is left behind) and a second SIGINT behaves as its original handler says.
 """
 import argparse
 import errno
@@ -265,16 +267,18 @@ class Env(object):
 
     def _call(self, verb, timeout=None):
         t0 = time.time()
-        p = subprocess.Popen(self.hook + " " + verb, shell=True, stdout=subprocess.PIPE, universal_newlines=True,
-                             start_new_session=True)
+        p = None
         try:
+            p = subprocess.Popen(self.hook + " " + verb, shell=True, stdout=subprocess.PIPE, universal_newlines=True,
+                                 start_new_session=True)
             out = p.communicate(timeout=timeout or self.TIMEOUT)[0]
         except subprocess.TimeoutExpired:
             self._kill(p)
             raise HookError("hook %s did not finish within %d s" % (verb, timeout or self.TIMEOUT),
                             hook_s=round(time.time() - t0, 1))
         except BaseException:  # a signal or an interrupt: the hook must not outlive the bench
-            self._kill(p)
+            if p is not None:
+                self._kill(p)
             raise
         self.last_s = round(time.time() - t0, 1)
         if p.returncode != 0:
@@ -379,6 +383,7 @@ class Bench(object):
         self.aborted = None  # why the run stopped early (a stall that did not recover)
         self.retrying = False  # the group runs again after a stall
         self.interrupted = False
+        self.orig_handlers = {}  # signal -> the handler before main's (restored on the first interrupt)
 
     # ---- helpers
     def path(self, *p):
@@ -883,6 +888,20 @@ class Bench(object):
         if self.on_rep:
             self.on_rep(False)
 
+    def on_interrupt(self):
+        """SIGINT or SIGTERM (main makes SIGTERM raise KeyboardInterrupt): the original handlers come back first, so a
+        second signal acts as it would without the bench (SIGTERM: the process ends at once, a hook call then running
+        is left behind); the run is aborted, and every stall record that is still open says why."""
+        if not self.interrupted:
+            self.interrupted = True
+            for sig, h in self.orig_handlers.items():
+                signal.signal(sig, h)
+        if not self.aborted:
+            self.abort("interrupted by a signal")
+        for st in self.stalls:
+            if not st.get("recovered") and "no_retry" not in st:
+                st["no_retry"] = "interrupted by a signal"
+
     def abort(self, why):
         self.aborted = why
         self.errors.append("run aborted: %s" % why)
@@ -893,7 +912,8 @@ class Bench(object):
         still in the table: criterion run 1), so "settled" does not mean the stall has cleared; a remount that fails
         again right after a settle means it goes on: back off (--stall-backoff: first FIRST s, then MAX s, never past
         the time left), settle again, remount again; this is not a retry. Bounded by --stall-wait for this stall and
-        by --max-wall; less than 12 s left (a settle needs 10) is no time left, and a back-off never eats into those 12 s.
+        by --max-wall; less than 12 s left (a settle needs 10) is no time left, and a back-off that would not leave those
+        12 s ends the wait at once.
         The remount after a settle gets max(time left, 120 s). Returns None when the volume is back
         and mounted, or why not."""
         a = self.a
@@ -911,7 +931,8 @@ class Bench(object):
             return why
 
         def out_of_time():
-            if a.max_wall and a.max_wall - (time.time() - t_start) < 12:
+            # the message names the limit that binds: the wall limit when it leaves no more than --stall-wait does
+            if a.max_wall and a.max_wall - (time.time() - t_start) <= a.stall_wait - (time.time() - t0):
                 return done("no wall time left to wait")
             return done("the volume did not come back within the %d s of --stall-wait" % a.stall_wait)
 
@@ -927,13 +948,14 @@ class Bench(object):
                 return done("the volume did not settle within %d s" % secs)
             st["settled"] = True
             try:
-                self.mount_root(True, "remount after the settle", timeout=max(int(left()), 120))
+                self.mount_root(True, "remount after the settle", timeout=min(Env.TIMEOUT, max(int(left()), 120)))
                 return done(None)
             except (HookError, OSError) as e:
                 st["remount_failures"].append("%s: %s (%s s)" % (type(e).__name__, e, getattr(e, "hook_s", None)))
-                # the back-off leaves the 12 s a settle needs; without them the wait is over now
-                pause = min(first if len(st["remount_failures"]) == 1 else most, left() - 12)
-                if pause <= 0:
+                # a full back-off must leave the 12 s a settle needs; when it does not, the wait is over now (a
+                # shorter pause would only end the same way after it)
+                pause = first if len(st["remount_failures"]) == 1 else most
+                if pause > left() - 12:
                     return out_of_time()
                 st["wait_s"] = round(time.time() - t0, 1)
                 sys.stderr.write("perf: the remount after the settle failed (%s): the stall goes on; next settle in "
@@ -974,6 +996,8 @@ class Bench(object):
                             st["recovered"] = len(self.errors) == emark
                             if not st["recovered"]:
                                 st["no_retry"] = "the retry failed: " + self.errors[emark]
+                            elif st.get("no_retry") == "the retry stalled again":
+                                del st["no_retry"]  # a later retry of the group finished: it recovered
                     self.save()
                 return
             # an error that is not the hook's (wrong data, a failed step): that attempt is never discarded
@@ -983,6 +1007,9 @@ class Bench(object):
             st = {"rep": rep, "group": name, "phase": phase, "error": err, "hook_s": hook_s, "wait_s": 0.0,
                   "settled": False, "settle_rounds": 0, "remount_failures": [], "attempt": attempt, "retry": 0,
                   "discarded": [], "recovered": False}
+            for old in self.stalls:
+                if old["rep"] == rep and old["group"] == name and old["retry"] and "no_retry" not in old:
+                    old["no_retry"] = "the retry stalled again"
             self.stalls.append(st)
             sys.stderr.write("perf: rep %d %s: STALL in %s (attempt %d, hook step %s s): %s\n" % (
                 rep, name, phase, attempt, hook_s, err))
@@ -1044,21 +1071,18 @@ class Bench(object):
         try:
             self.start_and_loop(t_start)
         except KeyboardInterrupt:  # SIGINT, or SIGTERM (main installs a handler that raises it)
-            self.interrupted = True
-            self.abort("interrupted by a signal")
-            # a second signal ends the bench at once (the clean-up below is then skipped)
-            for sig in (signal.SIGINT, signal.SIGTERM):
-                signal.signal(sig, signal.SIG_DFL)
+            self.on_interrupt()
         except Exception as e:  # noqa: BLE001 - recorded; the unmount, the baseline clean-up and the result still run
             self.abort("unexpected %s: %s" % (type(e).__name__, e))
-        try:
-            self.env.unmount()  # the final unmount is not retried
-        except Exception as e:  # noqa: BLE001
-            self.errors.append("unmount: %s" % e)
-        try:
-            self.env.raw_done()
-        except Exception as e:  # noqa: BLE001
-            self.errors.append("rawdone: %s" % e)
+        # the clean-up: a signal during a step ends that step (its hook call is killed) and the next one runs
+        for what, fn in (("unmount", self.env.unmount), ("rawdone", self.env.raw_done)):  # the unmount is not retried
+            try:
+                fn()
+            except KeyboardInterrupt:
+                self.on_interrupt()
+                self.errors.append("%s: interrupted by a signal" % what)
+            except Exception as e:  # noqa: BLE001
+                self.errors.append("%s: %s" % (what, e))
 
     def start_and_loop(self, t_start):
         a = self.a
@@ -1268,11 +1292,21 @@ def main(argv):
         raise KeyboardInterrupt("SIGTERM")
 
     # SIGTERM like Ctrl-C: the hook call in progress is killed (its process group), then the final unmount, the
-    # baseline clean-up and the result write run; a second signal ends the bench at once
+    # baseline clean-up and the result write run. The first signal restores the original handlers: a second SIGTERM
+    # ends the bench at once; a second SIGINT (when its handler raises) ends the step it hits and the clean-up goes on
+    b.orig_handlers = {signal.SIGINT: signal.getsignal(signal.SIGINT), signal.SIGTERM: signal.getsignal(signal.SIGTERM)}
     signal.signal(signal.SIGTERM, on_term)
     b.on_rep = write
-    b.run()
-    doc = write(not b.errors and len(set(r["rep"] for r in b.results)) == a.reps)
+    try:
+        b.run()
+    except KeyboardInterrupt:  # between the steps of run(): handled the same way
+        b.on_interrupt()
+    # the result is written even when a signal hits the first write (the file is replaced whole, so it is written again)
+    try:
+        doc = write(not b.errors and len(set(r["rep"] for r in b.results)) == a.reps)
+    except KeyboardInterrupt:
+        b.on_interrupt()
+        doc = write(False)
     ok = not b.errors and all(p["n"] == a.reps or "not_runnable" in p for p in doc["phases"].values())
     sys.stderr.write("perf: %s, %d error(s)\n" % ("done" if ok else "INCOMPLETE", len(b.errors)))
     if b.interrupted:

@@ -5,7 +5,8 @@
 #
 # Usage: tests/perf/run.sh --env A|B --out DIR [--smoke] [--reps N] [--seq-mib N] [--rnd-ops N] [--small-files N]
 #                          [--dir-entries N,N] [--image-mib N] [--image FILE] [--deps-tar FILE] [--build-dir DIR]
-#                          [--deadline SECONDS] [--dirs-in-run] [--bench-args "..."]
+#                          [--deadline SECONDS] [--dirs-in-run] [--not-runnable PHASE ... --not-runnable-reason TEXT]
+#                          [--bench-args "..."]
 #   --env A    NTFS-3G (`norecover`, the product's option list) in the Linux container (vm/linux/run.sh), no VM
 #   --env B    this product (daemon, sandboxed worker, macFUSE FSKit) in a clone of ntfsmac-golden
 #   --out DIR  result.json (ntfsmac-test-result/1: P-RUN-01, P-SEQ-01..02, P-RND-01..02, P-SMALL-01..04,
@@ -21,6 +22,9 @@
 #              image) and pass it to the second (`--image FILE`). The SHA-256 of the image each side used is in both
 #              results. A given image without the pre-built directories fails the P-DIR cases.
 #   --dirs-in-run  make and remove the directories in the run instead (the old way, diagnosis only, not the criterion)
+#   --not-runnable PHASE  (repeatable) a directory phase that is never run in this environment, recorded as not
+#              runnable (its P-DIR case is a skip); needs --not-runnable-reason TEXT (one reason for all). report.py shows
+#              it as "not runnable in B" and needs an explanation for it; in A it makes the comparison invalid
 #   --save-image FILE  keep the raw image that was made or given
 #   --deps-tar FILE  tar of the guest's ~/ntfsmac/deps (B), as for the other stress entries
 # Both environments run the same tests/perf/bench.py with the same parameters on the same image bytes; B must run on the
@@ -52,6 +56,8 @@ build=$root/build/release
 deadline=
 extra=
 inrun=0
+nr_phases=
+nr_reason=
 need() { [ $# -ge 2 ] || { echo "perf: $1 needs a value" >&2; exit 2; }; }
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -71,7 +77,9 @@ while [ $# -gt 0 ]; do
 	--deadline) need "$@"; deadline=$2; shift 2 ;;
 	--dirs-in-run) inrun=1; shift ;;
 	--bench-args) need "$@"; extra=$2; shift 2 ;;
-	-h | --help) sed -n '4,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	--not-runnable) need "$@"; nr_phases="$nr_phases $2"; shift 2 ;;
+	--not-runnable-reason) need "$@"; nr_reason=$2; shift 2 ;;
+	-h | --help) sed -n '4,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "perf: unknown option $1" >&2; exit 2 ;;
 	esac
 done
@@ -119,6 +127,20 @@ maxwall=$((deadline - 600))
 [ "$maxwall" -gt 0 ] || maxwall=0
 bench_args="--reps $reps --seq-mib $seq --rnd-ops $ops --small-files $small --dir-entries $dirs --max-wall $maxwall $extra"
 [ "$inrun" -eq 0 ] || bench_args="$bench_args --dirs-in-run"
+# not-runnable phases: the names are checked here (they go into word-split argument strings); the reason goes as hex
+# of its UTF-8 bytes, so that spaces and quotes survive the container's and the guest's argument strings
+for ph in $nr_phases; do
+	case $ph in dir_[0-9]*_list | dir_[0-9]*_stat) ;; *) echo "perf: --not-runnable $ph: only dir_N_list or dir_N_stat" >&2; exit 2 ;; esac
+	bench_args="$bench_args --not-runnable $ph"
+done
+if [ -n "$nr_phases" ]; then
+	[ -n "$nr_reason" ] || { echo "perf: --not-runnable needs --not-runnable-reason" >&2; exit 2; }
+	hex=$("$py" -c 'import sys; print(sys.argv[1].encode("utf-8").hex())' "$nr_reason")
+	bench_args="$bench_args --not-runnable-reason-hex $hex"
+elif [ -n "$nr_reason" ]; then
+	echo "perf: --not-runnable-reason without --not-runnable" >&2
+	exit 2
+fi
 # a prebuilt NTFS-3G (B) must be the one this checkout builds (scripts/run-inputs.sh, audit M5-F07)
 rm -f "$out/inputs.key" # snapshot appends: a reused --out must not keep an older key
 [ "$env_name" != B ] || sh "$root/scripts/run-inputs.sh" snapshot "$out/inputs.key" --deps >&2 ||

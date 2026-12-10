@@ -23,6 +23,10 @@ reviewer sees: it is the review that makes the confirmation count. The report sa
 when the parameters, the directory mode (`dirs_mode`: pre-built in the image, or made in the run), the image or the commit
 (`git_sha`) of A and B differ, a tree was dirty or a case failed, "smoke parameters" when they are below the criterion's
 (the criterion lists pre-built directories), and that VM numbers are not hardware numbers.
+A phase that B declares not runnable (bench.py --not-runnable; its case is a skip with the reason) while A ran it is shown
+as "not runnable in B" with the reason and no ratio. It counts as flagged: it needs an explanation keyed to the run, like a
+phase above 2x. The set of not-runnable phases is not part of the parameter comparison; a phase not runnable in A makes the
+comparison invalid.
 Exit: 0 when the document was written and nothing is open; 1 when the comparison is invalid or a flagged phase (above 2x)
 has a placeholder or an unconfirmed carried-over entry, or the results use smoke parameters (the document is written
 anyway, so that it can be edited); an unreadable or invalid result file exits 1 with a message; 2 for usage errors. `--template` always exits 0.
@@ -221,10 +225,15 @@ def render_ex(a, b, prev):
     mode_a, mode_b = ((r.get("params") or {}).get("dirs_mode") for r in (run_a, run_b))
     if mode_a != mode_b:
         invalid.append("the directory mode of A and B differs (A %s, B %s)" % (mode_a, mode_b))
-    # the directory mode is reported once, above, not again as a parameter difference
-    if ({k: v for k, v in (run_a.get("params") or {}).items() if k != "dirs_mode"} !=
-            {k: v for k, v in (run_b.get("params") or {}).items() if k != "dirs_mode"}):
+    # the directory mode is reported once, above, not again as a parameter difference; the phases B cannot run are
+    # judged per phase below (A runs them, B does not), not as a parameter difference
+    own = ("dirs_mode", "not_runnable")
+    if ({k: v for k, v in (run_a.get("params") or {}).items() if k not in own} !=
+            {k: v for k, v in (run_b.get("params") or {}).items() if k not in own}):
         invalid.append("the parameters of A and B differ")
+    nr_a = sorted(k for k, d in ph_a.items() if d.get("not_runnable"))
+    if nr_a:
+        invalid.append("phases not runnable in A, the reference: %s" % ", ".join(nr_a))
     if meta_a.get("image_sha256") != meta_b.get("image_sha256"):
         invalid.append("the images of A and B differ")
     for env, r in (("A", a), ("B", b)):
@@ -318,9 +327,16 @@ def render_ex(a, b, prev):
     for key, title in rows_for(a, b):
         da, db = ph_a.get(key), ph_b.get(key)
         cid = case_of(a, key) or case_of(b, key) or key
-        if da is None or db is None:
-            out.append("| %s | %s | | %s | %s | | **missing** | | | | |" % (
-                cid, title, "missing" if da is None else fmt(da["median"]), "missing" if db is None else fmt(db["median"])))
+        if da is not None and db is not None and db.get("not_runnable") and not da.get("not_runnable"):
+            out.append("| %s | %s | %s | %s (%s..%s) | not runnable in B: %s | | **not runnable in B: explain** | %s | | %s | |" % (
+                cid, title, da["unit"], fmt(da["median"]), fmt(da["min"]), fmt(da["max"]), db["not_runnable"].replace("|", "\\|"),
+                fmt(ratio(baseline_of(a, "A", key), da["median"])), fmt(da.get("fsync_s"))))
+            flagged.append((key, cid, title, "not runnable in B: %s" % db["not_runnable"]))
+            continue
+        if da is None or db is None or da.get("not_runnable") or db.get("not_runnable"):
+            def cell(d):
+                return "missing" if d is None else ("not runnable" if d.get("not_runnable") else fmt(d.get("median")))
+            out.append("| %s | %s | | %s | %s | | **missing** | | | | |" % (cid, title, cell(da), cell(db)))
             continue
         ra = ratio(da["median"], db["median"])
         flag = ""
@@ -328,7 +344,7 @@ def render_ex(a, b, prev):
             flag = "**no ratio**"
         elif ra > LIMIT:
             flag = "**> 2x: explain**"
-            flagged.append((key, cid, title, ra))
+            flagged.append((key, cid, title, "slowdown %.1f" % ra))
         ba, bb = baseline_of(a, "A", key), baseline_of(b, "B", key)
         out.append("| %s | %s | %s | %s (%s..%s) | %s (%s..%s) | %s | %s | %s | %s | %s | %s |" % (
             cid, title, da["unit"], fmt(da["median"]), fmt(da["min"]), fmt(da["max"]), fmt(db["median"]), fmt(db["min"]),
@@ -363,9 +379,9 @@ def render_ex(a, b, prev):
     if why:
         open_items.append("smoke parameters, not the criterion run (%s)" % "; ".join(why))
     if not flagged:
-        out.append("No phase is more than 2x slower than the Linux reference in these results.")
+        out.append("No phase is more than 2x slower than the Linux reference in these results, and none is not runnable in B.")
     else:
-        out.append("Every phase with a slowdown above 2 needs an entry here (criterion 5.6), keyed by the phase name and by "
+        out.append("Every phase with a slowdown above 2, and every phase not runnable in B, needs an entry here (criterion 5.6), keyed by the phase name and by "
                    "the run it was written for: `- **phase** (case) [run KEY]: text`. The run key of these results is "
                    "`%s`. The entries are written by a person (they may be several lines long). An entry whose key is not "
                    "`%s` is text from another run: it is printed as not re-confirmed and does not count as explained, and "
@@ -375,7 +391,7 @@ def render_ex(a, b, prev):
         for fk, cid, title, r in flagged:
             ent = prev.get(fk)
             if ent is None:
-                out.append("- **%s** (%s) [run %s]: %s (%s, slowdown %.1f)" % (fk, cid, rkey, PLACEHOLDER, title, r))
+                out.append("- **%s** (%s) [run %s]: %s (%s, %s)" % (fk, cid, rkey, PLACEHOLDER, title, r))
                 open_items.append("%s: placeholder, no explanation written for this run" % fk)
             elif ent[0] == rkey:
                 out.append("- **%s** (%s) [run %s]: %s" % (fk, cid, rkey, ent[1]))
@@ -439,7 +455,7 @@ def main(argv):
 def selftest():
     import tempfile
 
-    def mk(rate, sha, fullp=False, extra=None, sha_commit="0" * 40, raw="r1"):
+    def mk(rate, sha, fullp=False, extra=None, sha_commit="0" * 40, raw="r1", nr=()):
         phases = [("P-SEQ-01", "seq_write", "MiB/s"), ("P-SEQ-02", "seq_read", "MiB/s"), ("P-RND-01", "rnd_write", "ops/s"),
                   ("P-RND-02", "rnd_read", "ops/s"), ("P-SMALL-01", "small_create", "files/s"),
                   ("P-SMALL-02", "small_stat", "files/s"), ("P-SMALL-03", "small_read", "files/s"),
@@ -449,11 +465,15 @@ def selftest():
         for cid, ph, u in phases:
             r = rate(ph)
             d = {"phase": ph, "unit": u, "median": r, "min": r, "max": r, "n": 1, "count": 1, "secs_median": 1}
-            cases.append({"id": cid, "status": "pass", "duration_s": 1, "evidence": [], "note": "x; data=" + json.dumps(d)})
+            st = "pass"
+            if ph in nr:
+                d, st = {"phase": ph, "unit": u, "count": 1, "not_runnable": "stalls the unmount"}, "skip"
+            cases.append({"id": cid, "status": st, "duration_s": 1, "evidence": [], "note": "x; data=" + json.dumps(d)})
         params = dict(FULL, **FULL_EQ) if fullp else {"reps": 2, "seq_mib": 32, "rnd_mib": 32, "rnd_ops": 100,
                                                       "small_files": 10, "small_kib": 4, "dir_entries": [10], "block_kib": 1024,
                                                       "seed": 20260, "fault": None}
         params.update(extra or {})
+        params["not_runnable"] = {ph: "stalls the unmount" for ph in nr}
         run = {"params": params, "platform": {}, "meta": {"image_sha256": sha}, "raw_targets": ["t"], "raw_skipped": [["loop", "no"]]}
         cases.append({"id": "P-RUN-01", "status": "pass", "duration_s": 0, "evidence": [], "note": "x; data=" + json.dumps(run)})
         doc = {"schema": "ntfsmac-test-result/1", "git_sha": sha_commit, "dirty_tree": False, "env": "B", "host_os": "h",
@@ -595,6 +615,23 @@ def selftest():
         # different commits: invalid, exit 1
         rc, t7, err = gen("- **seq_write** (P-SEQ-01) [run x]: explained", fa, mk(slow, "aa", True, sha_commit="1" * 40))
         assert rc == 1 and "COMPARISON INVALID" in t7 and "not the same commit" in err, (rc, err)
+        # a phase not runnable in B (A ran it): flagged, no ratio, a placeholder until explained, exit 1; not invalid
+        nb = mk(flat, "aa", True, nr=("dir_10_stat",))
+        rc, tn, err = gen(None, fa, nb)
+        assert rc == 1 and "not runnable in B: stalls the unmount" in tn and "COMPARISON INVALID" not in tn, (rc, tn)
+        assert "- **dir_10_stat** (P-DIR-02) [run " in tn and "OPEN: dir_10_stat: placeholder" in err, (tn, err)
+        put(pa, fa)
+        put(pb, nb)
+        KN = run_key(load(pa), load(pb))
+        # with an entry keyed to the run (criterion parameters otherwise): exit 0
+        rc, tn2, err = gen("- **dir_10_stat** (P-DIR-02) [run %s]: the module cannot unmount after it" % KN, fa, nb)
+        assert rc == 0 and err == "" and "the module cannot unmount after it" in tn2, (rc, err)
+        # not runnable in A, the reference: invalid, exit 1
+        rc, tn3, err = gen(None, mk(flat, "aa", True, nr=("dir_10_stat",)), nb)
+        assert rc == 1 and "phases not runnable in A, the reference: dir_10_stat" in tn3, (rc, tn3)
+        # not runnable in B and the parameters otherwise differ: still invalid
+        rc, tn4, err = gen(None, fa, mk(flat, "aa", True, extra={"block_kib": 4}, nr=("dir_10_stat",)))
+        assert rc == 1 and "the parameters of A and B differ" in tn4, (rc, tn4)
         # a directory mode mismatch: exit 1, also with nothing flagged
         rc, t7m, err = gen(None, fa, mk(flat, "aa", True, extra={"dirs_mode": "in-run"}))
         assert rc == 1 and "OPEN: comparison invalid: the directory mode of A and B differs" in err, (rc, err)

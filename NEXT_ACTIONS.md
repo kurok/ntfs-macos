@@ -45,8 +45,10 @@ Decisions that are open. None of them stops the M6 work in the list below.
 2. Open M5 follow-up: `docs/PERFORMANCE.md` needs the criterion 5.6 run. Perf `dir100000` was decided by the owner on
    2026-12-10: the directories of the directory phases are pre-built in the image in Environment A and both environments
    only list them (`tests/perf/README.md`, section "Pre-built directories"); creating 100,000 entries through macFUSE
-   5.5.0 is a known limitation, not measured (`docs/LIMITATIONS.md`). If listing the pre-built 100,000-entry directory
-   also cannot complete in B, that phase alone is recorded as not runnable on macFUSE 5.5.0. No product code changes.
+   5.5.0 is a known limitation, not measured (`docs/LIMITATIONS.md`). A smoke run in B on 2026-12-10 listed the
+   pre-built 100,000-entry directory, but after `dir_100000_stat` the module could not unmount; the criterion B run
+   declares that phase not runnable (`--not-runnable dir_100000_stat`, command in `tests/perf/README.md`), and the
+   report needs an explanation for it. No product code changes.
 3. Run `scripts/ci-local.sh --quick` before every push (ADR-015). Packages are built locally and published, if
    at all, only by the owner as a GitHub pre-release.
 4. Milestone 7 (release readiness, `docs/RELEASE_READINESS.md`, audit M7) follows M6.

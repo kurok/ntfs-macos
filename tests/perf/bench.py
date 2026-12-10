@@ -8,7 +8,8 @@ Python 3.6+, standard library only. Never run it on a physical disk: it writes i
 
 Usage: bench.py --out FILE (--hook CMD | --dir DIR) [--label TEXT] [--reps N] [--seq-mib N] [--block-kib N]
                 [--rnd-mib N] [--rnd-ops N] [--small-files N] [--small-kib N] [--dir-entries N,N] [--seed N]
-                [--dirs-in-run] [--fault corrupt-read|short-read|drop-entry|dir-setup]
+                [--dirs-in-run] [--not-runnable PHASE ... --not-runnable-reason TEXT]
+                [--fault corrupt-read|short-read|drop-entry|dir-setup]
        bench.py make-dirs ROOT N,N    make the pre-built directories ROOT/perfdirs/dirN (the image step of run.sh)
 
 The hook is a command line, called as `CMD VERB`:
@@ -41,6 +42,11 @@ files are made in `perfbench/dirN` (with an fsync of the directory) and removed 
 is printed (`dirN setup`, `dirN teardown`), and an error there names the step, the file and whether the volume is
 still mounted (--fault dir-setup fails the last create of the first directory, for the self-test). The mode is in
 the parameters of the result (`dirs_mode`: prebuilt or in-run).
+--not-runnable PHASE (repeatable; directory phases only, dir_N_list or dir_N_stat of a size in --dir-entries) with
+--not-runnable-reason TEXT (one reason for all of them; --not-runnable-reason-hex HEX is the same text as hex of its
+UTF-8 bytes, which run.sh uses so that the text survives the argument strings of the container and the guest): the
+phase is never run, in no repetition, and neither is the remount before it. The result records it in the parameters
+(`not_runnable`: phase -> reason) and in the phase (`not_runnable`: the reason), and it is not an error.
 Resources per phase: CPU seconds (user+sys) and peak resident set of the worker (and, in the macOS guest, the
 sum of all macFUSE FSKit module processes), sampled while the phase runs. CPU of a process that starts during
 the phase counts from its first sample.
@@ -341,6 +347,12 @@ class Bench(object):
         self.results.append(rec)
         self.errors.append("rep %d %s: %s" % (rep, name, rec["error"]))
 
+    def not_run(self, rep, name, unit, count):
+        """A phase declared not runnable (--not-runnable): recorded with its reason, never run, not an error."""
+        why = self.a.not_runnable[name]
+        self.results.append({"rep": rep, "phase": name, "unit": unit, "count": count, "not_runnable": why})
+        sys.stderr.write("perf: rep %d %-22s NOT RUNNABLE (not run): %s\n" % (rep, name, why))
+
     def failed(self, rep, name, unit, count, why):
         """A phase that cannot run (its input is missing): an error of the result, never a number."""
         rec = {"rep": rep, "phase": name, "unit": unit, "count": count, "error": why}
@@ -556,7 +568,10 @@ class Bench(object):
                    "without --image (either --env, with these --dir-entries), or --dirs-in-run for a volume made "
                    "elsewhere (e.g. the hardware protocol)" % (PREBUILT, n))
             for ph in ("dir_%d_list" % n, "dir_%d_stat" % n):
-                self.failed(rep, ph, "entries/s", n, msg)
+                if ph in self.a.not_runnable:
+                    self.not_run(rep, ph, "entries/s", n)
+                else:
+                    self.failed(rep, ph, "entries/s", n, msg)
             return False
         return self.list_phases(rep, n, where)
 
@@ -583,13 +598,15 @@ class Bench(object):
             if len(got) != n:
                 raise PhaseError("listing has %d names, expected %d" % (len(got), n))
 
-        self.mount_root(True)
-        d = where()
-        ok = self.timed(rep, "dir_%d_list" % n, "entries/s", n, lst)
-        self.mount_root(True)
-        d = where()
-        ok2 = self.timed(rep, "dir_%d_stat" % n, "entries/s", n, lst_stat)
-        return ok and ok2
+        oks = []
+        for ph, fn in (("dir_%d_list" % n, lst), ("dir_%d_stat" % n, lst_stat)):
+            if ph in a.not_runnable:
+                self.not_run(rep, ph, "entries/s", n)
+                continue
+            self.mount_root(True)
+            d = where()
+            oks.append(self.timed(rep, ph, "entries/s", n, fn))
+        return all(oks)
 
     def dirs_in_run(self, rep, n):
         """--dirs-in-run (diagnosis only): make the N files, list, remove them."""
@@ -774,9 +791,14 @@ class Bench(object):
 def summarize(results, reps, expect_phases):
     phases = {}
     for name in expect_phases:
-        rs = [r for r in results if r["phase"] == name and "error" not in r]
+        nr = [r for r in results if r["phase"] == name and "not_runnable" in r]
+        rs = [r for r in results if r["phase"] == name and "error" not in r and "not_runnable" not in r]
         errs = [r for r in results if r["phase"] == name and "error" in r]
         p = {"unit": None, "n": len(rs), "reps": reps, "errors": [r["error"] for r in errs]}
+        if nr:
+            p["unit"] = nr[0]["unit"]
+            p["count"] = nr[0]["count"]
+            p["not_runnable"] = nr[0]["not_runnable"]
         if rs:
             p["unit"] = rs[0]["unit"]
             rates = [r["rate"] for r in rs]
@@ -819,6 +841,10 @@ def parse_args(argv):
     ap.add_argument("--dirs-in-run", action="store_true",
                     help="make and remove the directories of the directory phases in the run (diagnosis, or a volume "
                          "made elsewhere; the default lists the directories pre-built in the image)")
+    ap.add_argument("--not-runnable", action="append", default=[], metavar="PHASE",
+                    help="a directory phase (dir_N_list, dir_N_stat) that is never run, recorded as not runnable")
+    ap.add_argument("--not-runnable-reason", help="why the --not-runnable phases cannot run (one text for all)")
+    ap.add_argument("--not-runnable-reason-hex", help="the same text, hex of its UTF-8 bytes")
     ap.add_argument("--fault", choices=("corrupt-read", "short-read", "drop-entry", "dir-setup"))
     a = ap.parse_args(argv)
     if bool(a.hook) == bool(a.dir):
@@ -834,6 +860,25 @@ def parse_args(argv):
             ap.error("--%s must be positive" % k.replace("_", "-"))
     if a.seq_mib * MIB % (a.block_kib * 1024):
         ap.error("--seq-mib must be a multiple of the block size")
+    why = a.not_runnable_reason
+    if a.not_runnable_reason_hex is not None:
+        if why is not None:
+            ap.error("--not-runnable-reason and --not-runnable-reason-hex exclude each other")
+        try:
+            why = bytes.fromhex(a.not_runnable_reason_hex).decode("utf-8")
+        except ValueError:
+            ap.error("--not-runnable-reason-hex is not hex of UTF-8 text")
+    allowed = set()
+    for n in a.dir_entries:
+        allowed.update(("dir_%d_list" % n, "dir_%d_stat" % n))
+    for ph in a.not_runnable:
+        if ph not in allowed:
+            ap.error("--not-runnable %s: not a directory phase of this run (one of: %s)" % (ph, ", ".join(sorted(allowed))))
+    if a.not_runnable and not (why or "").strip():
+        ap.error("--not-runnable needs --not-runnable-reason")
+    if why is not None and not a.not_runnable:
+        ap.error("--not-runnable-reason without --not-runnable")
+    a.not_runnable = {ph: why.strip() for ph in sorted(set(a.not_runnable))}
     return a
 
 
@@ -851,7 +896,8 @@ def build_doc(a, b, started, t0, complete):
             "params": {"reps": a.reps, "seq_mib": a.seq_mib, "block_kib": a.block_kib,
                        "rnd_mib": a.rnd_mib if a.rnd_mib is not None else a.seq_mib, "rnd_ops": a.rnd_ops,
                        "small_files": a.small_files, "small_kib": a.small_kib, "dir_entries": a.dir_entries,
-                       "seed": a.seed, "fault": a.fault, "dirs_mode": "in-run" if a.dirs_in_run else "prebuilt"},
+                       "seed": a.seed, "fault": a.fault, "dirs_mode": "in-run" if a.dirs_in_run else "prebuilt",
+                       "not_runnable": a.not_runnable},
             "raw_targets": b.raw_names, "raw_skipped": [list(x) for x in b.raw_skipped],
             "meta": dict(m.split("=", 1) for m in a.meta if "=" in m),
             "phases": summarize(b.results, a.reps, expect), "samples": b.results, "errors": b.errors}
@@ -878,7 +924,7 @@ def main(argv):
     b.on_rep = write
     b.run()
     doc = write(not b.errors and len(set(r["rep"] for r in b.results)) == a.reps)
-    ok = not b.errors and all(p["n"] == a.reps for p in doc["phases"].values())
+    ok = not b.errors and all(p["n"] == a.reps or "not_runnable" in p for p in doc["phases"].values())
     sys.stderr.write("perf: %s, %d error(s)\n" % ("done" if ok else "INCOMPLETE", len(b.errors)))
     return 0 if ok else 1
 

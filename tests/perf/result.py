@@ -236,6 +236,31 @@ def selftest():
             r = subprocess.run([py, "-I", bench, "--dir", os.path.join(t, "w"), "--out", os.path.join(t, "u.json")] + small
                                + bad, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             assert r.returncode == 2, (bad, r.returncode)
+        # not runnable and the pre-built directory missing: only that phase is not run, the other phase of the
+        # directory still fails with the missing-directory message
+        rc, doc = run(["--not-runnable", "dir_30_stat", "--not-runnable-reason", "x"], where="empty")
+        assert rc == 1, rc
+        cs = {c["id"]: c for c in build_cases(doc, rc)}
+        assert cs["P-DIR-02"]["status"] == "skip" and cs["P-DIR-01"]["status"] == "fail", (cs["P-DIR-01"], cs["P-DIR-02"])
+        assert "pre-built directory perfdirs/dir30 is missing" in cs["P-DIR-01"]["note"], cs["P-DIR-01"]
+        # run.sh checks the not-runnable names and the reason before any work (--check-args: no image, container or guest)
+        run_sh = os.path.join(HERE, "run.sh")
+        env = dict(os.environ, PYTHON=py)
+        for extra, want in ((["--not-runnable", "dir_100000_stat", "--not-runnable-reason", "a 'b' \"c\""], 0),
+                            (["--not-runnable", "dir_1';touch " + os.path.join(t, "x") + ";'_stat", "--not-runnable-reason", "x"], 2),
+                            (["--not-runnable", "dir_1*_stat", "--not-runnable-reason", "x"], 2),
+                            (["--not-runnable", "dir_100_stat", "--not-runnable-reason", "x"], 2),
+                            (["--not-runnable", "seq_write", "--not-runnable-reason", "x"], 2),
+                            (["--not-runnable", "dir_100000_stat", "--not-runnable-reason", " \t"], 2),
+                            (["--not-runnable", "dir_100000_stat"], 2),
+                            (["--not-runnable-reason", "x"], 2)):
+            r = subprocess.run(["sh", run_sh, "--env", "B", "--out", os.path.join(t, "never"), "--check-args"] + extra,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, universal_newlines=True)
+            assert r.returncode == want, (extra, r.returncode)
+            if want == 0:
+                hx = "a 'b' \"c\"".encode().hex()
+                assert "--not-runnable dir_100000_stat --not-runnable-reason-hex %s" % hx in r.stdout, r.stdout
+        assert not os.path.exists(os.path.join(t, "x")) and not os.path.exists(os.path.join(t, "never"))
         # a partial result (killed run) must fail P-RUN-01
         doc["complete"] = False
         assert {c["id"]: c for c in build_cases(doc)}["P-RUN-01"]["status"] == "fail"

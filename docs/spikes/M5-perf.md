@@ -179,18 +179,33 @@ What remains:
 
 ## Pre-built directories in B (2026-12-10)
 
-Run: Environment B at 4e359dd, smoke parameters with `--dir-entries 100000`, the image with the pre-built directories.
-Repetition 1:
+Check 1: Environment B at 4e359dd, smoke parameters with `--dir-entries 100000`, the image with the pre-built
+directories. Repetition 1:
 
-- `dir_100000_list` ran: 0.237 s, 421,936 entries/s. The remount after it worked.
-- `dir_100000_stat` ran: 33.9 s, 2951 entries/s, worker CPU 7.0 s, system CPU 44.1 s.
+- `dir_100000_list` ran once: 0.237 s, 421,936 entries/s. The remount after it worked.
+- `dir_100000_stat` ran once: 33.9 s, 2951 entries/s, worker CPU 7.0 s, system CPU 44.1 s.
 
-Repetition 2, the unmount after `seq_write` never finished. The daemon's bounded unmount timed out after 7 s
-(`UNMOUNT_BUSY -> Mounted`); the unmount child stayed in `unmount(2)` in state `U` for 30 minutes, and so did the bench
-process. The FSKit module (`io.macfuse.app.fsmodule.macfuse-local`) had used 93 CPU-minutes; its sample showed
-`Volume.synchronize`. The hook failed with "not Appeared after 90 s (state Mounted)".
+Repetition 2: the first unmount after the stat, after `seq_write`, never finished. The daemon's bounded unmount timed
+out after 7 s (`UNMOUNT_BUSY -> Mounted`); the unmount child stayed in `unmount(2)` in state `U` for 30 minutes, and so
+did the bench process. The FSKit module (`io.macfuse.app.fsmodule.macfuse-local`) had used 93 CPU-minutes; its sample
+showed `Volume.synchronize`. The hook failed with "not Appeared after 90 s (state Mounted)". This hang was seen once.
 
-Conclusion: on macFUSE 5.5.0 a stat of every entry of a 100,000-entry directory leaves the module unable to unmount, so
-that phase cannot be part of a repeated run in B. Listing the same directory is fine. `bench.py --not-runnable
+Check 2: Environment B at be93e3e, smoke parameters, 2 repetitions, `--dir-entries 10000,100000`, `--not-runnable
+dir_100000_stat`, the image with the pre-built directories. Every remount in both repetitions completed.
+
+| Phase | Repetition 1 | Repetition 2 |
+|---|---|---|
+| `dir_10000_list` | 433,562 entries/s | 424,169 entries/s |
+| `dir_10000_stat` | 2,932 entries/s (3.4 s) | 3,012 entries/s (3.3 s) |
+| `dir_100000_list` | 340,608 entries/s (0.29 s) | 409,524 entries/s (0.24 s) |
+| `dir_100000_stat` | not run (skip, with the reason) | not run |
+
+P-DIR-01..03 and P-RUN-01 passed; `run.sh` exited 1 only because of the P-DIR-04 skip. `report.py` on this result and
+its smoke A: the comparison is valid, exit 1 only for the placeholders.
+
+Conclusion: the cause of the hang (the module after a stat of 100,000 entries) is inferred from check 1 and from the
+synchronize finding above (one `FSYNCDIR` per held directory handle); it was not reproduced. Without that phase, the
+100,000-entry listing with remounts and the 10,000-entry phases ran over 2 repetitions. So `dir_100000_stat` is not part
+of a repeated run in B on macFUSE 5.5.0. `bench.py --not-runnable
 dir_100000_stat` (with a reason) records it as not runnable: its case `P-DIR-04` is a skip, and `report.py` shows it as
 "not runnable in B" and needs an explanation keyed to the run. No product code changes.

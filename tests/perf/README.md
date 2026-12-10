@@ -37,11 +37,19 @@ making 100,000 entries this way stalls in B (`docs/LIMITATIONS.md`); that is rec
 
 ## Phases that cannot run in B (`--not-runnable`)
 
-A smoke run in B on 2026-12-10 (macFUSE 5.5.0, pre-built image) listed the 100,000-entry directory (`dir_100000_list`,
-about 420,000 entries per second) and also finished `dir_100000_stat` once (2951 entries per second). After that stat
-phase the FSKit module could not unmount the volume any more: the next unmount never finished and the run hung
-(`docs/LIMITATIONS.md`). So `dir_100000_stat` cannot be part of a repeated run in B on that macFUSE version. The
-criterion B run therefore declares it not runnable:
+Two smoke runs in B on 2026-12-10 (macFUSE 5.5.0, pre-built image; `docs/spikes/M5-perf.md`, section "Pre-built
+directories in B (2026-12-10)"):
+
+- The first ran `dir_100000_stat` once (2951 entries per second, once). The first unmount after it, in the next
+  repetition after the sequential write, never finished and the run hung. This hang was seen once. That the cause is
+  the module after a stat of 100,000 entries is inferred from that run and from the earlier finding on the module's
+  synchronize with one `FSYNCDIR` per held directory handle.
+- The second (smoke parameters, 2 repetitions, `--dir-entries 10000,100000`, `--not-runnable dir_100000_stat`) completed
+  every remount: `dir_10000_list` 433,562 and 424,169 entries per second, `dir_10000_stat` 2,932 and 3,012,
+  `dir_100000_list` 340,608 and 409,524.
+
+So `dir_100000_stat` is not part of a repeated run in B on that macFUSE version. The criterion B run declares it not
+runnable:
 
 ```
 sh tests/perf/run.sh --env B --out B-DIR --image IMG [--deps-tar FILE] --not-runnable dir_100000_stat \
@@ -51,8 +59,10 @@ sh tests/perf/run.sh --env B --out B-DIR --image IMG [--deps-tar FILE] --not-run
 `--not-runnable PHASE` (repeatable, directory phases only: `dir_N_list` or `dir_N_stat` of a size in `--dir-entries`)
 with `--not-runnable-reason TEXT` (one text for all of them): the phase is never run, in no repetition, and neither is the
 remount before it. The result records it (`not_runnable` in the parameters and in the phase), its P-DIR case is a skip
-with the reason, and P-RUN-01 does not fail because of it. `run.sh` passes the reason to `bench.py` as hex of its UTF-8
-bytes (`--not-runnable-reason-hex`), so spaces and quotes survive. `report.py` shows a phase that B did not run and A did
+with the reason, and P-RUN-01 does not fail because of it. `run.sh` accepts only exactly `dir_N_list` or `dir_N_stat` for a size N of
+`--dir-entries` and a reason that is not empty, and stops with exit 2 before any work otherwise; `--check-args` checks the
+options and exits (no image, container or guest; the `perf.result` self-test uses it). It passes the reason to
+`bench.py` as hex of its UTF-8 bytes (`--not-runnable-reason-hex`), so spaces and quotes survive. `report.py` shows a phase that B did not run and A did
 as "not runnable in B" with the reason and no ratio, and treats it like a phase above 2x: it needs an explanation keyed to
 the run (a placeholder until one is written, exit 1 until it is confirmed). It does not make the comparison invalid and
 is not part of the parameter comparison; a phase not runnable in A (the reference) does make it invalid. No phase is

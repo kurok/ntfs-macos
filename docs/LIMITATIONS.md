@@ -65,15 +65,18 @@ These are recorded in the repository and are not part of the table above.
 - **Status.** Decided by the owner on 2026-12-10. Creating 100,000 entries through macFUSE 5.5.0 is
   this known limitation; it is not measured. For criterion 5.6 the directories of the directory
   phases are made in the image by NTFS-3G in the Linux container environment before the image is
-  shared, and both environments only list them. Measured once, in a smoke run on 2026-12-10: listing
-  the 100,000-entry directory through the module works (about 420,000 entries per second). A stat
-  of every entry of that directory also finished once (34 s, about 2,950 entries per second, with
-  44 s of system CPU). After it, the volume could not be unmounted: the daemon's unmount gave up
-  after 7 s and the volume stayed mounted, the unmount call itself was still blocked in the kernel
-  30 minutes later, and the macFUSE module had used 93 minutes of CPU, busy in its volume
-  synchronize. So on macFUSE 5.5.0 the case "stat of every entry of a 100,000-entry directory" is
-  recorded as not runnable for criterion 5.6 (`dir_100000_stat`, with the reason); the other cases,
-  the 100,000-entry listing included, are measured. The product code is not changed for this. A
+  shared, and both environments only list them. In a first smoke run on 2026-12-10 a stat of every
+  entry of the 100,000-entry directory finished once (34 s, about 2,950 entries per second, with
+  44 s of system CPU). The first unmount after it (in the next repetition, after the sequential
+  write) did not complete: the daemon's unmount gave up after 7 s and the volume stayed mounted, the
+  unmount call itself was still blocked in the kernel 30 minutes later, and the macFUSE module had
+  used 93 minutes of CPU, busy in its volume synchronize. This was seen once; that the stat of
+  100,000 entries left the module in that state is inferred from that run and from the cause above.
+  A second smoke run (2 repetitions) without that phase completed every remount and listed the
+  100,000-entry directory at 340,608 and 409,524 entries per second. So on macFUSE 5.5.0 the case
+  "stat of every entry of a 100,000-entry directory" is recorded as not runnable for criterion 5.6
+  (`dir_100000_stat`, with the reason); the other cases, the 100,000-entry listing included, are
+  measured. The product code is not changed for this. A
   report to macFUSE is drafted and not sent.
 - **Source.** `docs/spikes/M5-perf.md`, sections "Criterion 5.6 at ac5cf2b" and "Pre-built
   directories in B (2026-12-10)", and

@@ -94,7 +94,10 @@ These are recorded in the repository and are not part of the table above.
 - **Status.** A known limitation of macFUSE 5.5.0; the product code is not changed for it. The
   performance benchmark waits for the volume to settle (up to 1 hour by default, which may be too
   short) and repeats the phase group of that repetition; a stall that outlasts the wait aborts
-  the run; every stall and its wait are recorded and listed in `docs/PERFORMANCE.md`,
+  the run. The stalled volume can still be listed as mounted with state `Mounted`, so in this
+  environment a "settled" volume does not mean the stall has cleared: the wait is a loop of a
+  remount, a back-off of 1 to 5 minutes and another settle, which sends a new unmount request to
+  the stuck volume each round; every stall and its wait are recorded and listed in `docs/PERFORMANCE.md`,
   where each environment with a stall needs an explanation (`tests/perf/README.md`, section
   "Remount stalls in B").
 - **Source.** `docs/spikes/M5-perf.md`, sections "Pre-built directories in B (2026-12-10)" and

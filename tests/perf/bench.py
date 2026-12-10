@@ -9,7 +9,7 @@ Python 3.6+, standard library only. Never run it on a physical disk: it writes i
 Usage: bench.py --out FILE (--hook CMD | --dir DIR) [--label TEXT] [--reps N] [--seq-mib N] [--block-kib N]
                 [--rnd-mib N] [--rnd-ops N] [--small-files N] [--small-kib N] [--dir-entries N,N] [--seed N]
                 [--dirs-in-run] [--not-runnable PHASE ... --not-runnable-reason TEXT]
-                [--stall-wait SECONDS] [--stall-retries N]
+                [--stall-wait SECONDS] [--stall-retries N] [--stall-backoff FIRST,MAX]
                 [--fault corrupt-read|short-read|drop-entry|dir-setup]
        bench.py make-dirs ROOT N,N    make the pre-built directories ROOT/perfdirs/dirN (the image step of run.sh)
 
@@ -58,10 +58,14 @@ Every read is verified (a checksum or a name list), so a phase that returns wron
 Remount stalls (macFUSE 5.5.0, docs/LIMITATIONS.md): a phase group is one call of seq, rnd, small, dirN or one baseline
 target for one repetition. When the hook fails in a group (mount, remount, unmount or pids fails or does not return
 within 1800 s, prints no mount point, or the volume is not mounted when a phase starts), the bench records a stall and
-calls `settle` (the hook's wait for a stable volume), then remounts; a remount that fails again right after a settle
-means the stall goes on, and the bench settles again without counting a retry. All of that waiting is bounded by
---stall-wait (default 3600 s) for the stall and by the wall limit (--max-wall). When the volume is back, the whole group
-of that repetition runs again (reset_group first: no seq.bin for seq, an empty small or in-run directory), at most
+calls `settle` (the hook's wait for a stable volume), then remounts. In B `settle` also accepts the stalled volume
+(state Mounted with its mount still in the table), so a settle does not mean the stall has cleared: a remount that
+fails again right after a settle means the stall goes on, and the bench backs off (--stall-backoff FIRST,MAX, default
+60,300 s), settles and remounts again, without counting a retry. All of that waiting is bounded by --stall-wait
+(default 3600 s) for the stall and by the wall limit (--max-wall); less than 12 s left is no time left. When the volume is back, the whole group
+of that repetition runs again (reset_group first: no seq.bin for seq, an empty small or in-run directory; an rnd retry
+fails as a data error when seq.bin is gone or shorter than written, and reads it once untimed, warm as after
+seq_read), at most
 --stall-retries times (default 2); a retry never starts after the wall limit has passed. The samples and errors of the
 failed attempt are discarded (kept only in the stall record), unless the attempt also had an error that is not the
 hook's (wrong data, a failed step): then it is kept and not retried (no_retry "a data error in the same attempt"). A
@@ -247,8 +251,10 @@ class Env(object):
     def __init__(self, hook, plain, fake_mounts=False):
         self.hook = hook
         self.plain = plain
-        # self-test only (--fake-mounts): a fake hook's directory stands for a mount point
-        self.ismount = os.path.isdir if fake_mounts else os.path.ismount
+        # self-test only (--fake-mounts): a directory with the file .fake-mount stands for a mount point, so a fake hook
+        # can make the volume "go away" (remove the file) while the directory and its files stay, as a real mount point
+        # does on the local disk
+        self.ismount = (lambda d: os.path.exists(os.path.join(d, ".fake-mount"))) if fake_mounts else os.path.ismount
         self.last_s = None
 
     # a bound on every hook call: the hook's own waits are at most 90 s per step (mount, unmount), the baseline files
@@ -262,17 +268,28 @@ class Env(object):
         try:
             out = p.communicate(timeout=timeout or self.TIMEOUT)[0]
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except OSError:
-                pass
-            p.communicate()
+            self._kill(p)
             raise HookError("hook %s did not finish within %d s" % (verb, timeout or self.TIMEOUT),
                             hook_s=round(time.time() - t0, 1))
+        except BaseException:  # a signal or an interrupt: the hook must not outlive the bench
+            self._kill(p)
+            raise
         self.last_s = round(time.time() - t0, 1)
         if p.returncode != 0:
             raise HookError("hook %s failed with status %d" % (verb, p.returncode), hook_s=self.last_s)
         return out
+
+    @staticmethod
+    def _kill(p):
+        """Kill the hook's whole process group; a group member that keeps the pipe open past 10 s is left behind."""
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        try:
+            p.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            p.stdout.close()
 
     def mount(self, verb="mount"):
         if self.plain:
@@ -358,6 +375,7 @@ class Bench(object):
         self.errors = []
         self.stalls = []
         self.aborted = None  # why the run stopped early (a stall that did not recover)
+        self.retrying = False  # the group runs again after a stall
 
     # ---- helpers
     def path(self, *p):
@@ -550,6 +568,25 @@ class Bench(object):
             finally:
                 os.close(fd)
 
+        self.need_mount("rnd_write")
+        if self.retrying:
+            # a retry after a stall: the file seq_write wrote must still be there (a loss would be hidden by the
+            # truncate below, and rnd_write would run on a sparse file), and it is read once, untimed, so that the retry
+            # starts warm like a normal rnd_write after seq_read
+            try:
+                size = os.path.getsize(f)
+            except OSError as e:
+                raise PhaseError("rnd retry: the file of the sequential phase is gone after the stall: %s" % e)
+            if size < a.seq_mib * MIB:
+                raise PhaseError("rnd retry: the file of the sequential phase has %d bytes after the stall, %d were "
+                                 "written" % (size, a.seq_mib * MIB))
+
+            def warm():
+                with open(f, "rb") as fh:
+                    while fh.read(self.blk):
+                        pass
+
+            self.untimed("rnd retry: warm read of seq.bin", warm)
         # the file of the sequential phase is the file of the random phases (it is rewritten in place)
         if not os.path.exists(f):
             with open(f, "wb") as fh:
@@ -567,6 +604,7 @@ class Bench(object):
         a = self.a
         n = a.small_files
         d = self.path("small")
+        self.need_mount("small_create")
         os.makedirs(d, exist_ok=True)
 
         def content(i):
@@ -688,6 +726,7 @@ class Bench(object):
         d = self.path("dir%d" % n)
         names = dir_names(n)
         t0 = time.perf_counter()
+        self.need_mount("dir%d setup" % n)
         self.untimed("dir%d setup: mkdir" % n, lambda: os.makedirs(d, exist_ok=True))
 
         def mk(nm):
@@ -825,6 +864,11 @@ class Bench(object):
         """Whether the volume below the bench directory is mounted (always for a plain directory)."""
         return self.env.plain or (self.root is not None and self.env.ismount(os.path.dirname(self.root)))
 
+    def need_mount(self, phase):
+        """Before an untimed step that writes (a setup of a group): never write below a mount point that is gone."""
+        if not self.mounted():
+            raise HookError("the volume is not mounted at %s" % os.path.dirname(self.root), phase=phase)
+
     def save(self):
         if self.on_rep:
             self.on_rep(False)
@@ -835,32 +879,53 @@ class Bench(object):
         sys.stderr.write("perf: run aborted: %s\n" % why)
 
     def wait_back(self, st, t_start):
-        """After a stall: settle, then remount; a remount that fails again right after a settle means the stall is still
-        going, so settle again (not a retry). Bounded by --stall-wait for this stall and by --max-wall. Returns None
-        when the volume is back and mounted, or why not."""
+        """After a stall: settle, then remount. In B `settle` also accepts the stalled volume (state Mounted, its mount
+        still in the table: criterion run 1), so "settled" does not mean the stall has cleared; a remount that fails
+        again right after a settle means it goes on: back off (--stall-backoff: first FIRST s, then MAX s, never past
+        the time left), settle again, remount again; this is not a retry. Bounded by --stall-wait for this stall and
+        by --max-wall; less than 12 s left (a settle needs 10) is no time left. Returns None when the volume is back
+        and mounted, or why not."""
         a = self.a
         t0 = time.time()
-        while True:
-            left = a.stall_wait - (time.time() - t0)
+        first, most = a.stall_backoff
+
+        def left():
+            x = a.stall_wait - (time.time() - t0)
             if a.max_wall:
-                left = min(left, a.max_wall - (time.time() - t_start))
-            if int(left) <= 0:
-                return ("no wall time left to wait" if a.max_wall and time.time() - t_start >= a.max_wall
-                        else "the volume did not come back within %d s" % a.stall_wait)
+                x = min(x, a.max_wall - (time.time() - t_start))
+            return x
+
+        def done(why):
+            st["wait_s"] = round(time.time() - t0, 1)
+            return why
+
+        def out_of_time():
+            if a.max_wall and a.max_wall - (time.time() - t_start) < 12:
+                return done("no wall time left to wait")
+            return done("the volume did not come back within the %d s of --stall-wait" % a.stall_wait)
+
+        while True:
+            if left() < 12:
+                return out_of_time()
             st["settle_rounds"] += 1
-            ok = self.env.settle(int(left))
+            secs = int(left())
+            ok = self.env.settle(secs)
             st["wait_s"] = round(time.time() - t0, 1)
             if not ok:
                 st["settled"] = False
-                return "the volume did not settle within %d s" % int(left)
+                return done("the volume did not settle within %d s" % secs)
             st["settled"] = True
             try:
                 self.mount_root(True, "remount after the settle")
-                return None
-            except HookError as e:
-                st["remount_failures"].append("%s (%s s)" % (e, e.hook_s))
-                sys.stderr.write("perf: the remount after the settle failed (%s): the stall goes on, settling again\n" % e)
+                return done(None)
+            except (HookError, OSError) as e:
+                st["remount_failures"].append("%s: %s (%s s)" % (type(e).__name__, e, getattr(e, "hook_s", None)))
+                pause = min(first if len(st["remount_failures"]) == 1 else most, max(left(), 0))
+                st["wait_s"] = round(time.time() - t0, 1)
+                sys.stderr.write("perf: the remount after the settle failed (%s): the stall goes on; next settle in "
+                                 "%.0f s\n" % (e, pause))
                 self.save()
+                time.sleep(pause)
 
     def group(self, rep, name, fn, t_start):
         """One phase group of a repetition, with the stall recovery of the module text."""
@@ -871,6 +936,7 @@ class Bench(object):
             mark, emark = len(self.results), len(self.errors)
             stall = None
             other = False
+            self.retrying = attempt > 1
             try:
                 if attempt > 1:
                     self.reset_group(name)
@@ -944,8 +1010,12 @@ class Bench(object):
             except Exception as e:  # noqa: BLE001
                 self.abort("the volume is not mounted and the mount failed: %s" % e)
                 return False
-        self.clean_root()
-        os.makedirs(self.root, exist_ok=True)
+        try:
+            self.clean_root()
+            os.makedirs(self.root, exist_ok=True)
+        except OSError as e:
+            self.abort("the bench directory cannot be made: %s%s" % (e, self.mount_state()))
+            return False
         return True
 
     def skip_rest(self, rep, names):
@@ -966,6 +1036,21 @@ class Bench(object):
             self.mount_root()  # the first mount is not retried
         except Exception as e:  # noqa: BLE001
             self.abort("the first mount failed: %s" % e)
+        try:
+            self.reps_loop(targets, t_start)
+        except Exception as e:  # noqa: BLE001 - recorded; the unmount, the baseline clean-up and the result still run
+            self.abort("unexpected %s: %s" % (type(e).__name__, e))
+        try:
+            self.env.unmount()  # the final unmount is not retried
+        except Exception as e:  # noqa: BLE001
+            self.errors.append("unmount: %s" % e)
+        try:
+            self.env.raw_done()
+        except Exception as e:  # noqa: BLE001
+            self.errors.append("rawdone: %s" % e)
+
+    def reps_loop(self, targets, t_start):
+        a = self.a
         for rep in range(1, a.reps + 1):
             if self.aborted:
                 self.errors.append("repetitions %d..%d skipped: the run was aborted" % (rep, a.reps))
@@ -1003,14 +1088,6 @@ class Bench(object):
                     rep, a.reps, a.max_wall))
                 sys.stderr.write("perf: %s\n" % self.errors[-1])
                 break
-        try:
-            self.env.unmount()  # the final unmount is not retried
-        except Exception as e:  # noqa: BLE001
-            self.errors.append("unmount: %s" % e)
-        try:
-            self.env.raw_done()
-        except Exception as e:  # noqa: BLE001
-            self.errors.append("rawdone: %s" % e)
 
 
 def summarize(results, reps, expect_phases):
@@ -1074,6 +1151,8 @@ def parse_args(argv):
                     help="after a hook failure (a remount stall), wait up to this many seconds for the volume to settle")
     ap.add_argument("--stall-retries", type=int, default=2,
                     help="run a phase group of a repetition again at most this many times after a stall")
+    ap.add_argument("--stall-backoff", default="60,300", metavar="FIRST,MAX",
+                    help="seconds to wait after the first and every later remount that fails after a settle")
     ap.add_argument("--fake-mounts", action="store_true", help=argparse.SUPPRESS)  # self-test: a directory is a mount
     ap.add_argument("--fault", choices=("corrupt-read", "short-read", "drop-entry", "dir-setup"))
     a = ap.parse_args(argv)
@@ -1090,6 +1169,11 @@ def parse_args(argv):
             ap.error("--%s must be positive" % k.replace("_", "-"))
     if a.stall_retries < 0:
         ap.error("--stall-retries must not be negative")
+    try:
+        a.stall_backoff = [float(x) for x in a.stall_backoff.split(",")]
+        assert len(a.stall_backoff) == 2 and min(a.stall_backoff) >= 0
+    except (ValueError, AssertionError):
+        ap.error("--stall-backoff is FIRST,MAX in seconds")
     if a.seq_mib * MIB % (a.block_kib * 1024):
         ap.error("--seq-mib must be a multiple of the block size")
     why = a.not_runnable_reason
@@ -1129,7 +1213,8 @@ def build_doc(a, b, started, t0, complete):
                        "rnd_mib": a.rnd_mib if a.rnd_mib is not None else a.seq_mib, "rnd_ops": a.rnd_ops,
                        "small_files": a.small_files, "small_kib": a.small_kib, "dir_entries": a.dir_entries,
                        "seed": a.seed, "fault": a.fault, "dirs_mode": "in-run" if a.dirs_in_run else "prebuilt",
-                       "not_runnable": a.not_runnable, "stall_wait": a.stall_wait, "stall_retries": a.stall_retries},
+                       "not_runnable": a.not_runnable, "stall_wait": a.stall_wait, "stall_retries": a.stall_retries,
+                       "stall_backoff": a.stall_backoff},
             "raw_targets": b.raw_names, "raw_skipped": [list(x) for x in b.raw_skipped],
             "meta": dict(m.split("=", 1) for m in a.meta if "=" in m),
             "phases": summarize(b.results, a.reps, expect), "samples": b.results, "errors": b.errors,

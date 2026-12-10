@@ -232,7 +232,7 @@ def render_ex(a, b, prev):
     # the directory mode is reported once, above, not again as a parameter difference; the phases B cannot run are
     # judged per phase below (A runs them, B does not), not as a parameter difference; the stall recovery settings do
     # not change what is measured
-    own = ("dirs_mode", "not_runnable", "stall_wait", "stall_retries")
+    own = ("dirs_mode", "not_runnable", "stall_wait", "stall_retries", "stall_backoff")
     if ({k: v for k, v in (run_a.get("params") or {}).items() if k not in own} !=
             {k: v for k, v in (run_b.get("params") or {}).items() if k not in own}):
         invalid.append("the parameters of A and B differ")
@@ -259,6 +259,9 @@ def render_ex(a, b, prev):
                 "`sh tests/perf/run.sh --env B --out DIR` with the default parameters." % "; ".join(why), ""]
     if invalid:
         out += ["> **COMPARISON INVALID: %s.**" % "; ".join(invalid), ""]
+    for env, run in (("A", run_a), ("B", run_b)):
+        if run.get("aborted"):
+            out += ["> **The %s run was aborted:** %s." % (env, run["aborted"]), ""]
     out += ["**VM numbers are not hardware numbers.** Environment B is a macOS guest (Virtualization framework, virtio "
             "block device behind an image file); Environment A is a Linux container (Docker VM on the same physical host, "
             "the image file on the container's file system). Both run on one physical host, but disk, cache and CPU "
@@ -386,17 +389,20 @@ def render_ex(a, b, prev):
         if not no_rec:
             out += ["No remount stalled in either environment (case P-STALL-01).", ""]
     else:
-        out += ["A remount (or another step of the mount hook) that failed: the bench waited for the volume to settle "
-                "and ran the phase group of that repetition again; the samples of the failed attempt are not in the "
-                "tables (they are in `bench.json`, `stalls`). macFUSE 5.5.0 shows this after heavy write phases "
-                "(`docs/LIMITATIONS.md`).", "",
-                "| Environment | Repetition | Group | Phase | Hook step s | Wait s | Settled | Retry | Recovered | Discarded |",
-                "|---|---|---|---|---|---|---|---|---|---|"]
+        out += ["A remount (or another step of the mount hook) that failed: the bench waited for the volume and ran the "
+                "phase group of that repetition again; the samples of the failed attempt are not in the tables (they "
+                "are in `bench.json`, `stalls`), and those of the retry come from later, on a volume that had just "
+                "recovered. macFUSE 5.5.0 shows this after heavy write phases (`docs/LIMITATIONS.md`). In B the hook's "
+                "settle also accepts the stalled volume (state Mounted, its mount still listed), so `Settled` does not "
+                "mean the stall had cleared: the wait is mostly the loop of remount, back-off and settle again "
+                "(`Settle rounds`).", "",
+                "| Environment | Repetition | Group | Phase | Hook step s | Wait s | Settled | Settle rounds | Retry | Recovered | Discarded |",
+                "|---|---|---|---|---|---|---|---|---|---|---|"]
         for env in ("A", "B"):
             for st in stalls[env]:
-                out.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                out.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
                     env, st.get("rep"), st.get("group"), st.get("phase"), fmt(st.get("hook_s")), fmt(st.get("wait_s")),
-                    "yes" if st.get("settled") else "no", st.get("retry") or "none",
+                    "yes" if st.get("settled") else "no", st.get("settle_rounds", "n/a"), st.get("retry") or "none",
                     "yes" if st.get("recovered") else "**no**: %s" % st.get("no_retry", "?"),
                     ", ".join(st.get("discarded") or []) or "-"))
         out.append("")
@@ -682,10 +688,10 @@ def selftest():
         assert rc == 1 and "the parameters of A and B differ" in tn4, (rc, tn4)
         # a recovered remount stall in B: listed, flagged (key stalls_B), a placeholder until explained, exit 1; not invalid
         stl = [{"rep": 2, "group": "rnd", "phase": "rnd_read", "error": "HookError: hook remount failed with status 1",
-                "hook_s": 90.0, "wait_s": 312.4, "settled": True, "attempt": 1, "retry": 1, "discarded": ["rnd_write"], "recovered": True}]
+                "hook_s": 90.0, "wait_s": 312.4, "settled": True, "settle_rounds": 1, "attempt": 1, "retry": 1, "discarded": ["rnd_write"], "recovered": True}]
         sb = mk(flat, "aa", True, stalls=stl)
         rc, ts, err = gen(None, fa, sb)
-        assert rc == 1 and "## Remount stalls" in ts and "| B | 2 | rnd | rnd_read | 90.0 | 312 | yes | 1 | yes | rnd_write |" in ts, ts
+        assert rc == 1 and "## Remount stalls" in ts and "| B | 2 | rnd | rnd_read | 90.0 | 312 | yes | 1 | 1 | yes | rnd_write |" in ts, ts
         assert "COMPARISON INVALID" not in ts and "OPEN: stalls_B: placeholder" in err, (ts, err)
         assert "- **stalls_B** (P-STALL-01) [run " in ts and "1 stall(s): rep 2 rnd 312 s" in ts, ts
         put(pa, fa)
@@ -709,6 +715,12 @@ def selftest():
         rc, ts7, err = gen(None, fa, mk(flat, "aa", True, stalls=None))
         assert rc == 1 and "no stall record (case P-STALL-01) in the result of B" in ts7, (rc, ts7)
         assert "No remount stalled" not in ts7 and "no remount stalled" not in ts7 and "B has no stall record" in ts7, ts7
+        # an aborted run: the reason is shown on its own line
+        ab = mk(flat, "aa", True, stalls=bad_st)
+        ab["data"]["P-RUN-01"]["aborted"] = "rep 2 rnd: the volume did not settle within 3600 s"
+        ab["doc"]["cases"][-2]["note"] = "x; data=" + json.dumps(ab["data"]["P-RUN-01"])
+        rc, ts8, err = gen(None, fa, ab)
+        assert rc == 1 and "> **The B run was aborted:** rep 2 rnd: the volume did not settle within 3600 s." in ts8, ts8
         # the stall recovery settings are not a parameter difference
         rc, ts6, err = gen(None, fa, mk(flat, "aa", True, extra={"stall_wait": 60}))
         assert rc == 0 and "COMPARISON INVALID" not in ts6, (rc, err)

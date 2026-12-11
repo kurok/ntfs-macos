@@ -17,7 +17,8 @@
  *   Mounting   MOUNTED        -> Mounted     (records the real mode)
  *   Mounting   MOUNT_FAILED   -> Failed
  *   Mounted    UNMOUNT        -> Unmounting
- *   Unmounting UNMOUNT_BUSY   -> Mounted     (disk present only)
+ *   Unmounting UNMOUNT_BUSY   -> Mounted     (disk present only; sent only while the mount is
+ *                                            still in the mount table, T-M7-60)
  *   Unmounting UNMOUNTED      -> Appeared    (disk present) or Gone
  *   Unmounting UNMOUNT_FAILED -> Failed      (disk present) or Gone
  *   Unmounting DISK_GONE      -> Unmounting  (records the loss)
@@ -208,6 +209,9 @@ bool ntfsmac_volume_accepts_mount(const ntfsmac_volume *v)
 
 const char *ntfsmac_volume_mount_refusal(const ntfsmac_volume *v)
 {
+	/* An unmount of the volume is still running, possibly for minutes after heavy writes (T-M7-60). */
+	if (v != NULL && v->state == NTFSMAC_VOL_UNMOUNTING)
+		return NTFSMAC_CTL_REASON_UNMOUNT_RUNNING;
 	if (v == NULL || !v->disk_present ||
 	    (v->state != NTFSMAC_VOL_APPEARED && v->state != NTFSMAC_VOL_FAILED))
 		return NTFSMAC_CTL_REASON_WRONG_STATE;
@@ -215,6 +219,11 @@ const char *ntfsmac_volume_mount_refusal(const ntfsmac_volume *v)
 	if (v->state == NTFSMAC_VOL_FAILED && v->reason == NTFSMAC_VREASON_NOT_NTFS)
 		return NTFSMAC_CTL_REASON_NOT_NTFS;
 	return NULL;
+}
+
+const char *ntfsmac_volume_shown_reason(const ntfsmac_volume *v)
+{
+	return v != NULL && v->state == NTFSMAC_VOL_UNMOUNTING ? NTFSMAC_CTL_REASON_UNMOUNT_RUNNING : NULL;
 }
 
 bool ntfsmac_volume_listed(const ntfsmac_volume *v)

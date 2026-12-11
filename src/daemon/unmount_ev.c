@@ -37,6 +37,13 @@ ntfsmac_dmn_status ntfsmac_unmount_verify(ntfsmac_dmn_status st, bool still_moun
 	return still_mounted ? NTFSMAC_DMN_E_BUSY : NTFSMAC_DMN_OK;
 }
 
+ntfsmac_unmount_outcome ntfsmac_unmount_outcome_of(ntfsmac_dmn_status answer, bool still_mounted)
+{
+	if (ntfsmac_unmount_verify(answer, still_mounted) == NTFSMAC_DMN_OK)
+		return NTFSMAC_UMO_UNMOUNTING;
+	return still_mounted ? NTFSMAC_UMO_MOUNTED : NTFSMAC_UMO_STILL_RUNNING;
+}
+
 bool ntfsmac_unmount_stuck(uint64_t since_ms, uint64_t now_ms, uint64_t bound_ms)
 {
 	return since_ms != 0 && now_ms >= since_ms && now_ms - since_ms >= bound_ms;

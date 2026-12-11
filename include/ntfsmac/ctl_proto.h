@@ -104,6 +104,9 @@ extern "C" {
  *   stopping      mount: the daemon is stopping (T-M7-28)
  *   not_ntfs      mount: the disk is not NTFS (T-M7-11)
  *   wrong_state   mount: the volume is not Appeared or Failed; unmount: not mounted by ntfsmac
+ *   unmount_running  mount, unmount: the volume is Unmounting, an unmount of it is still running
+ *                 (T-M7-60); also the `reason` of a volume in `list` and `status` while it is
+ *                 Unmounting
  *   passive_mode  mount (with "error":"denied"): another NTFS driver is installed (section 8.4)
  *   busy          unmount, in the member `status`, with `busy_pid` (0 when no holder was found)
  */
@@ -111,6 +114,7 @@ extern "C" {
 #define NTFSMAC_CTL_REASON_STOPPING "stopping"
 #define NTFSMAC_CTL_REASON_NOT_NTFS "not_ntfs"
 #define NTFSMAC_CTL_REASON_WRONG_STATE "wrong_state"
+#define NTFSMAC_CTL_REASON_UNMOUNT_RUNNING "unmount_running"
 #define NTFSMAC_CTL_REASON_PASSIVE_MODE "passive_mode"
 #define NTFSMAC_CTL_STATUS_BUSY "busy"
 
@@ -130,6 +134,8 @@ extern "C" {
 	X(REASON, NTFSMAC_CTL_REASON_NOT_NTFS, MOUNT)             \
 	X(REASON, NTFSMAC_CTL_REASON_WRONG_STATE, MOUNT)          \
 	X(REASON, NTFSMAC_CTL_REASON_WRONG_STATE, UNMOUNT)        \
+	X(REASON, NTFSMAC_CTL_REASON_UNMOUNT_RUNNING, MOUNT)      \
+	X(REASON, NTFSMAC_CTL_REASON_UNMOUNT_RUNNING, UNMOUNT)    \
 	X(REASON, NTFSMAC_CTL_REASON_PASSIVE_MODE, MOUNT)         \
 	X(STATUS, NTFSMAC_CTL_STATUS_BUSY, UNMOUNT)
 

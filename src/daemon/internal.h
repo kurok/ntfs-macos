@@ -182,8 +182,17 @@ ntfsmac_vol_result ntfsmac_volume_apply(ntfsmac_volume *v,
  * with reason NOT_NTFS, which is final for this appearance of the disk (T-M7-11).
  */
 bool ntfsmac_volume_accepts_mount(const ntfsmac_volume *v);
-/* Why `mount` is refused: NULL if it is accepted, else "not_ntfs" or "wrong_state". */
+/*
+ * Why `mount` is refused: NULL if it is accepted, else "unmount_running" (state Unmounting: an
+ * unmount of this volume is still running, T-M7-60), "not_ntfs" or "wrong_state".
+ */
 const char *ntfsmac_volume_mount_refusal(const ntfsmac_volume *v);
+/*
+ * The reason that `list` and `status` show in place of the record's own (a read-only reason, for
+ * example): in Unmounting "unmount_running", so that the CLI tells the user not to unplug the disk
+ * (T-M7-60); NULL in every other state.
+ */
+const char *ntfsmac_volume_shown_reason(const ntfsmac_volume *v);
 /* False for a disk that is none of our business (Failed, NOT_NTFS): `list` leaves it out. */
 bool ntfsmac_volume_listed(const ntfsmac_volume *v);
 /*
@@ -833,6 +842,27 @@ void ntfsmac_uev_unmount_failed(ntfsmac_unmount_ev *e); /* the UNMOUNT_BUSY path
  * volume goes back to Mounted); E_STATE with the mount gone is OK. Other answers are unchanged.
  */
 ntfsmac_dmn_status ntfsmac_unmount_verify(ntfsmac_dmn_status st, bool still_mounted);
+/*
+ * What an unmount call of the daemon leads to (T-M7-60, ARCHITECTURE.md section 4.5), from its raw
+ * answer and the mount table afterwards. The mount table decides, not the answer alone: the kernel
+ * can remove the mount at once while the unmount(2) call stays in the kernel for minutes (macFUSE's
+ * FSKit module still writes the volume's data), so the call times out with the mount already gone.
+ *   answer          mount afterwards   outcome
+ *   OK              gone               UNMOUNTING      as before: the worker ends, the tick tears down
+ *   not OK (any)    gone               STILL_RUNNING   stay Unmounting the same way; the status says
+ *                                                      that the unmount is still running
+ *   any             present            MOUNTED         UNMOUNT_BUSY: back to Mounted, holder reported
+ * "not OK" is every other status: timeout, busy, E_IO, E_DENIED, E_INVAL; E_STATE ("not a mount")
+ * with the mount gone counts as OK (ntfsmac_unmount_verify()). A volume that is no longer in the
+ * mount table can never be Mounted again, whatever the call answered.
+ */
+typedef enum ntfsmac_unmount_outcome {
+	NTFSMAC_UMO_UNMOUNTING = 0,
+	NTFSMAC_UMO_STILL_RUNNING,
+	NTFSMAC_UMO_MOUNTED
+} ntfsmac_unmount_outcome;
+
+ntfsmac_unmount_outcome ntfsmac_unmount_outcome_of(ntfsmac_dmn_status answer, bool still_mounted);
 /* A volume that has been Unmounting for `bound_ms` or longer (monotonic ms; 0 = not tracked). */
 bool ntfsmac_unmount_stuck(uint64_t since_ms, uint64_t now_ms, uint64_t bound_ms);
 /*

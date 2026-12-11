@@ -114,7 +114,7 @@ These are recorded in the repository and are not part of the table above.
   its synchronize of the volume (as earlier samples show) runs long after many writes. Not reproduced on demand.
 - **Status.** A known limitation of macFUSE 5.5.0; the product code is not changed for it. Because
   of it, criterion 5.6 (the performance report) is recorded as blocked on macFUSE 5.5.0
-  (`docs/PERFORMANCE.md`). A report to macFUSE is drafted and not sent (`docs/UPSTREAM_REPORTS.md`).
+  (`docs/PERFORMANCE.md`). It is reported to macFUSE as macfuse/macfuse#1246 (`docs/UPSTREAM_REPORTS.md`).
   The performance benchmark waits for the volume to settle (up to 1 hour by default) and repeats
   the phase group of that repetition; a stall that outlasts the wait aborts the run. A stalled
   volume whose mount is still in the mount table can still be listed with state `Mounted`, so in

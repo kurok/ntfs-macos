@@ -319,12 +319,17 @@ remount)
 	fi
 	: >"$d/vol/.fake-mount"
 	echo "$d/vol" ;;
-unmount) echo x >>"$d/unmounts" ;;
+unmount)
+	echo x >>"$d/unmounts"
+	[ ! -f "$d/raw.bin" ] || : >"$d/raw-at-unmount"
+	[ ! -f "$d/unmount-sleep" ] || { : >"$d/in-unmount"; sleep "$(cat "$d/unmount-sleep")"; } ;;
 pids)
 	# the volume goes away at the start of the timed phase number N (its directory and files stay, as on a real disk)
 	n=$(($(cat "$d/pids" 2>/dev/null || echo 0) + 1))
 	echo "$n" >"$d/pids"
-	[ "$(cat "$d/vanish-at" 2>/dev/null)" != "$n" ] || rm -f "$d/vol/.fake-mount" ;;
+	[ "$(cat "$d/vanish-at" 2>/dev/null)" != "$n" ] || rm -f "$d/vol/.fake-mount"
+	# the hook call at the start of the timed phase number N hangs (a signal is sent meanwhile)
+	[ "$(cat "$d/hang-at" 2>/dev/null)" != "$n" ] || { : >"$d/in-phase"; sleep 60; } ;;
 settle)
 	echo "$2" >>"$d/settle-arg"
 	[ ! -f "$d/settle-sleep" ] || sleep "$(cat "$d/settle-sleep")"
@@ -340,7 +345,7 @@ esac
 
         sent = {}
 
-        def hook_run(name, fail_at, settle_ok=True, extra=(), files=None, term_at_settle=False):
+        def hook_run(name, fail_at, settle_ok=True, extra=(), files=None, sig_at=()):
             hd = os.path.join(t, name)
             os.makedirs(os.path.join(hd, "vol"))
             subprocess.run([py, "-I", bench, "make-dirs", os.path.join(hd, "vol"), "30,60"], check=True,
@@ -357,17 +362,20 @@ esac
                 f.write(hook_sh % hd)
             out = os.path.join(hd, "bench.json")
             args = ["--stall-wait", "30", "--stall-backoff", "0.2,0.2"] + list(extra)
+            # SIGINT as the bench gets it from a terminal, even when this self-test runs with SIGINT ignored
             p = subprocess.Popen([py, "-I", bench, "--hook", "sh " + hook, "--fake-mounts", "--out", out] + small + args,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, universal_newlines=True)
-            if term_at_settle:
-                # SIGTERM while the bench waits in the hook's settle (the bench reads the hook's pipe meanwhile)
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, universal_newlines=True,
+                                 preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+            for marker, sig in sig_at:
+                # the signal while the bench waits in the hook call that makes the marker file (the bench reads the
+                # hook's pipe meanwhile)
                 for _i in range(600):
-                    if os.path.exists(os.path.join(hd, "settle-arg")):
+                    if os.path.exists(os.path.join(hd, marker)):
                         break
                     time.sleep(0.05)
                 time.sleep(0.3)
                 sent["at"] = time.time()
-                p.send_signal(signal.SIGTERM)
+                p.send_signal(sig)
             try:
                 err = p.communicate(timeout=100)[1]
             except subprocess.TimeoutExpired:
@@ -503,13 +511,24 @@ esac
         assert cs["P-RND-01"]["status"] == "fail" and cs["P-STALL-01"]["status"] == "fail", cs["P-RND-01"]
         # SIGTERM while it waits for a stall: the hook call is killed, the run is aborted, the final unmount, the
         # baseline clean-up and the result write still run, exit 130
-        rc, doc, err, hd = hook_run("sigterm", [2], files={"settle-sleep": "60"}, term_at_settle=True)
+        rc, doc, err, hd = hook_run("sigterm", [2], files={"settle-sleep": "60"},
+                                     sig_at=[("settle-arg", signal.SIGTERM)])
         assert rc == 130 and sent["end"] - sent["at"] < 8, (rc, sent["end"] - sent["at"], err)
         assert [x.get("no_retry") for x in doc["stalls"]] == ["interrupted by a signal"], doc["stalls"]
         assert "?" not in cases_of(doc, rc)["P-STALL-01"]["note"].split("; data=")[0], cases_of(doc, rc)["P-STALL-01"]
         assert doc["aborted"] == "interrupted by a signal" and doc["stalls"], (doc["aborted"], doc["stalls"])
         assert os.path.exists(os.path.join(hd, "unmounts")) and not os.path.exists(os.path.join(hd, "raw.bin")), hd
         assert cases_of(doc, rc)["P-RUN-01"]["status"] == "fail"
+        # SIGINT in a phase, then a second SIGINT in the final unmount (the first one restored the original handler,
+        # which raises): the unmount ends (its hook call is killed), the baseline clean-up still runs, the result is
+        # written, exit 130
+        rc, doc, err, hd = hook_run("sigint-twice", [], files={"hang-at": "2", "unmount-sleep": "60"},
+                                    sig_at=[("in-phase", signal.SIGINT), ("in-unmount", signal.SIGINT)])
+        assert rc == 130 and sent["end"] - sent["at"] < 8, (rc, sent["end"] - sent["at"], err)
+        assert doc["aborted"] == "interrupted by a signal", doc["aborted"]
+        assert "unmount: interrupted by a signal" in doc["errors"], doc["errors"]
+        assert os.path.exists(os.path.join(hd, "raw-at-unmount")), os.listdir(hd)
+        assert not os.path.exists(os.path.join(hd, "raw.bin")), os.listdir(hd)
         # a wait below what a settle needs is refused
         r = subprocess.run([py, "-I", bench, "--dir", os.path.join(t, "w"), "--out", os.path.join(t, "u.json"),
                             "--stall-wait", "11"] + small, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

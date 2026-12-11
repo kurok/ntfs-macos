@@ -269,8 +269,15 @@ class Env(object):
         t0 = time.time()
         p = None
         try:
-            p = subprocess.Popen(self.hook + " " + verb, shell=True, stdout=subprocess.PIPE, universal_newlines=True,
-                                 start_new_session=True)
+            # SIGINT and SIGTERM wait while the hook starts, so none lands between the fork and `p =` (a hook that
+            # nobody kills); the hook itself starts with the old mask (a child inherits the mask)
+            old = signal.pthread_sigmask(signal.SIG_BLOCK, (signal.SIGINT, signal.SIGTERM))
+            try:
+                p = subprocess.Popen(self.hook + " " + verb, shell=True, stdout=subprocess.PIPE,
+                                     universal_newlines=True, start_new_session=True,
+                                     preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, old))
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, old)
             out = p.communicate(timeout=timeout or self.TIMEOUT)[0]
         except subprocess.TimeoutExpired:
             self._kill(p)
@@ -930,11 +937,13 @@ class Bench(object):
             st["wait_s"] = round(time.time() - t0, 1)
             return why
 
-        def out_of_time():
-            # the message names the limit that binds: the wall limit when it leaves no more than --stall-wait does
+        def out_of_time(backoff=False):
+            # the message names the limit that binds: the wall limit when it leaves no more than --stall-wait does;
+            # backoff: some time is still left, but not enough for the next back-off and a settle
+            more = " (the next back-off would pass it)" if backoff else ""
             if a.max_wall and a.max_wall - (time.time() - t_start) <= a.stall_wait - (time.time() - t0):
-                return done("no wall time left to wait")
-            return done("the volume did not come back within the %d s of --stall-wait" % a.stall_wait)
+                return done("no wall time left to wait" + more)
+            return done("the volume did not come back within the %d s of --stall-wait%s" % (a.stall_wait, more))
 
         while True:
             if left() < 12:
@@ -956,7 +965,7 @@ class Bench(object):
                 # shorter pause would only end the same way after it)
                 pause = first if len(st["remount_failures"]) == 1 else most
                 if pause > left() - 12:
-                    return out_of_time()
+                    return out_of_time(True)
                 st["wait_s"] = round(time.time() - t0, 1)
                 sys.stderr.write("perf: the remount after the settle failed (%s): the stall goes on; next settle in "
                                  "%.0f s\n" % (e, pause))
@@ -1071,6 +1080,8 @@ class Bench(object):
         try:
             self.start_and_loop(t_start)
         except KeyboardInterrupt:  # SIGINT, or SIGTERM (main installs a handler that raises it)
+            # limit: a second SIGINT inside on_interrupt (or an except body here) skips the clean-up below; main
+            # still writes the result
             self.on_interrupt()
         except Exception as e:  # noqa: BLE001 - recorded; the unmount, the baseline clean-up and the result still run
             self.abort("unexpected %s: %s" % (type(e).__name__, e))
@@ -1306,6 +1317,9 @@ def main(argv):
         doc = write(not b.errors and len(set(r["rep"] for r in b.results)) == a.reps)
     except KeyboardInterrupt:
         b.on_interrupt()
+        if a.emit_json:  # end a PERF-JSON line the signal cut, so the next one starts on a line of its own
+            sys.stdout.write("\n")
+            sys.stdout.flush()
         doc = write(False)
     ok = not b.errors and all(p["n"] == a.reps or "not_runnable" in p for p in doc["phases"].values())
     sys.stderr.write("perf: %s, %d error(s)\n" % ("done" if ok else "INCOMPLETE", len(b.errors)))

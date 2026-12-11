@@ -258,8 +258,9 @@ lists the files).
   `dir10000` group ran again. The rest of repetition 1 finished: `dir_100000_list` 0.198 s (about 505,000 entries/s),
   `dir_100000_stat` 71.4 s (about 1,400 entries/s, FSKit module CPU 136.7 s). Repetition 1 took 3800 s.
 - Repetition 2: the raw baseline phases finished, but the FSKit module was already busy (15.9 to 22.6 CPU-seconds in
-  each of three raw phases of 4.8 to 7.0 s; in repetition 1 at most 0.01) and the `rdisk` phases ran at about half of
-  their repetition-1 rates. Then `seq_write` (1 GiB) took 10,109.8 s at 0.101 MiB/s (repetition 1: 6.6 s at
+  each of three raw phases of 4.8 to 7.0 s; in repetition 1 at most 0.01), and the four `rdisk` phases, the `disk`
+  random read and the `file` sequential write and read ran at 42 to 54 % of their repetition-1 rates (the other `disk`
+  and `file` phases at 86 to 109 %). Then `seq_write` (1 GiB) took 10,109.8 s at 0.101 MiB/s (repetition 1: 6.6 s at
   155 MiB/s), with 13.7 s of worker CPU, 32,711 s of module CPU and 32,957 s of system CPU. The remount before
   `seq_read` failed and the volume did not settle within 3599 s (state Mounted); the bench aborted the run cleanly.
   B ended 2026-12-11 04:24 UTC (bench wall 18,598 s).

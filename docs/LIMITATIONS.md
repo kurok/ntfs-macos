@@ -84,7 +84,7 @@ These are recorded in the repository and are not part of the table above.
 - **Behaviour.** In the test environment that runs through the macFUSE module, an unmount right
   after a write phase with an fsync at the end sometimes does not finish. The daemon's bounded
   unmount gives up after 7 s and the volume stays `Mounted`, while the unmount call stays blocked in
-  the kernel and the FSKit module spends minutes to hours of CPU in its volume synchronize. A mount
+  the kernel and the FSKit module spends minutes to hours of CPU, in its volume synchronize as earlier samples show. A mount
   request in that time does not complete within 90 s. It is not only remounts: writing can slow
   down as well. Seen four times, on 2026-12-10 and 11:
   - a smoke run (after a 32 MiB sequential write): the unmount was still blocked 30 minutes later;
@@ -100,7 +100,7 @@ These are recorded in the repository and are not part of the table above.
   How long a stall can last is not known. Other repetitions and a second smoke run had no stall. It
   does not depend on a stat of the 100,000-entry directory.
 - **Cause, as far as the evidence goes.** The macFUSE FSKit module, as for the directory case above:
-  its synchronize of the volume runs long after many writes. Not reproduced on demand.
+  its synchronize of the volume (as earlier samples show) runs long after many writes. Not reproduced on demand.
 - **Status.** A known limitation of macFUSE 5.5.0; the product code is not changed for it. Because
   of it, criterion 5.6 (the performance report) is recorded as blocked on macFUSE 5.5.0
   (`docs/PERFORMANCE.md`). A report to macFUSE is drafted and not sent (`docs/UPSTREAM_REPORTS.md`).

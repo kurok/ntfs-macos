@@ -460,6 +460,7 @@ esac
         # the remount fails on and on after every settle: bounded by --stall-wait, aborted
         rc, doc, err, hd = hook_run("nocomeback", [], extra=["--stall-wait", "13"], files={"fail-from": "2"})
         aborted(doc, rc, "did not come back within the 13 s of --stall-wait")
+        assert "(the next back-off would pass it)" in doc["aborted"], doc["aborted"]
         st = doc["stalls"][0]
         assert st["settle_rounds"] >= 1 and len(st["remount_failures"]) == st["settle_rounds"], st
         assert 0.5 <= st["wait_s"] < 13, st  # it ends once a 0.2 s back-off would not leave 12 s: after about 1 s
@@ -476,6 +477,7 @@ esac
         # no wall time left when the stall comes: no settle at all, aborted
         rc, doc, err, hd = hook_run("nowall", [2], extra=["--max-wall", "1"], files={"fail-sleep": "1.5"})
         aborted(doc, rc, "no wall time left to wait")
+        assert "back-off" not in doc["aborted"], doc["aborted"]
         assert settle_args(hd) == [] and doc["stalls"][0]["hook_s"] >= 1.4, doc["stalls"]
         # the volume goes away between groups (at the start of seq_read; the phase still runs on the files that stay):
         # the next group's untimed setup sees it before writing and stalls; the settle brings it back, the group runs

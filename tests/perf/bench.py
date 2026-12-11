@@ -934,9 +934,9 @@ class Bench(object):
         def out_of_time(backoff=False):
             # the message names the limit that binds: the wall limit when it leaves no more than --stall-wait does;
             # backoff: some time is still left, but not enough for the next back-off and a settle
-            more = " (the next back-off would pass it)" if backoff else ""
+            more = " (the next back-off would pass it)" if backoff else ""  # wall limit: its own message
             if a.max_wall and a.max_wall - (time.time() - t_start) <= a.stall_wait - (time.time() - t0):
-                return done("no wall time left to wait" + more)
+                return done("too little wall time left for the next back-off" if backoff else "no wall time left to wait")
             return done("the volume did not come back within the %d s of --stall-wait%s" % (a.stall_wait, more))
 
         while True:

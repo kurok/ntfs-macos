@@ -10,7 +10,8 @@
  * as unmount_run() takes it, with the real state machine: a time-out with the mount gone keeps the
  * volume Unmounting, refuses a `mount` with "unmount_running" and shows that reason, and the
  * worker's end then takes it to Appeared (or Gone); a busy or timed-out call with the mount present
- * goes back to Mounted.
+ * goes back to Mounted. U-DMN-UMV-03 (T-M7-60): the tick's look at a Mounted volume whose mount
+ * left the mount table while the worker runs (ntfsmac_mount_gone_while_mounted()).
  */
 #include <errno.h>
 #include <string.h>
@@ -69,9 +70,12 @@ static void replay_answer(ntfsmac_volume *v, ntfsmac_dmn_status answer, bool mou
 {
 	ntfsmac_vol_event_arg a = { NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE };
 
+	ntfsmac_vol_event ev;
+
 	must(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE);
-	if (ntfsmac_unmount_outcome_of(answer, mounted) == NTFSMAC_UMO_MOUNTED)
-		CHECK_EQ_INT(ntfsmac_volume_apply(v, NTFSMAC_VEV_UNMOUNT_BUSY, &a), NTFSMAC_VRES_OK);
+	ev = ntfsmac_unmount_failed_event(answer, mounted); /* what unmount_settle() in main.c applies */
+	if (ev != NTFSMAC_VEV_COUNT_)
+		CHECK_EQ_INT(ntfsmac_volume_apply(v, ev, &a), NTFSMAC_VRES_OK);
 }
 
 static bool streq(const char *a, const char *b)
@@ -101,7 +105,38 @@ static void test_outcome_table(void)
 	for (i = 0; i < sizeof not_ok / sizeof not_ok[0]; i++) {
 		CHECK_EQ_INT(ntfsmac_unmount_outcome_of(not_ok[i], false), NTFSMAC_UMO_STILL_RUNNING);
 		CHECK_EQ_INT(ntfsmac_unmount_outcome_of(not_ok[i], true), NTFSMAC_UMO_MOUNTED);
+		/* the event main.c applies: none with the mount gone, UNMOUNT_BUSY with it present */
+		CHECK_EQ_INT(ntfsmac_unmount_failed_event(not_ok[i], false), NTFSMAC_VEV_COUNT_);
+		CHECK_EQ_INT(ntfsmac_unmount_failed_event(not_ok[i], true), NTFSMAC_VEV_UNMOUNT_BUSY);
 	}
+	CHECK_EQ_INT(ntfsmac_unmount_failed_event(NTFSMAC_DMN_OK, true), NTFSMAC_VEV_UNMOUNT_BUSY);
+	CHECK_EQ_INT(ntfsmac_unmount_failed_event(NTFSMAC_DMN_OK, false), NTFSMAC_VEV_COUNT_);
+}
+
+/* U-DMN-UMV-03: the tick's look at a Mounted volume whose mount went without the daemon's call */
+static void test_gone_while_mounted(void)
+{
+	ntfsmac_volume v;
+	ntfsmac_vol_event_arg a = { NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE };
+	unsigned s;
+
+	/* only Mounted, with a mount point, a live worker and a table that says gone */
+	CHECK(ntfsmac_mount_gone_while_mounted(NTFSMAC_VOL_MOUNTED, true, true, 0));
+	CHECK(!ntfsmac_mount_gone_while_mounted(NTFSMAC_VOL_MOUNTED, true, true, 1));
+	CHECK(!ntfsmac_mount_gone_while_mounted(NTFSMAC_VOL_MOUNTED, true, true, -1)); /* unreadable */
+	CHECK(!ntfsmac_mount_gone_while_mounted(NTFSMAC_VOL_MOUNTED, false, true, 0));
+	CHECK(!ntfsmac_mount_gone_while_mounted(NTFSMAC_VOL_MOUNTED, true, false, 0)); /* teardown's */
+	for (s = 0; s < (unsigned)NTFSMAC_VOL_STATE_COUNT_; s++)
+		if (s != (unsigned)NTFSMAC_VOL_MOUNTED)
+			CHECK(!ntfsmac_mount_gone_while_mounted((ntfsmac_vol_state)s, true, true, 0));
+	/* what the tick then does: UNMOUNT, so the status says unmount_running; the teardown ends it */
+	v = volume_in(NTFSMAC_VOL_MOUNTED, NTFSMAC_VMODE_RW, false);
+	CHECK(ntfsmac_mount_gone_while_mounted(v.state, true, true, 0));
+	CHECK_EQ_INT(ntfsmac_volume_apply(&v, NTFSMAC_VEV_UNMOUNT, &a), NTFSMAC_VRES_OK);
+	CHECK(streq(ntfsmac_volume_shown_reason(&v), "unmount_running"));
+	CHECK(!ntfsmac_mount_gone_while_mounted(v.state, true, true, 0)); /* once only */
+	CHECK_EQ_INT(ntfsmac_volume_apply(&v, NTFSMAC_VEV_UNMOUNTED, &a), NTFSMAC_VRES_OK);
+	CHECK_EQ_INT(v.state, NTFSMAC_VOL_APPEARED);
 }
 
 /* U-DMN-UMV-02 */
@@ -158,6 +193,7 @@ int main(void)
 
 	test_outcome_table();
 	test_outcome_replay();
+	test_gone_while_mounted();
 
 	/* the helper */
 	CHECK_EQ_INT(ntfsmac_unmount_verify(NTFSMAC_DMN_OK, false), NTFSMAC_DMN_OK);

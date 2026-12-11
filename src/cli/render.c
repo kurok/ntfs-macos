@@ -446,8 +446,13 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 		rtext = reason != NULL ? ntfsmac_cli_reason_text(reason) : NULL;
 		if (rtext == NULL && reason != NULL)
 			rtext = ntfsmac_cli_vreason_text(reason);
+		/*
+		 * the first line already says what the volume reason's text says: a command's gate text
+		 * is written for that command and is complete (T-M7-60: unmount_running is the one word
+		 * that has both; a probe reason code has no gate text)
+		 */
 		if (mount_text || reason_text)
-			rtext = NULL; /* the first line already says what the volume reason's text says */
+			rtext = NULL;
 		fputs("ntfsmac: ", ctx->err);
 		if (text != NULL) {
 			fputs(text, ctx->err);

@@ -206,6 +206,7 @@ struct vol {
 	unsigned unmount_tries;
 	unsigned tick_count;
 	uint64_t unmounting_since; /* monotonic ms when the tick first saw Unmounting; 0 otherwise */
+	ntfsmac_dmn_status um_raw; /* the raw answer of the last unmount_checked() call (for its log) */
 	ntfsmac_umwait um;         /* an `ntfsmac unmount` waits for Spotlight / Quick Look (ADR-028); queue only */
 	unsigned life;             /* queue only: +1 at each takeover by a new name; deferred jobs check it */
 	unsigned keep_tries;       /* queue only: forced unmounts of a kept mount so far (T-M7-27) */
@@ -817,22 +818,28 @@ static void notify_token(vol *v, ntfsmac_notify_kind kind, const char *token)
 /* Mount table                                                         */
 /* ------------------------------------------------------------------ */
 
-/* A mount table that cannot be read counts as "gone": the verify-after rule then falls back to trusting the answer. */
-static bool mount_present(const char *path)
+/* 1 when a FUSE mount is at `path`, 0 when none is, -1 when the mount table cannot be read. */
+static int mount_seen(const char *path)
 {
 	ntfsmac_mw_mount *m = NULL;
 	size_t n = 0, i;
-	bool found = false;
+	int found = 0;
 
 	if (ntfsmac_mw_list(&m, &n) != NTFSMAC_DMN_OK)
-		return false;
+		return -1;
 	for (i = 0; i < n; i++)
 		if (strcmp(m[i].path, path) == 0 && m[i].fuse) {
-			found = true;
+			found = 1;
 			break;
 		}
 	free(m);
 	return found;
+}
+
+/* A mount table that cannot be read counts as "gone": the verify-after rule then falls back to trusting the answer. */
+static bool mount_present(const char *path)
+{
+	return mount_seen(path) == 1;
 }
 
 /*
@@ -1544,6 +1551,7 @@ static ntfsmac_dmn_status unmount_checked(vol *v, const char *src, bool force, u
 	}
 #endif
 	answer = st;
+	v->um_raw = answer;
 	still = mount_present(v->mp.path);
 	for (i = 0; still && (st == NTFSMAC_DMN_OK || st == NTFSMAC_DMN_E_STATE) && i < UNMOUNT_VERIFY_POLLS; i++) {
 		sleep_ms(UNMOUNT_VERIFY_STEP_MS);
@@ -1576,11 +1584,25 @@ static bool unmount_still_running(vol *v, ntfsmac_dmn_status st, const char *src
 {
 	bool present = v->mp_valid && mount_present(v->mp.path);
 
-	if (ntfsmac_unmount_outcome_of(st, present) != NTFSMAC_UMO_STILL_RUNNING)
+	if (ntfsmac_unmount_failed_event(st, present) != NTFSMAC_VEV_COUNT_)
 		return false;
-	NTFSMAC_LOGW("%s: unmount by %s answered %s but the mount is gone: the unmount is still running "
-		     "(the file system may still be writing its data)",
-		     v->bsd, src, ntfsmac_dmn_status_name(st));
+	NTFSMAC_LOGW("%s: unmount by %s answered %s (raw answer %s) but the mount is gone: the unmount is "
+		     "still running (the file system may still be writing its data)",
+		     v->bsd, src, ntfsmac_dmn_status_name(st), ntfsmac_dmn_status_name(v->um_raw));
+	return true;
+}
+
+/*
+ * The end of an unmount call that did not answer OK, for a volume in Unmounting: back to Mounted
+ * (UNMOUNT_BUSY, the evidence of the call cleared) while the mount is present, else it stays
+ * Unmounting (unmount_still_running()). True when it went back to Mounted.
+ */
+static bool unmount_settle(vol *v, ntfsmac_dmn_status st, const char *src)
+{
+	if (unmount_still_running(v, st, src))
+		return false;
+	note_unmount_failed(v);
+	(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT_BUSY, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
 	return true;
 }
 
@@ -1931,6 +1953,21 @@ static void vol_tick(void *p)
 			vol_teardown(v, &a);
 			return;
 		}
+	}
+	/*
+	 * T-M7-60: a Mounted volume whose mount left the mount table while the worker runs (a Finder or
+	 * `umount` eject that the daemon did not make, or a mount that went after a refused unmount, also
+	 * after the safety net below): after heavy writes the module can still write for minutes, so the
+	 * volume goes to Unmounting and the status says so. Looked at once a second (every 4th tick); the
+	 * worker's exit is handled above first. The evidence of section 7 is not touched: the Disk
+	 * Arbitration report still decides whether the session is clean.
+	 */
+	if (s == NTFSMAC_VOL_MOUNTED && v->mp_valid && (v->tick_count % 4u) == 0u &&
+	    ntfsmac_mount_gone_while_mounted(s, v->mp_valid, v->worker.pid > 1, mount_seen(v->mp.path))) {
+		NTFSMAC_LOGW("%s: mount gone while the worker runs: the unmount is still running", v->bsd);
+		(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
+		v->want_unmount = false; /* nothing is left to unmount */
+		return;
 	}
 	/* Safety net: Unmounting only ends when the worker does. A mount that stays after an answer we
 	 * trusted must not hold the volume there for ever. */
@@ -3197,10 +3234,7 @@ static void um_wait_end(vol *v, ntfsmac_umw_after how, ntfsmac_dmn_status st, pi
 	} else {
 		NTFSMAC_LOGW("%s: unmount did not finish: %s", v->bsd, ntfsmac_dmn_status_name(st));
 	}
-	if (unmount_still_running(v, st, "cli")) /* T-M7-60: the mount went meanwhile */
-		return;
-	note_unmount_failed(v);
-	(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT_BUSY, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
+	(void)unmount_settle(v, st, "cli"); /* T-M7-60: stays Unmounting if the mount went meanwhile */
 }
 
 static void um_retry(void *arg)
@@ -3245,13 +3279,9 @@ static void unmount_run(void *arg)
 			/* Force wins over an indexer wait: the wait ends, the forced unmount runs on the volume. */
 			ntfsmac_umwait_cancel(&v->um);
 			u->st = unmount_checked(v, "cli", true, 0u, FORCE_UNMOUNT_MS, &u->busy);
-			if (u->st != NTFSMAC_DMN_OK && unmount_still_running(v, u->st, "cli"))
-				u->st = NTFSMAC_DMN_OK; /* T-M7-60: Unmounting; the request answers "unmounting" */
-			if (u->st != NTFSMAC_DMN_OK) {
-				note_unmount_failed(v);
-				(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT_BUSY, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE,
-					       NULL);
-			}
+			/* T-M7-60: with the mount gone it stays Unmounting, and the request answers "unmounting" */
+			if (u->st != NTFSMAC_DMN_OK && !unmount_settle(v, u->st, "cli"))
+				u->st = NTFSMAC_DMN_OK;
 		} else {
 			/* A second plain unmount while the wait runs: it is already under way. */
 			u->st = NTFSMAC_DMN_OK;
@@ -3299,11 +3329,10 @@ static void unmount_run(void *arg)
 		if (report != 0)
 			u->busy = report;
 	}
-	/* OK also covers "not a mount any more" with the mount really gone: the worker is ending. */
-	if (u->st != NTFSMAC_DMN_OK) {
-		note_unmount_failed(v);
-		(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT_BUSY, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
-	}
+	/* OK also covers "not a mount any more" with the mount really gone: the worker is ending. A mount
+	 * that went since the look above also keeps the volume Unmounting (T-M7-60). */
+	if (u->st != NTFSMAC_DMN_OK && !unmount_settle(v, u->st, "cli"))
+		u->st = NTFSMAC_DMN_OK;
 	/* On success the worker ends and the tick runs the teardown. */
 out:
 	/* `u` belongs to the requester: it frees it after it has seen the semaphore, and leaves it

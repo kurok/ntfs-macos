@@ -32,8 +32,9 @@ B, repetition 1 (started 23:14:26 UTC):
 - repetition 1 took 3800 s.
 B, repetition 2:
 - the 12 raw baseline phases finished. The FSKit module was already busy: 15.9 to 22.6 CPU-seconds in each of three
-  raw phases of 4.8 to 7.0 s (repetition 1: at most 0.01 in any raw phase), and the four rdisk phases and the disk
-  random read ran at 42 to 54 % of their repetition-1 rates.
+  raw phases of 4.8 to 7.0 s (repetition 1: at most 0.01 in any raw phase), and the four rdisk phases, the disk
+  random read and the file sequential write and read ran at 42 to 54 % of their repetition-1 rates; the other disk
+  and file phases ran at 86 to 109 %.
 - seq_write (1 GiB): 10,109.763 s, 0.101 MiB/s (repetition 1: 6.592 s, 155.3 MiB/s); worker CPU 13.73 s,
   module CPU 32,711.45 s, system CPU 32,956.87 s.
 - the remount before seq_read failed (HookError, hook step 100.9 s); the volume did not settle within 3598.9 s

@@ -173,13 +173,14 @@ Observed (four times within two days, not on demand):
 1. The unmount after a write phase does not finish. The unmounting process stays in `unmount(2)` in state `U` (19 and
    30 minutes when looked at); `fseventsd`, `mds` and Finder are in state `U` too. The module process uses CPU all the
    time: about 70 CPU-minutes in 25 minutes in one case, 93 CPU-minutes in another. Samples of the module in earlier
-   stalls (2026-11-25, and check 1 of 2026-12-10) show `Volume.synchronize` and `Item.withLocks`; the saved sample of
+   stalls show `Volume.synchronize` (check 1 of 2026-12-10) and `Item.withLocks` (2026-11-25); the saved sample of
    the latest run is cut short and does not reach those frames.
 2. Sometimes it ends by itself (after about 50 minutes, and after 3152 s); once it did not end within an hour.
 3. Writes slow down as well. In one repetition a 1 GiB sequential write took 10,110 s (0.1 MiB/s; 6.6 s in the
    repetition before), while the module used 32,711 CPU-seconds. Before that write, while the module used about
-   3 CPUs, raw I/O without a file system ran at 42 to 54 % of its earlier rate on the raw device node (`rdisk`) and for
-   random reads on the buffered node (`disk`); sequential and random writes on the buffered node ran normally.
+   3 CPUs, raw I/O without a file system ran at 42 to 54 % of its earlier rate in all four phases on the raw device
+   node (`rdisk`), in the random read on the buffered node (`disk`) and in sequential I/O on a file of the host file
+   system; the other phases on `disk` and on the file ran at their normal rate.
 4. A new mount request in that time does not complete within 90 s.
 
 Expected: an unmount finishes in seconds; a synchronize does not run for hours; write speed does not depend on how

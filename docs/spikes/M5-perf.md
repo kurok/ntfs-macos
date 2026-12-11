@@ -277,8 +277,8 @@ runs.
 
 Conclusion: on macFUSE 5.5.0 a criterion run of B cannot be relied on to finish. Run 1 lost one repetition to a stall
 of about 52 minutes; run 2 lost about an hour in repetition 1 and was aborted in repetition 2 after a 1 GiB write that
-ran at 0.1 MiB/s for 2.8 hours and a stall that outlasted the one-hour wait. The stall is in the FSKit module, not in
-this project's code, and is not only at a remount: writes slow down as well.
+ran at 0.1 MiB/s for 2.8 hours and a stall that outlasted the one-hour wait. As far as the evidence goes, the stall is in the
+FSKit module, not in this project's code, and it is not only at a remount: writes slow down as well.
 
 Owner decision (2026-12-11): criterion 5.6 is recorded as blocked on macFUSE 5.5.0 (`docs/PERFORMANCE.md`). What
 unblocks it: a macFUSE release that fixes the FSKit stall; then run both environments again with `tests/perf/run.sh`

@@ -79,7 +79,7 @@ Filing is an owner action, as above.
 | `diskutil unmount` of an FSKit-backend mount answers "failed to unmount" (FSKit access check error 45), macFUSE 5.5.0 on macOS 27.2 | T-M4-11, `tests/results/evidence/m4-11/diskutil_unmount-without-daemon.txt` | bug | public issue | Drafted 2026-11-19, not filed | none: `ntfsmac unmount`, `umount` and Finder eject work (R-37) |
 | FSKit backend: readdir fails with `EINVAL` (and the module can crash) for a libfuse high-level file system whose readdir ignores the offset; enumerations of one directory share one handle position, so a reader that deletes while another process lists misses entries | S-PAR-01 `EINVAL` (2026-11-21), investigation 2026-11-22 | bug | public issue | Draft, not posted (text below) | patch 0014 (ADR-027); the shared position (item 4) has no local fix, known limit |
 | FSKit backend: once other clients hold directory handles, every request is followed by a synchronize that sends one FSYNCDIR per held handle; after a mass delete the synchronize can fail with `ENOENT` about five times a second for minutes and the writer makes no progress | criterion 5.6 investigation, `docs/spikes/M5-perf.md`, `tests/results/evidence/perf-macfuse/2026-11-25-686bffe/` | performance bug | public issue | Drafted 2026-11-25, not posted | none in NTFS-3G (an engine change was tried once and did not help); test diagnostics only |
-| FSKit backend: after heavy writes the module spins in `Volume.synchronize` for up to hours, writes drop to about 0.1 MiB/s, and unmount blocks (the unmounting process stays in state `U`) | criterion 5.6 run 2, `docs/spikes/M5-perf.md`, `tests/results/evidence/perf-macfuse/2026-12-10-c4bc6d2/` | performance bug | public issue | Drafted 2026-12-11, not posted (text below); may share a cause with the synchronize draft above | none; criterion 5.6 recorded as blocked on macFUSE 5.5.0 |
+| FSKit backend: after heavy writes the module stays busy for up to hours (samples of earlier stalls show `Volume.synchronize` and `Item.withLocks`), writes drop to about 0.1 MiB/s, and unmount blocks (the unmounting process stays in state `U`) | criterion 5.6 run 2, `docs/spikes/M5-perf.md`, `tests/results/evidence/perf-macfuse/2026-12-10-c4bc6d2/` | performance bug | public issue | Drafted 2026-12-11, not posted (text below); may share a cause with the synchronize draft above | none; criterion 5.6 recorded as blocked on macFUSE 5.5.0 |
 
 ### Draft: FSKit backend directory enumeration (draft, not posted)
 
@@ -151,11 +151,12 @@ every later synchronize.
 
 ### Draft: FSKit backend: stall after heavy writes, unmount blocked (draft, not posted)
 
-Title: FSKit backend: after heavy writes the module spins in Volume.synchronize for hours, writes drop to 0.1 MiB/s and
-unmount blocks
+Title: FSKit backend: after heavy writes the module stays busy for hours, writes drop to 0.1 MiB/s and unmount blocks
 
-macFUSE 5.5.0, FSKit backend, macOS 27.2 (26B123) arm64 guest (Virtualization framework, 4 CPUs, 8 GiB), libfuse2
-high-level API (NTFS-3G 2026.9.28) on a 1472 MiB disk image attached with `hdiutil`. Possibly the same cause as the
+macFUSE 5.5.0, FSKit backend (`-o backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,
+streams_interface=openxattr,uid=...,gid=...,fmask=0133,dmask=0022`), macOS 27.2 (26B123) arm64 guest (Virtualization
+framework, 4 CPUs, 8 GiB), libfuse2 high-level API (NTFS-3G 2026.9.28) on a 1472 MiB disk image attached with
+`hdiutil`. Project: https://github.com/kurok/ntfs-macos. Possibly the same cause as the
 synchronize draft above (one FSYNCDIR per held directory handle after every request). Evidence:
 `tests/results/evidence/perf-macfuse/2026-12-10-c4bc6d2/` (`summary.txt`), `docs/spikes/M5-perf.md`, sections
 "Pre-built directories in B (2026-12-10)", "Criterion run 1 (2026-12-10)" and "Criterion run 2 (2026-12-10, c4bc6d2)".
@@ -163,18 +164,22 @@ synchronize draft above (one FSYNCDIR per held directory handle after every requ
 Steps: a benchmark that repeats, five times, on the mounted volume: a 1 GiB sequential write in 1 MiB blocks with an
 fsync at the end; 16,384 random 4 KiB writes and reads in that file; create, stat, read and delete 10,000 files of
 4 KiB in one directory; list and stat every entry of directories of 10,000 and 100,000 entries. The volume is unmounted
-and mounted again before every read phase.
+and mounted again before every read phase. Reproduction with the project's tools (`tests/perf/README.md`):
+`sh tests/perf/run.sh --env A --out DIR --save-image IMG` (NTFS-3G on Linux, makes the image), then
+`sh tests/perf/run.sh --env B --out DIR --image IMG` (the same image in a macOS guest through macFUSE).
 
-Observed (four times in one day, not on demand):
+Observed (four times within two days, not on demand):
 
 1. The unmount after a write phase does not finish. The unmounting process stays in `unmount(2)` in state `U` (19 and
    30 minutes when looked at); `fseventsd`, `mds` and Finder are in state `U` too. The module process uses CPU all the
-   time: about 70 CPU-minutes in 25 minutes in one case, 93 CPU-minutes in another. Samples of the module show
-   `Volume.synchronize` and `Item.withLocks`.
+   time: about 70 CPU-minutes in 25 minutes in one case, 93 CPU-minutes in another. Samples of the module in earlier
+   stalls (2026-11-25, and check 1 of 2026-12-10) show `Volume.synchronize` and `Item.withLocks`; the saved sample of
+   the latest run is cut short and does not reach those frames.
 2. Sometimes it ends by itself (after about 50 minutes, and after 3152 s); once it did not end within an hour.
 3. Writes slow down as well. In one repetition a 1 GiB sequential write took 10,110 s (0.1 MiB/s; 6.6 s in the
-   repetition before), while the module used 32,711 CPU-seconds. Before that write, raw I/O to the device node of the
-   same image ran at about half its earlier rate while the module used about 3 CPUs.
+   repetition before), while the module used 32,711 CPU-seconds. Before that write, while the module used about
+   3 CPUs, raw I/O without a file system ran at 42 to 54 % of its earlier rate on the raw device node (`rdisk`) and for
+   random reads on the buffered node (`disk`); sequential and random writes on the buffered node ran normally.
 4. A new mount request in that time does not complete within 90 s.
 
 Expected: an unmount finishes in seconds; a synchronize does not run for hours; write speed does not depend on how

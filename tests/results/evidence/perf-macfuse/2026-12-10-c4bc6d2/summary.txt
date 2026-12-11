@@ -11,7 +11,8 @@ Files
                                                2026-12-10 23:13 to 2026-12-11 04:24 UTC (bench wall 18,597.6 s)
   B-driver-lines.txt                           B driver log, the PERF-JSON lines removed; two host paths replaced
                                                by <host cache> and <host temp>,
-                                               trailing blanks removed
+                                               trailing blanks removed; the empty address in "up at  after
+                                               20s" (line 3) is as in the original log
   PERFORMANCE-generated.md, report.log         report.py on both results (exit 1: comparison invalid, stalls_B placeholder)
   guest-evidence-2344.txt                      guest at 2026-12-10 23:44:15 UTC, during the first stall: daemon log, then ps
   sample-fsmodule-2344.txt                     sample(1) of io.macfuse.app.fsmodule.macfuse-local (pid 2435) at 23:44:15;

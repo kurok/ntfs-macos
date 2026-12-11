@@ -283,5 +283,5 @@ FSKit module, not in this project's code, and it is not only at a remount: write
 
 Owner decision (2026-12-11): criterion 5.6 is recorded as blocked on macFUSE 5.5.0 (`docs/PERFORMANCE.md`). What
 unblocks it: a macFUSE release that fixes the FSKit stall; then run both environments again with `tests/perf/run.sh`
-and generate `docs/PERFORMANCE.md` with `tests/perf/report.py`. A report to macFUSE is drafted and not posted
-(`docs/UPSTREAM_REPORTS.md`). No product code changes.
+and generate `docs/PERFORMANCE.md` with `tests/perf/report.py`. The report to macFUSE was posted on 2026-12-11 as
+macfuse/macfuse#1246 (`docs/UPSTREAM_REPORTS.md`). No product code changes.

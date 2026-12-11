@@ -78,8 +78,8 @@ Filing is an owner action, as above.
 |---|---|---|---|---|---|
 | `diskutil unmount` of an FSKit-backend mount answers "failed to unmount" (FSKit access check error 45), macFUSE 5.5.0 on macOS 27.2 | T-M4-11, `tests/results/evidence/m4-11/diskutil_unmount-without-daemon.txt` | bug | public issue | Drafted 2026-11-19, not filed | none: `ntfsmac unmount`, `umount` and Finder eject work (R-37) |
 | FSKit backend: readdir fails with `EINVAL` (and the module can crash) for a libfuse high-level file system whose readdir ignores the offset; enumerations of one directory share one handle position, so a reader that deletes while another process lists misses entries | S-PAR-01 `EINVAL` (2026-11-21), investigation 2026-11-22 | bug | public issue | Draft, not posted (text below) | patch 0014 (ADR-027); the shared position (item 4) has no local fix, known limit |
-| FSKit backend: once other clients hold directory handles, every request is followed by a synchronize that sends one FSYNCDIR per held handle; after a mass delete the synchronize can fail with `ENOENT` about five times a second for minutes and the writer makes no progress | criterion 5.6 investigation, `docs/spikes/M5-perf.md`, `tests/results/evidence/perf-macfuse/2026-11-25-686bffe/` | performance bug | public issue | Drafted 2026-11-25, not posted | none in NTFS-3G (an engine change was tried once and did not help); test diagnostics only |
-| FSKit backend: after heavy writes the module stays busy for up to hours (samples of earlier stalls show `Volume.synchronize` and `Item.withLocks`), writes drop to about 0.1 MiB/s, and unmount blocks (the unmounting process stays in state `U`) | criterion 5.6 run 2, `docs/spikes/M5-perf.md`, `tests/results/evidence/perf-macfuse/2026-12-10-c4bc6d2/` | performance bug | public issue | Posted 2026-12-11 as [macfuse/macfuse#1246](https://github.com/macfuse/macfuse/issues/1246) (text below); may share a cause with the synchronize draft above | none; criterion 5.6 recorded as blocked on macFUSE 5.5.0 |
+| FSKit backend: once other clients hold directory handles, every request is followed by a synchronize that sends one FSYNCDIR per held handle; after a mass delete the synchronize can fail with `ENOENT` about five times a second for minutes and the writer makes no progress | criterion 5.6 investigation, `docs/spikes/M5-perf.md`, `tests/results/evidence/perf-macfuse/2026-11-25-686bffe/` | performance bug | public issue | Posted 2026-12-11 as [macfuse/macfuse#1247](https://github.com/macfuse/macfuse/issues/1247) (text below) | none in NTFS-3G (an engine change was tried once and did not help); test diagnostics only |
+| FSKit backend: after heavy writes the module stays busy for up to hours (samples of earlier stalls show `Volume.synchronize` and `Item.withLocks`), writes drop to about 0.1 MiB/s, and unmount blocks (the unmounting process stays in state `U`) | criterion 5.6 run 2, `docs/spikes/M5-perf.md`, `tests/results/evidence/perf-macfuse/2026-12-10-c4bc6d2/` | performance bug | public issue | Posted 2026-12-11 as [macfuse/macfuse#1246](https://github.com/macfuse/macfuse/issues/1246) (text below); may share a cause with macfuse/macfuse#1247 | none; criterion 5.6 recorded as blocked on macFUSE 5.5.0 |
 
 ### Draft: FSKit backend directory enumeration (draft, not posted)
 
@@ -126,7 +126,7 @@ The same file system with an offset-honouring readdir (stable per-entry offsets 
 filler) shows none of 1 to 3. Reproducer: an in-memory libfuse2 file system of about 250 lines and a
 getdirentries64 loop; available on request.
 
-### Draft: FSKit backend: synchronize after every request, and failing with ENOENT (draft, not posted)
+### FSKit backend: synchronize after every request, and failing with ENOENT (posted as macfuse/macfuse#1247)
 
 Title: FSKit backend: synchronize sends FSYNCDIR for every held directory handle after every request, and can fail
 with ENOENT for minutes after a mass delete
@@ -157,7 +157,7 @@ macFUSE 5.5.0, FSKit backend (`-o backend=fskit,local,norecover,noatime,windows_
 streams_interface=openxattr,uid=...,gid=...,fmask=0133,dmask=0022`), macOS 27.2 (26B123) arm64 guest (Virtualization
 framework, 4 CPUs, 8 GiB), libfuse2 high-level API (NTFS-3G 2026.9.28) on a 1472 MiB disk image attached with
 `hdiutil`. Project: https://github.com/kurok/ntfs-macos. Possibly the same cause as the
-synchronize draft above (one FSYNCDIR per held directory handle after every request). Evidence:
+synchronize report above (macfuse/macfuse#1247: one FSYNCDIR per held directory handle after every request). Evidence:
 `tests/results/evidence/perf-macfuse/2026-12-10-c4bc6d2/` (`summary.txt`), `docs/spikes/M5-perf.md`, sections
 "Pre-built directories in B (2026-12-10)", "Criterion run 1 (2026-12-10)" and "Criterion run 2 (2026-12-10, c4bc6d2)".
 

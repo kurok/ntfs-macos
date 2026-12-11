@@ -59,7 +59,8 @@ These are recorded in the repository and are not part of the table above.
   directory of 10,000 entries listed at about 1,900 entries per second.
 - **Cause, as far as the evidence goes.** The macFUSE FSKit module (`io.macfuse.app.fsmodule.macfuse-local`),
   not this project's code: once other clients hold directory handles open, each request is followed
-  by a volume-wide synchronize that sends one `FSYNCDIR` per held handle. The engine and the test
+  by a volume-wide synchronize that sends one `FSYNCDIR` per held handle (reported as
+  macfuse/macfuse#1247). The engine and the test
   passed with the same sizes without the module. One part is not excluded: libfuse answering
   `ENOENT` for a `FSYNC` of a removed node.
 - **Status.** Decided by the owner on 2026-12-10. Creating 100,000 entries through macFUSE 5.5.0 is

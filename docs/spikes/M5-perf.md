@@ -174,8 +174,9 @@ What remains:
   directories in B is below: `dir_100000_stat` was first recorded as not runnable on macFUSE 5.5.0 (`--not-runnable`);
   after criterion run 1 every phase runs again, and a remount stall is waited out and its phase group repeated. The third option (a longer unmount wait in the
   daemon) is rejected: no product code changes.
-- Report to macFUSE (draft in `docs/UPSTREAM_REPORTS.md`): synchronize as a barrier with one FSYNCDIR per held
-  directory handle after every request, and synchronize failing with `ENOENT` after a mass delete.
+- Report to macFUSE (posted as macfuse/macfuse#1247, text in `docs/UPSTREAM_REPORTS.md`): synchronize as a
+  barrier with one FSYNCDIR per held directory handle after every request, and synchronize failing with `ENOENT`
+  after a mass delete.
 
 ## Pre-built directories in B (2026-12-10)
 

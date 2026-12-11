@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# T-M4-11: I-DMN-10..13 (the four unmount paths) and I-DMN-17 (passive mode) with the real daemon.
+# T-M4-11: I-DMN-10..13 (the four unmount paths) and I-DMN-17 (passive mode) with the real daemon;
+# T-M7-60: I-DMN-34 (a late unmount answer with the mount gone, simulated).
 #   I-DMN-10  `ntfsmac unmount`
 #   I-DMN-11  `diskutil unmount`
 #   I-DMN-12  `umount` (plain)
@@ -11,6 +12,10 @@
 #             unattended and `tests/integration/finder/finder_guest.sh --guided` covers it. The call
 #             Finder's eject button ends in, NSWorkspace unmountAndEjectDeviceAtPath, needs no
 #             permission and is run here as the second part of I-DMN-13
+#   I-DMN-34  (T-M7-60) a plain unmount that answers late with the mount already gone: simulated with
+#             the seam --stall-plain-unmount-file (NTFSMAC_TEST_SEAMS builds only), which reports a
+#             plain unmount that worked as a time-out. The stall itself (macFUSE's module writing for
+#             minutes after heavy writes) cannot be made to happen on demand
 #   I-DMN-17  a dummy third-party NTFS bundle (/Library/Filesystems/ufsd_NTFS.fs, an empty
 #             directory in the disposable guest) is present: no dissent, no automount, and
 #             `ntfsmac doctor` names the bundle
@@ -108,6 +113,48 @@ rm -f "$img"
 unmount_case I-DMN-13 x 'o=$(tmo 60 osascript -l JavaScript -e "ObjC.import(\"AppKit\"); \$.NSWorkspace.sharedWorkspace.unmountAndEjectDeviceAtPath(\"/Volumes/$leaf\")" 2>&1); echo "NSWorkspace: $o"; [ "$o" = true ]'
 echo "-- daemon log"
 logcat | tail -30
+stop_daemon
+
+# I-DMN-34 (T-M7-60): while the seam file holds the volume's BSD name, the daemon reports its plain
+# unmount (which worked: the mount is gone) as a time-out. The volume must not go back to Mounted:
+# `ntfsmac unmount` answers "unmounting", the daemon logs that the unmount is still running, no
+# UNMOUNT_BUSY -> Mounted follows, and the worker's end takes the volume to Appeared. If the volume
+# is still Unmounting when looked at, `status` must show unmount_running and `mount` must be refused
+# with it (the window is short here: the worker ends at once after a real unmount).
+echo "== I-DMN-34 (T-M7-60): a plain unmount that answers late with the mount gone"
+stallfile="$work/stall-plain-unmount"
+: >"$stallfile"
+chmod 644 "$stallfile"
+start_daemon --stall-plain-unmount-file "$stallfile"
+img=$(fresh_image clean-64m-4k)
+bsd=$(attach_image "$img")
+wait_for 120 settled_row "$bsd" || true
+mp=$(mpoint_of "$bsd")
+eq "I-DMN-34: the volume mounts rw" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
+printf '%s\n' "$bsd" >"$stallfile"
+l34=$(logcat | wc -l | tr -d ' ')
+out=$("$CLI" unmount "$bsd" 2>&1)
+rc=$?
+echo "$out"
+s34=$(state_of "$bsd")
+note "I-DMN-34: state right after the request: $s34"
+check "I-DMN-34: ntfsmac unmount exits 0 and answers unmounting" sh -c '[ "$1" = 0 ] && case $2 in *unmounting*) true ;; *) false ;; esac' _ "$rc" "$out"
+check "I-DMN-34: the state is not Mounted after the request" [ "$s34" != Mounted ]
+if [ "$s34" = Unmounting ]; then
+	eq "I-DMN-34: status shows the reason unmount_running" "$(reason_of "$bsd")" unmount_running
+	mout=$("$CLI" mount "$bsd" 2>&1)
+	check "I-DMN-34: a mount request is refused with unmount_running" contains "$mout" "unmount_running"
+fi
+check "I-DMN-34: the volume returns to Appeared" wait_for 90 has_state "$bsd" Appeared
+: >"$stallfile"
+log34=$(logcat | tail -n +"$((l34 + 1))")
+check "I-DMN-34: the seam reported the time-out" contains "$log34" "$bsd: test seam: the plain unmount worked and is reported as a time-out"
+check "I-DMN-34: the daemon logged that the unmount is still running" contains "$log34" "$bsd: unmount by cli answered timeout but the mount is gone"
+check "I-DMN-34: no UNMOUNT_BUSY -> Mounted" lacks "$log34" "$bsd: UNMOUNT_BUSY -> Mounted"
+check "I-DMN-34: the mount point directory is gone" sh -c "[ ! -e '$mp' ]"
+check "I-DMN-34: no worker is left" [ "$(workers)" = 0 ]
+detach_image "$bsd"
+rm -f "$img"
 stop_daemon
 
 echo "== I-DMN-17: passive mode with a dummy third-party NTFS bundle"

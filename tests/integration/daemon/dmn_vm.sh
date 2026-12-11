@@ -18,7 +18,8 @@
 #             write), I-DMN-15 (restart reconciliation), I-DMN-30a (T-M7-27, observation: how long the
 #             row of a killed worker's mount stays listed after a forced unmount), I-DMN-30 (T-M7-27:
 #             a mount left by one volume's teardown does not stop another volume of the user)
-#   unmount   I-DMN-10..13 (the four unmount paths), I-DMN-17 (passive mode)
+#   unmount   I-DMN-10..13 (the four unmount paths), I-DMN-34 (T-M7-60, a late unmount answer with
+#             the mount gone, simulated by a seam), I-DMN-17 (passive mode)
 #   labels    I-DMN-18 (the hostile-label images of TEST_STRATEGY.md section 3.3), I-DMN-33 (T-M7-32:
 #             the daemon's mount point directory descriptors do not grow over 20 cycles)
 #   priv      I-DMN-19..22, I-DMN-25 b, I-DMN-27 at daemon level: peers over XPC, the evidence

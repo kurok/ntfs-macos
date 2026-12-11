@@ -77,14 +77,22 @@ These are recorded in the repository and are not part of the table above.
 
 - **What you may see.** After a lot of writing (gigabytes, or thousands of files), the volume can
   become very slow for a long time, and an eject can take a long time or not finish. Wait for the
-  eject to finish before you unplug the drive, even if it takes many minutes. If the drive is
+  eject to finish before you unplug the drive, even if it takes many minutes. While the eject
+  still runs, `ntfsmac list` and `ntfsmac status` show the volume as `Unmounting` with the reason
+  `unmount_running` and say not to unplug the drive, also when the volume is already gone from
+  Finder and from `mount`. If the drive is
   unplugged before the volume was closed cleanly, it may be dirty or have an unclean log; it is
   then mounted read-only until a Windows `chkdsk`, or `ntfsmac repair` where it applies, makes it
   clean (section "Other behaviour that follows from the design").
 - **Behaviour.** In the test environment that runs through the macFUSE module, an unmount right
   after a write phase with an fsync at the end sometimes does not finish. The daemon's bounded
-  unmount gives up after 7 s and the volume stays `Mounted`, while the unmount call stays blocked in
-  the kernel and the FSKit module spends minutes to hours of CPU, in its volume synchronize as earlier samples show. A mount
+  unmount gives up after 7 s while the unmount call stays blocked in the kernel and the FSKit
+  module spends minutes to hours of CPU, in its volume synchronize as earlier samples show. When
+  the mount is still in the mount table at that point, the volume goes back to `Mounted`; when the
+  kernel has already removed it (seen in the runs below), the volume stays `Unmounting` until the
+  worker ends, a `mount` request is refused with `unmount_running` and a second `unmount` answers
+  that the volume is already unmounting (T-M7-60; before that fix the volume went back to `Mounted`
+  in that case too, which no longer matched the system). A mount
   request in that time does not complete within 90 s. It is not only remounts: writing can slow
   down as well. Seen four times, on 2026-12-10 and 11:
   - a smoke run (after a 32 MiB sequential write): the unmount was still blocked 30 minutes later;
@@ -105,9 +113,9 @@ These are recorded in the repository and are not part of the table above.
   of it, criterion 5.6 (the performance report) is recorded as blocked on macFUSE 5.5.0
   (`docs/PERFORMANCE.md`). A report to macFUSE is drafted and not sent (`docs/UPSTREAM_REPORTS.md`).
   The performance benchmark waits for the volume to settle (up to 1 hour by default) and repeats
-  the phase group of that repetition; a stall that outlasts the wait aborts the run. The stalled
-  volume can still be listed as mounted with state `Mounted`, so in this environment a "settled"
-  volume does not mean the stall has cleared: the wait is a loop of a remount, a back-off of 1 to 5
+  the phase group of that repetition; a stall that outlasts the wait aborts the run. A stalled
+  volume whose mount is still in the mount table can still be listed with state `Mounted`, so in
+  this environment a "settled" volume does not mean the stall has cleared: the wait is a loop of a remount, a back-off of 1 to 5
   minutes and another settle, which sends a new unmount request to the stuck volume each round;
   every stall and its wait are recorded (`tests/perf/README.md`, section "Remount stalls in B").
 - **Source.** `docs/spikes/M5-perf.md`, sections "Pre-built directories in B (2026-12-10)",

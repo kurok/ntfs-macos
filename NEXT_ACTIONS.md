@@ -29,9 +29,9 @@ Decisions that are open. None of them stops the M6 work in the list below.
    main (14241bd) and edits index code, which the scope sentence of ADR-002 excludes unless amended.
 3. **Upstream report drafts are not posted, by owner decision:** NTFS-3G F2, F5, F6, F7, F8, F9, the stale
    `$MFTMirr` report, and the reports for patches 0007 and 0008 (`docs/UPSTREAM_REPORTS.md`); and the macFUSE
-   reports on synchronize after every request with directory handles held and on the stall after heavy writes
-   (drafts in the same file). Sending is a
-   human act.
+   report on synchronize after every request with directory handles held (draft in the same file). Sending is a
+   human act. The macFUSE report on the stall after heavy writes was posted on 2026-12-11 as
+   macfuse/macfuse#1246.
 
 ## Agent tasks ready now
 

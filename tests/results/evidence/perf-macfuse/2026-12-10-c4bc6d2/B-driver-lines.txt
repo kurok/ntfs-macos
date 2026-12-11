@@ -1,0 +1,153 @@
+tart.sh: cloned ntfsmac-golden -> ntfsmac-perf-22432
+tart.sh: started ntfsmac-perf-22432 (pid 42668, log <host cache>/ntfsmac-vm/ntfsmac-perf-22432.log); waiting for guest (exec)
+tart.sh: ntfsmac-perf-22432 up at  after 20s
+
+dmn_vm: NTFS-3G from <host temp>/deps.tar (no build)
+dmn_vm: copying the sources, the host-built daemon and the fixtures
+######## suite perf
+guest: 27.2 arm64, user admin uid 501, console owner admin
+PASS: the volume mounts rw (Mounted rw)
+META guest_os=macOS 27.2 arm64
+META macfuse=5.5.0
+META ntfs3g=2026.9.28
+perf: rep 1 raw_disk_seq_write     5.215 s (fsync 0.000955 s), 196.373 MiB/s, worker cpu None s, sys cpu 3.6 s
+perf: rep 1 raw_disk_seq_read      8.871 s (fsync None s), 115.437 MiB/s, worker cpu None s, sys cpu 3.45 s
+perf: rep 1 raw_disk_rnd_write     61.384 s (fsync 0.279552 s), 266.909 ops/s, worker cpu None s, sys cpu 12.98 s
+perf: rep 1 raw_disk_rnd_read      2.322 s (fsync None s), 7055.346 ops/s, worker cpu None s, sys cpu 0.75 s
+perf: rep 1 raw_rdisk_seq_write    0.297 s (fsync 3e-06 s), 3449.36 MiB/s, worker cpu None s, sys cpu 0.17 s
+perf: rep 1 raw_rdisk_seq_read     0.518 s (fsync None s), 1975.868 MiB/s, worker cpu None s, sys cpu 0.13 s
+perf: rep 1 raw_rdisk_rnd_write    3.384 s (fsync 3e-06 s), 4841.313 ops/s, worker cpu None s, sys cpu 0.85 s
+perf: rep 1 raw_rdisk_rnd_read     2.312 s (fsync None s), 7087.753 ops/s, worker cpu None s, sys cpu 0.71 s
+perf: rep 1 raw_file_seq_write     0.138 s (fsync 0.002611 s), 7441.293 MiB/s, worker cpu None s, sys cpu 0.14 s
+perf: rep 1 raw_file_seq_read      0.093 s (fsync None s), 11021.048 MiB/s, worker cpu None s, sys cpu 0.11 s
+perf: rep 1 raw_file_rnd_write     0.666 s (fsync 0.626353 s), 24605.773 ops/s, worker cpu None s, sys cpu 0.21 s
+perf: rep 1 raw_file_rnd_read      0.027 s (fsync None s), 615915.722 ops/s, worker cpu None s, sys cpu 0.03 s
+perf: rep 1 seq_write              6.592 s (fsync 0.011728 s), 155.345 MiB/s, worker cpu 0.99 s, sys cpu 5.31 s
+result: unmounting
+result: started
+volume:
+  bsd: disk6
+  label: perf
+  state: Mounting
+  mount: none
+  mountpoint: /Volumes/perf
+  reason:
+perf: rep 1 seq_read               10.189 s (fsync None s), 100.498 MiB/s, worker cpu 1.36 s, sys cpu 5.6 s
+perf: rep 1 rnd_write              64.205 s (fsync 0.151252 s), 255.182 ops/s, worker cpu 3.11 s, sys cpu 18.19 s
+result: unmounting
+result: started
+volume:
+  bsd: disk6
+  label: perf
+  state: Mounting
+  mount: none
+  mountpoint: /Volumes/perf
+  reason:
+perf: rep 1 rnd_read               9.515 s (fsync None s), 1721.942 ops/s, worker cpu 1.73 s, sys cpu 7.88 s
+perf: rep 1 small_create           26.810 s (fsync 0.012187 s), 372.991 files/s, worker cpu 5.26 s, sys cpu 46.16 s
+perf: rep 1 small_stat             0.899 s (fsync None s), 11117.637 files/s, worker cpu 0.0 s, sys cpu 1.68 s
+result: started
+result: started
+volume:
+  bsd: disk6
+  label: perf
+  state: Mounting
+  mount: none
+  mountpoint: /Volumes/perf
+  reason:
+perf: rep 1 small_read             13.918 s (fsync None s), 718.502 files/s, worker cpu 2.55 s, sys cpu 25.88 s
+perf: rep 1 small_delete           104.565 s (fsync 0.000698 s), 95.634 files/s, worker cpu 4.96 s, sys cpu 287.32 s
+result: started
+hook: not Appeared after 90 s (state Mounted)
+perf: rep 1 dir10000: STALL in dir_10000_list (attempt 1, hook step 100.3 s): HookError: hook remount failed with status 1
+hook: settled after 158 s (state Mounted)
+result: started
+hook: not Appeared after 90 s (state Mounted)
+perf: the remount after the settle failed (hook remount failed with status 1): the stall goes on; next settle in 60 s
+hook: settled after 1609 s (state Mounted)
+result: started
+hook: not Appeared after 90 s (state Mounted)
+perf: the remount after the settle failed (hook remount failed with status 1): the stall goes on; next settle in 300 s
+hook: settled after 409 s (state Mounted)
+result: started
+hook: not Appeared after 90 s (state Mounted)
+perf: the remount after the settle failed (hook remount failed with status 1): the stall goes on; next settle in 300 s
+hook: settled after 10 s (state Appeared)
+result: started
+volume:
+  bsd: disk6
+  label: perf
+  state: Mounting
+  mount: none
+  mountpoint: /Volumes/perf
+  reason:
+perf: rep 1 dir10000: retry 1 after 3152 s (discarded: nothing)
+result: unmounting
+result: started
+volume:
+  bsd: disk6
+  label: perf
+  state: Mounting
+  mount: none
+  mountpoint: /Volumes/perf
+  reason:
+perf: rep 1 dir_10000_list         0.024 s (fsync None s), 408830.744 entries/s, worker cpu 0.01 s, sys cpu 0.05 s
+result: unmounting
+result: started
+volume:
+  bsd: disk6
+  label: perf
+  state: Mounting
+  mount: none
+  mountpoint: /Volumes/perf
+  reason:
+perf: rep 1 dir_10000_stat         3.507 s (fsync None s), 2851.171 entries/s, worker cpu 0.7 s, sys cpu 4.37 s
+result: started
+result: started
+volume:
+  bsd: disk6
+  label: perf
+  state: Mounting
+  mount: none
+  mountpoint: /Volumes/perf
+  reason:
+perf: rep 1 dir_100000_list        0.198 s (fsync None s), 504674.973 entries/s, worker cpu 0.05 s, sys cpu 0.28 s
+result: unmounting
+result: started
+volume:
+  bsd: disk6
+  label: perf
+  state: Mounting
+  mount: none
+  mountpoint: /Volumes/perf
+  reason:
+perf: rep 1 dir_100000_stat        71.384 s (fsync None s), 1400.869 entries/s, worker cpu 7.34 s, sys cpu 157.44 s
+perf: repetition 1 took 3800 s; estimate for 5 repetitions: 18998 s
+perf: rep 2 raw_disk_seq_write     4.799 s (fsync 0.000972 s), 213.392 MiB/s, worker cpu None s, sys cpu 2.93 s
+perf: rep 2 raw_disk_seq_read      8.447 s (fsync None s), 121.233 MiB/s, worker cpu None s, sys cpu 3.01 s
+perf: rep 2 raw_disk_rnd_write     59.597 s (fsync 0.243585 s), 274.911 ops/s, worker cpu None s, sys cpu 4.82 s
+perf: rep 2 raw_disk_rnd_read      5.156 s (fsync None s), 3177.729 ops/s, worker cpu None s, sys cpu 18.55 s
+perf: rep 2 raw_rdisk_seq_write    0.700 s (fsync 3e-06 s), 1462.443 MiB/s, worker cpu None s, sys cpu 2.57 s
+perf: rep 2 raw_rdisk_seq_read     0.965 s (fsync None s), 1060.669 MiB/s, worker cpu None s, sys cpu 3.39 s
+perf: rep 2 raw_rdisk_rnd_write    6.975 s (fsync 3e-06 s), 2348.795 ops/s, worker cpu None s, sys cpu 23.61 s
+perf: rep 2 raw_rdisk_rnd_read     4.836 s (fsync None s), 3387.924 ops/s, worker cpu None s, sys cpu 16.84 s
+perf: rep 2 raw_file_seq_write     0.307 s (fsync 0.002339 s), 3330.108 MiB/s, worker cpu None s, sys cpu 1.57 s
+perf: rep 2 raw_file_seq_read      0.198 s (fsync None s), 5160.086 MiB/s, worker cpu None s, sys cpu 0.82 s
+perf: rep 2 raw_file_rnd_write     0.774 s (fsync 0.686719 s), 21162.482 ops/s, worker cpu None s, sys cpu 2.69 s
+perf: rep 2 raw_file_rnd_read      0.027 s (fsync None s), 612188.469 ops/s, worker cpu None s, sys cpu 0.15 s
+perf: rep 2 seq_write              10109.763 s (fsync 0.102678 s), 0.101 MiB/s, worker cpu 13.73 s, sys cpu 32956.87 s
+result: started
+hook: not Appeared after 90 s (state Mounted)
+perf: rep 2 seq: STALL in seq_read (attempt 1, hook step 100.9 s): HookError: hook remount failed with status 1
+hook: not settled after 3599 s (state Mounted)
+perf: rep 2 seq: STALL not recovered after 3599 s: the volume did not settle within 3599 s
+perf: run aborted: rep 2 seq: the volume did not settle within 3599 s
+result: unmounting
+hdiutil: WARNING: 'hdiutil detach ...' is deprecated. Please use 'diskutil eject ...' instead.
+"disk8" ejected.
+perf: INCOMPLETE, 8 error(s)
+FAIL: bench.py status 1
+result: 1 check(s) failed
+######## suite perf: exit 1
+tart.sh: stopped ntfsmac-perf-22432
+tart.sh: deleted ntfsmac-perf-22432

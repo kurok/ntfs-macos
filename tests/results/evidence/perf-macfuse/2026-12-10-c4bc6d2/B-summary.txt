@@ -1,0 +1,27 @@
+P-SEQ-01 FAIL  sequential write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-SEQ-02 FAIL  sequential read (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RND-01 FAIL  random 4 KiB write: only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RND-02 FAIL  random 4 KiB read (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-SMALL-01 FAIL  small files create+write: only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-SMALL-02 FAIL  small files stat: only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-SMALL-03 FAIL  small files read (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-SMALL-04 FAIL  small files delete: only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-DIR-01 FAIL  directory of 10000 entries, readdir (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-DIR-02 FAIL  directory of 10000 entries, readdir + stat (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-DIR-03 FAIL  directory of 100000 entries, readdir (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-DIR-04 FAIL  directory of 100000 entries, readdir + stat (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RAW-01 FAIL  baseline disk, sequential write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RAW-02 FAIL  baseline disk, sequential read: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RAW-03 FAIL  baseline disk, random 4 KiB write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RAW-04 FAIL  baseline disk, random 4 KiB read: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RAW-05 FAIL  baseline rdisk, sequential write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RAW-06 FAIL  baseline rdisk, sequential read: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RAW-07 FAIL  baseline rdisk, random 4 KiB write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RAW-08 FAIL  baseline rdisk, random 4 KiB read: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RAW-09 FAIL  baseline file, sequential write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RAW-10 FAIL  baseline file, sequential read: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RAW-11 FAIL  baseline file, random 4 KiB write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RAW-12 FAIL  baseline file, random 4 KiB read: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RES-01 PASS  worker CPU seconds (user+sys, median of runs) and peak RSS per phase and the same for the macFUSE FSKit module processes; recorded for every phase; inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-RUN-01 FAIL  the run was aborted: rep 2 seq: the volume did not settle within 3599 s; rep 2 seq: HookError: hook remount failed with status 1; rep 2 seq: stall in seq_read not recovered: the volume did not settle within 3599 s; run aborted: rep 2 seq: the volume did not settle within 3599 s; inputs: deps tar sha256 c00c22881d88 key 139321356e28
+P-STALL-01 FAIL  remount stalls (the group waited for the volume and ran again): 2 stall(s), 1 not recovered: rep 1 dir10000 waited 3152 s, rep 2 seq waited 3599 s (NOT recovered: the volume did not settle within 3599 s); inputs: deps tar sha256 c00c22881d88 key 139321356e28

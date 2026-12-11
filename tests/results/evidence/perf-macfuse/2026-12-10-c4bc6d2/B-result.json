@@ -1,0 +1,284 @@
+{
+ "schema": "ntfsmac-test-result/1",
+ "git_sha": "c4bc6d2f75f90f69a20808db5e05ec0bceff476a",
+ "dirty_tree": false,
+ "env": "B",
+ "host_os": "macOS 27.2.1 arm64",
+ "guest_os": "macOS 27.2 arm64",
+ "macfuse_version": "5.5.0",
+ "ntfs3g_version": "2026.9.28",
+ "started": "2026-12-10T23:13:39Z",
+ "finished": "2026-12-11T04:24:34Z",
+ "cases": [
+  {
+   "id": "P-SEQ-01",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "sequential write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-SEQ-02",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "sequential read (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RND-01",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "random 4 KiB write: only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RND-02",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "random 4 KiB read (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-SMALL-01",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "small files create+write: only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-SMALL-02",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "small files stat: only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-SMALL-03",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "small files read (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-SMALL-04",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "small files delete: only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-DIR-01",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "directory of 10000 entries, readdir (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-DIR-02",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "directory of 10000 entries, readdir + stat (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-DIR-03",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "directory of 100000 entries, readdir (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-DIR-04",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "directory of 100000 entries, readdir + stat (cold): only 1 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RAW-01",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "baseline disk, sequential write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RAW-02",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "baseline disk, sequential read: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RAW-03",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "baseline disk, random 4 KiB write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RAW-04",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "baseline disk, random 4 KiB read: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RAW-05",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "baseline rdisk, sequential write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RAW-06",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "baseline rdisk, sequential read: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RAW-07",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "baseline rdisk, random 4 KiB write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RAW-08",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "baseline rdisk, random 4 KiB read: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RAW-09",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "baseline file, sequential write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RAW-10",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "baseline file, sequential read: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RAW-11",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "baseline file, random 4 KiB write: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RAW-12",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "baseline file, random 4 KiB read: only 2 of 5 repetitions finished (no result); inputs: deps tar sha256 c00c22881d88 key 139321356e28"
+  },
+  {
+   "id": "P-RES-01",
+   "status": "pass",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "worker CPU seconds (user+sys, median of runs) and peak RSS per phase and the same for the macFUSE FSKit module processes; recorded for every phase; inputs: deps tar sha256 c00c22881d88 key 139321356e28; data={\"seq_write\":{\"worker_cpu_s\":7.36,\"worker_rss_kib\":35696,\"module_cpu_s\":16356.075,\"module_rss_kib\":362640,\"helper_cpu_s\":1.51,\"helper_rss_kib\":46128,\"sys_cpu_s\":16481.09,\"secs_median\":5058.1775},\"seq_read\":{\"worker_cpu_s\":1.36,\"worker_rss_kib\":16480,\"module_cpu_s\":0.3,\"module_rss_kib\":35488,\"helper_cpu_s\":1.7,\"helper_rss_kib\":45952,\"sys_cpu_s\":5.6,\"secs_median\":10.1892},\"rnd_write\":{\"worker_cpu_s\":3.11,\"worker_rss_kib\":15504,\"module_cpu_s\":6.89,\"module_rss_kib\":64208,\"helper_cpu_s\":2.89,\"helper_rss_kib\":45808,\"sys_cpu_s\":18.19,\"secs_median\":64.2052},\"rnd_read\":{\"worker_cpu_s\":1.73,\"worker_rss_kib\":15568,\"module_cpu_s\":3.49,\"module_rss_kib\":54576,\"helper_cpu_s\":1.06,\"helper_rss_kib\":45920,\"sys_cpu_s\":7.88,\"secs_median\":9.5148},\"small_create\":{\"worker_cpu_s\":5.26,\"worker_rss_kib\":17392,\"module_cpu_s\":19.18,\"module_rss_kib\":162304,\"helper_cpu_s\":1.22,\"helper_rss_kib\":45888,\"sys_cpu_s\":46.16,\"secs_median\":26.8103},\"small_stat\":{\"worker_cpu_s\":0.0,\"worker_rss_kib\":17392,\"module_cpu_s\":0.33,\"module_rss_kib\":162304,\"helper_cpu_s\":0.0,\"helper_rss_kib\":45888,\"sys_cpu_s\":1.68,\"secs_median\":0.8995},\"small_read\":{\"worker_cpu_s\":2.55,\"worker_rss_kib\":17200,\"module_cpu_s\":8.9,\"module_rss_kib\":96224,\"helper_cpu_s\":0.18,\"helper_rss_kib\":46048,\"sys_cpu_s\":25.88,\"secs_median\":13.9178},\"small_delete\":{\"worker_cpu_s\":4.96,\"worker_rss_kib\":17200,\"module_cpu_s\":188.15,\"module_rss_kib\":127904,\"helper_cpu_s\":1.54,\"helper_rss_kib\":45936,\"sys_cpu_s\":287.32,\"secs_median\":104.5652},\"dir_10000_list\":{\"worker_cpu_s\":0.01,\"worker_rss_kib\":15568,\"module_cpu_s\":0.02,\"module_rss_kib\":34064,\"helper_cpu_s\":0.0,\"helper_rss_kib\":43712,\"sys_cpu_s\":0.05,\"secs_median\":0.0245},\"dir_10000_stat\":{\"worker_cpu_s\":0.7,\"worker_rss_kib\":17440,\"module_cpu_s\":2.44,\"module_rss_kib\":55680,\"helper_cpu_s\":0.02,\"helper_rss_kib\":43792,\"sys_cpu_s\":4.37,\"secs_median\":3.5073},\"dir_100000_list\":{\"worker_cpu_s\":0.05,\"worker_rss_kib\":21888,\"module_cpu_s\":0.17,\"module_rss_kib\":34400,\"helper_cpu_s\":0.0,\"helper_rss_kib\":43712,\"sys_cpu_s\":0.28,\"secs_median\":0.1981},\"dir_100000_stat\":{\"worker_cpu_s\":7.34,\"worker_rss_kib\":37808,\"module_cpu_s\":136.7,\"module_rss_kib\":348400,\"helper_cpu_s\":0.3,\"helper_rss_kib\":43728,\"sys_cpu_s\":157.44,\"secs_median\":71.3843}}"
+  },
+  {
+   "id": "P-RUN-01",
+   "status": "fail",
+   "duration_s": 18597.6,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "the run was aborted: rep 2 seq: the volume did not settle within 3599 s; rep 2 seq: HookError: hook remount failed with status 1; rep 2 seq: stall in seq_read not recovered: the volume did not settle within 3599 s; run aborted: rep 2 seq: the volume did not settle within 3599 s; inputs: deps tar sha256 c00c22881d88 key 139321356e28; data={\"raw_targets\":[\"disk\",\"rdisk\",\"file\"],\"raw_skipped\":[],\"params\":{\"reps\":5,\"seq_mib\":1024,\"block_kib\":1024,\"rnd_mib\":1024,\"rnd_ops\":16384,\"small_files\":10000,\"small_kib\":4,\"dir_entries\":[10000,100000],\"seed\":20260,\"fault\":null,\"dirs_mode\":\"prebuilt\",\"not_runnable\":{},\"stall_wait\":3600,\"stall_retries\":2,\"stall_backoff\":[60.0,300.0]},\"platform\":{\"system\":\"Darwin\",\"release\":\"27.2.0\",\"machine\":\"arm64\",\"python\":\"3.9.6\",\"cpus\":4},\"meta\":{\"ntfs3g\":\"2026.9.28\",\"macfuse\":\"5.5.0\",\"guest_os\":\"macOS 27.2 arm64\",\"image_sha256\":\"8e10c7c783a81cbd2d397b4f713b5781c0ab439ea2b8376a05db666caaf73267\",\"kernel\":\"Darwin 27.2.0\",\"cpus\":\"4\",\"mem_kib\":\"8388608\",\"host_os\":\"macOS 27.2.1 arm64\"},\"wall_s\":18597.6,\"aborted\":\"rep 2 seq: the volume did not settle within 3599 s\",\"label\":\"B: this product in a macOS guest\"}"
+  },
+  {
+   "id": "P-STALL-01",
+   "status": "fail",
+   "duration_s": 0.0,
+   "evidence": [
+    "bench.json",
+    "inputs.txt"
+   ],
+   "note": "remount stalls (the group waited for the volume and ran again): 2 stall(s), 1 not recovered: rep 1 dir10000 waited 3152 s, rep 2 seq waited 3599 s (NOT recovered: the volume did not settle within 3599 s); inputs: deps tar sha256 c00c22881d88 key 139321356e28; data={\"stalls\":[{\"rep\":1,\"group\":\"dir10000\",\"phase\":\"dir_10000_list\",\"error\":\"HookError: hook remount failed with status 1\",\"hook_s\":100.3,\"wait_s\":3152.5,\"settled\":true,\"settle_rounds\":4,\"remount_failures\":[\"HookError: hook remount failed with status 1 (100.6 s)\",\"HookError: hook remount failed with status 1 (101.8 s)\",\"HookError: hook remount failed with status 1 (99.9 s)\"],\"attempt\":1,\"retry\":1,\"discarded\":[],\"recovered\":true},{\"rep\":2,\"group\":\"seq\",\"phase\":\"seq_read\",\"error\":\"HookError: hook remount failed with status 1\",\"hook_s\":100.9,\"wait_s\":3598.9,\"settled\":false,\"settle_rounds\":1,\"remount_failures\":[],\"attempt\":1,\"retry\":0,\"discarded\":[],\"recovered\":false,\"no_retry\":\"the volume did not settle within 3599 s\"}]}"
+  }
+ ]
+}

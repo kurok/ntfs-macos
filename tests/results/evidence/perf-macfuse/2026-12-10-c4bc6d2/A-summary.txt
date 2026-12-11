@@ -1,0 +1,20 @@
+P-SEQ-01 PASS  sequential write: median 175.964 MiB/s (min 163.79, max 184.685, n=5), 5.819 s per run
+P-SEQ-02 PASS  sequential read (cold): median 2963.33 MiB/s (min 2577.024, max 3157.691, n=5), 0.346 s per run
+P-RND-01 PASS  random 4 KiB write: median 23302.702 ops/s (min 21822.353, max 23658.579, n=5), 0.703 s per run
+P-RND-02 PASS  random 4 KiB read (cold): median 40826.213 ops/s (min 39698.974, max 42713.542, n=5), 0.401 s per run
+P-SMALL-01 PASS  small files create+write: median 6039.649 files/s (min 5448.977, max 6319.815, n=5), 1.656 s per run
+P-SMALL-02 PASS  small files stat: median 12125.321 files/s (min 11148.404, max 13241.131, n=5), 0.825 s per run
+P-SMALL-03 PASS  small files read (cold): median 4723.044 files/s (min 3989.283, max 4801.144, n=5), 2.117 s per run
+P-SMALL-04 PASS  small files delete: median 8999.113 files/s (min 7871.673, max 9196.378, n=5), 1.111 s per run
+P-DIR-01 PASS  directory of 10000 entries, readdir (cold): median 5854512.995 entries/s (min 4549073.148, max 6174905.451, n=5), 0.002 s per run
+P-DIR-02 PASS  directory of 10000 entries, readdir + stat (cold): median 11652.798 entries/s (min 10139.542, max 12149.752, n=5), 0.858 s per run
+P-DIR-03 PASS  directory of 100000 entries, readdir (cold): median 6109248.644 entries/s (min 4504335.286, max 6240963.865, n=5), 0.016 s per run
+P-DIR-04 PASS  directory of 100000 entries, readdir + stat (cold): median 11853.428 entries/s (min 10153.366, max 12034.107, n=5), 8.436 s per run
+P-RAW-01 PASS  baseline file, sequential write: median 2803.275 MiB/s (min 2610.467, max 4954.044, n=5), 0.365 s per run
+P-RAW-02 PASS  baseline file, sequential read: median 4242.108 MiB/s (min 3703.878, max 4579.68, n=5), 0.241 s per run
+P-RAW-03 PASS  baseline file, random 4 KiB write: median 37334.143 ops/s (min 32402.62, max 38296.278, n=5), 0.439 s per run
+P-RAW-04 PASS  baseline file, random 4 KiB read: median 46361.867 ops/s (min 34626.966, max 46612.029, n=5), 0.353 s per run
+P-RES-01 PASS  worker CPU seconds (user+sys, median of runs) and peak RSS per phase; recorded for every phase
+P-RUN-01 PASS  every phase of every repetition finished with verified data
+P-STALL-01 PASS  remount stalls (the group waited for the volume and ran again): no stall
+P-RAW-LOOP SKIP  baseline target loop not available: losetup: losetup: /tmp/perf-raw-loop.img: failed to set up loop device: No such file or directory losetup: device node /dev/loop0 (7:0) is lost. You may use mknod(1) to recover it.

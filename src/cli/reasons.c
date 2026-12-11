@@ -131,6 +131,10 @@ static const struct {
 	{"no_console_user", "No user is logged in, so the volume is left to the system; it is attached "
 			    "when a user logs in."},
 	{NTFSMAC_CTL_REASON_STOPPING, "The daemon is stopping; try again after it starts."},
+	{NTFSMAC_CTL_REASON_UNMOUNT_RUNNING,
+	 "The volume is being unmounted, and its data may still be being written to the disk. Do not "
+	 "unplug the disk until `ntfsmac list` no longer shows the volume as Unmounting; after heavy "
+	 "writes this can take several minutes."},
 };
 
 const char *ntfsmac_cli_vreason_text(const char *token)
@@ -212,9 +216,20 @@ const char *ntfsmac_cli_gate_text(const char *id)
 	return NULL;
 }
 
-/* wrong_state depends on the command (T-M7-38); every other word has one text. */
+/* wrong_state (T-M7-38) and unmount_running (T-M7-60) depend on the command; every other word has one text. */
 const char *ntfsmac_cli_gate_text_cmd(ntfsmac_ctl_cmd cmd, const char *id)
 {
+	if (id != NULL && strcmp(id, NTFSMAC_CTL_REASON_UNMOUNT_RUNNING) == 0) {
+		if (cmd == NTFSMAC_CTL_CMD_MOUNT)
+			return "An unmount of this volume is still running, so it cannot be mounted now. Do "
+			       "not unplug the disk; try again when `ntfsmac list` no longer shows it as "
+			       "Unmounting.";
+		if (cmd == NTFSMAC_CTL_CMD_UNMOUNT)
+			return "The volume is already unmounting. Its data may still be being written to the "
+			       "disk: do not unplug the disk until `ntfsmac list` no longer shows it as "
+			       "Unmounting.";
+		return NULL;
+	}
 	if (id != NULL && strcmp(id, NTFSMAC_CTL_REASON_WRONG_STATE) == 0) {
 		if (cmd == NTFSMAC_CTL_CMD_MOUNT)
 			return "The volume is already mounted or is being mounted or unmounted. See "

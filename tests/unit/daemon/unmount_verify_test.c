@@ -4,6 +4,13 @@
  * no seam of their own, so the rule is the pure helper ntfsmac_unmount_verify() and this test
  * replays the decision of unmount_run with the unmount hooks, a fake mount list and the real
  * volume state machine), and the 30 s bound of the Unmounting safety net.
+ *
+ * U-DMN-UMV-01 (T-M7-60): the decision after an unmount call, ntfsmac_unmount_outcome_of(), for
+ * every status with the mount present and gone. U-DMN-UMV-02 (T-M7-60): the same decision replayed
+ * as unmount_run() takes it, with the real state machine: a time-out with the mount gone keeps the
+ * volume Unmounting, refuses a `mount` with "unmount_running" and shows that reason, and the
+ * worker's end then takes it to Appeared (or Gone); a busy or timed-out call with the mount present
+ * goes back to Mounted.
  */
 #include <errno.h>
 #include <string.h>
@@ -43,17 +50,114 @@ static ntfsmac_dmn_status replay(fake *f, ntfsmac_volume *v)
 	ntfsmac_vol_event_arg a = { NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE };
 	ntfsmac_dmn_status st;
 
+	ntfsmac_dmn_status raw;
+
 	must(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE);
-	st = ntfsmac_unmount_verify(ntfsmac_unmount_run("/Volumes/X", &o, NULL, &h), f->mounted);
-	if (st != NTFSMAC_DMN_OK)
+	raw = ntfsmac_unmount_run("/Volumes/X", &o, NULL, &h);
+	st = ntfsmac_unmount_verify(raw, f->mounted);
+	if (ntfsmac_unmount_outcome_of(raw, f->mounted) == NTFSMAC_UMO_MOUNTED)
 		CHECK_EQ_INT(ntfsmac_volume_apply(v, NTFSMAC_VEV_UNMOUNT_BUSY, &a), NTFSMAC_VRES_OK);
 	return st;
+}
+
+/*
+ * The decision of unmount_run() for an answer that the hooks cannot give (a time-out comes from the
+ * bound of the child, mountwatch.c): Mounted -> Unmounting, the answer, UNMOUNT_BUSY only when the
+ * outcome is MOUNTED.
+ */
+static void replay_answer(ntfsmac_volume *v, ntfsmac_dmn_status answer, bool mounted)
+{
+	ntfsmac_vol_event_arg a = { NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE };
+
+	must(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE);
+	if (ntfsmac_unmount_outcome_of(answer, mounted) == NTFSMAC_UMO_MOUNTED)
+		CHECK_EQ_INT(ntfsmac_volume_apply(v, NTFSMAC_VEV_UNMOUNT_BUSY, &a), NTFSMAC_VRES_OK);
+}
+
+static bool streq(const char *a, const char *b)
+{
+	return a != NULL && b != NULL && strcmp(a, b) == 0;
+}
+
+/* U-DMN-UMV-01 */
+static void test_outcome_table(void)
+{
+	static const ntfsmac_dmn_status not_ok[] = { NTFSMAC_DMN_E_TIMEOUT, NTFSMAC_DMN_E_BUSY,
+						     NTFSMAC_DMN_E_IO,      NTFSMAC_DMN_E_DENIED,
+						     NTFSMAC_DMN_E_INVAL,   NTFSMAC_DMN_E_NOTIMPL,
+						     NTFSMAC_DMN_E_RANGE };
+	size_t i;
+
+	/* the four rows of the finding */
+	CHECK_EQ_INT(ntfsmac_unmount_outcome_of(NTFSMAC_DMN_E_TIMEOUT, false), NTFSMAC_UMO_STILL_RUNNING);
+	CHECK_EQ_INT(ntfsmac_unmount_outcome_of(NTFSMAC_DMN_E_BUSY, true), NTFSMAC_UMO_MOUNTED);
+	CHECK_EQ_INT(ntfsmac_unmount_outcome_of(NTFSMAC_DMN_E_TIMEOUT, true), NTFSMAC_UMO_MOUNTED);
+	CHECK_EQ_INT(ntfsmac_unmount_outcome_of(NTFSMAC_DMN_OK, false), NTFSMAC_UMO_UNMOUNTING);
+	/* the verify-after rule stays: OK with the mount present is busy, "not a mount" with it gone OK */
+	CHECK_EQ_INT(ntfsmac_unmount_outcome_of(NTFSMAC_DMN_OK, true), NTFSMAC_UMO_MOUNTED);
+	CHECK_EQ_INT(ntfsmac_unmount_outcome_of(NTFSMAC_DMN_E_STATE, false), NTFSMAC_UMO_UNMOUNTING);
+	CHECK_EQ_INT(ntfsmac_unmount_outcome_of(NTFSMAC_DMN_E_STATE, true), NTFSMAC_UMO_MOUNTED);
+	/* every other failure: the mount table decides */
+	for (i = 0; i < sizeof not_ok / sizeof not_ok[0]; i++) {
+		CHECK_EQ_INT(ntfsmac_unmount_outcome_of(not_ok[i], false), NTFSMAC_UMO_STILL_RUNNING);
+		CHECK_EQ_INT(ntfsmac_unmount_outcome_of(not_ok[i], true), NTFSMAC_UMO_MOUNTED);
+	}
+}
+
+/* U-DMN-UMV-02 */
+static void test_outcome_replay(void)
+{
+	ntfsmac_volume v;
+	ntfsmac_vol_event_arg a = { NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE };
+
+	/* (timeout, gone): Unmounting, as for an OK; never back to Mounted */
+	v = volume_in(NTFSMAC_VOL_MOUNTED, NTFSMAC_VMODE_RW, false);
+	CHECK(ntfsmac_volume_shown_reason(&v) == NULL);
+	replay_answer(&v, NTFSMAC_DMN_E_TIMEOUT, false);
+	CHECK_EQ_INT(v.state, NTFSMAC_VOL_UNMOUNTING);
+	CHECK_EQ_INT(v.mode, NTFSMAC_VMODE_RW); /* list still says rw while the data is written */
+	CHECK(streq(ntfsmac_volume_mount_refusal(&v), "unmount_running"));
+	CHECK(!ntfsmac_volume_accepts_mount(&v));
+	CHECK(streq(ntfsmac_volume_shown_reason(&v), "unmount_running"));
+	/* the worker ends: the teardown's UNMOUNTED */
+	CHECK_EQ_INT(ntfsmac_volume_apply(&v, NTFSMAC_VEV_UNMOUNTED, &a), NTFSMAC_VRES_OK);
+	CHECK_EQ_INT(v.state, NTFSMAC_VOL_APPEARED);
+	CHECK(ntfsmac_volume_mount_refusal(&v) == NULL);
+	CHECK(ntfsmac_volume_shown_reason(&v) == NULL);
+
+	/* (timeout, gone) and then the disk goes: still Unmounting until the teardown, then Gone */
+	v = volume_in(NTFSMAC_VOL_MOUNTED, NTFSMAC_VMODE_RW, false);
+	replay_answer(&v, NTFSMAC_DMN_E_TIMEOUT, false);
+	CHECK_EQ_INT(ntfsmac_volume_apply(&v, NTFSMAC_VEV_DISK_GONE, &a), NTFSMAC_VRES_OK);
+	CHECK_EQ_INT(v.state, NTFSMAC_VOL_UNMOUNTING);
+	CHECK(streq(ntfsmac_volume_mount_refusal(&v), "unmount_running"));
+	CHECK_EQ_INT(ntfsmac_volume_apply(&v, NTFSMAC_VEV_UNMOUNTED, &a), NTFSMAC_VRES_OK);
+	CHECK_EQ_INT(v.state, NTFSMAC_VOL_GONE);
+
+	/* (busy, present) and (timeout, present): back to Mounted, as before */
+	v = volume_in(NTFSMAC_VOL_MOUNTED, NTFSMAC_VMODE_RW, false);
+	replay_answer(&v, NTFSMAC_DMN_E_BUSY, true);
+	CHECK_EQ_INT(v.state, NTFSMAC_VOL_MOUNTED);
+	CHECK(streq(ntfsmac_volume_mount_refusal(&v), "wrong_state"));
+	CHECK(ntfsmac_volume_shown_reason(&v) == NULL);
+	replay_answer(&v, NTFSMAC_DMN_E_TIMEOUT, true);
+	CHECK_EQ_INT(v.state, NTFSMAC_VOL_MOUNTED);
+
+	/* (OK, gone): Unmounting as before; the same reason is shown */
+	v = volume_in(NTFSMAC_VOL_MOUNTED, NTFSMAC_VMODE_RO, false);
+	replay_answer(&v, NTFSMAC_DMN_OK, false);
+	CHECK_EQ_INT(v.state, NTFSMAC_VOL_UNMOUNTING);
+	CHECK(streq(ntfsmac_volume_shown_reason(&v), "unmount_running"));
+	CHECK(ntfsmac_volume_shown_reason(NULL) == NULL);
 }
 
 int main(void)
 {
 	fake f;
 	ntfsmac_volume v;
+
+	test_outcome_table();
+	test_outcome_replay();
 
 	/* the helper */
 	CHECK_EQ_INT(ntfsmac_unmount_verify(NTFSMAC_DMN_OK, false), NTFSMAC_DMN_OK);

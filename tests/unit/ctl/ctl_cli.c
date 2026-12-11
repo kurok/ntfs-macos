@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-CTL-CLI-01..05: the `ntfsmac` CLI library.
+ * U-CTL-CLI-01..05: the `ntfsmac` CLI library. U-CTL-CLI-08 (T-M7-60): `unmount_running`.
  *   01 reason, refusal and error text tables cover every code
  *   02 request builder: escaping and the size limit
  *   03 safe printing of strings that are not trustworthy
@@ -580,6 +580,50 @@ static void test_render(void)
 	}
 	CHECK(strstr(c.out, "macfuse:") == NULL);
 	cap_free(&c);
+
+	/*
+	 * U-CTL-CLI-08 (T-M7-60): a volume that is Unmounting (its unmount may still be writing data)
+	 * tells the user not to unplug the disk, in `list` and in `status`; a `mount` and a second
+	 * `unmount` get a text of their own, once (no second line with the volume reason's text)
+	 */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_LIST,
+		"{\"ok\":true,\"volumes\":[{\"bsd\":\"disk4s1\",\"label\":\"A\",\"state\":\"Unmounting\","
+		"\"mount\":\"rw\",\"mountpoint\":\"/Volumes/A\",\"reason\":\"unmount_running\"}]}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, 0);
+	CHECK(strstr(c.out, "\ndisk4s1  A      Unmounting  rw     /Volumes/A  unmount_running\n") != NULL);
+	CHECK(strstr(c.out, "\nunmount_running: The volume is being unmounted, and its data may still be "
+			    "being written to the disk. Do not unplug the disk") != NULL);
+	cap_free(&c);
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_STATUS,
+		"{\"ok\":true,\"volume\":{\"bsd\":\"disk4s1\",\"state\":\"Unmounting\",\"reason\":\"unmount_running\"}}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, 0);
+	CHECK(strstr(c.out, "  reason: unmount_running: The volume is being unmounted") != NULL);
+	cap_free(&c);
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,
+				"{\"ok\":false,\"error\":\"failed\",\"reason\":\"unmount_running\"}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strncmp(c.err, "ntfsmac: An unmount of this volume is still running, so it cannot be mounted now. "
+			     "Do not unplug the disk", 98) == 0);
+	CHECK(strstr(c.err, "(reason: unmount_running)\n") != NULL);
+	CHECK(strstr(c.err, "  unmount_running:") == NULL);
+	CHECK_EQ_INT(c.outlen, 0);
+	cap_free(&c);
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_UNMOUNT,
+				"{\"ok\":false,\"error\":\"failed\",\"reason\":\"unmount_running\"}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strncmp(c.err, "ntfsmac: The volume is already unmounting.", 42) == 0);
+	CHECK(strstr(c.err, "do not unplug the disk") != NULL);
+	CHECK(strstr(c.err, "  unmount_running:") == NULL);
+	cap_free(&c);
+	CHECK(ntfsmac_cli_gate_text_cmd(NTFSMAC_CTL_CMD_LIST, "unmount_running") == NULL);
 	cap_open(&c);
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_LIST,
 		"{\"ok\":true,\"volumes\":[{\"bsd\":\"disk4s1\",\"state\":\"Mounted\",\"mount\":\"rw\"}]}");

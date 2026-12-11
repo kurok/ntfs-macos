@@ -446,7 +446,7 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 		rtext = reason != NULL ? ntfsmac_cli_reason_text(reason) : NULL;
 		if (rtext == NULL && reason != NULL)
 			rtext = ntfsmac_cli_vreason_text(reason);
-		if (mount_text)
+		if (mount_text || reason_text)
 			rtext = NULL; /* the first line already says what the volume reason's text says */
 		fputs("ntfsmac: ", ctx->err);
 		if (text != NULL) {

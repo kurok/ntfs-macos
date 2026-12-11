@@ -50,10 +50,19 @@ ntfsmac_vol_event ntfsmac_unmount_failed_event(ntfsmac_dmn_status answer, bool s
 											 : NTFSMAC_VEV_COUNT_;
 }
 
-bool ntfsmac_mount_gone_while_mounted(ntfsmac_vol_state state, bool mp_valid, bool worker_alive,
-				      int mount_seen)
+bool ntfsmac_mount_gone_while_mounted(unsigned *gone_reads, ntfsmac_vol_state state, bool mp_valid,
+				      bool worker_alive, int mount_seen)
 {
-	return state == NTFSMAC_VOL_MOUNTED && mp_valid && worker_alive && mount_seen == 0;
+	if (state != NTFSMAC_VOL_MOUNTED || !mp_valid || !worker_alive || mount_seen != 0) {
+		*gone_reads = 0;
+		return false;
+	}
+	if (*gone_reads < NTFSMAC_GONE_READS)
+		(*gone_reads)++;
+	if (*gone_reads < NTFSMAC_GONE_READS)
+		return false;
+	*gone_reads = 0;
+	return true;
 }
 
 bool ntfsmac_unmount_stuck(uint64_t since_ms, uint64_t now_ms, uint64_t bound_ms)

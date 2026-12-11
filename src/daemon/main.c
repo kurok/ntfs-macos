@@ -207,6 +207,7 @@ struct vol {
 	unsigned tick_count;
 	uint64_t unmounting_since; /* monotonic ms when the tick first saw Unmounting; 0 otherwise */
 	ntfsmac_dmn_status um_raw; /* the raw answer of the last unmount_checked() call (for its log) */
+	unsigned gone_reads;       /* queue only: looks in a row of the tick that found the mount gone (T-M7-60) */
 	ntfsmac_umwait um;         /* an `ntfsmac unmount` waits for Spotlight / Quick Look (ADR-028); queue only */
 	unsigned life;             /* queue only: +1 at each takeover by a new name; deferred jobs check it */
 	unsigned keep_tries;       /* queue only: forced unmounts of a kept mount so far (T-M7-27) */
@@ -519,6 +520,7 @@ static void vol_recycled_reset(vol *v)
 	v->unmount_tries = 0;
 	v->tick_count = 0;
 	v->unmounting_since = 0;
+	v->gone_reads = 0;
 }
 
 /*
@@ -1586,9 +1588,14 @@ static bool unmount_still_running(vol *v, ntfsmac_dmn_status st, const char *src
 
 	if (ntfsmac_unmount_failed_event(st, present) != NTFSMAC_VEV_COUNT_)
 		return false;
-	NTFSMAC_LOGW("%s: unmount by %s answered %s (raw answer %s) but the mount is gone: the unmount is "
-		     "still running (the file system may still be writing its data)",
-		     v->bsd, src, ntfsmac_dmn_status_name(st), ntfsmac_dmn_status_name(v->um_raw));
+	if (v->um_raw != st)
+		NTFSMAC_LOGW("%s: unmount by %s answered %s (raw answer %s) but the mount is gone: the unmount "
+			     "is still running (the file system may still be writing its data)",
+			     v->bsd, src, ntfsmac_dmn_status_name(st), ntfsmac_dmn_status_name(v->um_raw));
+	else
+		NTFSMAC_LOGW("%s: unmount by %s answered %s but the mount is gone: the unmount is still running "
+			     "(the file system may still be writing its data)",
+			     v->bsd, src, ntfsmac_dmn_status_name(st));
 	return true;
 }
 
@@ -1958,16 +1965,21 @@ static void vol_tick(void *p)
 	 * T-M7-60: a Mounted volume whose mount left the mount table while the worker runs (a Finder or
 	 * `umount` eject that the daemon did not make, or a mount that went after a refused unmount, also
 	 * after the safety net below): after heavy writes the module can still write for minutes, so the
-	 * volume goes to Unmounting and the status says so. Looked at once a second (every 4th tick); the
-	 * worker's exit is handled above first. The evidence of section 7 is not touched: the Disk
-	 * Arbitration report still decides whether the session is clean.
+	 * volume goes to Unmounting and the status says so. Looked at once a second (every 4th tick), and
+	 * only two looks in a row that find the mount gone count; the worker's exit is handled above
+	 * first. A pending device-error unmount stays pending: in Unmounting it finds "not a mount",
+	 * which is harmless. The evidence of section 7 is not touched: the Disk Arbitration report still
+	 * decides whether the session is clean.
 	 */
-	if (s == NTFSMAC_VOL_MOUNTED && v->mp_valid && (v->tick_count % 4u) == 0u &&
-	    ntfsmac_mount_gone_while_mounted(s, v->mp_valid, v->worker.pid > 1, mount_seen(v->mp.path))) {
-		NTFSMAC_LOGW("%s: mount gone while the worker runs: the unmount is still running", v->bsd);
-		(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
-		v->want_unmount = false; /* nothing is left to unmount */
-		return;
+	if ((v->tick_count % 4u) == 0u) {
+		bool alive = v->worker.pid > 1;
+		int seen = s == NTFSMAC_VOL_MOUNTED && v->mp_valid && alive ? mount_seen(v->mp.path) : -1;
+
+		if (ntfsmac_mount_gone_while_mounted(&v->gone_reads, s, v->mp_valid, alive, seen)) {
+			NTFSMAC_LOGW("%s: mount gone while the worker runs: the unmount is still running", v->bsd);
+			(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
+			return;
+		}
 	}
 	/* Safety net: Unmounting only ends when the worker does. A mount that stays after an answer we
 	 * trusted must not hold the volume there for ever. */
@@ -2001,6 +2013,7 @@ static void timer_start(vol *v)
 {
 	v->tick_count = 0;
 	v->unmounting_since = 0u;
+	v->gone_reads = 0;
 	v->timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, v->q);
 	if (v->timer == NULL)
 		return;

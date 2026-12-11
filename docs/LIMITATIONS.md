@@ -94,9 +94,8 @@ These are recorded in the repository and are not part of the table above.
   that the volume is already unmounting (T-M7-60; before that fix the volume went back to `Mounted`
   in that case too, which no longer matched the system). `ntfsmac unmount` itself then usually
   answers `started` (it waits only 4 s); `ntfsmac list` shows `Unmounting` from the start of the
-  unmount. The same holds when the
-  eject came from Finder or `umount`: once the mount has left the mount table, the volume is shown
-  as `Unmounting` until the worker ends. A mount
+  unmount. The same holds when the eject came from Finder or `umount`: within about 2 s after the
+  mount has left the mount table, the volume is shown as `Unmounting` until the worker ends. A mount
   request in that time does not complete within 90 s. It is not only remounts: writing can slow
   down as well. Seen four times, on 2026-12-10 and 11:
   - a smoke run (after a 32 MiB sequential write): the unmount was still blocked 30 minutes later;

@@ -196,6 +196,8 @@ if [ -n "$wpid" ] && [ -n "$mp" ]; then
 	fi
 	sudo -n kill -CONT "$wpid"
 	trap - EXIT INT TERM
+	# evidence: what the daemon did while the worker was held
+	logcat | tail -n +"$((l34b + 1))" | grep -F "$bsd" | head -n 40 | sed 's/^/I-DMN-34 b log: /'
 	wait "$upid" 2>/dev/null
 	cat "$work/umount34b.out"
 	check "I-DMN-34 b: the volume returns to Appeared" wait_for 90 has_state "$bsd" Appeared

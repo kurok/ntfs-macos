@@ -1,6 +1,6 @@
 # Next actions
 
-State on 2026-11-26: M5 gate passed except criterion 5.6. The results are at fd6a0de
+State on 2026-12-11: M5 gate passed except criterion 5.6. The results are at fd6a0de
 (full local CI run at ac5cf2b, host, A and B, plus the criterion runs S-SOAK-01, S-PAR-01, S-LEAK-01,
 S-KILL-01..05, S-DISC-01..05 with `--full`, and the fuzz campaign F-CAMPAIGN-01, 8.00 CPU-hours, all signatures
 known). Criterion 5.6 (the performance report) is recorded as blocked on macFUSE 5.5.0 (owner decision 2026-12-11):

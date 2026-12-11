@@ -77,13 +77,16 @@ These are recorded in the repository and are not part of the table above.
 
 - **What you may see.** After a lot of writing (gigabytes, or thousands of files), the volume can
   become very slow for a long time, and an eject can take a long time or not finish. Wait for the
-  eject to finish before you unplug the drive, even if it takes many minutes.
+  eject to finish before you unplug the drive, even if it takes many minutes. If the drive is
+  unplugged before the volume was closed cleanly, it may be dirty or have an unclean log; it is
+  then mounted read-only until a Windows `chkdsk`, or `ntfsmac repair` where it applies, makes it
+  clean (section "Other behaviour that follows from the design").
 - **Behaviour.** In the test environment that runs through the macFUSE module, an unmount right
   after a write phase with an fsync at the end sometimes does not finish. The daemon's bounded
   unmount gives up after 7 s and the volume stays `Mounted`, while the unmount call stays blocked in
   the kernel and the FSKit module spends minutes to hours of CPU in its volume synchronize. A mount
   request in that time does not complete within 90 s. It is not only remounts: writing can slow
-  down as well. Seen four times, all on 2026-12-10:
+  down as well. Seen four times, on 2026-12-10 and 11:
   - a smoke run (after a 32 MiB sequential write): the unmount was still blocked 30 minutes later;
   - criterion run 1 (after 16,384 random 4 KiB writes over a 1 GiB file): the volume came back by
     itself after about 50 minutes; creating small files in that time ran at 19 files per second

@@ -177,6 +177,9 @@ wpid=$(ps -axww -o pid=,args= | awk -v m=" $mp -o " -v c="$INSTALL/ntfsmac-worke
 note "I-DMN-34 b: $bsd at '$mp', worker ${wpid:-none}"
 if [ -n "$wpid" ] && [ -n "$mp" ]; then
 	l34b=$(logcat | wc -l | tr -d ' ')
+	# the worker must not stay stopped if the script ends between STOP and CONT
+	trap 'sudo -n kill -CONT "$wpid" 2>/dev/null' EXIT
+	trap 'sudo -n kill -CONT "$wpid" 2>/dev/null; exit 130' INT TERM
 	sudo -n kill -STOP "$wpid"
 	( tmo 60 umount "$mp" >"$work/umount34b.out" 2>&1; echo "umount rc $?" >>"$work/umount34b.out" ) &
 	upid=$!
@@ -190,6 +193,7 @@ if [ -n "$wpid" ] && [ -n "$mp" ]; then
 		note "I-DMN-34 b: NOT SHOWN: the mount stayed listed while the worker was stopped, so this macFUSE does not remove it before the worker answers"
 	fi
 	sudo -n kill -CONT "$wpid"
+	trap - EXIT INT TERM
 	wait "$upid" 2>/dev/null
 	cat "$work/umount34b.out"
 	check "I-DMN-34 b: the volume returns to Appeared" wait_for 90 has_state "$bsd" Appeared

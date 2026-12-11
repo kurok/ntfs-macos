@@ -870,14 +870,18 @@ ntfsmac_unmount_outcome ntfsmac_unmount_outcome_of(ntfsmac_dmn_status answer, bo
  */
 ntfsmac_vol_event ntfsmac_unmount_failed_event(ntfsmac_dmn_status answer, bool still_mounted);
 /*
- * T-M7-60, the 250 ms tick: true when a Mounted volume's mount has left the mount table while its
- * worker still runs (an eject that the daemon did not make, or a mount that went after a refused
- * unmount): the volume then goes to Unmounting (event UNMOUNT) and the tick follows the worker as
- * after a daemon unmount. `mount_seen` is 1 present, 0 gone, -1 the table could not be read (no
- * change then). Only Mounted counts, so the mount set-up (Mounting) and the teardown never see it.
+ * T-M7-60, one look of the 250 ms tick: true when a Mounted volume's mount has left the mount table
+ * while its worker still runs (an eject that the daemon did not make, or a mount that went after a
+ * refused unmount), seen in NTFSMAC_GONE_READS looks in a row: the volume then goes to Unmounting
+ * (event UNMOUNT) and the tick follows the worker as after a daemon unmount. `*gone_reads` counts
+ * those looks; any other look (mount present, table unreadable, another state, no mount point, no
+ * live worker) sets it to 0. `mount_seen` is 1 present, 0 gone, -1 the table could not be read.
+ * Only Mounted counts, so the mount set-up (Mounting) and the teardown never see it; two looks keep
+ * one read that misses a present mount from moving the volume.
  */
-bool ntfsmac_mount_gone_while_mounted(ntfsmac_vol_state state, bool mp_valid, bool worker_alive,
-				      int mount_seen);
+#define NTFSMAC_GONE_READS 2u
+bool ntfsmac_mount_gone_while_mounted(unsigned *gone_reads, ntfsmac_vol_state state, bool mp_valid,
+				      bool worker_alive, int mount_seen);
 /* A volume that has been Unmounting for `bound_ms` or longer (monotonic ms; 0 = not tracked). */
 bool ntfsmac_unmount_stuck(uint64_t since_ms, uint64_t now_ms, uint64_t bound_ms);
 /*

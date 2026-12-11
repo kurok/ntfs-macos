@@ -244,3 +244,43 @@ the result (case `P-STALL-01`) and listed in the report, where the stalls of an 
 (`tests/perf/README.md`, section "Remount stalls in B"). The stall is a known macFUSE 5.5.0 limitation
 (`docs/LIMITATIONS.md`). The criterion B command no longer declares `dir_100000_stat` not runnable; the `--not-runnable`
 mechanism stays. No product code changes.
+
+## Criterion run 2 (2026-12-10, c4bc6d2)
+
+Both environments at c4bc6d2 (clean tree), criterion parameters, pre-built directories, the same image, every phase
+run in B (no `--not-runnable`). Evidence: `tests/results/evidence/perf-macfuse/2026-12-10-c4bc6d2/` (`summary.txt`
+lists the files).
+
+- A: every case passed over 5 repetitions (2026-12-10 23:09 to 23:12 UTC); `P-RAW-LOOP` is a skip by design.
+- B started 2026-12-10 23:14:26 UTC. Repetition 1: the raw baseline, `seq`, `rnd` and `small` groups ran normally
+  (`small_delete` 95.6 files/s). The remount before `dir_10000_list` failed ("not Appeared after 90 s (state
+  Mounted)"). The bench waited 3152 s (4 settle rounds, 3 more failed remounts), then the volume appeared and the
+  `dir10000` group ran again. The rest of repetition 1 finished: `dir_100000_list` 0.198 s (about 505,000 entries/s),
+  `dir_100000_stat` 71.4 s (about 1,400 entries/s, FSKit module CPU 136.7 s). Repetition 1 took 3800 s.
+- Repetition 2: the raw baseline phases finished, but the FSKit module was already busy (15.9 to 22.6 CPU-seconds in
+  each of three raw phases of 4.8 to 7.0 s; in repetition 1 at most 0.01) and the `rdisk` phases ran at about half of
+  their repetition-1 rates. Then `seq_write` (1 GiB) took 10,109.8 s at 0.101 MiB/s (repetition 1: 6.6 s at
+  155 MiB/s), with 13.7 s of worker CPU, 32,711 s of module CPU and 32,957 s of system CPU. The remount before
+  `seq_read` failed and the volume did not settle within 3599 s (state Mounted); the bench aborted the run cleanly.
+  B ended 2026-12-11 04:24 UTC (bench wall 18,598 s).
+- Result: every timed B case failed for lack of repetitions; `P-RUN-01` failed (aborted) and `P-STALL-01` failed
+  (2 stalls, 1 not recovered). `report.py` exit 1: comparison invalid.
+
+Guest state at 23:44:15 UTC, during the first stall (`guest-evidence-2344.txt`): the FSKit module
+(`io.macfuse.app.fsmodule.macfuse-local`, pid 2435) in state R with 70:41 of CPU after 25:08 of life; the daemon's
+unmount child in state `U` for 18:50; `fseventsd`, `mds` and Finder also in state `U`. The daemon log shows bounded
+unmounts that timed out after 7 s with "mount gone afterwards" and set the state back to `Mounted`; that daemon
+behaviour is a known issue of its own and is tracked separately. The saved sample of the module
+(`sample-fsmodule-2344.txt`) holds only the start of its call graph (Swift task runtime, memory frees);
+`Volume.synchronize` is not in the saved part. It was in the module samples of check 1 above and of the 2026-11-25
+runs.
+
+Conclusion: on macFUSE 5.5.0 a criterion run of B cannot be relied on to finish. Run 1 lost one repetition to a stall
+of about 52 minutes; run 2 lost about an hour in repetition 1 and was aborted in repetition 2 after a 1 GiB write that
+ran at 0.1 MiB/s for 2.8 hours and a stall that outlasted the one-hour wait. The stall is in the FSKit module, not in
+this project's code, and is not only at a remount: writes slow down as well.
+
+Owner decision (2026-12-11): criterion 5.6 is recorded as blocked on macFUSE 5.5.0 (`docs/PERFORMANCE.md`). What
+unblocks it: a macFUSE release that fixes the FSKit stall; then run both environments again with `tests/perf/run.sh`
+and generate `docs/PERFORMANCE.md` with `tests/perf/report.py`. A report to macFUSE is drafted and not posted
+(`docs/UPSTREAM_REPORTS.md`). No product code changes.

@@ -1,9 +1,11 @@
 # Next actions
 
-State on 2026-11-26: M5 gate passed; criterion 5.6 pending the owner's decision. The results are at fd6a0de
+State on 2026-11-26: M5 gate passed except criterion 5.6. The results are at fd6a0de
 (full local CI run at ac5cf2b, host, A and B, plus the criterion runs S-SOAK-01, S-PAR-01, S-LEAK-01,
 S-KILL-01..05, S-DISC-01..05 with `--full`, and the fuzz campaign F-CAMPAIGN-01, 8.00 CPU-hours, all signatures
-known). `docs/PERFORMANCE.md` still says "NO RESULTS YET": the criterion 5.6 performance run has not been made.
+known). Criterion 5.6 (the performance report) is recorded as blocked on macFUSE 5.5.0 (owner decision 2026-12-11):
+two criterion runs could not finish in B because the FSKit module stalls after heavy writes; `docs/PERFORMANCE.md`
+holds the status, the A numbers and B's one finished repetition.
 Milestone 6 (packaging) is in progress.
 
 ## Human actions needed (details: docs/IMPLEMENTATION_PLAN.md section 5)
@@ -27,7 +29,8 @@ Decisions that are open. None of them stops the M6 work in the list below.
    main (14241bd) and edits index code, which the scope sentence of ADR-002 excludes unless amended.
 3. **Upstream report drafts are not posted, by owner decision:** NTFS-3G F2, F5, F6, F7, F8, F9, the stale
    `$MFTMirr` report, and the reports for patches 0007 and 0008 (`docs/UPSTREAM_REPORTS.md`); and the macFUSE
-   report on synchronize after every request with directory handles held (draft in the same file). Sending is a
+   reports on synchronize after every request with directory handles held and on the stall after heavy writes
+   (drafts in the same file). Sending is a
    human act.
 
 ## Agent tasks ready now
@@ -42,17 +45,14 @@ Decisions that are open. None of them stops the M6 work in the list below.
    - T-M6-04 (`scripts/repro-check.sh`, criterion 6.2) and T-M6-05 (`scripts/make-source-release.sh`, criterion 6.5; the GPL
      source archive is needed before any binary is distributed, ADR-015).
    - T-M6-06 M6 audit (independent; root-run package scripts, package contents, uninstall manifest), after T-M6-01 to 05.
-2. Open M5 follow-up: `docs/PERFORMANCE.md` needs the criterion 5.6 run. Perf `dir100000` was decided by the owner on
-   2026-12-10: the directories of the directory phases are pre-built in the image in Environment A and both environments
-   only list them (`tests/perf/README.md`, section "Pre-built directories"); creating 100,000 entries through macFUSE
-   5.5.0 is a known limitation, not measured (`docs/LIMITATIONS.md`). Criterion run 1 on 58f6687 (2026-12-10): A passed;
-   in B a remount stalled after `rnd_write` of repetition 2 and recovered by itself (the repetition took about 52 minutes), so five cases
-   had 4 of 5 repetitions and the comparison was invalid (`docs/spikes/M5-perf.md`, section "Criterion run 1"). The
-   stall is intermittent, comes after heavy writes and is not caused by `dir_100000_stat`. Owner decision: retry, run all
-   phases. `bench.py` now waits for the volume to settle and runs the phase group again, records every stall
-   (`P-STALL-01`) and the report needs an explanation for the stalls of each environment; the criterion B command runs
-   every phase (`sh tests/perf/run.sh --env B --out B-DIR --image IMG`, `tests/perf/README.md`). Next: the criterion run
-   again in A and B on the new commit. No product code changes.
+2. M5 follow-up, blocked: criterion 5.6 is recorded as blocked on macFUSE 5.5.0 (owner decision 2026-12-11). Criterion
+   run 1 on 58f6687 lost a repetition to a stall of about 52 minutes; criterion run 2 on c4bc6d2 stalled for 3152 s in
+   repetition 1, then in repetition 2 a 1 GiB write ran at 0.1 MiB/s for 2.8 hours and the next remount did not recover
+   within an hour, so the run was aborted (`docs/spikes/M5-perf.md`, section "Criterion run 2 (2026-12-10, c4bc6d2)";
+   evidence in `tests/results/evidence/perf-macfuse/2026-12-10-c4bc6d2/`). A passed both times. Unblocked by a macFUSE
+   release that fixes the FSKit stall: then run A and B again with `tests/perf/run.sh` and generate
+   `docs/PERFORMANCE.md` with `tests/perf/report.py` (`tests/perf/README.md`). The pre-built directories (owner
+   decision 2026-12-10, `docs/LIMITATIONS.md`) stay. No product code changes.
 3. Run `scripts/ci-local.sh --quick` before every push (ADR-015). Packages are built locally and published, if
    at all, only by the owner as a GitHub pre-release.
 4. Milestone 7 (release readiness, `docs/RELEASE_READINESS.md`, audit M7) follows M6.

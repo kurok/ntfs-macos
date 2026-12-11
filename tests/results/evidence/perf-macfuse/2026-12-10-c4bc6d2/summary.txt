@@ -1,0 +1,55 @@
+Criterion 5.6, criterion run 2 (perf A and B at c4bc6d2, clean tree), 2026-12-10/11.
+Outcome: criterion 5.6 recorded as BLOCKED on macFUSE 5.5.0 (owner decision 2026-12-11).
+Commands: sh tests/perf/run.sh --env A --out A --save-image IMG; sh tests/perf/run.sh --env B --out B --image IMG;
+python3 tests/perf/report.py --a A/result.json --b B/result.json --out PERFORMANCE.md (criterion parameters: 5 repetitions,
+1 GiB sequential, 16,384 random 4 KiB operations, 10,000 small files, pre-built directories of 10,000 and 100,000 entries).
+
+Files
+  A-result.json, A-bench.json, A-summary.txt   Environment A (NTFS-3G on Linux in Docker), 2026-12-10 23:09-23:12 UTC
+  A-driver-lines.txt                           A driver log, the PERF-JSON lines removed (they repeat A-bench.json)
+  B-result.json, B-bench.json, B-summary.txt   Environment B (this product, macOS 27.2 guest, macFUSE 5.5.0),
+                                               2026-12-10 23:13 to 2026-12-11 04:24 UTC (bench wall 18,597.6 s)
+  B-driver-lines.txt                           B driver log, the PERF-JSON lines removed; two host paths replaced
+                                               by <host cache> and <host temp>,
+                                               trailing blanks removed
+  PERFORMANCE-generated.md, report.log         report.py on both results (exit 1: comparison invalid, stalls_B placeholder)
+  guest-evidence-2344.txt                      guest at 2026-12-10 23:44:15 UTC, during the first stall: daemon log, then ps
+  sample-fsmodule-2344.txt                     sample(1) of io.macfuse.app.fsmodule.macfuse-local (pid 2435) at 23:44:15;
+                                               the saved file holds only the start of the call graph (80 lines)
+Not kept: the 1472 MiB image, the guest log of B (the same rate lines as B-driver-lines.txt).
+
+A: every case PASS over 5 repetitions; run.sh exit 1 only because P-RAW-LOOP is a skip (the container may not make a
+loop device).
+
+B, repetition 1 (started 23:14:26 UTC):
+- raw baseline, seq, rnd and small groups ran normally.
+- the remount before dir_10000_list failed ("hook: not Appeared after 90 s (state Mounted)", hook step 100.3 s).
+  The bench waited 3152.5 s: 4 settle rounds, 3 more failed remounts; then the volume appeared and the dir10000 group
+  ran again (retry 1, nothing discarded).
+- dir_100000_list 0.198 s, 504,675 entries/s; dir_100000_stat 71.384 s, 1,400.9 entries/s (worker CPU 7.34 s,
+  module CPU 136.7 s, system CPU 157.44 s).
+- repetition 1 took 3800 s.
+B, repetition 2:
+- the 12 raw baseline phases finished. The FSKit module was already busy: 15.9 to 22.6 CPU-seconds in each of three
+  raw phases of 4.8 to 7.0 s (repetition 1: at most 0.01 in any raw phase), and the four rdisk phases and the disk
+  random read ran at 42 to 54 % of their repetition-1 rates.
+- seq_write (1 GiB): 10,109.763 s, 0.101 MiB/s (repetition 1: 6.592 s, 155.3 MiB/s); worker CPU 13.73 s,
+  module CPU 32,711.45 s, system CPU 32,956.87 s.
+- the remount before seq_read failed (HookError, hook step 100.9 s); the volume did not settle within 3598.9 s
+  (state Mounted), the run was aborted cleanly; repetitions 3 to 5 skipped.
+Cases: P-RES-01 PASS; every other B case FAIL (1 or 2 of 5 repetitions); P-RUN-01 FAIL (aborted);
+P-STALL-01 FAIL (2 stalls, 1 not recovered).
+
+Guest at 23:44:15 (during the first stall, about 20 minutes into it):
+- io.macfuse.app.fsmodule.macfuse-local pid 2435: state R, elapsed 25:08, CPU 70:41 (about 70 CPU-minutes in 25 min).
+- ntfsmacd pid 3589 (the daemon's unmount child): state U, elapsed 18:50.
+- also in state U: fseventsd (93), mds (118), Finder (356).
+- daemon log: three bounded unmounts "status timeout, child exit -1, errno 0, ~7000 ms, mount gone afterwards",
+  each followed by "UNMOUNT_BUSY -> Mounted" (a known daemon issue, tracked separately), one "unmount answered wrong
+  state but /Volumes/perf is still mounted".
+- the module sample shows the Swift task runtime and memory frees in the part that
+  was saved; Volume.synchronize is not in the saved part. It was in the module samples of the stall of
+  2026-12-10 check 1 (docs/spikes/M5-perf.md) and in run R4 of ../2026-11-25-686bffe/summary.txt.
+
+Earlier: criterion run 1 at 58f6687 (2026-12-10) stalled once in repetition 2 (about 52 minutes) and recovered
+(docs/spikes/M5-perf.md, section "Criterion run 1 (2026-12-10)").

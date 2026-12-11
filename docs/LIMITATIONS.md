@@ -73,35 +73,44 @@ These are recorded in the repository and are not part of the table above.
   `docs/UPSTREAM_REPORTS.md`. Measured only in virtual machines on disk images; a physical drive was
   not measured.
 
-### A remount can stall for minutes after heavy writes with macFUSE 5.5.0
+### After heavy writes the volume can stall for an hour or more with macFUSE 5.5.0
 
+- **What you may see.** After a lot of writing (gigabytes, or thousands of files), the volume can
+  become very slow for a long time, and an eject can take a long time or not finish. Wait for the
+  eject to finish before you unplug the drive, even if it takes many minutes.
 - **Behaviour.** In the test environment that runs through the macFUSE module, an unmount right
   after a write phase with an fsync at the end sometimes does not finish. The daemon's bounded
   unmount gives up after 7 s and the volume stays `Mounted`, while the unmount call stays blocked in
-  the kernel and the FSKit module spends minutes of CPU in its volume synchronize. A mount request in
-  that time does not complete within 90 s. It was seen twice. In a smoke run on 2026-12-10 (after a
-  32 MiB sequential write at the start of repetition 2) the unmount was still blocked 30 minutes
-  later. In the criterion run of 2026-12-10 (repetition 2 of 5, after 16,384 random 4 KiB writes
-  over a 1 GiB file) the volume came back by itself: that repetition took about 52 minutes, the
-  other four about 26 minutes together, and creating small files on the volume in that time ran at
-  19 files per second instead of 460. So there is one recorded recovery, after about 50 minutes,
-  and one case still blocked at 30 minutes with no recovery recorded; how long a stall can last is
-  not known. A second smoke run and the other four repetitions had no
-  stall. It does not depend on a stat of the 100,000-entry directory: the criterion run did not run
-  that phase, and an earlier note that inferred this is withdrawn.
+  the kernel and the FSKit module spends minutes to hours of CPU in its volume synchronize. A mount
+  request in that time does not complete within 90 s. It is not only remounts: writing can slow
+  down as well. Seen four times, all on 2026-12-10:
+  - a smoke run (after a 32 MiB sequential write): the unmount was still blocked 30 minutes later;
+  - criterion run 1 (after 16,384 random 4 KiB writes over a 1 GiB file): the volume came back by
+    itself after about 50 minutes; creating small files in that time ran at 19 files per second
+    instead of 460;
+  - criterion run 2, repetition 1 (after the small-file phases): the volume came back after 3152 s;
+  - criterion run 2, repetition 2: writing a 1 GiB file took 2.8 hours at 0.1 MiB/s (155 MiB/s in
+    repetition 1), with the FSKit module using about 9 hours of CPU in that time; then the remount
+    failed and the volume did not come back within the hour the benchmark waits, so the run was
+    aborted. During a stall other programs that touch the volume (`fseventsd`, `mds`, Finder) can
+    be blocked too.
+  How long a stall can last is not known. Other repetitions and a second smoke run had no stall. It
+  does not depend on a stat of the 100,000-entry directory.
 - **Cause, as far as the evidence goes.** The macFUSE FSKit module, as for the directory case above:
   its synchronize of the volume runs long after many writes. Not reproduced on demand.
-- **Status.** A known limitation of macFUSE 5.5.0; the product code is not changed for it. The
-  performance benchmark waits for the volume to settle (up to 1 hour by default, which may be too
-  short) and repeats the phase group of that repetition; a stall that outlasts the wait aborts
-  the run. The stalled volume can still be listed as mounted with state `Mounted`, so in this
-  environment a "settled" volume does not mean the stall has cleared: the wait is a loop of a
-  remount, a back-off of 1 to 5 minutes and another settle, which sends a new unmount request to
-  the stuck volume each round; every stall and its wait are recorded and listed in `docs/PERFORMANCE.md`,
-  where each environment with a stall needs an explanation (`tests/perf/README.md`, section
-  "Remount stalls in B").
-- **Source.** `docs/spikes/M5-perf.md`, sections "Pre-built directories in B (2026-12-10)" and
-  "Criterion run 1 (2026-12-10)". Measured only in virtual machines on disk images.
+- **Status.** A known limitation of macFUSE 5.5.0; the product code is not changed for it. Because
+  of it, criterion 5.6 (the performance report) is recorded as blocked on macFUSE 5.5.0
+  (`docs/PERFORMANCE.md`). A report to macFUSE is drafted and not sent (`docs/UPSTREAM_REPORTS.md`).
+  The performance benchmark waits for the volume to settle (up to 1 hour by default) and repeats
+  the phase group of that repetition; a stall that outlasts the wait aborts the run. The stalled
+  volume can still be listed as mounted with state `Mounted`, so in this environment a "settled"
+  volume does not mean the stall has cleared: the wait is a loop of a remount, a back-off of 1 to 5
+  minutes and another settle, which sends a new unmount request to the stuck volume each round;
+  every stall and its wait are recorded (`tests/perf/README.md`, section "Remount stalls in B").
+- **Source.** `docs/spikes/M5-perf.md`, sections "Pre-built directories in B (2026-12-10)",
+  "Criterion run 1 (2026-12-10)" and "Criterion run 2 (2026-12-10, c4bc6d2)";
+  `tests/results/evidence/perf-macfuse/2026-12-10-c4bc6d2/`. Measured only in virtual machines on
+  disk images.
 
 ### `ntfsmac unmount` can wait for Spotlight and Quick Look (ADR-028, still proposed)
 

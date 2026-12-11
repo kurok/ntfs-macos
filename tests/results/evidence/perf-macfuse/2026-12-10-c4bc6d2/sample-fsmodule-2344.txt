@@ -1,0 +1,80 @@
+
+Analysis of sampling io.macfuse.app.fsmodule.macfuse-local (pid 2435) every 1 millisecond
+Process:         io.macfuse.app.fsmodule.macfuse-local [2435]
+Path:            /Library/Filesystems/macfuse.fs/Contents/Resources/macfuse.app/Contents/Extensions/io.macfuse.app.fsmodule.macfuse-local.appex/Contents/MacOS/io.macfuse.app.fsmodule.macfuse-local
+Load Address:    0x104cb0000
+Identifier:      io.macfuse.app.fsmodule.macfuse-local
+Version:         2.1 (12)
+Code Type:       ARM64E
+Platform:        macOS
+Parent Process:  launchd [1]
+Target Type:     live task
+
+Date/Time:       2026-12-10 23:44:15.666 +0000
+Launch Time:     2026-12-10 23:19:07.683 +0000
+OS Version:      macOS 27.2 (26B123)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+
+Physical footprint:         53.1M
+Physical footprint (peak):  166.8M
+Idle exit:                  untracked
+----
+
+Call graph:
+    1122 Thread_15534   DispatchQueue_1: com.apple.main-thread  (serial)
+    + 1122 start  (in dyld) + 6652  [0x199b50d7c]
+    +   1122 NSExtensionMain  (in Foundation) + 200  [0x19a32ea04]
+    +     1122 EXExtensionMain(_:_:)  (in ExtensionFoundation) + 3500  [0x1a61f504c]
+    +       1122 ExtensionMain.start(with:)  (in ExtensionFoundation) + 736  [0x1a61f5a1c]
+    +         1122 _EXRunningExtension.start(with:)  (in ExtensionFoundation) + 168  [0x1a61fffdc]
+    +           1122 _EXRunningExtension.resume()  (in ExtensionFoundation) + 1100  [0x1a6201a28]
+    +             1122 +[BSServicesConfiguration activateXPCService]  (in BoardServices) + 68  [0x1a634058c]
+    +               1122 xpc_bs_main  (in libxpc.dylib) + 16  [0x19e22a058]
+    +                 1122 _xpc_main  (in libxpc.dylib) + 40  [0x19e22a080]
+    +                   1122 _xpc_objc_main  (in libxpc.dylib) + 780  [0x19e216530]
+    +                     1122 -[NSRunLoop(NSRunLoop) run]  (in Foundation) + 64  [0x19a32cc0c]
+    +                       1122 -[NSRunLoop(NSRunLoop) runMode:beforeDate:]  (in Foundation) + 212  [0x19a2b3d6c]
+    +                         1122 _CFRunLoopRunSpecificWithOptions  (in CoreFoundation) + 536  [0x19dec2c10]
+    +                           1122 __CFRunLoopRun  (in CoreFoundation) + 1172  [0x19dde8310]
+    +                             1122 __CFRunLoopServiceMachPort  (in CoreFoundation) + 160  [0x19dde9ac8]
+    +                               1122 mach_msg  (in libsystem_kernel.dylib) + 24  [0x199bdffac]
+    +                                 1122 mach_msg_overwrite  (in libsystem_kernel.dylib) + 480  [0x199be8a28]
+    +                                   1122 mach_msg2_internal  (in libsystem_kernel.dylib) + 76  [0x199bf28e0]
+    +                                     1122 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x199bdfc20]
+    1122 Thread_16437
+    + 1122 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x199c1fcc4]
+    +   1122 _pthread_wqthread  (in libsystem_pthread.dylib) + 368  [0x199c20fcc]
+    +     1122 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x199be19ec]
+    847 Thread_35452   DispatchQueue_18: com.apple.root.user-initiated-qos.cooperative  (concurrent)
+    + 650 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x199c1fcc4]
+    + ! 650 _pthread_wqthread  (in libsystem_pthread.dylib) + 232  [0x199c20f44]
+    + !   650 _dispatch_worker_thread2  (in libdispatch.dylib) + 184  [0x19ebb7248]
+    + !     410 _dispatch_root_queue_drain  (in libdispatch.dylib) + 360  [0x19ebb6aac]
+    + !     : 253 swift_job_runImpl(swift::Job*, swift::SerialExecutorRef)  (in libswift_Concurrency.dylib) + 188  [0x19dcdf9f4]
+    + !     : | 253 voucher_adopt  (in libdispatch.dylib) + 128  [0x19ebca5a0]
+    + !     : |   253 _dispatch_set_priority_and_mach_voucher_slow  (in libdispatch.dylib) + 216  [0x19eba83b4]
+    + !     : |     253 _pthread_set_properties_self  (in libsystem_pthread.dylib) + 148  [0x199c21958]
+    + !     : |       253 __bsdthread_ctl  (in libsystem_kernel.dylib) + 8  [0x199be1a9c]
+    + !     : 155 swift_job_runImpl(swift::Job*, swift::SerialExecutorRef)  (in libswift_Concurrency.dylib) + 156  [0x19dcdf9d4]
+    + !     : | 99 swift::runJobInEstablishedExecutorContext(swift::Job*, swift::SerialExecutorRef, swift::TaskExecutorRef)  (in libswift_Concurrency.dylib) + 120  [0x19dcddb80]
+    + !     : | + 99 swift::AsyncTask::flagAsRunning()  (in libswift_Concurrency.dylib) + 356  [0x19dcdde80]
+    + !     : | +   99 voucher_adopt  (in libdispatch.dylib) + 128  [0x19ebca5a0]
+    + !     : | +     99 _dispatch_set_priority_and_mach_voucher_slow  (in libdispatch.dylib) + 216  [0x19eba83b4]
+    + !     : | +       99 _pthread_set_properties_self  (in libsystem_pthread.dylib) + 148  [0x199c21958]
+    + !     : | +         99 __bsdthread_ctl  (in libsystem_kernel.dylib) + 8  [0x199be1a9c]
+    + !     : | 51 swift::runJobInEstablishedExecutorContext(swift::Job*, swift::SerialExecutorRef, swift::TaskExecutorRef)  (in libswift_Concurrency.dylib) + 328  [0x19dcddc50]
+    + !     : | + 51 swift::RefCounts<swift::RefCountBitsT<(swift::RefCountInlinedness)1>>::doDecrementSlow<(swift::PerformDeinit)1>(swift::RefCountBitsT<(swift::RefCountInlinedness)1>, unsigned int)  (in libswiftCore.dylib) + 168  [0x199d31a94]
+    + !     : | +   50 _swift_release_dealloc  (in libswiftCore.dylib) + 64  [0x199ccb2a4]
+    + !     : | +   ! 49 destroyTask(swift::HeapObject*)  (in libswift_Concurrency.dylib) + 20  [0x19dce5804]
+    + !     : | +   ! : 48 swift::AsyncTask::~AsyncTask()  (in libswift_Concurrency.dylib) + 124  [0x19dce55dc]
+    + !     : | +   ! : | 46 swift::StackAllocator<984ul, &swift::TaskAllocatorSlabMetadata, swift::TaskAllocatorConfiguration>::~StackAllocator()  (in libswift_Concurrency.dylib) + 124  [0x19dce8ab8]
+    + !     : | +   ! : | + 28 _xzm_free_pac  (in libsystem_malloc.dylib) + 332,184,...  [0x19b54d724,0x19b54d690,...]
+    + !     : | +   ! : | + 13 _xzm_xzone_madvise_freelist_chunk  (in libsystem_malloc.dylib) + 92  [0x19b549c58]
+    + !     : | +   ! : | + ! 13 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 16  [0x19b52f414]
+    + !     : | +   ! : | + !   13 madvise  (in libsystem_kernel.dylib) + 8  [0x199be29b0]
+    + !     : | +   ! : | + 3 _free  (in libsystem_malloc.dylib) + 36,76,...  [0x19b5513a0,0x19b5513c8,...]
+    + !     : | +   ! : | + 2 xzm_malloc_zone_try_free_default_pac  (in libsystem_malloc.dylib) + 0  [0x19b54c68c]
+    + !     : | +   ! : | 1 ???  (in <unknown binary>)  [0x1a17043dc]
+    + !     : | +   ! : | 1 swift::StackAllocator<984ul, &swift::TaskAllocatorSlabMetadata, swift::TaskAllocatorConfiguration>::~StackAllocator()  (in libswift_Concurrency.dylib) + 116  [0x19dce8ab0]
+    + !     : | +   ! : |   1 memset_s  (in libsystem_c.dylib) + 68  [0x199c3e2e8]

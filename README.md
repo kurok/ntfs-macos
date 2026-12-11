@@ -5,7 +5,7 @@ components (NTFS-3G on the macFUSE FSKit userspace backend) rather than a from-s
 filesystem.
 
 > **Status: developer preview, VM-verified only, not production-ready.** Milestones 1 to 4 and 6
-> are done, and milestone 5 is done except its performance report: the daemon mounts NTFS volumes
+> are done, and milestone 5 is done except its performance report (blocked on macFUSE 5.5.0): the daemon mounts NTFS volumes
 > read/write (read-only when a volume is dirty, hibernated or unknown), the `ntfsmac` command and
 > Finder work, and the release package installs, upgrades and
 > uninstalls cleanly. Everything is tested in macOS virtual machines on disk images; it has not been
@@ -20,7 +20,7 @@ filesystem.
 | M2 Working prototype (NTFS-3G on the macFUSE FSKit backend) | Done |
 | M3 File system correctness (safety probe, volume marker, crash and fuzz tests) | Done |
 | M4 macOS integration (daemon, automount, `ntfsmac` command, Finder) | Done (gate 2026-11-20, [audit](docs/audits/M4.md)) |
-| M5 Automated validation (stress, kill, disconnect, fuzz, full local CI) | Gate recorded 2026-11-25 (results at `ac5cf2b`, [audit](docs/audits/M5.md)) except 5.6, the performance report (partial; owner decision open); hardware protocol 5.8 not done |
+| M5 Automated validation (stress, kill, disconnect, fuzz, full local CI) | Gate recorded 2026-11-25 (results at `ac5cf2b`, [audit](docs/audits/M5.md)) except 5.6, the performance report (blocked on macFUSE 5.5.0, owner decision 2026-12-11); hardware protocol 5.8 not done |
 | M6 Packaging (release package, reproducible build, signed checksums, GPL source archive) | Done (gate 2026-11-27 at `811c186`, [audit](docs/audits/M6.md)) |
 | M7 Release readiness | In progress (release signing key added) |
 

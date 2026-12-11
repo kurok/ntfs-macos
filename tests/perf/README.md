@@ -38,12 +38,14 @@ making 100,000 entries this way stalls in B (`docs/LIMITATIONS.md`); that is rec
 ## Remount stalls in B (owner decision 2026-12-10)
 
 On macFUSE 5.5.0 a remount in B can stall after a heavy write phase: the unmount does not finish and the hook fails with
-"not Appeared after 90 s (state Mounted)". It was seen twice. In the first smoke check on 2026-12-10 (after
+"not Appeared after 90 s (state Mounted)". It was seen twice before criterion run 2. In the first smoke check on 2026-12-10 (after
 `seq_write`) the unmount was still blocked 30 minutes later; no recovery was recorded. In criterion run 1 on 58f6687
 (after `rnd_write` of repetition 2) the volume came back by itself: that repetition took about 52 minutes (wall 405 s to
 3498 s), the other four about 26 minutes together (`docs/spikes/M5-perf.md`, section "Criterion run 1 (2026-12-10)";
-`docs/LIMITATIONS.md`). So one recovery after about 50 minutes is all the evidence there is; the default wait of 3600 s
-may be too short. It does not depend on `dir_100000_stat`. The bench waits it out and repeats the work:
+`docs/LIMITATIONS.md`). Criterion run 2 on c4bc6d2 stalled twice more: in repetition 1 the volume came back after
+3152 s; in repetition 2 it did not settle within 3599 s and the run was aborted (`docs/spikes/M5-perf.md`, section
+"Criterion run 2 (2026-12-10, c4bc6d2)"). Criterion 5.6 is therefore recorded as blocked on macFUSE 5.5.0 (`docs/PERFORMANCE.md`).
+It does not depend on `dir_100000_stat`. The bench waits it out and repeats the work:
 
 - A phase group is one call of `seq`, `rnd`, `small`, `dirN` or one baseline target, for one repetition.
 - A stall: the mount hook fails in a group (mount, remount, unmount or pids fails or does not return within 1800 s,

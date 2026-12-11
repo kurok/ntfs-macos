@@ -1,0 +1,3 @@
+report.py: OPEN: comparison invalid: B has failed cases: P-SEQ-01, P-SEQ-02, P-RND-01, P-RND-02, P-SMALL-01, P-SMALL-02, P-SMALL-03, P-SMALL-04, P-DIR-01, P-DIR-02, P-DIR-03, P-DIR-04, P-RAW-01, P-RAW-02, P-RAW-03, P-RAW-04, P-RAW-05, P-RAW-06, P-RAW-07, P-RAW-08, P-RAW-09, P-RAW-10, P-RAW-11, P-RAW-12, P-RUN-01, P-STALL-01
+report.py: OPEN: stalls_B: placeholder, no explanation written for this run
+report.py: exit 1: the report is written, but it cannot be quoted for criterion 5.6 yet (see the Explanations section; to confirm an entry, set its run key to the current one)

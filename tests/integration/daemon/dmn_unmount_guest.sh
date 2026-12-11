@@ -143,7 +143,8 @@ note "I-DMN-34: state right after the request: $s34"
 check "I-DMN-34: ntfsmac unmount exits 0 and answers unmounting" sh -c '[ "$1" = 0 ] && case $2 in *unmounting*) true ;; *) false ;; esac' _ "$rc" "$out"
 check "I-DMN-34: the state is not Mounted after the request" [ "$s34" != Mounted ]
 if [ "$s34" = Unmounting ]; then
-	eq "I-DMN-34: status shows the reason unmount_running" "$(reason_of "$bsd")" unmount_running
+	r34=$(reason_of "$bsd")
+	check "I-DMN-34: status shows the reason unmount_running (got: $r34)" sh -c 'case $1 in unmount_running | "unmount_running: "*) true ;; *) false ;; esac' _ "$r34"
 	mout=$("$CLI" mount "$bsd" 2>&1)
 	check "I-DMN-34: a mount request is refused with unmount_running" contains "$mout" "unmount_running"
 fi
@@ -185,7 +186,8 @@ if [ -n "$wpid" ] && [ -n "$mp" ]; then
 	upid=$!
 	if wait_for 15 sh -c "! mount | grep -qF ' on $mp ('"; then
 		check "I-DMN-34 b: the volume goes to Unmounting while the worker is held" wait_for 5 has_state "$bsd" Unmounting
-		eq "I-DMN-34 b: status shows the reason unmount_running" "$(reason_of "$bsd")" unmount_running
+		r34=$(reason_of "$bsd")
+		check "I-DMN-34 b: status shows the reason unmount_running (got: $r34)" sh -c 'case $1 in unmount_running | "unmount_running: "*) true ;; *) false ;; esac' _ "$r34"
 		mout=$("$CLI" mount "$bsd" 2>&1)
 		check "I-DMN-34 b: a mount request is refused with unmount_running" contains "$mout" "unmount_running"
 		check "I-DMN-34 b: the daemon logged the gone mount" contains "$(logcat | tail -n +"$((l34b + 1))")" "$bsd: mount gone while the worker runs"

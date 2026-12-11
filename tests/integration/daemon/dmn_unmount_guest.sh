@@ -15,7 +15,9 @@
 #   I-DMN-34  (T-M7-60) a plain unmount that answers late with the mount already gone: simulated with
 #             the seam --stall-plain-unmount-file (NTFSMAC_TEST_SEAMS builds only), which reports a
 #             plain unmount that worked as a time-out. The stall itself (macFUSE's module writing for
-#             minutes after heavy writes) cannot be made to happen on demand
+#             minutes after heavy writes) cannot be made to happen on demand. I-DMN-34 b: a `umount`
+#             that the daemon did not make, with the worker held by SIGSTOP (shown only if the kernel
+#             removes the mount before the worker answers)
 #   I-DMN-17  a dummy third-party NTFS bundle (/Library/Filesystems/ufsd_NTFS.fs, an empty
 #             directory in the disposable guest) is present: no dissent, no automount, and
 #             `ntfsmac doctor` names the bundle
@@ -151,8 +153,51 @@ log34=$(logcat | tail -n +"$((l34 + 1))")
 check "I-DMN-34: the seam reported the time-out" contains "$log34" "$bsd: test seam: the plain unmount worked and is reported as a time-out"
 check "I-DMN-34: the daemon logged that the unmount is still running" contains "$log34" "$bsd: unmount by cli answered timeout but the mount is gone"
 check "I-DMN-34: no UNMOUNT_BUSY -> Mounted" lacks "$log34" "$bsd: UNMOUNT_BUSY -> Mounted"
-check "I-DMN-34: the mount point directory is gone" sh -c "[ ! -e '$mp' ]"
+check "I-DMN-34: the mount point directory is gone" sh -c "[ -n '$mp' ] && [ ! -e '$mp' ]"
 check "I-DMN-34: no worker is left" [ "$(workers)" = 0 ]
+# the seam's unmount is real, so Disk Arbitration reports it and the session ends clean
+check "I-DMN-34: the journal entry is gone (the session ended clean)" [ "$(journal_count)" = 0 ]
+check "I-DMN-34: no 'not clean' line since the request" lacks "$log34" "not clean"
+detach_image "$bsd"
+rm -f "$img"
+
+# I-DMN-34 b (T-M7-60): a mount that leaves the mount table without a call of the daemon (a `umount`
+# in the guest) while the worker still runs. The worker is stopped (SIGSTOP) so that it cannot end
+# at once; whether the kernel then removes the mount before the worker answers is not known for
+# macFUSE 5.5.0, so the step checks the daemon only when the mount is gone, and says so otherwise.
+# With the mount gone the tick must take the volume from Mounted to Unmounting (log "mount gone
+# while the worker runs") and refuse a `mount` with unmount_running; after SIGCONT it ends Appeared.
+echo "== I-DMN-34 b (T-M7-60): a umount that the daemon did not make, with the worker held"
+img=$(fresh_image clean-64m-4k)
+bsd=$(attach_image "$img")
+wait_for 120 settled_row "$bsd" || true
+mp=$(mpoint_of "$bsd")
+eq "I-DMN-34 b: the volume mounts rw" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
+wpid=$(ps -axww -o pid=,args= | awk -v m=" $mp -o " -v c="$INSTALL/ntfsmac-worker" 'index($0, c) && index($0, m) { print $1; exit }')
+note "I-DMN-34 b: $bsd at '$mp', worker ${wpid:-none}"
+if [ -n "$wpid" ] && [ -n "$mp" ]; then
+	l34b=$(logcat | wc -l | tr -d ' ')
+	sudo -n kill -STOP "$wpid"
+	( tmo 60 umount "$mp" >"$work/umount34b.out" 2>&1; echo "umount rc $?" >>"$work/umount34b.out" ) &
+	upid=$!
+	if wait_for 15 sh -c "! mount | grep -qF ' on $mp ('"; then
+		check "I-DMN-34 b: the volume goes to Unmounting while the worker is held" wait_for 5 has_state "$bsd" Unmounting
+		eq "I-DMN-34 b: status shows the reason unmount_running" "$(reason_of "$bsd")" unmount_running
+		mout=$("$CLI" mount "$bsd" 2>&1)
+		check "I-DMN-34 b: a mount request is refused with unmount_running" contains "$mout" "unmount_running"
+		check "I-DMN-34 b: the daemon logged the gone mount" contains "$(logcat | tail -n +"$((l34b + 1))")" "$bsd: mount gone while the worker runs"
+	else
+		note "I-DMN-34 b: NOT SHOWN: the mount stayed listed while the worker was stopped, so this macFUSE does not remove it before the worker answers"
+	fi
+	sudo -n kill -CONT "$wpid"
+	wait "$upid" 2>/dev/null
+	cat "$work/umount34b.out"
+	check "I-DMN-34 b: the volume returns to Appeared" wait_for 90 has_state "$bsd" Appeared
+	check "I-DMN-34 b: no worker is left" [ "$(workers)" = 0 ]
+else
+	failf "I-DMN-34 b: the worker of '$mp' was not found"
+fi
+[ "$(state_of "$bsd")" = Appeared ] || { "$CLI" unmount "$bsd" >/dev/null 2>&1; wait_for 60 has_state "$bsd" Appeared || true; }
 detach_image "$bsd"
 rm -f "$img"
 stop_daemon

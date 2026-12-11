@@ -269,15 +269,9 @@ class Env(object):
         t0 = time.time()
         p = None
         try:
-            # SIGINT and SIGTERM wait while the hook starts, so none lands between the fork and `p =` (a hook that
-            # nobody kills); the hook itself starts with the old mask (a child inherits the mask)
-            old = signal.pthread_sigmask(signal.SIG_BLOCK, (signal.SIGINT, signal.SIGTERM))
-            try:
-                p = subprocess.Popen(self.hook + " " + verb, shell=True, stdout=subprocess.PIPE,
-                                     universal_newlines=True, start_new_session=True,
-                                     preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, old))
-            finally:
-                signal.pthread_sigmask(signal.SIG_SETMASK, old)
+            # limit: a signal that lands inside Popen after the fork (before `p =`) leaves the hook running
+            p = subprocess.Popen(self.hook + " " + verb, shell=True, stdout=subprocess.PIPE, universal_newlines=True,
+                                 start_new_session=True)
             out = p.communicate(timeout=timeout or self.TIMEOUT)[0]
         except subprocess.TimeoutExpired:
             self._kill(p)

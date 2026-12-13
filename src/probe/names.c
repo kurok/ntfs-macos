@@ -12,8 +12,14 @@
  *
  * Entries come from ntfs_readdir() with the volume as ntfs_device_mount() leaves
  * it: case sensitive, hidden and system names shown, so every Win32 and POSIX
- * name of the index reaches the callback. DOS (8.3) names are skipped: they are
- * ASCII, and the listing of a Mac mount skips them too.
+ * name of the index reaches the callback. DOS (8.3) names are not compared: they
+ * are ASCII, and the listing of a Mac mount skips them too. But a directory that
+ * is reached only by its DOS name is still walked: a path that names it opens it
+ * (T-M7-61).
+ *
+ * Whether an entry is a directory is decided by the child's MFT record, never by
+ * the parent's index key (T-M7-61, M7-F01): before the walk, one sequential read
+ * of $MFT marks every in-use record with MFT_RECORD_IS_DIRECTORY (see mft_dirs()).
  */
 #include "posix.h"
 #include "names.h"
@@ -37,6 +43,8 @@
 #define MAX_ARENA_UNITS (1u << 25)   /* 32 Mi UTF-16 units (64 MiB) of directory names */
 #define MAX_HIBER_CANDIDATES 16
 #define HIBER_HEADER 4096
+#define MAX_MFT_RECORDS (UINT64_C(1) << 28) /* 256 Mi records: a map of 32 MiB */
+#define MFT_CHUNK (1u << 20)                /* bytes of $MFT per read */
 
 typedef struct dir_ent {
 	uint64_t rec;      /* MFT record number */
@@ -44,6 +52,13 @@ typedef struct dir_ent {
 	uint32_t name_off; /* into the name arena */
 	uint16_t name_len;
 } dir_ent;
+
+/* A directory reached by a DOS name, queued when its parent has been listed. */
+typedef struct dos_dir {
+	uint64_t rec;
+	uint16_t len;
+	uint16_t name[NTFSMAC_NFC_MAX_UNITS];
+} dos_dir;
 
 typedef struct scan {
 	ntfs_volume *vol;
@@ -60,6 +75,11 @@ typedef struct scan {
 	uint64_t *seen; /* open addressing, entries are record number + 1, 0 is empty */
 	size_t seen_cap, seen_count;
 	size_t cur; /* the directory being listed */
+
+	uint8_t *dirmap; /* bit k: record k is in use and has MFT_RECORD_IS_DIRECTORY */
+	uint64_t dirmap_recs;
+	dos_dir *dos; /* DOS-named directories of the directory being listed */
+	size_t ndos, cap_dos;
 
 	uint64_t hib[MAX_HIBER_CANDIDATES];
 	unsigned nhib;
@@ -239,6 +259,150 @@ static void build_path(const scan *s, size_t dir, const uint16_t *name, size_t l
 	}
 }
 
+/* ---- directory records ---------------------------------------------------- */
+
+/*
+ * Mark every record of $MFT that is in use and has MFT_RECORD_IS_DIRECTORY: the bit the
+ * worker's getattr (src/ntfs-3g.c) uses to call a path a directory. The type ntfs_readdir()
+ * gives comes from the parent's index key instead (the I30 bit, or for a key with the system
+ * attribute the Interix forms FIFO, SOCK, BLK, CHR), and a key can say "file" for a record that
+ * is a directory (T-M7-61, M7-F01). fill() asks this map for every entry the key does not call
+ * a directory.
+ *
+ * Why a map read in one pass and not a record read per entry: a read of each child's record
+ * costs one read that is not sequential per file, which on a large volume or a spinning disk
+ * would spend the 15 s budget (N23, ARCHITECTURE.md section 9) and turn clean volumes into
+ * `unknown`. This pass reads $MFT through the engine's own runlist in chunks of 1 MiB, in
+ * order, about 1 KiB per file, and it decides at the time of the listing, so the walk still
+ * queues the directory under its real path and check 5a reports its names, not only `unknown`.
+ * The flags are in the first sector of a record, which the update sequence never changes, so
+ * no fix-up is needed; a record that is marked but cannot be opened (a torn record) is queued
+ * and then fails the walk, as any directory that cannot be listed does. Records beyond the
+ * initialized size read as zeros, as they do for the engine. Any read error, a $MFT of more than
+ * MAX_MFT_RECORDS records or the time budget fails the walk.
+ */
+static bool mft_dirs(scan *s)
+{
+	ntfs_attr *na = s->vol->mft_na;
+	uint32_t rs = s->vol->mft_record_size;
+	uint64_t nrec, k = 0;
+	size_t chunk_recs;
+	uint8_t *buf;
+
+	if (!na || rs < sizeof(MFT_RECORD) || na->data_size <= 0)
+		return false;
+	nrec = (uint64_t)na->data_size / rs;
+	if (nrec > MAX_MFT_RECORDS)
+		return false;
+	chunk_recs = rs >= MFT_CHUNK ? 1 : MFT_CHUNK / rs;
+	s->dirmap = calloc((size_t)(nrec / 8 + 1), 1);
+	buf = malloc(chunk_recs * rs);
+	if (!s->dirmap || !buf) {
+		free(buf);
+		return false;
+	}
+	s->dirmap_recs = nrec;
+	while (k < nrec) {
+		size_t n = nrec - k < chunk_recs ? (size_t)(nrec - k) : chunk_recs, j;
+		s64 want = (s64)(n * rs);
+
+		if (over_budget(s) || ntfs_attr_pread(na, (s64)(k * rs), want, buf) != want) {
+			free(buf);
+			return false;
+		}
+		for (j = 0; j < n; j++) {
+			const MFT_RECORD *m = (const MFT_RECORD *)(const void *)(buf + j * rs);
+
+			if ((m->flags & MFT_RECORD_IN_USE) && (m->flags & MFT_RECORD_IS_DIRECTORY))
+				s->dirmap[(k + j) >> 3] |= (uint8_t)(1u << ((k + j) & 7));
+		}
+		k += n;
+	}
+	free(buf);
+	return true;
+}
+
+static bool dir_record(const scan *s, uint64_t rec)
+{
+	return rec < s->dirmap_recs && (s->dirmap[rec >> 3] & (1u << (rec & 7))) != 0;
+}
+
+/*
+ * Whether the entry is a directory: 1 yes, 0 no, -1 the walk fails.
+ *
+ * ntfs_readdir() gives DT_DIR for a plain directory. For an entry with the reparse or system
+ * attribute it opens the inode and answers DT_LNK or DT_REPARSE (a junction or symbolic link,
+ * which can still be a directory with an index of its own), or DT_UNKNOWN. DT_UNKNOWN is what
+ * it says when the record cannot be opened, but also, normally, for the view indexes in $Extend
+ * ($ObjId, $Quota, $Reparse), which are not directories. So for all three the record decides: it
+ * must open (else the walk fails, the volume cannot be said to have no more names); a record with
+ * MFT_RECORD_IS_DIRECTORY is queued and its on-disk index walked, never the reparse target;
+ * anything else is a leaf.
+ *
+ * Every other type that is not DT_DIR (REG, FIFO, SOCK, BLK, CHR) comes from the parent's key,
+ * not from the record: a key without the I30 bit gives REG, and a key with the system attribute
+ * gives the Interix types from the record's $DATA whatever its flags. For these the record
+ * decides too, through the map of mft_dirs() (T-M7-61, M7-F01): a record marked there is queued,
+ * whatever the key says.
+ */
+static int entry_is_dir(scan *s, MFT_REF mref, unsigned dt_type)
+{
+	if (dt_type == NTFS_DT_DIR)
+		return 1;
+	if (dt_type == NTFS_DT_UNKNOWN || dt_type == NTFS_DT_LNK || dt_type == NTFS_DT_REPARSE) {
+		ntfs_inode *ni = ntfs_inode_open(s->vol, MK_MREF(MREF(mref), 0));
+		bool is_dir;
+
+		if (!ni)
+			return -1;
+		is_dir = (ni->mrec->flags & MFT_RECORD_IS_DIRECTORY) != 0;
+		ntfs_inode_close(ni);
+		if (is_dir)
+			return 1;
+	}
+	return dir_record(s, MREF(mref)) ? 1 : 0;
+}
+
+/* Note a directory reached by a DOS name; it is queued after the listing (flush_dos()). */
+static bool note_dos(scan *s, uint64_t rec, const uint16_t *name, size_t len)
+{
+	dos_dir *d;
+
+	if (s->ndos == s->cap_dos) {
+		size_t ncap = s->cap_dos ? s->cap_dos * 2 : 16;
+		dos_dir *n;
+
+		if (s->cap_dos >= MAX_DIRS)
+			return false;
+		n = realloc(s->dos, ncap * sizeof(*n));
+		if (!n)
+			return false;
+		s->dos = n;
+		s->cap_dos = ncap;
+	}
+	d = &s->dos[s->ndos++];
+	d->rec = rec;
+	d->len = (uint16_t)len;
+	memcpy(d->name, name, len * sizeof(*name));
+	return true;
+}
+
+/*
+ * Queue the DOS-named directories of the directory just listed. After the listing, so that a
+ * directory that also has a Win32 or POSIX name is queued once, under that name (`seen` drops the
+ * second one); a directory with only a DOS name is queued under it, the name a path uses to reach it.
+ */
+static bool flush_dos(scan *s)
+{
+	size_t i;
+
+	for (i = 0; i < s->ndos; i++)
+		if (!add_dir(s, s->dos[i].rec, (uint32_t)s->cur, s->dos[i].name, s->dos[i].len))
+			return false;
+	s->ndos = 0;
+	return true;
+}
+
 /* ---- the listing callback ------------------------------------------------ */
 
 static int fill(void *ctx, const ntfschar *name, const int name_len, const int name_type,
@@ -246,8 +410,7 @@ static int fill(void *ctx, const ntfschar *name, const int name_len, const int n
 {
 	scan *s = ctx;
 	uint16_t u[NTFSMAC_NFC_MAX_UNITS];
-	int i, nfc;
-	unsigned type;
+	int i, nfc, is_dir;
 
 	(void)pos;
 	if (name_len <= 0 || name_len > (int)NTFSMAC_NFC_MAX_UNITS)
@@ -287,11 +450,19 @@ static int fill(void *ctx, const ntfschar *name, const int name_len, const int n
 
 	/*
 	 * A DOS name is the short alias of a Win32 name (or of nothing, on a crafted volume). It is
-	 * not a name a user sees: checks 5a and later, and the directory walk, take the Win32 or POSIX
-	 * name of the record, so a DOS name is neither counted in names_seen nor queued.
+	 * not a name a user sees: the worker's readdir never lists it, so it is not counted in
+	 * names_seen and not compared by check 5a. But a path that names it opens the record (the
+	 * engine's lookup collates without a namespace filter), so a directory reached only by its
+	 * DOS name is walked (T-M7-61): noted here, queued after the listing.
 	 */
-	if (name_type == FILE_NAME_DOS)
+	if (name_type == FILE_NAME_DOS) {
+		is_dir = entry_is_dir(s, mref, dt_type);
+		if (is_dir < 0 || (is_dir && !note_dos(s, MREF(mref), u, (size_t)name_len))) {
+			s->failed = true;
+			return -1;
+		}
 		return 0;
+	}
 
 	/* Check 5a. */
 	s->r->names_seen++;
@@ -305,30 +476,9 @@ static int fill(void *ctx, const ntfschar *name, const int name_len, const int n
 			build_path(s, s->cur, u, (size_t)name_len, r->paths[r->path_count++]);
 	}
 
-	/*
-	 * Which entries are directories. ntfs_readdir() gives DT_DIR for a plain directory. For an
-	 * entry with the reparse or system attribute it opens the inode and answers DT_LNK or
-	 * DT_REPARSE (a junction or symbolic link, which can still be a directory with an index of
-	 * its own), or DT_UNKNOWN. DT_UNKNOWN is what it says when the record cannot be opened, but
-	 * also, normally, for the view indexes in $Extend ($ObjId, $Quota, $Reparse), which are not
-	 * directories. So for all three the record decides: it must open (else the walk fails, the
-	 * volume cannot be said to have no more names); a record with MFT_RECORD_IS_DIRECTORY is
-	 * queued and its on-disk index walked, never the reparse target; anything else is a leaf.
-	 */
-	type = dt_type;
-	if (type == NTFS_DT_UNKNOWN || type == NTFS_DT_LNK || type == NTFS_DT_REPARSE) {
-		ntfs_inode *ni = ntfs_inode_open(s->vol, MK_MREF(MREF(mref), 0));
-		bool is_dir;
-
-		if (!ni) {
-			s->failed = true;
-			return -1;
-		}
-		is_dir = (ni->mrec->flags & MFT_RECORD_IS_DIRECTORY) != 0;
-		ntfs_inode_close(ni);
-		type = is_dir ? NTFS_DT_DIR : NTFS_DT_REG;
-	}
-	if (type == NTFS_DT_DIR && !add_dir(s, MREF(mref), (uint32_t)s->cur, u, (size_t)name_len)) {
+	/* Which entries are directories: the record decides, see entry_is_dir(). */
+	is_dir = entry_is_dir(s, mref, dt_type);
+	if (is_dir < 0 || (is_dir && !add_dir(s, MREF(mref), (uint32_t)s->cur, u, (size_t)name_len))) {
 		s->failed = true;
 		return -1;
 	}
@@ -431,6 +581,8 @@ void names_scan(ntfs_volume *vol, int64_t budget_ms, names_result *r)
 	/* A volume that is not what ntfs_device_mount() leaves would hide names. */
 	if (!NVolCaseSensitive(vol) || !NVolShowHidFiles(vol) || !NVolShowSysFiles(vol))
 		goto out;
+	if (!mft_dirs(&s))
+		goto out;
 	if (!add_dir(&s, FILE_root, UINT32_MAX, NULL, 0))
 		goto out;
 
@@ -445,7 +597,7 @@ void names_scan(ntfs_volume *vol, int64_t budget_ms, names_result *r)
 		if (!ni)
 			goto out;
 		rc = ntfs_readdir(ni, &pos, &s, fill);
-		if (ntfs_inode_close(ni) != 0 || rc != 0 || s.failed)
+		if (ntfs_inode_close(ni) != 0 || rc != 0 || s.failed || !flush_dos(&s))
 			goto out;
 		r->dirs_listed++;
 		if (s.cur == 0) {
@@ -468,4 +620,6 @@ out:
 	free(s.dirs);
 	free(s.arena);
 	free(s.seen);
+	free(s.dirmap);
+	free(s.dos);
 }

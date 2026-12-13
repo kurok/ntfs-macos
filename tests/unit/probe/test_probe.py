@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""U-PROBE-*, U-PROBE-MIRROR-01..03 and 05, U-PROBE-NAMES-01..06 (stdlib only).
+"""U-PROBE-*, U-PROBE-MIRROR-01..03 and 05, U-PROBE-NAMES-01..07 (stdlib only).
 
 Runs the built ntfsmac-probe over the fixture images (Environment A: tests/unit/probe/run.sh
 makes them in the container with tests/fixtures/gen/*.sh and runs this test there).
@@ -29,8 +29,9 @@ import unicodedata
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ntfsrec import (damage_directory_record, damage_index_block, find_attr, geometry,  # noqa: E402
-                    mutate_record, set_name_type, set_volume_flags, set_volume_version, synth_split)
+from ntfsrec import (FILE_ATTR_I30_INDEX_PRESENT, FILE_ATTR_SYSTEM, add_unnamed_data,  # noqa: E402
+                     damage_directory_record, damage_index_block, find_attr, geometry, mutate_record,
+                     set_key_attributes, set_name_type, set_volume_flags, set_volume_version, synth_split)
 
 ARGS = None
 FIX = {}        # fixture name -> image path
@@ -606,7 +607,7 @@ class Probe(unittest.TestCase):
         self.assertVerdict(v, "clean", [], nonnfc_count=0, nonnfc_paths=[])
         for name in sorted(FIX):
             if name in ("names-nfd", "names-wide", "names-longpath", "names-deep", "names-dirty",
-                        "names-reparse", "names-cutpath") or \
+                        "names-reparse", "names-cutpath", "names-twin") or \
                     name.startswith("sweep-"):
                 continue
             with self.subTest(fixture=name):
@@ -658,6 +659,92 @@ class Probe(unittest.TestCase):
         self.assertEqual(self.listed("names-supplementary"), [])
         v = self.verdict("names-supplementary")
         self.assertVerdict(v, "clean", [], nonnfc_count=0, nonnfc_paths=[], logfile="clean", hiberfile="absent")
+
+    # ---- U-PROBE-NAMES-07: "directory" is decided by the record, not by the key (T-M7-61, #97) ----------
+    # Each case hides the top directory of names-longpath (or the directory of names-twin) from a walk
+    # that trusts the type ntfs_readdir() takes from the parent's index key. The code before T-M7-61
+    # queued an entry only if that type was DT_DIR (it re-checked the record for DT_UNKNOWN, DT_LNK and
+    # DT_REPARSE only) and skipped every DOS name, so on each image below it listed no directory
+    # below the root, found no NFD name and answered `clean` (the worker mounts read/write), where
+    # these tests want `names_not_nfc` with the paths of the unchanged fixture.
+    TOP = "0" * 100  # the top directory of names-longpath, an entry of the root's $I30
+
+    def hidden_dir_case(self, fixture, tag, edit):
+        """Copy `fixture`, apply edit(img), probe it: names_not_nfc with the fixture's own paths."""
+        want = self.verdict(fixture)
+        self.assertVerdict(want, "names_not_nfc", ["NAMES_NOT_NFC"])
+        img = os.path.join(TMP, "%s-%s.img" % (fixture, tag))
+        shutil.copy(fx(fixture), img)
+        try:
+            edit(img)
+            v = run_probe(img)
+            self.assertVerdict(v, "names_not_nfc", ["NAMES_NOT_NFC"], nonnfc_count=want["nonnfc_count"],
+                               nonnfc_paths=want["nonnfc_paths"], logfile="clean", hiberfile="absent")
+        finally:
+            os.unlink(img)
+
+    def clear_i30(self, img, name):
+        changed = set_key_attributes(img, name, clear_bits=FILE_ATTR_I30_INDEX_PRESENT)
+        self.assertEqual(len(changed), 1, "key of %r: %r" % (name[:8], changed))
+        self.assertTrue(changed[0][0] & FILE_ATTR_I30_INDEX_PRESENT, "the key had no I30 bit")
+
+    def system_key(self, img, name):
+        """The key with the system attribute and without the I30 bit: ntfs_readdir() then asks
+        ntfs_interix_types(), which answers from the record's unnamed $DATA."""
+        changed = set_key_attributes(img, name, set_bits=FILE_ATTR_SYSTEM, clear_bits=FILE_ATTR_I30_INDEX_PRESENT)
+        self.assertEqual(len(changed), 1, "key of %r: %r" % (name[:8], changed))
+
+    def test_names_07a_key_without_i30_bit(self):
+        # The key of the top directory without FILE_ATTR_I30_INDEX_PRESENT: ntfs_readdir() says DT_REG.
+        self.hidden_dir_case("names-longpath", "noi30", lambda img: self.clear_i30(img, self.TOP))
+
+    def test_names_07b_system_key_fifo(self):
+        # A system key without the I30 bit and an empty unnamed $DATA in the directory's record; the
+        # record's $STANDARD_INFORMATION has no HIDDEN bit (the generator sets none): DT_FIFO.
+        def edit(img):
+            self.system_key(img, self.TOP)
+            self.assertTrue(add_unnamed_data(img, self.TOP, b""), "record of the directory not found")
+        self.hidden_dir_case("names-longpath", "fifo", edit)
+
+    def test_names_07c_dos_only_directory(self):
+        # The only name of the top directory made a DOS name (its attribute and the root's key). The
+        # worker does not list it, but a path that names it opens it (the lookup has no namespace
+        # filter), so its NFD name is reachable. The path is reported under the DOS name.
+        def edit(img):
+            self.assertEqual(set_name_type(img, self.TOP, "dos"), 2)
+        self.hidden_dir_case("names-longpath", "dosonly", edit)
+
+    def test_names_07d_system_key_interix_device(self):
+        # A system key without the I30 bit and an Interix magic at the start of the directory's
+        # unnamed $DATA (magic, major, minor): DT_BLK, and DT_CHR for the second magic.
+        for tag, magic in (("blk", b"IntxBLK\x00"), ("chr", b"IntxCHR\x00")):
+            with self.subTest(magic=tag):
+                def edit(img, magic=magic):
+                    self.system_key(img, self.TOP)
+                    self.assertTrue(add_unnamed_data(img, self.TOP, magic + struct.pack("<QQ", 8, 1)),
+                                    "record of the directory not found")
+                self.hidden_dir_case("names-longpath", tag, edit)
+
+    def test_names_07e_nfd_and_nfc_twin_in_a_hidden_directory(self):
+        # names-twin: /twin/cafe\u0301.txt beside its NFC twin /twin/caf\u00e9.txt, the case where an
+        # unlink of the listed NFD name deletes the other file (ADR-023). Hidden by each form above.
+        want = self.listed("names-twin")
+        self.assertEqual(want, ["/twin/" + unicodedata.normalize("NFD", "caf\u00e9.txt")])
+        with open(os.path.join(LISTS["names-twin"], "names-twin.all"), encoding="utf-8") as f:
+            self.assertIn("/twin/caf\u00e9.txt", set(ln.rstrip("\n") for ln in f))
+        v = self.verdict("names-twin")
+        self.assertVerdict(v, "names_not_nfc", ["NAMES_NOT_NFC"], nonnfc_count=1, nonnfc_paths=want)
+
+        def fifo(img):
+            self.system_key(img, "twin")
+            self.assertTrue(add_unnamed_data(img, "twin", b""), "record of the directory not found")
+
+        def dos(img):
+            self.assertEqual(set_name_type(img, "twin", "dos"), 2)
+
+        for tag, edit in (("noi30", lambda img: self.clear_i30(img, "twin")), ("fifo", fifo), ("dosonly", dos)):
+            with self.subTest(form=tag):
+                self.hidden_dir_case("names-twin", tag, edit)
 
     def test_names_02_dirty_with_nfd_name(self):
         v = self.verdict("names-dirty")

@@ -342,3 +342,54 @@ def mft_free_record_offset(img, first=24, file_name=None):
             if raw[:4] == b"FILE" and struct.unpack_from("<H", raw, 0x16)[0] == 1 and uname in raw:
                 return g["mft_off"] + k * rs
     return None
+
+
+def hide_index_block(img, parent, child):
+    """Clear, in the index $BITMAP of the directory `parent` (its own $FILE_NAME), the bit of the leaf
+    INDX block that holds the live key of `child` (a key whose parent reference is that directory).
+    ntfs_readdir() then skips the block, while ntfs_inode_lookup_by_name() still reaches it by the
+    sub-node VCN. The $BITMAP must be resident in the parent's record; the record's fix-ups are
+    redone. Returns the bit cleared, or None if the key is not in such a block."""
+    g = geometry(img)
+    rs = g["rs"]
+    uparent, uchild = parent.encode("utf-16-le"), child.encode("utf-16-le")
+    with open(img, "r+b") as f:
+        data = f.read()
+        poff = _directory_record(data, g, uparent, len(parent))
+        if poff is None:
+            return None
+        rec, usn = unprotect(data[poff:poff + rs])
+        recno = struct.unpack_from("<I", rec, 0x2C)[0]
+        ibs = bmp = None
+        for aoff, t, ln, nl in attributes(rec):
+            if t in (0x90, 0xB0) and rec[aoff + 8] == 0:
+                v = aoff + struct.unpack_from("<H", rec, aoff + 0x14)[0]
+                if t == 0x90:
+                    ibs = struct.unpack_from("<I", rec, v + 8)[0]
+                else:
+                    bmp = (v, struct.unpack_from("<I", rec, aoff + 0x10)[0])
+        assert ibs and bmp, "no index root or resident $BITMAP in the record of %r" % parent
+        unit = g["cluster"] if ibs >= g["cluster"] else 512
+        for off in range(0, len(data) - ibs + 1, ibs):
+            raw = data[off:off + ibs]
+            if raw[:4] != b"INDX" or uchild not in raw:
+                continue
+            try:
+                blk, _ = unprotect(raw)
+            except AssertionError:
+                continue
+            eoff, ilen = struct.unpack_from("<II", blk, 0x18)
+            leaf = not blk[0x18 + 0x0C] & 1
+            keys = [k for k in _key_offsets(blk, uchild, len(child), 0x18 + eoff, 0x18 + ilen)
+                    if struct.unpack_from("<I", blk, k)[0] == recno and struct.unpack_from("<H", blk, k + 4)[0] == 0]
+            if not keys or not leaf:
+                continue
+            bit = struct.unpack_from("<Q", blk, 0x10)[0] * unit // ibs
+            assert bit < bmp[1] * 8, "bit %d beyond the $BITMAP" % bit
+            if not rec[bmp[0] + bit // 8] & (1 << (bit % 8)):
+                continue  # a free block holding an old copy of the key
+            rec[bmp[0] + bit // 8] &= ~(1 << (bit % 8)) & 0xFF
+            f.seek(poff)
+            f.write(protect(rec, usn))
+            return bit
+    return None

@@ -46,6 +46,9 @@
 #   names:twin      /twin/café.txt in NFD (content "nfd") beside its NFC twin (content "nfc"): the
 #                   case where an unlink of the listed NFD name deletes the other file (T-M7-61,
 #                   issue #97, U-PROBE-NAMES-07e hides the directory from the parent's index key)
+#   names:bitmap    /big with 300 NFC files and a-dir, which holds café.txt in NFD; a-dir sorts
+#                   first, so its key is in the leftmost leaf index block of /big, never a separator
+#                   in the index root (T-M7-61, U-PROBE-NAMES-07g clears that block's $BITMAP bit)
 # Env: NTFSMAC_FIXTURE_OUT (container output dir, default /tmp/ntfsmac-names).
 set -eu
 
@@ -246,6 +249,12 @@ elif recipe == "names:twin":
     mkdir("twin")
     put("twin/" + nfd("caf\u00e9.txt"), b"nfd")
     put("twin/caf\u00e9.txt", b"nfc")
+elif recipe == "names:bitmap":
+    mkdir("big")
+    mkdir("big/a-dir")
+    put("big/a-dir/" + nfd("caf\u00e9.txt"))
+    for i in range(300):
+        put("big/f-%03d-with-a-long-name-to-fill-the-index-blocks.txt" % i)
 elif recipe == "names:deep":
     rel = ""
     for i in range(400):

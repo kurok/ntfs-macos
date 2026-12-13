@@ -20,6 +20,8 @@
  * Whether an entry is a directory is decided by the child's MFT record, never by
  * the parent's index key (T-M7-61, M7-F01): before the walk, one sequential read
  * of $MFT marks every in-use record with MFT_RECORD_IS_DIRECTORY (see mft_dirs()).
+ * After a complete walk, a marked directory that the walk did not reach, but that
+ * the engine could open and look into, makes the walk incomplete (orphan_dirs()).
  */
 #include "posix.h"
 #include "names.h"
@@ -33,6 +35,7 @@
 #include <ntfs-3g/inode.h>
 #include <ntfs-3g/attrib.h>
 #include <ntfs-3g/layout.h>
+#include <ntfs-3g/mst.h>
 #include <ntfs-3g/unistr.h>
 
 #include "nfc.h"
@@ -348,6 +351,99 @@ static bool mft_dirs(scan *s)
 static bool dir_record(const scan *s, uint64_t rec)
 {
 	return rec < s->dirmap_recs && (s->dirmap[rec >> 3] & (1u << (rec & 7))) != 0;
+}
+
+/*
+ * Whether record `rec`, marked in the map but not reached by the walk, could be a directory the
+ * worker reaches by a path: 1 it could, 0 it cannot, -1 read error. The record is read as the
+ * engine reads it (ntfs_mft_records_read(): the fix-up applied, its result ignored, so a torn
+ * record has the magic BAAD and an invalid update sequence array leaves the record as it is), and
+ * only these records are left out, each of which the engine cannot use as a directory:
+ *   - no FILE magic: ntfs_mft_record_check() refuses it, the record cannot be opened;
+ *   - no $STANDARD_INFORMATION in the record itself: ntfs_inode_real_open() looks it up before it
+ *     reads any attribute list, and fails without it. An extension record of a large directory has
+ *     none ($STANDARD_INFORMATION is always in the base record), so this is the rule that keeps
+ *     them out, whatever its flags say;
+ *   - neither an $INDEX_ROOT (of any name) nor an $ATTRIBUTE_LIST in the record: there is no index
+ *     for ntfs_readdir() or ntfs_inode_lookup_by_name() to read, so nothing below it has a path.
+ * Each rule needs a record the engine cannot open or look into, so a record left out by an
+ * attacker is unreachable for the worker too. A record whose attributes cannot be parsed to their
+ * end is kept (fail closed).
+ */
+static int could_be_listed(scan *s, uint64_t rec, uint8_t *buf)
+{
+	uint32_t rs = s->vol->mft_record_size, off, in_use;
+	const MFT_RECORD *m = (const MFT_RECORD *)(const void *)buf;
+	bool si = false, index = false;
+
+	if (ntfs_attr_pread(s->vol->mft_na, (s64)(rec * rs), (s64)rs, buf) != (s64)rs)
+		return -1;
+	(void)ntfs_mst_post_read_fixup_warn((NTFS_RECORD *)(void *)buf, rs, FALSE);
+	if (!ntfs_is_file_record(m->magic))
+		return 0;
+	off = le16_to_cpu(m->attrs_offset);
+	in_use = le32_to_cpu(m->bytes_in_use);
+	if (in_use > rs)
+		return 1;
+	for (;;) {
+		uint32_t type, len;
+
+		if (off > in_use || in_use - off < 4)
+			return 1;
+		memcpy(&type, buf + off, 4);
+		type = le32_to_cpu(type);
+		if (type == 0xFFFFFFFFu)
+			break;
+		if (in_use - off < 8)
+			return 1;
+		memcpy(&len, buf + off + 4, 4);
+		len = le32_to_cpu(len);
+		if (len < 16 || len > in_use - off)
+			return 1;
+		if (type == 0x10)
+			si = true;
+		else if (type == 0x20 || type == 0x90)
+			index = true;
+		off += len;
+	}
+	return si && index ? 1 : 0;
+}
+
+/*
+ * After a complete walk: every directory of the map must have been reached (T-M7-61, R1 of the
+ * re-verification of M7-F01). ntfs_readdir() lists an index block only if its bit in the index
+ * $BITMAP is set, but ntfs_inode_lookup_by_name() follows the sub-node VCNs of the B-tree and never
+ * reads the bitmap, so a directory in a linked block with a clear bit is reached by its path while
+ * no listing shows it; any other directory no listing reaches (an orphan on a damaged volume) is
+ * treated the same. On a clean volume every in-use directory has a name in the walked tree: mkntfs
+ * marks only the root (record 5, where the walk starts) and $Extend (11, listed in the root, which
+ * the walk enters like any directory, with $RmMetadata, $Txf, $TxfLog and $Deleted below it) as
+ * directories; the view indexes ($Secure, $ObjId, $Quota, $Reparse) carry MFT_RECORD_IS_VIEW_INDEX,
+ * not MFT_RECORD_IS_DIRECTORY. Only records the engine could not use are left out
+ * (could_be_listed()). The map holds only directories, so this costs one bit test per record and
+ * one read per unreached directory, within the budget. False: the walk is incomplete.
+ */
+static bool orphan_dirs(scan *s)
+{
+	uint8_t *buf;
+	uint64_t k;
+	bool ok = true;
+
+	buf = malloc(s->vol->mft_record_size);
+	if (!buf)
+		return false;
+	for (k = 0; k < s->dirmap_recs && ok; k++) {
+		if (!(k & 7) && !s->dirmap[k >> 3]) {
+			k += 7; /* a byte of the map without a directory */
+			continue;
+		}
+		if (!(s->dirmap[k >> 3] & (1u << (k & 7))) || seen_has(s, k))
+			continue;
+		if (over_budget(s) || could_be_listed(s, k, buf) != 0)
+			ok = false;
+	}
+	free(buf);
+	return ok;
 }
 
 /*
@@ -689,6 +785,8 @@ void names_scan(ntfs_volume *vol, int64_t budget_ms, names_result *r)
 		if (s.nomap)
 			goto out; /* check 5 answered; check 5a cannot be */
 	}
+	if (!orphan_dirs(&s))
+		goto out;
 	r->complete = true;
 out:
 	if (!r->complete && r->hiberfile == NTFSMAC_PROBE_HIBERFILE_UNREADABLE)

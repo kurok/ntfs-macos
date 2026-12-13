@@ -31,7 +31,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ntfsrec import (FILE_ATTR_I30_INDEX_PRESENT, FILE_ATTR_SYSTEM, add_unnamed_data,  # noqa: E402
                      damage_directory_record, damage_index_block, find_attr, geometry, mft_free_record_offset,
-                     mutate_record,
+                     hide_index_block, mutate_record,
                      set_key_attributes, set_name_type, set_volume_flags, set_volume_version, synth_split)
 
 ARGS = None
@@ -608,7 +608,7 @@ class Probe(unittest.TestCase):
         self.assertVerdict(v, "clean", [], nonnfc_count=0, nonnfc_paths=[])
         for name in sorted(FIX):
             if name in ("names-nfd", "names-wide", "names-longpath", "names-deep", "names-dirty",
-                        "names-reparse", "names-cutpath", "names-twin") or \
+                        "names-reparse", "names-cutpath", "names-twin", "names-bitmap") or \
                     name.startswith("sweep-"):
                 continue
             with self.subTest(fixture=name):
@@ -773,6 +773,29 @@ class Probe(unittest.TestCase):
                 r = subprocess.run([ARGS.probe_test, "--fd", "3", "--read-error-at", bad], capture_output=True,
                                    stdin=subprocess.DEVNULL)
                 self.assertEqual(r.returncode, 2, r.stderr)
+
+    def test_names_07g_directory_in_an_unlisted_index_block(self):
+        # R1 of the re-verification of M7-F01: ntfs_readdir() lists an index allocation block only if
+        # its bit in the index $BITMAP is set, but ntfs_inode_lookup_by_name() follows the sub-node VCN
+        # and never reads the bitmap. names-bitmap: /big/a-dir holds the only NFD name and sits in the
+        # leftmost leaf block of /big; with that block's bit cleared no listing shows a-dir, but
+        # /big/a-dir/<name> still opens in the worker. After the walk, the probe finds the directory
+        # record of a-dir in its $MFT map and not in the walk: unknown with CHECK_FAILED. Before this
+        # check the walk never reached a-dir, found no NFD name and answered `clean` (rw).
+        want = self.listed("names-bitmap")
+        self.assertEqual(want, ["/big/a-dir/" + unicodedata.normalize("NFD", "caf\u00e9.txt")])
+        v = self.verdict("names-bitmap")
+        self.assertVerdict(v, "names_not_nfc", ["NAMES_NOT_NFC"], nonnfc_count=1, nonnfc_paths=want)
+        img = os.path.join(TMP, "names-bitmap-hidden.img")
+        shutil.copy(fx("names-bitmap"), img)
+        try:
+            self.assertIsNotNone(hide_index_block(img, "big", "a-dir"),
+                                 "a-dir is not in a leaf index block of /big with its bit set")
+            v = run_probe(img)
+            self.assertVerdict(v, "unknown", ["CHECK_FAILED"], nonnfc_count=0, nonnfc_paths=[], logfile="clean",
+                               hiberfile="absent")
+        finally:
+            os.unlink(img)
 
     def test_names_02_dirty_with_nfd_name(self):
         v = self.verdict("names-dirty")

@@ -38,7 +38,8 @@
  * 400 MiB; since T-M7-61 add the map of directory records (one bit per $MFT record, at most 2^28
  * records: 32 MiB), the 1 MiB buffer of the $MFT pass, and for DOS-named directories a second map
  * of the same size (32 MiB) and a list of at most 4 Mi entries of 16 bytes (64 MiB, its names
- * counted in the 64 MiB of directory names), near 530 MiB in all, plus libntfs-3g's caches,
+ * counted in the 64 MiB of directory names), and one record buffer for the check of unreached
+ * directories after the walk, near 530 MiB in all, plus libntfs-3g's caches,
  * buffers and the C library, so the cap is 1 GiB. A volume that
  * needs more gets malloc() failures, which end the walk as `unknown`, not a crash. Measured on 1,000,000
  * entries: 32 MiB resident. Not set in a sanitizer build (the shadow memory needs terabytes of

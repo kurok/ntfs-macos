@@ -344,12 +344,32 @@ def mft_free_record_offset(img, first=24, file_name=None):
     return None
 
 
+def _runlist(rec, mp, end):
+    """Decode the mapping pairs at rec[mp:end]: [(vcn, lcn or None for a sparse run, clusters)]."""
+    runs = []
+    vcn = lcn = 0
+    while mp < end and rec[mp]:
+        h = rec[mp]
+        nlen, nlcn = h & 0x0F, h >> 4
+        n = int.from_bytes(rec[mp + 1:mp + 1 + nlen], "little")
+        if nlcn:
+            lcn += int.from_bytes(rec[mp + 1 + nlen:mp + 1 + nlen + nlcn], "little", signed=True)
+            runs.append((vcn, lcn, n))
+        else:
+            runs.append((vcn, None, n))
+        vcn += n
+        mp += 1 + nlen + nlcn
+    return runs
+
+
 def hide_index_block(img, parent, child):
     """Clear, in the index $BITMAP of the directory `parent` (its own $FILE_NAME), the bit of the leaf
     INDX block that holds the live key of `child` (a key whose parent reference is that directory).
     ntfs_readdir() then skips the block, while ntfs_inode_lookup_by_name() still reaches it by the
-    sub-node VCN. The $BITMAP must be resident in the parent's record; the record's fix-ups are
-    redone. Returns the bit cleared, or None if the key is not in such a block."""
+    sub-node VCN. The $BITMAP (type 0xB0, named $I30) may be resident in the parent's record (the
+    record is edited with its fix-ups redone) or non-resident (the byte is patched in its cluster,
+    found through the runlist; non-resident data has no fix-ups). Returns the bit cleared, or None if
+    the key is not in such a block."""
     g = geometry(img)
     rs = g["rs"]
     uparent, uchild = parent.encode("utf-16-le"), child.encode("utf-16-le")
@@ -361,14 +381,39 @@ def hide_index_block(img, parent, child):
         rec, usn = unprotect(data[poff:poff + rs])
         recno = struct.unpack_from("<I", rec, 0x2C)[0]
         ibs = bmp = None
+        i30 = "$I30".encode("utf-16-le")
         for aoff, t, ln, nl in attributes(rec):
-            if t in (0x90, 0xB0) and rec[aoff + 8] == 0:
+            noff = struct.unpack_from("<H", rec, aoff + 0x0A)[0]
+            if nl != 4 or rec[aoff + noff:aoff + noff + 8] != i30:
+                continue
+            if t == 0x90:  # $INDEX_ROOT is always resident: index_block_size at value + 8
                 v = aoff + struct.unpack_from("<H", rec, aoff + 0x14)[0]
-                if t == 0x90:
-                    ibs = struct.unpack_from("<I", rec, v + 8)[0]
-                else:
-                    bmp = (v, struct.unpack_from("<I", rec, aoff + 0x10)[0])
-        assert ibs and bmp, "no index root or resident $BITMAP in the record of %r" % parent
+                ibs = struct.unpack_from("<I", rec, v + 8)[0]
+            elif t == 0xB0 and rec[aoff + 8] == 0:
+                v = aoff + struct.unpack_from("<H", rec, aoff + 0x14)[0]
+                bmp = ("resident", v, struct.unpack_from("<I", rec, aoff + 0x10)[0])
+            elif t == 0xB0:
+                init = struct.unpack_from("<Q", rec, aoff + 0x38)[0]
+                runs = _runlist(rec, aoff + struct.unpack_from("<H", rec, aoff + 0x20)[0], aoff + ln)
+                bmp = ("nonresident", runs, init)
+        has_list = any(t == 0x20 for _, t, _, _ in attributes(rec))
+        assert ibs and bmp, "no $INDEX_ROOT or $BITMAP named $I30 in the record of %r%s" % (
+            parent, " (it has an attribute list)" if has_list else "")
+        cl = g["cluster"]
+
+        def bit_location(bit):
+            """('rec', offset in rec) or ('disk', image offset) of the byte holding `bit`."""
+            if bmp[0] == "resident":
+                assert bit < bmp[2] * 8, "bit %d beyond the $BITMAP" % bit
+                return "rec", bmp[1] + bit // 8
+            byte = bit // 8
+            assert byte < bmp[2], "bit %d beyond the initialized $BITMAP" % bit
+            for vcn, lcn, n in bmp[1]:
+                if vcn * cl <= byte < (vcn + n) * cl:
+                    assert lcn is not None, "sparse $BITMAP"
+                    return "disk", lcn * cl + byte - vcn * cl
+            raise AssertionError("bit %d not mapped by the $BITMAP runlist" % bit)
+
         unit = g["cluster"] if ibs >= g["cluster"] else 512
         for off in range(0, len(data) - ibs + 1, ibs):
             raw = data[off:off + ibs]
@@ -385,11 +430,17 @@ def hide_index_block(img, parent, child):
             if not keys or not leaf:
                 continue
             bit = struct.unpack_from("<Q", blk, 0x10)[0] * unit // ibs
-            assert bit < bmp[1] * 8, "bit %d beyond the $BITMAP" % bit
-            if not rec[bmp[0] + bit // 8] & (1 << (bit % 8)):
+            where, pos = bit_location(bit)
+            cur = rec[pos] if where == "rec" else data[pos]
+            if not cur & (1 << (bit % 8)):
                 continue  # a free block holding an old copy of the key
-            rec[bmp[0] + bit // 8] &= ~(1 << (bit % 8)) & 0xFF
-            f.seek(poff)
-            f.write(protect(rec, usn))
+            new = cur & ~(1 << (bit % 8)) & 0xFF
+            if where == "rec":
+                rec[pos] = new
+                f.seek(poff)
+                f.write(protect(rec, usn))
+            else:
+                f.seek(pos)
+                f.write(bytes([new]))
             return bit
     return None

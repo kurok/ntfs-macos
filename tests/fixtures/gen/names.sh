@@ -43,6 +43,9 @@
 #   names:reparse   a directory with the reparse attribute (a junction) holding one NFD name
 #   names:sysdir    a directory with the system attribute holding one ASCII file
 #   names:deep      400 nested one-character directories, one NFD name at the bottom
+#   names:twin      /twin/café.txt in NFD (content "nfd") beside its NFC twin (content "nfc"): the
+#                   case where an unlink of the listed NFD name deletes the other file (T-M7-61,
+#                   issue #97, U-PROBE-NAMES-07e hides the directory from the parent's index key)
 # Env: NTFSMAC_FIXTURE_OUT (container output dir, default /tmp/ntfsmac-names).
 set -eu
 
@@ -239,6 +242,10 @@ elif recipe == "names:sysdir":
     p = os.path.join(root, b"sysdir")
     cur = struct.unpack(">I", os.getxattr(p, "system.ntfs_attrib_be"))[0]
     os.setxattr(p, "system.ntfs_attrib_be", struct.pack(">I", cur | 0x4))
+elif recipe == "names:twin":
+    mkdir("twin")
+    put("twin/" + nfd("caf\u00e9.txt"), b"nfd")
+    put("twin/caf\u00e9.txt", b"nfc")
 elif recipe == "names:deep":
     rel = ""
     for i in range(400):

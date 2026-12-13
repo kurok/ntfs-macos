@@ -196,3 +196,113 @@ def set_name_type(img, name, type_name):
                     f.write(protect(rec, usn))
                     changed += k
     return changed
+
+
+FILE_ATTR_SYSTEM = 0x00000004
+FILE_ATTR_I30_INDEX_PRESENT = 0x10000000
+
+
+def _key_offsets(block, uname, nchars, lo=0, hi=None):
+    """Offsets of the $FILE_NAME keys in block[lo:hi] whose name is exactly `uname` (UTF-16LE of
+    nchars units): name length at 0x40, namespace at 0x41, the name at 0x42 of the key."""
+    hi = len(block) if hi is None else hi
+    out = []
+    pos = lo
+    while True:
+        i = block.find(uname, pos, hi)
+        if i < 0:
+            return out
+        if i >= lo + 0x42 and block[i - 2] == nchars and block[i - 1] in FILE_NAME_TYPES.values():
+            out.append(i - 0x42)
+        pos = i + 1
+
+
+def set_key_attributes(img, name, set_bits=0, clear_bits=0):
+    """Change file_attributes (offset 0x38 of the $FILE_NAME key) of every directory index key whose
+    name is exactly `name`: keys in INDX blocks and keys in an $INDEX_ROOT of a FILE record. The
+    $FILE_NAME attribute in the file's own record is left as it is: only the parent's key changes.
+    Both structures are edited with their multi sector protection undone and redone, so the fix-ups
+    stay intact. Returns [(old attributes, new attributes)] of the keys changed."""
+    g = geometry(img)
+    uname = name.encode("utf-16-le")
+    changed = []
+
+    def edit(block, keys):
+        for k in keys:
+            old = struct.unpack_from("<I", block, k + 0x38)[0]
+            new = (old | set_bits) & ~clear_bits
+            struct.pack_into("<I", block, k + 0x38, new)
+            changed.append((old, new))
+        return len(keys)
+
+    with open(img, "r+b") as f:
+        data = f.read()
+        for size, magic in ((g["rs"], b"FILE"), (4096, b"INDX")):
+            for off in range(0, len(data) - size + 1, size):
+                raw = data[off:off + size]
+                if raw[:4] != magic or uname not in raw:
+                    continue
+                try:
+                    rec, usn = unprotect(raw)
+                except AssertionError:
+                    continue
+                if magic == b"INDX":
+                    keys = _key_offsets(rec, uname, len(name))
+                else:  # only inside an $INDEX_ROOT, never the record's own $FILE_NAME
+                    keys = []
+                    for aoff, t, ln, _ in attributes(rec):
+                        if t == 0x90:
+                            keys += _key_offsets(rec, uname, len(name), aoff, aoff + ln)
+                if keys and edit(rec, keys):
+                    f.seek(off)
+                    f.write(protect(rec, usn))
+    return changed
+
+
+def _directory_record(data, g, uname, nchars):
+    """Offset of the FILE record of the directory whose own $FILE_NAME attribute is `uname`."""
+    for off in range(0, len(data) - g["rs"] + 1, g["rs"]):
+        raw = data[off:off + g["rs"]]
+        if raw[:4] != b"FILE" or uname not in raw or not struct.unpack_from("<H", raw, 0x16)[0] & 2:
+            continue
+        try:
+            rec, _ = unprotect(raw)
+        except AssertionError:
+            continue
+        for aoff, t, ln, _ in attributes(rec):
+            if t == 0x30 and rec[aoff + 8] == 0:  # resident $FILE_NAME
+                v = aoff + struct.unpack_from("<H", rec, aoff + 0x14)[0]
+                if rec[v + 0x40] == nchars and rec[v + 0x42:v + 0x42 + 2 * nchars] == uname:
+                    return off
+    return None
+
+
+def add_unnamed_data(img, name, value):
+    """Give the directory called `name` (its own $FILE_NAME attribute) a resident unnamed $DATA
+    attribute holding `value`, inserted before its $INDEX_ROOT (attributes are sorted by type).
+    bytes_in_use and the next attribute instance are updated, the fix-ups redone. True if done."""
+    g = geometry(img)
+    uname = name.encode("utf-16-le")
+    with open(img, "r+b") as f:
+        data = f.read()
+        off = _directory_record(data, g, uname, len(name))
+        if off is None:
+            return False
+        rec, usn = unprotect(data[off:off + g["rs"]])
+        attrs = attributes(rec)
+        assert not any(t == 0x80 and nl == 0 for _, t, _, nl in attrs), "already has an unnamed $DATA"
+        ins = next(a for a, t, _, _ in attrs if t > 0x80)
+        alen = (0x18 + len(value) + 7) & ~7
+        in_use, alloc = struct.unpack_from("<II", rec, 0x18)
+        assert in_use + alen <= alloc, "no room in the record"
+        inst = struct.unpack_from("<H", rec, 0x28)[0]
+        attr = bytearray(alen)
+        struct.pack_into("<IIBBHHHIHBB", attr, 0, 0x80, alen, 0, 0, 0x18, 0, inst, len(value), 0x18, 0, 0)
+        attr[0x18:0x18 + len(value)] = value
+        rec[ins + alen:in_use + alen] = rec[ins:in_use]
+        rec[ins:ins + alen] = attr
+        struct.pack_into("<I", rec, 0x18, in_use + alen)
+        struct.pack_into("<H", rec, 0x28, inst + 1)
+        f.seek(off)
+        f.write(protect(rec, usn))
+    return True

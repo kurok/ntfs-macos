@@ -127,8 +127,8 @@ Hard rules for every task: no mount on the host; no write to a physical device; 
 
 | ID | Title | Role | Review | Depends | Files | Acceptance test | Size | Wave | Env |
 |---|---|---|---|---|---|---|---|---|---|
-| T-M7-01 | **Done 2026-12-13 at `f60507a`: BLOCKED** (`docs/audits/M7.md`: 11 findings, M7-F01 data corruption, M7-F02 Medium, M7-F03..F11 Low; criterion 7.2 not met until M7-F01 is fixed). Release audit of data path, probe, policy, privilege code since M3 | E | R | M6 | `docs/audits/M7.md` | Criterion 7.1 | M | a | all |
-| T-M7-02 | **In progress** (M7-F01 fixed in PR #108, 2026-12-14, re-verified; criterion 7.2 met. M7-F02..F11 open: #98-#107). Fix blocking findings (one task per finding, created by the coordinator) | B or C | I, R if data-loss | T-M7-01 | per finding | Finding's reproducer passes; E re-verifies | varies | b | all |
+| T-M7-01 | **Done 2026-12-13 at `f60507a`: BLOCKED** (`docs/audits/M7.md`: 11 findings, M7-F01 data corruption, M7-F02 Medium, M7-F03..F11 Low; criterion 7.2 not met until M7-F01 is fixed; fixed 2026-12-13, see T-M7-02). Release audit of data path, probe, policy, privilege code since M3 | E | R | M6 | `docs/audits/M7.md` | Criterion 7.1 | M | a | all |
+| T-M7-02 | **In progress** (M7-F01 fixed in PR #108, 2026-12-13, re-verified; criterion 7.2 met. M7-F02..F11 open: #98-#107). Fix blocking findings (one task per finding, created by the coordinator) | B or C | I, R if data-loss | T-M7-01 | per finding | Finding's reproducer passes; E re-verifies | varies | b | all |
 | T-M7-03 | Full suite on the release commit and `RELEASE_READINESS.md` | D | I | T-M7-02 | `docs/RELEASE_READINESS.md`, `tests/results/release/*` | Criteria 7.3, 7.4 | S | c | A, B |
 
 ## Independent review summary

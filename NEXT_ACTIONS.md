@@ -1,12 +1,15 @@
 # Next actions
 
-State on 2026-12-11: M5 gate passed except criterion 5.6. The results are at fd6a0de
+State on 2026-12-13: M5 gate passed except criterion 5.6. The results are at fd6a0de
 (full local CI run at ac5cf2b, host, A and B, plus the criterion runs S-SOAK-01, S-PAR-01, S-LEAK-01,
 S-KILL-01..05, S-DISC-01..05 with `--full`, and the fuzz campaign F-CAMPAIGN-01, 8.00 CPU-hours, all signatures
 known). Criterion 5.6 (the performance report) is recorded as blocked on macFUSE 5.5.0 (owner decision 2026-12-11):
 two criterion runs could not finish in B because the FSKit module stalls after heavy writes; `docs/PERFORMANCE.md`
 holds the status, the A numbers and B's one finished repetition.
-Milestone 6 (packaging) is in progress.
+Milestone 6 passed its gate on 2026-11-27 at 811c186 (`docs/audits/M6.md` section 11).
+Milestone 7 (release readiness) started on 2026-12-13: the release audit T-M7-01 at f60507a (`docs/audits/M7.md`) found
+11 findings. M7-F01 (the probe's name walk can skip a directory, so a volume with names not in NFC can mount rw) is a
+"data corruption" finding, so criterion 7.2 is not met and the release gate is blocked until it is fixed.
 
 ## Human actions needed (details: docs/IMPLEMENTATION_PLAN.md section 5)
 
@@ -21,7 +24,7 @@ current golden VM `ntfsmac-golden`; a rebuilt golden image needs H3 again, `vm/m
 
 ## Blocked on the owner
 
-Decisions that are open. None of them stops the M6 work in the list below.
+Decisions that are open. None of them stops the M7 work in the list below.
 
 1. **ADR-028 (Spotlight and Quick Look wait at unmount): Proposed.** Code is on main (647c18f); the owner has not
    accepted it as a product choice. `docs/LIMITATIONS.md` describes it as proposed.
@@ -34,16 +37,12 @@ Decisions that are open. None of them stops the M6 work in the list below.
 
 ## Agent tasks ready now
 
-1. Milestone 6 (tasks and criteria: docs/AGENT_TASKS.md, docs/IMPLEMENTATION_PLAN.md section M6):
-   - **T-M6-01** release package (`packaging/build-pkg.sh`, `packaging/scripts/*`, `packaging/distribution.xml`):
-     in progress in a parallel change. Criteria 6.1 and 6.3 (`I-PKG-03..04`).
-   - **T-M6-03:** `docs/INSTALL.md` and `docs/LIMITATIONS.md` written (criterion 6.6); the installed-layout table in
-     INSTALL.md must be checked against the package when T-M6-01 lands.
-   - **T-M6-02:** `packaging/sign-and-notarize.sh` written, with a dry run and the stub test U-PKG-05; never run for
-     real (needs H8). Criterion 6.4 is recorded as unsigned per ADR-011 unless H8 is done.
-   - T-M6-04 (`scripts/repro-check.sh`, criterion 6.2) and T-M6-05 (`scripts/make-source-release.sh`, criterion 6.5; the GPL
-     source archive is needed before any binary is distributed, ADR-015).
-   - T-M6-06 M6 audit (independent; root-run package scripts, package contents, uninstall manifest), after T-M6-01 to 05.
+1. Milestone 7 (`docs/AGENT_TASKS.md` section M7, criteria 7.1 to 7.4 in `docs/IMPLEMENTATION_PLAN.md`):
+   - **T-M7-02:** fix the findings of `docs/audits/M7.md`, one issue and one task per finding. M7-F01 first (it blocks
+     criterion 7.2), with an independent review because it is in the data path. Then M7-F02 (Medium) and the Low
+     findings M7-F03 to M7-F11; fix M7-F05 and M7-F06 together.
+   - **T-M7-03:** after T-M7-02, the full suite on the release commit and `docs/RELEASE_READINESS.md` (criteria 7.3,
+     7.4).
 2. M5 follow-up, blocked: criterion 5.6 is recorded as blocked on macFUSE 5.5.0 (owner decision 2026-12-11). Criterion
    run 1 on 58f6687 lost a repetition to a stall of about 52 minutes; criterion run 2 on c4bc6d2 stalled for 3152 s in
    repetition 1, then in repetition 2 a 1 GiB write ran at 0.1 MiB/s for 2.8 hours and the next remount did not recover
@@ -54,4 +53,3 @@ Decisions that are open. None of them stops the M6 work in the list below.
    decision 2026-12-10, `docs/LIMITATIONS.md`) stay. No product code changes.
 3. Run `scripts/ci-local.sh --quick` before every push (ADR-015). Packages are built locally and published, if
    at all, only by the owner as a GitHub pre-release.
-4. Milestone 7 (release readiness, `docs/RELEASE_READINESS.md`, audit M7) follows M6.

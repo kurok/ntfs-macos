@@ -377,6 +377,7 @@ int ntfsmac_probe_run(int fd, const ntfsmac_probe_opts *opts, ntfsmac_probe_verd
 		return NTFSMAC_PROBE_EXIT_IO;
 	}
 	p.d.read_delay_us = opts->read_delay_us;
+	p.d.read_error_at = opts->read_error_at;
 	/* Everything not examined reads as `unreadable` (no reason code of its own). */
 	v->logfile = NTFSMAC_PROBE_LOGFILE_UNREADABLE;
 	v->hiberfile = NTFSMAC_PROBE_HIBERFILE_UNREADABLE;

@@ -42,6 +42,10 @@ typedef struct ntfsmac_probe_opts {
 	 * one ended, as a disk seek would; the probe's own boot-sector and mirror reads are not
 	 * delayed. Always 0 in ntfsmac-probe and in a build without NTFSMAC_TEST_SEAMS. */
 	uint32_t read_delay_us;
+	/* Test build only (probe_test --read-error-at N, T-M7-61): a libntfs-3g read (op_pread) whose
+	 * range holds byte N fails with EIO, as a bad sector would. Stored as N + 1; 0 means none,
+	 * always in ntfsmac-probe and in a build without NTFSMAC_TEST_SEAMS. */
+	uint64_t read_error_at;
 } ntfsmac_probe_opts;
 
 /* CLOCK_MONOTONIC in milliseconds (0 if the clock fails). */

@@ -45,6 +45,7 @@
 #define HIBER_HEADER 4096
 #define MAX_MFT_RECORDS (UINT64_C(1) << 28) /* 256 Mi records: a map of 32 MiB */
 #define MFT_CHUNK (1u << 20)                /* bytes of $MFT per read */
+#define NOMAP_ROOT_MS 2000                  /* time to list the root for check 5 without the map */
 
 typedef struct dir_ent {
 	uint64_t rec;      /* MFT record number */
@@ -56,8 +57,8 @@ typedef struct dir_ent {
 /* A directory reached by a DOS name, queued when its parent has been listed. */
 typedef struct dos_dir {
 	uint64_t rec;
-	uint16_t len;
-	uint16_t name[NTFSMAC_NFC_MAX_UNITS];
+	uint32_t name_off; /* into dosname */
+	uint16_t name_len;
 } dos_dir;
 
 typedef struct scan {
@@ -78,8 +79,12 @@ typedef struct scan {
 
 	uint8_t *dirmap; /* bit k: record k is in use and has MFT_RECORD_IS_DIRECTORY */
 	uint64_t dirmap_recs;
-	dos_dir *dos; /* DOS-named directories of the directory being listed */
+	bool nomap;      /* the map could not be made: list the root for check 5 only */
+	dos_dir *dos;    /* DOS-named directories of the directory being listed */
 	size_t ndos, cap_dos;
+	uint16_t *dosname; /* their names; counted with the arena against MAX_ARENA_UNITS */
+	size_t dosname_len, dosname_cap;
+	uint8_t *dosmap; /* bit k: record k is in `dos` (one note per record and listing) */
 
 	uint64_t hib[MAX_HIBER_CANDIDATES];
 	unsigned nhib;
@@ -151,6 +156,22 @@ static int seen_insert(scan *s, uint64_t rec)
 	s->seen[j] = key;
 	s->seen_count++;
 	return 1;
+}
+
+static bool seen_has(const scan *s, uint64_t rec)
+{
+	uint64_t key = rec + 1;
+	size_t j;
+
+	if (!s->seen_cap)
+		return false;
+	j = slot(key, s->seen_cap);
+	while (s->seen[j]) {
+		if (s->seen[j] == key)
+			return true;
+		j = (j + 1) & (s->seen_cap - 1);
+	}
+	return false;
 }
 
 /* ---- directory table ----------------------------------------------------- */
@@ -277,9 +298,11 @@ static void build_path(const scan *s, size_t dir, const uint16_t *name, size_t l
  * queues the directory under its real path and check 5a reports its names, not only `unknown`.
  * The flags are in the first sector of a record, which the update sequence never changes, so
  * no fix-up is needed; a record that is marked but cannot be opened (a torn record) is queued
- * and then fails the walk, as any directory that cannot be listed does. Records beyond the
- * initialized size read as zeros, as they do for the engine. Any read error, a $MFT of more than
- * MAX_MFT_RECORDS records or the time budget fails the walk.
+ * and then fails the walk, as any directory that cannot be listed does. ntfs_attr_pread() gives
+ * zeros for the part of $MFT beyond its initialized size, so those records are not marked; the
+ * engine refuses to read them at all (ntfs_mft_records_read(): ESPIPE), so the worker cannot open
+ * them either. Any read error, a $MFT of more than MAX_MFT_RECORDS records or the time budget
+ * fails the walk (names_scan() then lists only the root, for check 5).
  */
 static bool mft_dirs(scan *s)
 {
@@ -363,27 +386,56 @@ static int entry_is_dir(scan *s, MFT_REF mref, unsigned dt_type)
 	return dir_record(s, MREF(mref)) ? 1 : 0;
 }
 
-/* Note a directory reached by a DOS name; it is queued after the listing (flush_dos()). */
+/*
+ * Note a directory reached by a DOS name; it is queued after the listing (flush_dos()). Memory is
+ * bounded like the directory table: a record already queued, or already noted in this listing, is
+ * not noted again (so a crafted index with millions of DOS keys for one record costs nothing),
+ * at most MAX_DIRS - ndirs notes, and their names count with the arena against MAX_ARENA_UNITS.
+ * A record number beyond $MFT cannot be opened: the walk fails, as it does when such a record is
+ * queued from a Win32 name.
+ */
 static bool note_dos(scan *s, uint64_t rec, const uint16_t *name, size_t len)
 {
 	dos_dir *d;
 
+	if (rec >= s->dirmap_recs)
+		return false;
+	if (seen_has(s, rec))
+		return true; /* queued already, under some name */
+	if (!s->dosmap && !(s->dosmap = calloc((size_t)(s->dirmap_recs / 8 + 1), 1)))
+		return false;
+	if (s->dosmap[rec >> 3] & (1u << (rec & 7)))
+		return true; /* noted already in this listing */
+	if (s->ndirs + s->ndos >= MAX_DIRS || s->arena_len + s->dosname_len + len > MAX_ARENA_UNITS)
+		return false;
 	if (s->ndos == s->cap_dos) {
 		size_t ncap = s->cap_dos ? s->cap_dos * 2 : 16;
-		dos_dir *n;
+		dos_dir *n = realloc(s->dos, ncap * sizeof(*n));
 
-		if (s->cap_dos >= MAX_DIRS)
-			return false;
-		n = realloc(s->dos, ncap * sizeof(*n));
 		if (!n)
 			return false;
 		s->dos = n;
 		s->cap_dos = ncap;
 	}
+	if (s->dosname_len + len > s->dosname_cap) {
+		size_t ncap = s->dosname_cap ? s->dosname_cap * 2 : 1024;
+		uint16_t *n;
+
+		while (ncap < s->dosname_len + len)
+			ncap *= 2;
+		n = realloc(s->dosname, ncap * sizeof(*n));
+		if (!n)
+			return false;
+		s->dosname = n;
+		s->dosname_cap = ncap;
+	}
+	s->dosmap[rec >> 3] |= (uint8_t)(1u << (rec & 7));
 	d = &s->dos[s->ndos++];
 	d->rec = rec;
-	d->len = (uint16_t)len;
-	memcpy(d->name, name, len * sizeof(*name));
+	d->name_off = (uint32_t)s->dosname_len;
+	d->name_len = (uint16_t)len;
+	memcpy(s->dosname + s->dosname_len, name, len * sizeof(*name));
+	s->dosname_len += len;
 	return true;
 }
 
@@ -396,10 +448,15 @@ static bool flush_dos(scan *s)
 {
 	size_t i;
 
-	for (i = 0; i < s->ndos; i++)
-		if (!add_dir(s, s->dos[i].rec, (uint32_t)s->cur, s->dos[i].name, s->dos[i].len))
+	for (i = 0; i < s->ndos; i++) {
+		const dos_dir *d = &s->dos[i];
+
+		s->dosmap[d->rec >> 3] &= (uint8_t)~(1u << (d->rec & 7));
+		if (!add_dir(s, d->rec, (uint32_t)s->cur, s->dosname + d->name_off, d->name_len))
 			return false;
+	}
 	s->ndos = 0;
+	s->dosname_len = 0;
 	return true;
 }
 
@@ -447,6 +504,10 @@ static int fill(void *ctx, const ntfschar *name, const int name_len, const int n
 		else
 			s->hib_overflow = true;
 	}
+
+	/* Without the map nothing else is decided: the walk is incomplete whatever the root holds. */
+	if (s->nomap)
+		return 0;
 
 	/*
 	 * A DOS name is the short alias of a Win32 name (or of nothing, on a crafted volume). It is
@@ -581,8 +642,21 @@ void names_scan(ntfs_volume *vol, int64_t budget_ms, names_result *r)
 	/* A volume that is not what ntfs_device_mount() leaves would hide names. */
 	if (!NVolCaseSensitive(vol) || !NVolShowHidFiles(vol) || !NVolShowSysFiles(vol))
 		goto out;
-	if (!mft_dirs(&s))
-		goto out;
+	if (!mft_dirs(&s)) {
+		/*
+		 * Without the map no entry can be called a file, so check 5a cannot finish: the walk
+		 * stays incomplete (`unknown`). Check 5 needs only the root, which ntfs_mount() has read
+		 * already, so the root is still listed for hiberfil.sys, as it was before the map
+		 * existed; when the map spent the budget, the root gets NOMAP_ROOT_MS of its own (the
+		 * daemon's 20 s limit leaves room for it). A budget of 0 stays 0.
+		 */
+		s.nomap = true;
+		if (s.budget_ms != 0 && over_budget(&s)) {
+			if (clock_gettime(CLOCK_MONOTONIC, &s.t0) != 0)
+				goto out;
+			s.budget_ms = NOMAP_ROOT_MS;
+		}
+	}
 	if (!add_dir(&s, FILE_root, UINT32_MAX, NULL, 0))
 		goto out;
 
@@ -612,6 +686,8 @@ void names_scan(ntfs_volume *vol, int64_t budget_ms, names_result *r)
 			for (k = 0; k < s.nhib; k++)
 				hiber_eval(&s, s.hib[k]);
 		}
+		if (s.nomap)
+			goto out; /* check 5 answered; check 5a cannot be */
 	}
 	r->complete = true;
 out:
@@ -622,4 +698,6 @@ out:
 	free(s.seen);
 	free(s.dirmap);
 	free(s.dos);
+	free(s.dosname);
+	free(s.dosmap);
 }

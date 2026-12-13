@@ -306,3 +306,39 @@ def add_unnamed_data(img, name, value):
         f.seek(off)
         f.write(protect(rec, usn))
     return True
+
+
+def mft_free_record_offset(img, first=24, file_name=None):
+    """Image offset of a record of $MFT that is not in use, lies below the initialized size and in the
+    first data run of $MFT (the last such record): one the walk never opens but the probe's
+    sequential $MFT pass reads. Without one, and with `file_name`, the record of that regular file
+    (the walk opens no regular file without the system or reparse attribute). None if neither."""
+    g = geometry(img)
+    rs = g["rs"]
+    with open(img, "rb") as f:
+        f.seek(g["mft_off"])
+        rec, _ = unprotect(f.read(rs))
+        off = find_attr(rec, 0x80)
+        assert off is not None and rec[off + 8] == 1, "$MFT has no non-resident $DATA"
+        init = struct.unpack_from("<Q", rec, off + 0x38)[0]
+        mp = off + struct.unpack_from("<H", rec, off + 0x20)[0]
+        h = rec[mp]
+        nlen, nlcn = h & 0x0F, h >> 4
+        run_clusters = int.from_bytes(rec[mp + 1:mp + 1 + nlen], "little")
+        lcn = int.from_bytes(rec[mp + 1 + nlen:mp + 1 + nlen + nlcn], "little", signed=True)
+        assert lcn * g["cluster"] == g["mft_off"], "first run of $MFT is not where the boot sector says"
+        last = min(init, run_clusters * g["cluster"]) // rs - 1
+        for k in range(last, first - 1, -1):
+            f.seek(g["mft_off"] + k * rs)
+            raw = f.read(rs)
+            if not struct.unpack_from("<H", raw, 0x16)[0] & 1:
+                return g["mft_off"] + k * rs
+        if file_name is None:
+            return None
+        uname = file_name.encode("utf-16-le")
+        for k in range(first, last + 1):
+            f.seek(g["mft_off"] + k * rs)
+            raw = f.read(rs)
+            if raw[:4] == b"FILE" and struct.unpack_from("<H", raw, 0x16)[0] == 1 and uname in raw:
+                return g["mft_off"] + k * rs
+    return None

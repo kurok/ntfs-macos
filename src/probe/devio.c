@@ -232,6 +232,11 @@ static s64 op_pread(struct ntfs_device *dev, void *buf, s64 count, s64 offset)
 	if (d->read_delay_us != 0 && (uint64_t)offset != d->next_off)
 		seek_delay(d->read_delay_us);
 	d->next_off = (uint64_t)offset + (uint64_t)count;
+	if (d->read_error_at != 0 && d->read_error_at - 1 >= (uint64_t)offset &&
+	    d->read_error_at - 1 - (uint64_t)offset < (uint64_t)count) {
+		errno = EIO;
+		return -1;
+	}
 #endif
 	r = pread(d->fd, buf, (size_t)count, (off_t)offset);
 	if (r > 0 && apply_overlays(d, buf, (size_t)r, (uint64_t)offset) != 0)

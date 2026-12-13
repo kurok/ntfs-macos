@@ -382,20 +382,37 @@ def hide_index_block(img, parent, child):
         recno = struct.unpack_from("<I", rec, 0x2C)[0]
         ibs = bmp = None
         i30 = "$I30".encode("utf-16-le")
-        for aoff, t, ln, nl in attributes(rec):
-            noff = struct.unpack_from("<H", rec, aoff + 0x0A)[0]
-            if nl != 4 or rec[aoff + noff:aoff + noff + 8] != i30:
+        # The attributes may sit in the base record or, behind an $ATTRIBUTE_LIST, in extension
+        # records whose base reference (0x20, low 48 bits) is this record. $INDEX_ROOT and a
+        # resident $BITMAP are edited in place only when they are in the base record.
+        recs = [(poff, rec, usn)]
+        for off in range(0, len(data) - rs + 1, rs):
+            raw = data[off:off + rs]
+            if off == poff or raw[:4] != b"FILE" or not struct.unpack_from("<H", raw, 0x16)[0] & 1:
                 continue
-            if t == 0x90:  # $INDEX_ROOT is always resident: index_block_size at value + 8
-                v = aoff + struct.unpack_from("<H", rec, aoff + 0x14)[0]
-                ibs = struct.unpack_from("<I", rec, v + 8)[0]
-            elif t == 0xB0 and rec[aoff + 8] == 0:
-                v = aoff + struct.unpack_from("<H", rec, aoff + 0x14)[0]
-                bmp = ("resident", v, struct.unpack_from("<I", rec, aoff + 0x10)[0])
-            elif t == 0xB0:
-                init = struct.unpack_from("<Q", rec, aoff + 0x38)[0]
-                runs = _runlist(rec, aoff + struct.unpack_from("<H", rec, aoff + 0x20)[0], aoff + ln)
-                bmp = ("nonresident", runs, init)
+            if struct.unpack_from("<Q", raw, 0x20)[0] & 0xFFFFFFFFFFFF != recno:
+                continue
+            try:
+                xrec, xusn = unprotect(raw)
+            except AssertionError:
+                continue
+            recs.append((off, xrec, xusn))
+        for roff, rec_, _ in recs:
+            for aoff, t, ln, nl in attributes(rec_):
+                noff = struct.unpack_from("<H", rec_, aoff + 0x0A)[0]
+                if nl != 4 or rec_[aoff + noff:aoff + noff + 8] != i30:
+                    continue
+                if t == 0x90:  # $INDEX_ROOT is always resident: index_block_size at value + 8
+                    v = aoff + struct.unpack_from("<H", rec_, aoff + 0x14)[0]
+                    ibs = struct.unpack_from("<I", rec_, v + 8)[0]
+                elif t == 0xB0 and rec_[aoff + 8] == 0:
+                    assert roff == poff, "resident $BITMAP in an extension record: not handled"
+                    v = aoff + struct.unpack_from("<H", rec_, aoff + 0x14)[0]
+                    bmp = ("resident", v, struct.unpack_from("<I", rec_, aoff + 0x10)[0])
+                elif t == 0xB0:
+                    init = struct.unpack_from("<Q", rec_, aoff + 0x38)[0]
+                    runs = _runlist(rec_, aoff + struct.unpack_from("<H", rec_, aoff + 0x20)[0], aoff + ln)
+                    bmp = ("nonresident", runs, init)
         has_list = any(t == 0x20 for _, t, _, _ in attributes(rec))
         assert ibs and bmp, "no $INDEX_ROOT or $BITMAP named $I30 in the record of %r%s" % (
             parent, " (it has an attribute list)" if has_list else "")

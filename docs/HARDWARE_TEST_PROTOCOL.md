@@ -6,8 +6,8 @@ bend the step to make it fit).
 
 Purpose: show on real USB media, with real unplugging and with Windows as the judge, what a virtual disk cannot show
 (TEST_STRATEGY.md section 2, "What the VM cannot show"; R-19, R-30). Cases `H-USB-01` to `H-USB-11` and `H-FND-01` are the
-ones in TEST_STRATEGY.md section 11; `H-SYNC-01`, `H-NAME-01`, `H-PERF-01` and `H-PERF-02` are added here for R-30, the Windows
-half of U22, the physical-disk measurement left open by `docs/spikes/M5-perf.md` and the probe's walk time (T-M7-39) (their ids are new **[U]**: the
+ones in TEST_STRATEGY.md section 11; `H-SYNC-01`, `H-NAME-01`, `H-NAME-02`, `H-PERF-01` and `H-PERF-02` are added here for R-30, the Windows
+half of U22, the probe's directory checks on a volume Windows has used (T-M7-61), the physical-disk measurement left open by `docs/spikes/M5-perf.md` and the probe's walk time (T-M7-39) (their ids are new **[U]**: the
 coordinator may rename them). The run resolves U12, U15 and U23 and answers R-26 and R-30 as far as hardware can.
 
 Without a signed run (section 12) the release is labelled "VM-verified only, not production-ready" (IMPLEMENTATION_PLAN.md
@@ -23,7 +23,7 @@ criterion 5.8, exit gate M5).
 6. Cases `H-USB-08` and `H-USB-09`: U12
 7. Case `H-USB-10`: U15
 8. Case `H-USB-11`: U23
-9. Cases `H-SYNC-01`, `H-NAME-01`, `H-PERF-01`, `H-PERF-02`
+9. Cases `H-SYNC-01`, `H-NAME-01`, `H-NAME-02`, `H-PERF-01`, `H-PERF-02`
 10. Order of work and time
 11. Recording results
 12. Sign-off
@@ -543,7 +543,7 @@ Record: the stream names Windows lists before and after `chkdsk`; every line of 
 
 Pass: `chkdsk /scan` and `/f` report no error about the streams, the streams are still there on Windows and on the Mac afterwards with the same bytes, the Finder tag and comment still show. Fail: `chkdsk` reports, deletes or renames a stream, or the tag disappears: then patch 0009 is reverted and tags are documented as not stored (ADR-025). Windows listing the stream by a different spelling (for example the name cut at the colon) is not a failure by itself; record it.
 
-## 9. Cases `H-SYNC-01`, `H-NAME-01`, `H-PERF-01`, `H-PERF-02`
+## 9. Cases `H-SYNC-01`, `H-NAME-01`, `H-NAME-02`, `H-PERF-01`, `H-PERF-02`
 
 ### H-SYNC-01 Does a flush reach the medium? (R-30, `DKIOCSYNCHRONIZE` on USB bridges)
 
@@ -593,6 +593,26 @@ Steps
 Record: the code units Windows shows for each Mac-made name; whether Windows opens it; whether the Mac opens the Windows-made name; any `chkdsk` message.
 
 Pass: Windows lists each Mac-made name as NFC (and opens it by that spelling), the Mac opens the Windows-made name, `chkdsk /scan` is clean. Fail: Windows shows NFD or garbled names, or `chkdsk` objects to a name.
+
+### H-NAME-02 A volume Windows has really used probes clean (T-M7-61)
+
+Device: F. Goal: since T-M7-61 the probe fails its name walk (`unknown`, read-only) when an in-use directory record of
+`$MFT` is not reached from the root. Every fixture is made by mkntfs or NTFS-3G; this case checks that a volume Windows
+10 or 11 has used for a while has no such record, so that it is still mounted read/write.
+
+Steps
+1. Win: P3. Turn on System Protection (System Restore / VSS) for the volume and make one restore point. Create a tree of
+   a few hundred files and directories, including deep paths, hidden and system files. Delete some files while another
+   program holds them open (for example, open a file in Notepad, delete it in Explorer, then close Notepad), so that
+   `$Extend\$Deleted` is used. Empty the Recycle Bin. Shut down fully (Shift + Shut down, so Fast Startup does not
+   apply), or eject with P8.
+2. Mac: plug, P1, P4. Record `ntfsmac status $SLICE` in full.
+
+Record: the state and reason codes the probe gives; the Windows build; whether System Protection was on.
+
+Pass: state `clean` (no `CHECK_FAILED`). Fail: `unknown` with `CHECK_FAILED` on a volume Windows shut down cleanly:
+take a P6 snapshot, keep the disk unchanged and report it, because the probe then treats a normal Windows directory
+as unreachable.
 
 ### H-PERF-01 Throughput of the passive-I/O product mount on a physical disk
 
@@ -728,7 +748,7 @@ A workable order (each line leaves the disk reset or ready for the next). The ho
 | Order | Cases | Disks | Hours |
 |---|---|---|---|
 | 1 | Section 3 preparation, `H-USB-01` (default automount install), then the read-only install, `H-USB-02` | F, then S | 3 |
-| 2 | `H-USB-10` legs A to D, `H-USB-11`, `H-NAME-01` | F | 4 |
+| 2 | `H-USB-10` legs A to D, `H-USB-11`, `H-NAME-01`, `H-NAME-02` | F | 4 |
 | 3 | `H-FND-01`, `H-USB-06` | F, S | 3 |
 | 4 | `H-PERF-01` (the standard run; the full criterion run is optional and takes many hours) | F, S | 4 |
 | 4a | `H-PERF-02` (the trees are made on Windows; 100,000 directories can take an hour on an HDD **[U]**) | HDD, SSD | 3 |
@@ -779,7 +799,7 @@ not by an agent, after the run. It must hold:
 | Windows | edition, version and build, machine (or VM with USB pass-through, declared) |
 | Devices | vendor, model, serial (Mac and Windows form), size, for F and S |
 | Commit | the full hash tested (`git rev-parse HEAD`) and "tree clean" |
-| Per case | PASS, FAIL, NOT DONE or INCONCLUSIVE for `H-USB-01` to `H-USB-11`, `H-FND-01`, `H-SYNC-01`, `H-NAME-01`, `H-PERF-01`, `H-PERF-02`, each with the devices it ran on |
+| Per case | PASS, FAIL, NOT DONE or INCONCLUSIVE for `H-USB-01` to `H-USB-11`, `H-FND-01`, `H-SYNC-01`, `H-NAME-01`, `H-NAME-02`, `H-PERF-01`, `H-PERF-02`, each with the devices it ran on |
 | Statement | "I carried out the steps myself, on the disposable media named above, and the results are as I observed them." |
 | Criterion 5.8 | met, not met, or partly (list the cases). **Met** means `H-USB-01` to `H-USB-04` (insert, read/write, eject, unplug while idle and during a write, Windows `chkdsk` after each, P11) PASS on **both** F and S. **T-M5-10 done** needs, in addition, `H-USB-08`, `H-USB-09`, `H-USB-10` and `H-USB-11` executed and recorded (any result, with the findings written up; they run on F only). Run on one device only: `H-USB-05` (S), `H-USB-07` (F), `H-USB-08` to `H-USB-11` (F), `H-NAME-01` (F). Run on both: `H-USB-01` to `H-USB-04`, `H-USB-06`, `H-FND-01`, `H-SYNC-01`, `H-PERF-01`. No case may FAIL without a finding |
 | Hardware-verified lines | The lines for `tests/harness/report.py`, only for what passed (section 11) |

@@ -30,7 +30,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ntfsrec import (FILE_ATTR_I30_INDEX_PRESENT, FILE_ATTR_SYSTEM, add_unnamed_data,  # noqa: E402
-                     damage_directory_record, damage_index_block, find_attr, geometry, mutate_record,
+                     damage_directory_record, damage_index_block, find_attr, geometry, mft_free_record_offset,
+                     mutate_record,
                      set_key_attributes, set_name_type, set_volume_flags, set_volume_version, synth_split)
 
 ARGS = None
@@ -746,6 +747,33 @@ class Probe(unittest.TestCase):
             with self.subTest(form=tag):
                 self.hidden_dir_case("names-twin", tag, edit)
 
+    def test_names_07f_mft_read_error_fails_the_scan(self):
+        # The $MFT pass of T-M7-61 reads every record of $MFT, used or free. A read error on a free
+        # record, one the walk never opens (probe_test --read-error-at, a seam in devio.c), must end
+        # the scan as `unknown`, never `clean`; the root is still listed for check 5, so hiberfile is
+        # answered (at 9a9e27a it was `unreadable` with HIBER_UNREADABLE). Before T-M7-61 there was no
+        # pass and the verdict was the fixture's own.
+        for name, hiber in (("names-nfd", "absent"), ("names-nfc", "absent"), ("hiber-lower", "hibernated")):
+            with self.subTest(fixture=name):
+                plain = {"names-nfd": "caf\u00e9-nfc.txt", "names-nfc": "plain.txt"}.get(name)
+                off = mft_free_record_offset(fx(name), file_name=plain)
+                self.assertIsNotNone(off, "no free record of $MFT below its initialized size")
+                v = run_probe(fx(name), tool=ARGS.probe_test, extra=["--read-error-at", str(off + 100)])
+                want = ["CHECK_FAILED"] + (["HIBER_SIGNATURE"] if hiber == "hibernated" else [])
+                self.assertEqual(v["state"], "hibernated" if hiber == "hibernated" else "unknown", v)
+                self.assertEqual(sorted(v["reason_codes"]), sorted(want), v)
+                self.assertEqual(v["hiberfile"], hiber, v)
+                self.assertEqual(v["nonnfc_count"], 0, v)
+                self.assertEqual(v["nonnfc_paths"], [], v)
+        # the seam itself: the same run without it keeps the fixture's verdict
+        v = run_probe(fx("names-nfc"), tool=ARGS.probe_test, extra=["--read-error-at", str(1 << 50)])
+        self.assertVerdict(v, "clean", [], nonnfc_count=0)
+        for bad in ("-1", "x", "01"):
+            with self.subTest(value=bad):
+                r = subprocess.run([ARGS.probe_test, "--fd", "3", "--read-error-at", bad], capture_output=True,
+                                   stdin=subprocess.DEVNULL)
+                self.assertEqual(r.returncode, 2, r.stderr)
+
     def test_names_02_dirty_with_nfd_name(self):
         v = self.verdict("names-dirty")
         self.assertVerdict(v, "dirty_flag", ["FLAG_DIRTY", "NAMES_NOT_NFC"], nonnfc_count=1,
@@ -810,7 +838,7 @@ class Probe(unittest.TestCase):
                      ["--fd", "3", "--bsd-name", "disk1s"], ["--fd", "3", "--bsd-name", "diskxs1"],
                      ["--fd", "3", "--unknown"], ["--bsd-name", "disk2"], ["--fd", "3", "--fd", "4"],
                      ["--fd", "99999"], ["--fd", "3", "--scan-budget-ms", "0"], ["--fd", "3", "--no-alarm"],
-                     ["--fd", "3", "--read-delay-us", "10000"]):
+                     ["--fd", "3", "--read-delay-us", "10000"], ["--fd", "3", "--read-error-at", "0"]):
             with self.subTest(args=args):
                 r = subprocess.run([ARGS.probe] + args, capture_output=True, stdin=subprocess.DEVNULL,
                                    pass_fds=())

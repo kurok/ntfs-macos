@@ -42,6 +42,9 @@ typedef struct devio {
 	 * mirror rule) are not delayed. */
 	uint32_t read_delay_us;
 	uint64_t next_off;
+	/* Test seam (probe_test --read-error-at, T-M7-61): a libntfs-3g read through op_pread() whose
+	 * range holds byte read_error_at - 1 fails with EIO; 0 means no such read error. */
+	uint64_t read_error_at;
 } devio;
 
 /*

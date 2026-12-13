@@ -11,7 +11,8 @@
  * checked and otherwise unused (the daemon passes it for the log).
  *
  * The test build (probe_test) also takes --scan-budget-ms N and --no-alarm and, when built
- * with NTFSMAC_TEST_SEAMS (not the preset `product`), --read-delay-us N (T-M7-39).
+ * with NTFSMAC_TEST_SEAMS (not the preset `product`), --read-delay-us N (T-M7-39) and
+ * --read-error-at N (T-M7-61: a libntfs-3g read that holds byte N fails with EIO).
  */
 #include "posix.h"
 #include "devio.h"
@@ -19,6 +20,7 @@
 #include "probe_core.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +35,11 @@
  * Address space cap. Worst case of the name walk (names.c): 4 Mi directories of 24 bytes (96 MiB)
  * + 64 MiB of directory names + the set of record numbers (16 Mi slots of 8 bytes, 128 MiB, 64 MiB
  * more while it grows) + the doubling copies of the first two (about 100 MiB transient) is near
- * 400 MiB, plus libntfs-3g's caches, buffers and the C library, so the cap is 1 GiB. A volume that
+ * 400 MiB; since T-M7-61 add the map of directory records (one bit per $MFT record, at most 2^28
+ * records: 32 MiB), the 1 MiB buffer of the $MFT pass, and for DOS-named directories a second map
+ * of the same size (32 MiB) and a list of at most 4 Mi entries of 16 bytes (64 MiB, its names
+ * counted in the 64 MiB of directory names), near 530 MiB in all, plus libntfs-3g's caches,
+ * buffers and the C library, so the cap is 1 GiB. A volume that
  * needs more gets malloc() failures, which end the walk as `unknown`, not a crash. Measured on 1,000,000
  * entries: 32 MiB resident. Not set in a sanitizer build (the shadow memory needs terabytes of
  * address space). RLIMIT_AS is not enforced on every system (macOS may ignore it): best effort.
@@ -115,7 +121,7 @@ static int bsd_name_ok(const char *s)
 
 int ntfsmac_probe_cli(int argc, char **argv, bool test_opts)
 {
-	ntfsmac_probe_opts opts = { -1, false, ntfsmac_probe_now_ms(), 0 };
+	ntfsmac_probe_opts opts = { -1, false, ntfsmac_probe_now_ms(), 0, 0 };
 	ntfsmac_probe_verdict *v;
 	char *json;
 	size_t n;
@@ -153,6 +159,12 @@ int ntfsmac_probe_cli(int argc, char **argv, bool test_opts)
 			if (us < 0)
 				return usage();
 			opts.read_delay_us = (uint32_t)us;
+		} else if (test_opts && !strcmp(argv[i], "--read-error-at") && i + 1 < argc) {
+			long off = parse_number(argv[++i], LONG_MAX / 16); /* parse_number() must not overflow */
+
+			if (off < 0)
+				return usage();
+			opts.read_error_at = (uint64_t)off + 1;
 #endif
 		} else {
 			return usage();

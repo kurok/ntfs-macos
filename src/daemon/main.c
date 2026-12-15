@@ -132,6 +132,8 @@ static struct {
 	unsigned prespawn_delay_s; /* --prespawn-delay SECONDS (1..60): an attach whose session began
 				    * waits this long before its last look and the worker's spawn
 				    * (T-M7-62, I-DMN-35) */
+	unsigned decided_delay_s; /* --decided-delay SECONDS (1..60): an attach whose session began waits
+				   * this long before it applies DECIDED (M7-D03, I-DMN-36) */
 	const char *fail_ml_file; /* --fail-mount-look-file PATH: read at every look of mount_look()
 				   * and force_unmount_look(); when it holds that volume's BSD name, the
 				   * look reports a mount table that cannot be read (-1); the mount-table
@@ -166,6 +168,9 @@ struct vol {
 	uint64_t mnt_id;                      /* (m) T-M7-31: the volume's own mount, for the watcher */
 	bool mp_kept;                         /* (m) T-M7-27: the mount point outlived the teardown */
 	uint64_t session_id;                  /* (m) 0 without an entry */
+	ntfsmac_vol_mode session_mode;        /* (m) the mode of the begun session, NONE without one; set with
+					       * `session_id` in jq_begin(), cleared with it when the
+					       * session has ended (M7-D03) */
 	char reason_token[32];                /* (m) why ro, or why Failed */
 	ntfsmac_volrec rec;                   /* (m) this disk's last verdict (T-M7-16) */
 	bool apple_mounted;                   /* (m) some driver has the disk mounted */
@@ -437,6 +442,13 @@ static vol *vol_find(const char *bsd)
 	return v;
 }
 
+/* The record has no session any more: the gates of repair and journal_clear are open. Caller holds g_mu. */
+static void session_forget(vol *v)
+{
+	v->session_id = 0;
+	v->session_mode = NTFSMAC_VMODE_NONE;
+}
+
 /*
  * The worker handle describes one disk's device: a new disk must not be checked against it. The
  * record no longer describes that worker, so its re-check is dropped (T-M7-33). A pid still in
@@ -494,7 +506,7 @@ static vol *vol_reuse_locked(const char *bsd)
 	v->sm.state = NTFSMAC_VOL_GONE; /* until the first appearance */
 	v->label[0] = '\0';
 	v->mountpoint[0] = '\0';
-	v->session_id = 0;
+	session_forget(v);
 	v->reason_token[0] = '\0';
 	ntfsmac_volrec_reset(&v->rec); /* the last probe was of another disk (T-M7-16) */
 	v->gone_not_ntfs = false;
@@ -744,7 +756,26 @@ static void jq_begin(void *p)
 		g_real.sys.close_fd(g_real.sys.ctx, a->in->probe_fd);
 		return;
 	}
+	/*
+	 * A repair that ran on this queue after this attach's probe left the verdict old, and that is
+	 * safe: a repair writes only to a volume that it probed as dirty or split, so the old verdict
+	 * says that too (ro, or refused), and a volume is never made rw by it. Only a `clean` verdict
+	 * gives rw, and the rw begin checks the disk again: `volmark set` reads the volume itself and
+	 * writes nothing (exit 10 or 11, the session falls back to ro) when the flag is set already, the
+	 * mirror differs or the log is not clean. A volmark that may still write was refused above.
+	 */
 	a->st = ntfsmac_session_begin(&g_real.sys, &g_scfg, g_journal, a->in, &a->sess, &a->res);
+	if (a->st != NTFSMAC_DMN_OK)
+		return;
+	/*
+	 * M7-D03: the session is on the record before this job ends, so every later job of this queue
+	 * (repair, journal_clear, another attach's decision, the restart's second look) sees it, also
+	 * before the attach has applied DECIDED.
+	 */
+	pthread_mutex_lock(&g_mu);
+	a->v->session_id = ntfsmac_session_id(a->sess);
+	a->v->session_mode = a->res.mode == NTFSMAC_VMODE_RW ? NTFSMAC_VMODE_RW : NTFSMAC_VMODE_RO;
+	pthread_mutex_unlock(&g_mu);
 }
 
 typedef struct jq_end_arg {
@@ -2000,7 +2031,7 @@ static void vol_teardown(vol *v, const td_args *a)
 		ntfsmac_session_free(v->session);
 		v->session = NULL;
 		pthread_mutex_lock(&g_mu);
-		v->session_id = 0;
+		session_forget(v);
 		pthread_mutex_unlock(&g_mu);
 	}
 
@@ -2252,7 +2283,7 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
 	ntfsmac_session_free(v->session);
 	v->session = NULL;
 	pthread_mutex_lock(&g_mu);
-	v->session_id = 0;
+	session_forget(v);
 	v->wk_live = false;
 	pthread_mutex_unlock(&g_mu);
 	mp_finish(v, mount_left); /* T-M7-27: one rule with the teardown */
@@ -2298,7 +2329,7 @@ static bool settle_unstarted(vol *v, ntfsmac_child *child, int rd, int wr)
 	dc = ntfsmac_devbusy_after_start(worker_abandon(v, child), dc);
 	pthread_mutex_lock(&g_mu);
 	ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
-	v->session_id = 0;
+	session_forget(v);
 	v->wk_live = false;
 	if (child->dev_known)
 		v->worker = *child; /* M7-D02: the device that a later re-check looks at */
@@ -3066,8 +3097,14 @@ static void attach_run(void *arg)
 	mode = ba.res.mode == NTFSMAC_VMODE_RW ? NTFSMAC_VMODE_RW : NTFSMAC_VMODE_RO;
 	if (ba.res.reason != NTFSMAC_SREASON_NONE)
 		copy_str(ro_token, sizeof ro_token, ntfsmac_report_session_reason_token(ba.res.reason));
-	pthread_mutex_lock(&g_mu);
-	v->session_id = ntfsmac_session_id(v->session);
+#if defined(NTFSMAC_TEST_SEAMS)
+	if (g_opt.decided_delay_s != 0) {
+		/* M7-D03 test seam: the window between the session's begin and DECIDED */
+		NTFSMAC_LOGI("%s: test seam: DECIDED waits %u s", v->bsd, g_opt.decided_delay_s);
+		sleep_ms(g_opt.decided_delay_s * 1000u);
+	}
+#endif
+	pthread_mutex_lock(&g_mu); /* `session_id` is there since jq_begin() (M7-D03) */
 	copy_str(v->mountpoint, sizeof v->mountpoint, mp.path);
 	v->wk_uid = cuid;
 	v->wk_gid = cgid;
@@ -3897,7 +3934,7 @@ static void vol_reset_for_appearance(vol *v, const appeared_arg *ap)
 		v->mnt_has_id = false;
 	}
 	v->reason_token[0] = '\0';
-	v->session_id = 0;
+	session_forget(v);
 	v->apple_mounted = ap->has_volume_path;
 	v->dissent = ap->dissent;
 	memset(&v->keep, 0, sizeof v->keep);
@@ -4110,7 +4147,7 @@ static void cb_fuse_volume_gone(const char *bsd, void *ctx)
 /* Registry callbacks for the session and the privileged requests      */
 /* ------------------------------------------------------------------ */
 
-/* Is a volume, on any BSD name, Mounting or Mounted with this journal session id? */
+/* Has a volume, on any BSD name and in any state, a session with this journal session id (M7-D03)? */
 static bool session_live_cb(void *ctx, uint64_t session_id)
 {
 	vol *v;
@@ -4121,9 +4158,7 @@ static bool session_live_cb(void *ctx, uint64_t session_id)
 		return false;
 	pthread_mutex_lock(&g_mu);
 	for (v = g_vols; v != NULL; v = v->next)
-		if (v->session_id == session_id &&
-		    (v->sm.state == NTFSMAC_VOL_MOUNTING || v->sm.state == NTFSMAC_VOL_MOUNTED ||
-		     v->sm.state == NTFSMAC_VOL_UNMOUNTING))
+		if (ntfsmac_volume_session_live(v->session_id, session_id))
 			live = true;
 	pthread_mutex_unlock(&g_mu);
 	return live;
@@ -4138,14 +4173,12 @@ static bool priv_volume_cb(void *ctx, const char *bsd, ntfsmac_priv_volume *out)
 	pthread_mutex_lock(&g_mu);
 	v = vol_find_locked(bsd);
 	if (v != NULL && v->sm.state != NTFSMAC_VOL_GONE) {
-		ntfsmac_vol_state s = v->sm.state;
-		bool ours = s == NTFSMAC_VOL_MOUNTING || s == NTFSMAC_VOL_MOUNTED || s == NTFSMAC_VOL_UNMOUNTING;
+		bool ours;
 
 		found = true;
+		ntfsmac_volume_in_use(&v->sm, v->session_mode, &ours, &out->mounted_rw); /* M7-D03 */
 		/* A mount by another driver counts: the repair gate wants the volume unmounted. */
 		out->mounted = ours || v->apple_mounted;
-		out->mounted_rw = ours && (v->sm.mode == NTFSMAC_VMODE_RW ||
-					   (s == NTFSMAC_VOL_MOUNTING && v->sm.planned_mode == NTFSMAC_VMODE_RW));
 		/* M7-F06: a process may still hold the device; the repair refuses (device_busy). */
 		out->held = v->volmark_held || v->device_busy;
 	}
@@ -5174,6 +5207,7 @@ static void usage(void)
 	      " [--socket PATH] [--journal-dir DIR] [--child-log FILE] [--no-marker] [--console-uid UID]"
 	      " [--console-uid-file PATH] [--fail-forced-unmount-file PATH] [--worker-mount-delay SECONDS]"
 	      " [--stall-plain-unmount-file PATH] [--prespawn-delay SECONDS] [--fail-mount-look-file PATH]"
+	      " [--decided-delay SECONDS]"
 #endif
 	      "\n",
 	      stderr);
@@ -5227,6 +5261,13 @@ static bool parse_args(int argc, char **argv)
 			if (*end != '\0' || ds == 0 || ds > NTFSMAC_TEST_WORKER_DELAY_MAX)
 				return false;
 			g_opt.prespawn_delay_s = (unsigned)ds;
+		} else if (strcmp(a, "--decided-delay") == 0 && i + 1 < argc) {
+			char *end;
+			unsigned long ds = strtoul(argv[++i], &end, 10);
+
+			if (*end != '\0' || ds == 0 || ds > NTFSMAC_TEST_WORKER_DELAY_MAX)
+				return false;
+			g_opt.decided_delay_s = (unsigned)ds;
 		}
 #endif
 		else

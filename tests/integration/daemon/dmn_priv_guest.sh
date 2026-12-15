@@ -18,6 +18,8 @@
 #             kill; volmark replaced by a program that exits 1 gives a ro mount
 #   I-DMN-25  b (the disk already mounted by Apple's driver when the daemon starts) and c (a
 #             volmark that changes sector 0) with the real Disk Arbitration
+#   I-DMN-36  a repair and a journal-clear between the begin of an attach's session and DECIDED (seam
+#             --decided-delay) are refused; the flag and the entry stay (M7-D03)
 #   I-DMN-27  repair --sync-mirror over XPC: the notification text of the refused attach, the
 #             refusals and the repair on mirror-split, then a read/write mount
 #
@@ -413,6 +415,39 @@ wait_for 90 settled_row "$bsd" || true
 echo "-- ($bsd) $(row "$bsd")"
 eq "I-DMN-27 after the repair the volume mounts rw" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
 unmount_wait "$bsd"; detach_image "$bsd"; rm -f "$img"
+
+# =========================================================== I-DMN-36: a repair between the begin and DECIDED
+# M7-D03: the daemon with the seam --decided-delay 30 (NTFSMAC_TEST_SEAMS builds only): the attach's
+# session has begun (entry, dirty flag), and the attach thread waits before it applies DECIDED. A
+# repair sent in that window must be refused. Before M7-D03 it was accepted: it cleared the flag and
+# removed the entry of the session whose rw worker then started.
+echo "== I-DMN-36: repair while an attach's session has begun and the volume is not Mounting yet"
+start_daemon --decided-delay 30
+reset_journal
+img=$(fresh_image clean-64m-4k)
+bsd=$(attach_image "$img")
+window36() { sudo -n grep -q "$bsd: test seam: DECIDED waits" "$LOG"; }
+check "I-DMN-36 precondition: the attach waits before DECIDED" wait_for 90 window36
+S8=$(serial8 "$bsd"); LB=$(sget "$bsd" label)
+priv "$CLI" repair --clear-dirty --label "$LB" --serial "$S8" "$bsd"
+echo "$pout" | sed 's/^/   /'
+check "I-DMN-36 repair --clear-dirty is refused (exit $prc)" test "$prc" -ne 0
+check "I-DMN-36 the reason is the running session" has_any "$pout" "is mounted" "live session"
+priv "$CLI" journal-clear --label "$LB" --serial "$S8" "$bsd"
+check "I-DMN-36 journal-clear is refused (exit $prc)" test "$prc" -ne 0
+eq "I-DMN-36 the requests came before DECIDED (state)" "$(state_of "$bsd")" Deciding
+cp "$img" "$work/snap.img"
+eq "I-DMN-36 the dirty flag is still set" "$(flags_of "$work/snap.img")" 0x0001
+rm -f "$work/snap.img"
+check "I-DMN-36 the entry is still there" [ "$(journal_count)" = 1 ]
+settle "$bsd"
+eq "I-DMN-36 the attach goes on: mounted rw" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
+check "I-DMN-36 the entry is there during the session" [ "$(journal_count)" = 1 ]
+unmount_wait "$bsd"; detach_image "$bsd"
+eq "I-DMN-36 after the clean eject the flag is clear" "$(flags_of "$img")" 0x0000
+check "I-DMN-36 after the clean eject the entry is gone" [ "$(journal_count)" = 0 ]
+rm -f "$img"
+reset_journal
 
 echo "-- daemon log (tail)"
 logcat | tail -40

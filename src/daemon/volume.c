@@ -269,6 +269,24 @@ ntfsmac_vol_reason ntfsmac_console_retry_end(ntfsmac_console_plan plan, bool aut
 	return NTFSMAC_VREASON_NONE;
 }
 
+void ntfsmac_volume_in_use(const ntfsmac_volume *v, ntfsmac_vol_mode session, bool *in_use, bool *rw)
+{
+	bool ours = v->state == NTFSMAC_VOL_MOUNTING || v->state == NTFSMAC_VOL_MOUNTED ||
+		    v->state == NTFSMAC_VOL_UNMOUNTING;
+
+	*in_use = ours || session != NTFSMAC_VMODE_NONE;
+	if (ours) /* the mode the mount has, which can be ro after a rw decision */
+		*rw = v->mode == NTFSMAC_VMODE_RW ||
+		      (v->state == NTFSMAC_VOL_MOUNTING && v->planned_mode == NTFSMAC_VMODE_RW);
+	else
+		*rw = session == NTFSMAC_VMODE_RW;
+}
+
+bool ntfsmac_volume_session_live(uint64_t own, uint64_t asked)
+{
+	return asked != 0 && own == asked;
+}
+
 ntfsmac_vol_result ntfsmac_volume_refail(ntfsmac_volume *v, ntfsmac_vol_reason reason)
 {
 	ntfsmac_volume n;

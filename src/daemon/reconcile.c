@@ -485,6 +485,8 @@ static ntfsmac_dmn_status run_core(ntfsmac_journal *j, ntfsmac_live_mount *mount
 				     mounts[i].mount_point);
 	out->left_mounted = ntfsmac_reconcile_count_left(c.v, c.n, mounts, n_mounts);
 	n_items = ntfsmac_reconcile_plan(c.v, c.n, mounts, n_mounts, items, c.n + n_mounts);
+	if (n_items > c.n + n_mounts) /* the plan writes no more than its capacity */
+		n_items = c.n + n_mounts;
 	/*
 	 * A cut listing does not show every entry, so a mount that looks claimed by one entry only may
 	 * be claimed by an unlisted one too (the "only one claim" rule of the plan cannot be checked).

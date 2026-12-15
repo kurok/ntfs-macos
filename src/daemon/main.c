@@ -1030,7 +1030,7 @@ static void devbusy_recheck_queue(void)
 static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 {
 	ntfsmac_mw_mount *m = NULL;
-	size_t nm = 0, nw = 0, i;
+	size_t nm = 0, nw = 0, kept, i;
 	ntfsmac_mw_worker w[MAX_VOLS];
 	vol *wv[MAX_VOLS];
 	bool *stray = NULL, kill_w[MAX_VOLS];
@@ -1080,6 +1080,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 
 	ok = ntfsmac_mw_step(&g_mw, rd, m, nm, w, nw, uid_to_baseline, ntfsmac_mw_now_ms(), stray,
 			     kill_w, &so);
+	kept = so.kept <= nm ? so.kept : nm; /* the step keeps rows of this listing only */
 	/*
 	 * A mount kept after its teardown (T-M7-27) that is no longer in the table: the record forgets
 	 * its f_fsid and stops naming the path to the watcher (f_fsid values are reused, so a later
@@ -1091,7 +1092,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 
 		if (w[i].live || !w[i].has_id)
 			continue;
-		for (k = 0; k < so.kept && !there; k++)
+		for (k = 0; k < kept && !there; k++)
 			there = m[k].fuse && m[k].id == w[i].id &&
 				strncmp(m[k].path, w[i].mount_point, NTFSMAC_MW_MOUNT_POINT_MAX) == 0;
 		if (there)
@@ -1139,7 +1140,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 			/* The caller is that volume's teardown: it acts itself, nothing is queued. */
 			self_out->found = ntfsmac_mw_self_found(&so, true);
 			self_out->uid = w[i].uid;
-			for (k = 0; so.judged && k < so.kept && self_out->npaths < MW_STRAY_PATHS_MAX; k++)
+			for (k = 0; so.judged && k < kept && self_out->npaths < MW_STRAY_PATHS_MAX; k++)
 				if (stray[k] && m[k].owner == w[i].uid) {
 					copy_str(self_out->paths[self_out->npaths], sizeof self_out->paths[0],
 						 m[k].path);
@@ -1163,7 +1164,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 		pthread_mutex_lock(&g_mu);
 		sa->gid = wv[i]->wk_gid;
 		pthread_mutex_unlock(&g_mu);
-		for (k = 0; so.judged && k < so.kept && sa->npaths < MW_STRAY_PATHS_MAX; k++)
+		for (k = 0; so.judged && k < kept && sa->npaths < MW_STRAY_PATHS_MAX; k++)
 			if (stray[k] && m[k].owner == w[i].uid) {
 				copy_str(sa->paths[sa->npaths], sizeof sa->paths[0], m[k].path);
 				sa->npaths++;

@@ -247,6 +247,20 @@ ntfsmac_vol_reason ntfsmac_console_retry_end(ntfsmac_console_plan plan, bool aut
 ntfsmac_vol_result ntfsmac_volume_refail(ntfsmac_volume *v, ntfsmac_vol_reason reason);
 
 /*
+ * M7-D03: does this daemon use the volume, as the gates of `repair` and `journal_clear` must see it?
+ * Yes while it is Mounting, Mounted or Unmounting, and, whatever the state, while the record has a
+ * begun session: `session` is that session's mode, NONE without one. The session begins on the
+ * journal queue before the attach applies DECIDED, and a failed start applies Failed before its
+ * session has ended and its worker is gone. `*rw`: it is, or is going to be, read/write. Pure.
+ */
+void ntfsmac_volume_in_use(const ntfsmac_volume *v, ntfsmac_vol_mode session, bool *in_use, bool *rw);
+/*
+ * Is the journal session `asked` the one of a record whose session id is `own` (0: none)? The id is
+ * there from the begin of the session to its end, so the state does not matter. Pure.
+ */
+bool ntfsmac_volume_session_live(uint64_t own, uint64_t asked);
+
+/*
  * Reuse of volume records (T-M7-15). The daemon keeps one record per BSD name, in a table of
  * fixed size, and never frees one (queued blocks and control requests hold plain pointers). When
  * the table is full, a new BSD name may take over a record in place, if the record is Gone and

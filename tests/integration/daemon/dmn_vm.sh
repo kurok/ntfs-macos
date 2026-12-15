@@ -23,7 +23,7 @@
 #             the mount gone, simulated by a seam), I-DMN-17 (passive mode)
 #   labels    I-DMN-18 (the hostile-label images of TEST_STRATEGY.md section 3.3), I-DMN-33 (T-M7-32:
 #             the daemon's mount point directory descriptors do not grow over 20 cycles)
-#   priv      I-DMN-19..22, I-DMN-25 b, I-DMN-27 at daemon level: peers over XPC, the evidence
+#   priv      I-DMN-19..22, I-DMN-25 b, I-DMN-27, I-DMN-36 at daemon level: peers over XPC, the evidence
 #             rule, `repair`, the marker, the disk mounted by another driver, notification text
 #   slow      the mount_timeout regression: a probe that answers 12 s late; I-DMN-31 (T-M7-28, a stop
 #             during the probe); I-DMN-35 (T-M7-62, a stop after the session began: no worker)

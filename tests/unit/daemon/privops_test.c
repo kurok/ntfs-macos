@@ -9,6 +9,7 @@
  *   02 journal_clear accepted, warnings, corrupt entry   06 gate names and reply shape
  *   03 live session on another disk (a clone)            07 repair sync_mirror (T-M4-16)
  *   04 repair --clear-dirty                              08 arguments
+ *   U-CTL-PRIV-BEGUN (M7-D03): a begun session refuses them whatever the volume's state;
  *   U-CTL-PRIV-HELD-1/2 (M7-F06): a device that may still be held refuses both repair actions;
  *   a repair volmark killed and not reaped is reported to the registry
  */
@@ -1014,6 +1015,76 @@ static void test_held(void)
 	rig_done(&r);
 }
 
+/*
+ * U-CTL-PRIV-BEGUN (M7-D03, T-M7-74): a privileged request that runs on the journal queue right after
+ * an attach's session began. The attach has not applied DECIDED yet, so the record is in Deciding;
+ * the volume is dirty (our marker), with the entry of that session. The facts of the request come from
+ * the rules that main.c uses for its two callbacks. Then a failed start: the record is in Failed
+ * while its session is not ended yet. Both actions and journal-clear are refused, with no write and
+ * the entry kept. When the session has ended the repair is judged as before.
+ */
+static void test_begun_session(void)
+{
+	static const ntfsmac_vol_state states[] = {NTFSMAC_VOL_DECIDING, NTFSMAC_VOL_FAILED};
+	ntfsmac_volume sm;
+	bool in_use, rw;
+	size_t i;
+	int op;
+	rig r;
+
+	for (i = 0; i < 2; i++)
+		for (op = 0; op < 3; op++) {
+			ntfsmac_volume_init(&sm);
+			sm.state = states[i];
+			rig_init(&r);
+			ntfsmac_volume_in_use(&sm, NTFSMAC_VMODE_RW, &r.f.vol.mounted, &r.f.vol.mounted_rw);
+			r.f.live_id = ntfsmac_volume_session_live(9, 9) ? 9 : 0;
+			make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
+			if (op == 0) {
+				r.f.verdict = dirty_verdict();
+				refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "mounted");
+			} else if (op == 1) {
+				r.f.verdict = split_verdict();
+				refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "mounted");
+			} else {
+				refused(&r, jc(&r, GOOD_LABEL, GOOD_SERIAL), "mounted_rw");
+			}
+			CHECK_EQ_INT(r.f.clears + r.f.syncs, 0);
+			CHECK(entry_exists(&r));
+			rig_done(&r);
+		}
+
+	/* a read-only session counts as in use, not as rw; the mount's own mode wins once it is there */
+	ntfsmac_volume_init(&sm);
+	sm.state = NTFSMAC_VOL_DECIDING;
+	ntfsmac_volume_in_use(&sm, NTFSMAC_VMODE_RO, &in_use, &rw);
+	CHECK(in_use && !rw);
+	sm.state = NTFSMAC_VOL_MOUNTED;
+	sm.mode = NTFSMAC_VMODE_RO;
+	ntfsmac_volume_in_use(&sm, NTFSMAC_VMODE_RW, &in_use, &rw);
+	CHECK(in_use && !rw);
+	sm.mode = NTFSMAC_VMODE_NONE;
+	sm.state = NTFSMAC_VOL_MOUNTING;
+	sm.planned_mode = NTFSMAC_VMODE_RW;
+	ntfsmac_volume_in_use(&sm, NTFSMAC_VMODE_RW, &in_use, &rw);
+	CHECK(in_use && rw);
+
+	/* the session has ended (or never began): not refused for ever */
+	ntfsmac_volume_init(&sm);
+	sm.state = NTFSMAC_VOL_FAILED;
+	CHECK(!ntfsmac_volume_session_live(0, 9));
+	CHECK(!ntfsmac_volume_session_live(0, 0));
+	CHECK(!ntfsmac_volume_session_live(8, 9));
+	rig_init(&r);
+	ntfsmac_volume_in_use(&sm, NTFSMAC_VMODE_NONE, &r.f.vol.mounted, &r.f.vol.mounted_rw);
+	r.f.verdict = dirty_verdict();
+	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
+	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.f.clears, 1);
+	CHECK(!entry_exists(&r));
+	rig_done(&r);
+}
+
 int main(void)
 {
 	const char *t = getenv("TMPDIR");
@@ -1029,6 +1100,7 @@ int main(void)
 	test_repair();
 	test_sync_mirror();
 	test_held();
+	test_begun_session();
 	test_confirmation();
 	test_names_and_args();
 	test_journal_member();

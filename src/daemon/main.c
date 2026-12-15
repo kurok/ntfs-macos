@@ -132,6 +132,10 @@ static struct {
 	unsigned prespawn_delay_s; /* --prespawn-delay SECONDS (1..60): an attach whose session began
 				    * waits this long before its last look and the worker's spawn
 				    * (T-M7-62, I-DMN-35) */
+	const char *fail_ml_file; /* --fail-mount-look-file PATH: read at every look of mount_look()
+				   * and force_unmount_look(); when it holds that volume's BSD name, the
+				   * look reports a mount table that cannot be read (-1); the mount-table
+				   * watcher still reads the real table (T-M7-67, I-DMN-30b) */
 #endif
 } g_opt;
 
@@ -843,9 +847,10 @@ static int mount_seen(const char *path)
 
 /*
  * A mount table that cannot be read counts as "gone" here: the verify-after rule then falls back to
- * trusting the answer. Only for the verify-after looks of unmount_checked() and note_unmount_call()
- * and for looks that decide nothing about safety; where the answer decides whether the record may
- * forget a mount, mount_look() and ntfsmac_volrec_may_be_mounted() are used (T-M7-67).
+ * trusting the answer. Only for the verify-after looks of unmount_checked() and note_unmount_call();
+ * every other look (where the answer decides whether the record may forget a mount, whether the
+ * volume stays Unmounting, whether a retry or an indexer wait goes on, and what the device-busy note
+ * says) uses mount_look() and ntfsmac_volrec_may_be_mounted() (T-M7-67).
  */
 static bool mount_present(const char *path)
 {
@@ -860,14 +865,30 @@ static bool mount_present(const char *path)
  * "unknown", which the callers count as "may still be mounted" (fail safe: a live mount is never
  * forgotten).
  */
-static int mount_look(const char *path)
+#if defined(NTFSMAC_TEST_SEAMS)
+static bool seam_names_vol(const char *path, const vol *v);
+#endif
+
+/* mount_seen() of the volume's mount point; the test seam --fail-mount-look-file makes it -1. */
+static int vol_mount_seen(const vol *v)
 {
-	int seen = mount_seen(path);
+#if defined(NTFSMAC_TEST_SEAMS)
+	if (seam_names_vol(g_opt.fail_ml_file, v)) {
+		NTFSMAC_LOGW("%s: test seam: the mount table read for %s reports a failure", v->bsd, v->mp.path);
+		return -1;
+	}
+#endif
+	return mount_seen(v->mp.path);
+}
+
+static int mount_look(const vol *v)
+{
+	int seen = vol_mount_seen(v);
 	unsigned i;
 
 	for (i = 1; seen < 0 && i < MOUNT_LOOK_TRIES; i++) {
 		sleep_ms(UNMOUNT_VERIFY_STEP_MS);
-		seen = mount_seen(path);
+		seen = vol_mount_seen(v);
 	}
 	return seen;
 }
@@ -1421,12 +1442,12 @@ static ntfsmac_dmn_status force_unmount_vol(vol *v)
 static int force_unmount_look(vol *v, const char *why)
 {
 	ntfsmac_dmn_status st = force_unmount_vol(v);
-	int after = mount_seen(v->mp.path);
+	int after = vol_mount_seen(v);
 	unsigned i;
 
 	for (i = 0; ntfsmac_volrec_may_be_mounted(after) && i < UNMOUNT_VERIFY_POLLS; i++) {
 		sleep_ms(UNMOUNT_VERIFY_STEP_MS);
-		after = mount_seen(v->mp.path);
+		after = vol_mount_seen(v);
 	}
 	NTFSMAC_LOGW("%s: forced unmount of the volume (%s): %s%s", v->bsd, why, ntfsmac_dmn_status_name(st),
 		     after > 0   ? " (still mounted)"
@@ -1441,7 +1462,7 @@ static int force_unmount_look(vol *v, const char *why)
  */
 static bool mount_left_after_force(vol *v, const char *why)
 {
-	int seen = mount_look(v->mp.path), after = 0;
+	int seen = mount_look(v), after = 0;
 
 	if (seen < 0)
 		NTFSMAC_LOGW("%s: the mount table cannot be read (%s): %s counts as still mounted", v->bsd, why,
@@ -1535,7 +1556,8 @@ static void keep_retry(void *arg)
 	if (v->keep_tries < KEEP_RETRY_MAX)
 		keep_schedule(v);
 	else
-		NTFSMAC_LOGE("%s: %s is still mounted after %u forced unmounts; the next attach of the volume or "
+		NTFSMAC_LOGE("%s: %s is still mounted, or the mount table cannot be read, after %u forced "
+			     "unmounts; the next attach of the volume or "
 			     "its removal tries again", v->bsd, v->mp.path, v->keep_tries);
 }
 
@@ -1667,7 +1689,7 @@ static ntfsmac_dmn_status unmount_checked(vol *v, const char *src, bool force, u
 static bool unmount_still_running(vol *v, ntfsmac_dmn_status st, const char *src)
 {
 	/* T-M7-67: a table that cannot be read is no proof that the mount is gone: back to Mounted. */
-	bool present = v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v->mp.path));
+	bool present = v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v));
 
 	if (ntfsmac_unmount_failed_event(st, present) != NTFSMAC_VEV_COUNT_)
 		return false;
@@ -1849,7 +1871,7 @@ static void vol_teardown(vol *v, const td_args *a)
 		bool requested = false, da_seen = false;
 
 		/* T-M7-67: a table that cannot be read is no proof that the mount is gone (-1). */
-		int seen = mount_look(v->mp.path);
+		int seen = mount_look(v);
 		bool gone = !ntfsmac_volrec_may_be_mounted(seen);
 
 		/* Only a worker that ended by itself with exit 0 can still make a clean session. */
@@ -2082,7 +2104,7 @@ static void vol_tick(void *p)
 		v->unmounting_since = ext_now_ms();
 	} else if (ntfsmac_unmount_stuck(v->unmounting_since, ext_now_ms(), UNMOUNTING_STUCK_MS)) {
 		/* T-M7-67: an unreadable table is no proof that the mount is gone */
-		bool present = v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v->mp.path));
+		bool present = v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v));
 
 		NTFSMAC_LOGW("%s: Unmounting for over %u s with the worker alive and the mount %s", v->bsd,
 			     UNMOUNTING_STUCK_MS / 1000u,
@@ -2268,7 +2290,7 @@ static bool worker_retry_ok(vol *v, ntfsmac_dmn_status st, ntfsmac_child *child,
 		return false;
 	if ((v->ew.flags & ~(uint32_t)NTFSMAC_EW_EOF) != 0)
 		return false;
-	if (v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v->mp.path))) /* T-M7-67: fail closed */
+	if (v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v))) /* T-M7-67: fail closed */
 		return false;
 	/* A leftover that had to be killed may also hold the write end of the channel. */
 	if (ntfsmac_child_device_check(child, &killed) != NTFSMAC_DMN_OK || killed != 0)
@@ -2465,7 +2487,7 @@ static void devbusy_recheck_run(void *p)
 	if (!mine || gone || active || stopping()) /* T-M7-28: no new work while the daemon stops */
 		goto done;
 	dc = ntfsmac_child_device_check(&v->worker, &killed);
-	mount_left = v->mp_valid && mount_present(v->mp.path);
+	mount_left = v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v)); /* T-M7-67 */
 	pthread_mutex_lock(&g_mu);
 	if (v->unreaped_pid == j->pid && v->unreaped_gen == j->gen) {
 		ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
@@ -3374,7 +3396,8 @@ static void um_retry(void *arg)
 	free(j);
 	/* shutdown, the worker's teardown or a gone disk go on from here when the wait stops */
 	if (ntfsmac_umwait_retry(&v->um, &o, gen,
-				 vol_state(v) == NTFSMAC_VOL_UNMOUNTING && v->mp_valid && mount_present(v->mp.path)) !=
+				 vol_state(v) == NTFSMAC_VOL_UNMOUNTING && v->mp_valid &&
+					 ntfsmac_volrec_may_be_mounted(mount_look(v))) != /* T-M7-67 */
 	    NTFSMAC_UMR_TRY)
 		return;
 	st = unmount_checked(v, "cli", false, 4u, PLAIN_UNMOUNT_MS, &busy);
@@ -4999,7 +5022,7 @@ static void usage(void)
 #if defined(NTFSMAC_TEST_SEAMS)
 	      " [--socket PATH] [--journal-dir DIR] [--child-log FILE] [--no-marker] [--console-uid UID]"
 	      " [--console-uid-file PATH] [--fail-forced-unmount-file PATH] [--worker-mount-delay SECONDS]"
-	      " [--stall-plain-unmount-file PATH] [--prespawn-delay SECONDS]"
+	      " [--stall-plain-unmount-file PATH] [--prespawn-delay SECONDS] [--fail-mount-look-file PATH]"
 #endif
 	      "\n",
 	      stderr);
@@ -5037,6 +5060,8 @@ static bool parse_args(int argc, char **argv)
 			g_opt.fail_fu_file = argv[++i];
 		else if (strcmp(a, "--stall-plain-unmount-file") == 0 && i + 1 < argc)
 			g_opt.stall_pu_file = argv[++i];
+		else if (strcmp(a, "--fail-mount-look-file") == 0 && i + 1 < argc)
+			g_opt.fail_ml_file = argv[++i];
 		else if (strcmp(a, "--worker-mount-delay") == 0 && i + 1 < argc) {
 			char *end;
 			unsigned long ds = strtoul(argv[++i], &end, 10);

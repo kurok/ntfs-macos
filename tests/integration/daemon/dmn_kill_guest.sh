@@ -19,6 +19,10 @@
 # fails; B, of the same user, keeps its worker and no stray-mount line appears; once the seam is
 # released, the bounded retry removes A's mount and directory within 70 s.
 #
+# I-DMN-30b (T-M7-67): as I-DMN-30, and with the seam --fail-mount-look-file the daemon's own looks at
+# A's mount report a mount table that cannot be read; the record keeps A's mount point, B keeps its
+# worker and no stray-mount line appears; once both seams are released, the retry cleans up.
+#
 # I-DMN-30a (T-M7-27 "Not verified" (a), observation only: it passes whatever it measures): up to 20 runs
 # (bounded also to 15 minutes and by the free space)
 # of a rw volume whose worker gets SIGKILL followed at once by unmount(2) with MNT_FORCE of its mount
@@ -449,6 +453,70 @@ for x in $(our_images); do tmo 60 hdiutil detach "$x" -force >/dev/null 2>&1 || 
 reset_journal
 check "I-DMN-30: the guest is left as found (no image of the run attached, /Volumes unchanged, journal empty)" \
 	sh -c '[ -z "$1" ] && [ "$2" = "$3" ] && [ "$4" = 0 ]' _ "$(our_images)" "$v30b_before" "$(ls -A /Volumes)" "$(journal_count)"
+
+# ---------------------------------------------------------------- I-DMN-30b (T-M7-67)
+# As I-DMN-30, and the daemon's own looks at A's mount report a mount table that cannot be read
+# (seam --fail-mount-look-file; the mount-table watcher still reads the real table). The record must
+# keep A's mount point (an unreadable table is no proof that the mount is gone), so B keeps its
+# worker and no stray-mount line appears. Before T-M7-67 the record forgot A's mount after such a
+# look, and the watcher then stopped B for it as a stray mount.
+echo "== I-DMN-30b (T-M7-67): an unreadable mount table in A's teardown does not make A's mount stray"
+mlfile="$work/fail-mount-look"
+: >"$fufile"
+: >"$mlfile"
+chmod 644 "$fufile" "$mlfile"
+start_daemon --fail-forced-unmount-file "$fufile" --fail-mount-look-file "$mlfile"
+reset_journal
+v30c_before=$(ls -A /Volumes)
+ia30c=$(fresh_image clean-64m-4k)
+ib30c=$(fresh_image label-dup-a)
+ba30c=$(rw_mount "$ia30c")
+bb30c=$(rw_mount "$ib30c")
+ma30c=$(mpoint_of "$ba30c")
+mb30c=$(mpoint_of "$bb30c")
+eq "I-DMN-30b: A is mounted" "$(state_of "$ba30c")" Mounted
+eq "I-DMN-30b: B is mounted rw" "$(state_of "$bb30c") $(mount_of "$bb30c")" "Mounted rw"
+wa30c=$(wpid_of "$ma30c")
+wb30c=$(wpid_of "$mb30c")
+note "I-DMN-30b: A $ba30c at '$ma30c' (worker ${wa30c:-none}), B $bb30c at '$mb30c' (worker ${wb30c:-none})"
+if [ -n "$wa30c" ] && [ -n "$wb30c" ] && [ "$wa30c" != "$wb30c" ]; then
+	printf '%s\n' "$ba30c" >"$fufile"
+	printf '%s\n' "$ba30c" >"$mlfile"
+	l30c=$(logcat | wc -l | tr -d ' ')
+	sudo -n kill -9 "$wa30c"
+	check "I-DMN-30b: A leaves Mounted within 60 s" wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(state_of $ba30c)\" != Mounted ]"
+	sleep 10
+	new30c=$(logcat | tail -n +"$((l30c + 1))")
+	echo "-- I-DMN-30b after the kill: A: $(row "$ba30c"); B: $(row "$bb30c")"
+	check "I-DMN-30b: precondition: the teardown's looks at A's mount failed (test seam)" contains "$new30c" "test seam: the mount table read for $ma30c reports a failure"
+	check "I-DMN-30b: precondition: A's mount is still listed 10 s after the kill" sh -c "mount | grep -qF ' on $ma30c ('"
+	check "I-DMN-30b: the teardown counts the unreadable table as still mounted" contains "$new30c" "the mount table cannot be read: $ma30c counts as still mounted"
+	check "I-DMN-30b: the record keeps A's mount point" contains "$new30c" "$ma30c is still mounted: the record keeps it"
+	eq "I-DMN-30b: B is still Mounted rw" "$(state_of "$bb30c") $(mount_of "$bb30c")" "Mounted rw"
+	check "I-DMN-30b: B's worker is the same process ($wb30c)" sh -c "kill -0 $wb30c 2>/dev/null && [ \"\$(ps -o comm= -p $wb30c)\" = '$INSTALL/ntfsmac-worker' ]"
+	check "I-DMN-30b: no stray-mount line in the daemon log since the kill" lacks "$new30c" "is not a volume of this daemon"
+	# both hooks released: the bounded retry removes A's mount and its directory
+	: >"$mlfile"
+	: >"$fufile"
+	gone30c() { ! mount | grep -qF " on $ma30c (" && [ ! -e "$ma30c" ]; }
+	check "I-DMN-30b: after the hooks are released, A's mount and its directory are gone within 70 s" wait_for 70 gone30c
+	echo "-- I-DMN-30b daemon lines since the kill:"
+	logcat | tail -n +"$((l30c + 1))" | grep -E "$ba30c|$bb30c" | tail -20
+	eq "I-DMN-30b: B is still Mounted rw after the clean-up" "$(state_of "$bb30c") $(mount_of "$bb30c")" "Mounted rw"
+else
+	failf "I-DMN-30b: the workers of A and B were not found (A '${wa30c:-}', B '${wb30c:-}')"
+fi
+: >"$mlfile"
+: >"$fufile"
+"$CLI" unmount "$bb30c" >/dev/null 2>&1
+wait_for 60 has_state "$bb30c" Appeared || note "I-DMN-30b: B did not return to Appeared"
+[ -z "$ba30c" ] || detach_image "$ba30c"
+[ -z "$bb30c" ] || detach_image "$bb30c"
+rm -f "$ia30c" "$ib30c"
+for x in $(our_images); do tmo 60 hdiutil detach "$x" -force >/dev/null 2>&1 || true; done
+reset_journal
+check "I-DMN-30b: the guest is left as found (no image of the run attached, /Volumes unchanged, journal empty)" \
+	sh -c '[ -z "$1" ] && [ "$2" = "$3" ] && [ "$4" = 0 ]' _ "$(our_images)" "$v30c_before" "$(ls -A /Volumes)" "$(journal_count)"
 
 echo "-- daemon log"
 logcat | sed -n '1,100p'

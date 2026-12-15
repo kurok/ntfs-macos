@@ -802,6 +802,9 @@ static int bind_in_dir(const struct ntfsmac_ctl *c)
 	memcpy(rel.sun_path, c->base, n + 1);
 	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sp) != 0)
 		return -1;
+	/* another thread's posix_spawn() or fork()+exec() must not inherit either end */
+	(void)fcntl(sp[0], F_SETFD, FD_CLOEXEC);
+	(void)fcntl(sp[1], F_SETFD, FD_CLOEXEC);
 	memset(&ctl, 0, sizeof ctl);
 	memset(&msg, 0, sizeof msg);
 	iov.iov_base = &err;

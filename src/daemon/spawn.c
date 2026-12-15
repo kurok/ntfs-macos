@@ -1138,28 +1138,27 @@ int ntfsmac_spawn_exec_as(int argc, char **argv)
 /*
  * A child killed during its start or after it: SIGKILL to its group, then the bounded reap. A child
  * that is not reaped in time is handed to the list of unreaped children, never dropped (M7-F05,
- * T-M7-65). True when it was reaped.
+ * T-M7-65). 0 when it was reaped; else its pid, or -1 when the list was full and did not take it.
  */
-static bool kill_and_reap(const ntfsmac_spawn_config *cfg, pid_t pid)
+static pid_t kill_and_reap(const ntfsmac_spawn_config *cfg, pid_t pid)
 {
 	int st;
 
 	kill_group_of(pid);
 	if (reap_killed(cfg, pid, &st))
-		return true;
-	ntfsmac_mw_track_unreaped(pid);
-	return false;
+		return 0;
+	return ntfsmac_mw_track_unreaped(pid) ? pid : -1;
 }
 
 /*
  * Start the child of `s`. OK: it became its program. E_IO: nothing ran (the fork failed, or its
  * copy of the daemon reported a failed exec and was killed). E_TIMEOUT: the exec status did not
  * come within the wait, or could not be read, so the program may have run; the child was killed.
- * `*unreaped` is set when a killed child could not be reaped in time; it was handed to the list
- * of unreaped children (M7-F05).
+ * `*unreaped` is not 0 when a killed child could not be reaped in time: its pid, handed to the list
+ * of unreaped children (M7-F05), or -1 when that list was full.
  */
 static ntfsmac_dmn_status launch(const launch_spec *s, const ntfsmac_spawn_config *cfg,
-				 pid_t *pid_out, int *capture_rd, bool *unreaped)
+				 pid_t *pid_out, int *capture_rd, pid_t *unreaped)
 {
 	int devnull = -1, outp[2] = { -1, -1 }, stp[2] = { -1, -1 };
 	int err_fd = -1;
@@ -1181,7 +1180,7 @@ static ntfsmac_dmn_status launch(const launch_spec *s, const ntfsmac_spawn_confi
 #endif
 
 	*pid_out = -1;
-	*unreaped = false;
+	*unreaped = 0;
 	if (capture_rd != NULL)
 		*capture_rd = -1;
 	if (s->drop && s->user_session) {
@@ -1318,7 +1317,7 @@ child_fail:
 			 * No status in time: the exec may have happened (a copy of the write end that
 			 * another spawn took, or the bound itself), so the program may have run.
 			 */
-			*unreaped = !kill_and_reap(cfg, pid);
+			*unreaped = kill_and_reap(cfg, pid);
 			close_fd(&stp[0]);
 			close_fd(&outp[0]);
 			return NTFSMAC_DMN_E_TIMEOUT;
@@ -1335,7 +1334,7 @@ child_fail:
 		 * A number: the child did not become the program, nothing ran. A read error: as for
 		 * no status, the program may have run.
 		 */
-		*unreaped = !kill_and_reap(cfg, pid);
+		*unreaped = kill_and_reap(cfg, pid);
 		close_fd(&outp[0]);
 		return n > 0 ? NTFSMAC_DMN_E_IO : NTFSMAC_DMN_E_TIMEOUT;
 	}
@@ -1425,7 +1424,8 @@ ntfsmac_dmn_status ntfsmac_spawn_probe(const ntfsmac_probe_run *run,
 	int keep[1];
 	pid_t pid;
 	int rfd, rc, wst = 0;
-	bool drop = false, exited, unreaped;
+	bool drop = false, exited;
+	pid_t unreaped;
 	uint64_t deadline;
 	size_t len;
 	char *buf;
@@ -1575,7 +1575,8 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	int keep[2], gop[2] = { -1, -1 };
 	pid_t pid;
 	int rfd, rc, wst = 0;
-	bool drop = false, unreaped;
+	bool drop = false;
+	pid_t unreaped;
 	uint64_t deadline;
 	size_t len;
 
@@ -1647,7 +1648,7 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	close_fd(&gop[0]);
 	if (st != NTFSMAC_DMN_OK)
 		close_fd(&gop[1]); /* before anything else: a volmark that runs reads end of file */
-	if (unreaped) {
+	if (unreaped != 0) {
 		/* Killed during its start and not reaped: it may still hold the device (M7-F05). */
 		*exit_code = -4;
 		return NTFSMAC_DMN_E_BUSY;
@@ -2089,7 +2090,8 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	size_t nkeep = 0, i;
 	const char *leaf = NULL;
 	pid_t pid;
-	bool drop = false, unreaped;
+	bool drop = false;
+	pid_t unreaped;
 	uint64_t deadline;
 	ntfsmac_usermap_file um;
 	bool use_um;
@@ -2111,6 +2113,7 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	child->ran = false;
 	child->mount_known = false;
 	child->start_unreaped = false;
+	child->start_unreaped_pid = -1;
 	child->mount_id = 0;
 	*mounted_ro = false;
 	if (!worker_run_ok(run, &leaf))
@@ -2231,7 +2234,8 @@ rebuild:
 	 * killed start that was not reaped is already in the list of unreaped children (M7-F05).
 	 */
 	child->ran = st == NTFSMAC_DMN_OK || st == NTFSMAC_DMN_E_TIMEOUT;
-	child->start_unreaped = unreaped; /* the caller must not count the device free */
+	child->start_unreaped = unreaped != 0; /* the caller must not count the device free */
+	child->start_unreaped_pid = unreaped != 0 ? unreaped : -1;
 	if (st != NTFSMAC_DMN_OK)
 		return st;
 

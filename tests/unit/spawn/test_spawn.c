@@ -1302,6 +1302,7 @@ static void test_start_timeout(void)
 		CHECK_EQ_INT(child.pid, -1);
 		pid = g_unreaped_pid;
 		CHECK(pid > 1 && ntfsmac_mw_pending_has(pid));
+		CHECK_EQ_INT(child.start_unreaped_pid, pid); /* M7-D02: the daemon follows it */
 		if (pid > 1)
 			CHECK(reaped_from_list(pid));
 
@@ -1310,6 +1311,7 @@ static void test_start_timeout(void)
 		ntfsmac_spawn_config_set(&c);
 		CHECK_EQ_INT(ntfsmac_spawn_worker(&wrun, &child, &ro), NTFSMAC_DMN_E_TIMEOUT);
 		CHECK(!child.start_unreaped);
+		CHECK_EQ_INT(child.start_unreaped_pid, -1);
 		CHECK_EQ_INT(child.pid, -1);
 		c.exec_wait_ms = 0;
 		c.exec_hold_ms = 0;

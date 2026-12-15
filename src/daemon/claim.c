@@ -113,9 +113,38 @@ void ntfsmac_devbusy_note(bool *busy, ntfsmac_dmn_status check, bool mount_left)
 		*busy = false;
 }
 
-ntfsmac_dmn_status ntfsmac_devbusy_after_start(bool start_unreaped, ntfsmac_dmn_status check)
+ntfsmac_dmn_status ntfsmac_devbusy_after_start(bool unreaped, ntfsmac_dmn_status check)
 {
-	return start_unreaped ? NTFSMAC_DMN_E_BUSY : check;
+	return unreaped ? NTFSMAC_DMN_E_BUSY : check;
+}
+
+void ntfsmac_unreaped_hand_over(ntfsmac_unreaped_rec *r, pid_t pid, bool earlier_pending)
+{
+	if (r == NULL)
+		return;
+	if (pid <= 1 || (r->pid > 1 && earlier_pending))
+		r->lost = true;
+	if (pid > 1)
+		r->pid = pid;
+	r->gen++;
+}
+
+bool ntfsmac_unreaped_may_hold(const ntfsmac_unreaped_rec *r, bool pending)
+{
+	return r == NULL || r->lost || (r->pid > 1 && pending);
+}
+
+void ntfsmac_unreaped_reset(ntfsmac_unreaped_rec *r)
+{
+	if (r == NULL)
+		return;
+	r->pid = 0;
+	r->lost = false;
+}
+
+bool ntfsmac_repair_recheck_wanted(bool busy, bool volmark_held)
+{
+	return busy && !volmark_held;
 }
 
 void ntfsmac_devbusy_reset(bool *busy)

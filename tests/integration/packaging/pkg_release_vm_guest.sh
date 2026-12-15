@@ -44,14 +44,17 @@
 #           uninstall.sh exits 1 with the same reason and the same state. After the writer ends the
 #           install exits 0, the new daemon mounts the volume rw again, and after `ntfsmac unmount`
 #           no open journal entry is left (then it is mounted again for I-PKG-04).
-#           T-M7-63: the volume is relabelled with the installed ntfslabel to Café in NFC, then in
-#           NFD (Cafe + U+0301), and mounted again; NOTE lines give the bytes of the worker's mount
-#           point under `ps` in en_US.UTF-8 and in the C locale and of the mount table. For NFC the
+#           T-M7-63: the volume is relabelled with the installed ntfslabel to Café in NFC, then to
+#           Q + U+0307 (no precomposed form; NTFS-3G for macOS stores labels in NFC, so an NFD
+#           label cannot be written here), and mounted again; the relabel is checked through the
+#           mount table and `ntfsmac list`. NOTE lines give the bytes of the worker's mount point
+#           under `ps` in en_US.UTF-8 and in the C locale and of the mount table. For NFC the
 #           en_US.UTF-8 bytes equal the mount table's, an install with the volume idle unmounts it
 #           itself and the new daemon mounts it again, and with a writer on it the install and
 #           uninstall.sh are refused with the volume named, the daemon pid unchanged and the volume
-#           mounted; NFD the same when its bytes match, else the idle install must be refused as
-#           a worker that cannot be matched (fail closed). Then the label is clean64m4k again.
+#           mounted; Q + U+0307 the same when its bytes match, else the idle install must be
+#           refused as a worker that cannot be matched (fail closed). Then the label is clean64m4k
+#           again.
 # I-PKG-04: the installed packaging/uninstall.sh removes it: the job is unloaded, no macFUSE mount
 #           is left, the right is removed, the receipt is forgotten, every dir and file of the
 #           manifest is gone (uninstall.sh unmounts the idle volume itself first); nothing else was touched (the non-directory files below /usr/local,
@@ -499,9 +502,15 @@ check "no open journal entry is left after the clean unmount" [ "$(journal_open)
 echo "ntfsmac mount $bsd (exit $?): $(tr '\n' ' ' <"$work/mount8.out")"
 check "mounted rw again for I-PKG-04" wait_for 90 vol_mounted_rw
 
-echo "-- T-M7-63: the same with a non-ASCII label (NFC Café, then NFD Café)"
+echo "-- T-M7-63: the same with a non-ASCII label (Café in NFC, then Q + U+0307)"
 # The volume is relabelled in the guest (the attached disk is a copy of the fixture) with the
-# installed ntfslabel, while it is unmounted, and mounted again: the daemon makes /Volumes/LABEL.
+# installed ntfslabel, while it is unmounted, and mounted again: the daemon probes the label
+# again and makes /Volumes/LABEL. The relabel is checked through the daemon (the mount table and
+# `ntfsmac list`), not by reading the label back with ntfslabel: NTFS-3G for macOS (nfconv)
+# stores a label in NFC and reads it back in NFD. For the same reason an NFD label cannot be
+# written here (Cafe + U+0301 is stored as NFC Café); a label that Windows wrote in NFD is
+# covered only by the unit tests of the block. The second label, Q + U+0307 (51 cc 87), has no
+# precomposed form, so its combining mark stays through NFC.
 # The bytes of the mount point in the worker's arguments as `ps` shows them under
 # LC_ALL=en_US.UTF-8 (what the block of the three scripts runs) must be those of /sbin/mount; then
 # an install with the volume idle unmounts it itself, and with a writer on it the install and
@@ -511,16 +520,30 @@ st_bsd() { list | awk -v b="$1" '$1 == b { print $3 }'; }
 md_bsd() { list | awk -v b="$1" '$1 == b { print $4 }'; }
 at_rw() { [ "$(st_bsd "$bsd")" = Mounted ] && [ "$(md_bsd "$bsd")" = rw ] && mount | LC_ALL=C grep -qF " on $1 (macfuse,"; }
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
+cur_mp=/Volumes/$VOL
 relabel_to() { # LABEL: 0 when the volume was unmounted, relabelled and is mounted rw at /Volumes/LABEL again
 	"$CLI" unmount "$bsd" >"$work/rl.out" 2>&1
 	wait_for 60 sh -c "[ \"\$('$CLI' list 2>&1 | awk -v b=$bsd '\$1 == b { print \$3 }')\" = Appeared ]" ||
-		{ echo "  not settled after ntfsmac unmount: $(tr '\n' ' ' <"$work/rl.out")"; return 1; }
+		{ echo "  not settled after ntfsmac unmount: $(tr '\n' ' ' <"$work/rl.out")"; ls /Volumes | od -c; return 1; }
+	# the daemon removes its mount point; an old directory left there would make the next one "LEAF 2"
+	if ! wait_for 10 sh -c "[ ! -e '$cur_mp' ]"; then
+		note "the mount point $(hex "$cur_mp") is still there after the unmount; it is removed (rmdir) before the next label"
+		ls /Volumes | od -c
+		sudo -n rmdir "$cur_mp" 2>/dev/null || true
+	fi
 	sudo -n env LC_ALL=en_US.UTF-8 "$LIBEXEC/ntfslabel" "/dev/$bsd" "$1" >"$work/rl.out" 2>&1 ||
 		{ echo "  ntfslabel failed: $(tr '\n' ' ' <"$work/rl.out")"; return 1; }
-	rl_got=$(sudo -n env LC_ALL=en_US.UTF-8 "$LIBEXEC/ntfslabel" "/dev/$bsd" 2>/dev/null)
-	[ "$rl_got" = "$1" ] || { echo "  the label reads back as $(hex "$rl_got"), want $(hex "$1")"; return 1; }
 	"$CLI" mount "$bsd" >"$work/rl.out" 2>&1
-	wait_for 90 at_rw "/Volumes/$1" || { echo "  not mounted rw at /Volumes/$1 ($(hex "/Volumes/$1")): $(tr '\n' ' ' <"$work/rl.out")"; list; mount | grep -F macfuse; return 1; }
+	if ! wait_for 90 at_rw "/Volumes/$1"; then
+		echo "  not mounted rw at /Volumes/$1 ($(hex "/Volumes/$1")): $(tr '\n' ' ' <"$work/rl.out")"
+		list
+		mount | grep -F macfuse
+		ls /Volumes | od -c
+		return 1
+	fi
+	cur_mp=/Volumes/$1
+	rl_lab=$(list | awk -v b="$bsd" '$1 == b { print $2 }')
+	[ "$rl_lab" = "$1" ] || { echo "  ntfsmac list names the label $(hex "$rl_lab"), want $(hex "$1")"; return 1; }
 }
 run_install() { # TAG: rc and $work/scripts-TAG.log
 	logmark=$(sudo -n wc -l </var/log/install.log | tr -d ' ')
@@ -530,8 +553,8 @@ run_install() { # TAG: rc and $work/scripts-TAG.log
 	sudo -n tail -n "+$((logmark + 1))" /var/log/install.log | grep -E 'ntfs-macos (pre|post)install' | sed -E 's/^.*(ntfs-macos (pre|post)install:)/  \1/' >"$work/scripts-$1.log"
 	cat "$work/scripts-$1.log"
 }
-for form in nfc nfd; do
-	case $form in nfc) L=$(printf 'Caf\303\251') ;; nfd) L=$(printf 'Cafe\314\201') ;; esac
+for form in nfc mark; do
+	case $form in nfc) L=$(printf 'Caf\303\251') ;; mark) L=$(printf 'Q\314\207') ;; esac
 	mp=/Volumes/$L
 	shown=$(printf '%s' "$mp" | LC_ALL=C tr -c 'A-Za-z0-9 /._,:@+=-' '?')
 	note "$form: label bytes $(hex "$L"), mount point $mp in messages as \"$shown\""
@@ -550,7 +573,7 @@ for form in nfc nfd; do
 	elif [ "$form" = nfc ]; then
 		failf "$form: ps under LC_ALL=en_US.UTF-8 does not show the bytes of the mount table"
 	else
-		note "$form: ps under LC_ALL=en_US.UTF-8 shows the mount point otherwise; the scripts must refuse (fail closed)"
+		note "$form: ps under LC_ALL=en_US.UTF-8 shows the mount point otherwise (a code point it does not count as printable); the scripts must refuse (fail closed)"
 	fi
 	echo "-- $form: the package install with the volume idle"
 	run_install "$form-idle"
@@ -582,7 +605,12 @@ for form in nfc nfd; do
 	kill "$writer" 2>/dev/null
 	wait "$writer" 2>/dev/null
 done
-if relabel_to "$VOL" && vol_mounted_rw; then pass "the label is $VOL again and the volume is mounted rw for I-PKG-04"; else failf "the label could not be set back to $VOL"; fi
+if relabel_to "$VOL" && vol_mounted_rw; then
+	pass "the label is $VOL again and the volume is mounted rw for I-PKG-04"
+else
+	failf "the label could not be set back to $VOL"
+	ls /Volumes | od -c
+fi
 
 # =====================================================================================
 echo "== I-PKG-04: packaging/uninstall.sh (the installed copy)"

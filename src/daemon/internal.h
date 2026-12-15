@@ -534,9 +534,9 @@ typedef struct ntfsmac_volmark_run {
 
 /*
  * `set` or `clear` of the on-disk marker; the result is volmark's exit code mapped.
- * `*exit_code` is volmark's exit code, or -1 (stopped before the go byte was sent: nothing was
- * written), -2 (stopped after it: a write may have been cut, ARCHITECTURE.md section 3.6,
- * M7-F08), -3 (not run) or -4
+ * `*exit_code` is volmark's exit code, or 128 + n (died by signal n after the go byte), -1
+ * (stopped, or died by a signal, before the go byte was sent: nothing was written), -2 (stopped
+ * after it: a write may have been cut, ARCHITECTURE.md section 3.6, M7-F08), -3 (not run) or -4
  * (status E_BUSY: SIGKILL was sent and the child could not be reaped, so it may still hold the
  * device: the caller must not go on with this descriptor).
  */
@@ -546,8 +546,8 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark(const ntfsmac_volmark_run *run,
 /*
  * May a volmark run that did not succeed have cut its write (M7-F09)? True for -2 (stopped after
  * the go byte), -4 (killed and not reaped; it may have had the go byte), exits 12 and 14 (the write,
- * the unmount sync or the read-back failed, all after the go byte) and a death by a signal (128 + n);
- * then a record may be partly written, and the journal entry of a `set` stays `pending`, as after a
+ * the unmount sync or the read-back failed, all after the go byte) and a death by a signal after the go
+ * byte (128 + n; before it the spawn module gives -1); then a record may be partly written, and the journal entry of a `set` stays `pending`, as after a
  * crash at the same point (ARCHITECTURE.md section 3.6). False for every other code: the exits 2,
  * 3, 10, 11, 13 and 15 come before the go byte, -1 and -3 had none, and another code is not
  * volmark's own (it never got as far as `w`).
@@ -1285,7 +1285,7 @@ typedef enum ntfsmac_session_report {
 typedef struct ntfsmac_session_end_result {
 	ntfsmac_session_report report;
 	bool entry_removed;
-	bool clear_interrupted; /* volmark clear was cut after `w`: the residual text of section 3.6 */
+	bool clear_interrupted; /* volmark clear failed or was cut after the go byte: the residual text of section 3.6 */
 	/* T-M7-30: `volmark clear` was killed and not reaped (E_BUSY, exit code -4); see device_held above */
 	bool device_held;
 } ntfsmac_session_end_result;

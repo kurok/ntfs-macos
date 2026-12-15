@@ -775,15 +775,19 @@ static void test_sync_mirror(void)
 	CHECK_EQ_INT(r.f.syncs, 0);
 	rig_done(&r);
 
-	/* volmark refused before `w` (exits 10, 13, pre-write timeout): denied, nothing written, state shown */
+	/* volmark refused before `w` (exits 10, 13, no go byte: 3, timeout or signal before it: -1): denied, nothing written, state shown */
 	{
-		static const int refused_exit[] = { 10, 13, -1 };
+		static const struct {
+			ntfsmac_dmn_status st;
+			int exit;
+		} before_go[] = { { NTFSMAC_DMN_E_IO, 10 }, { NTFSMAC_DMN_E_IO, 13 }, { NTFSMAC_DMN_E_IO, 3 },
+				  { NTFSMAC_DMN_E_TIMEOUT, -1 }, { NTFSMAC_DMN_E_IO, -1 } };
 
-		for (i = 0; i < sizeof refused_exit / sizeof refused_exit[0]; i++) {
+		for (i = 0; i < sizeof before_go / sizeof before_go[0]; i++) {
 			rig_init(&r);
 			r.f.verdict = split_verdict();
-			r.f.sync_status = refused_exit[i] == -1 ? NTFSMAC_DMN_E_TIMEOUT : NTFSMAC_DMN_E_IO;
-			r.f.sync_exit = refused_exit[i];
+			r.f.sync_status = before_go[i].st;
+			r.f.sync_exit = before_go[i].exit;
 			CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
 			CHECK(has(&r, "\"reason\":\"volmark_refused\"") && has(&r, "\"state\":\"mirror_split\""));
 			CHECK_EQ_INT(r.f.syncs, 1);
@@ -804,13 +808,14 @@ static void test_sync_mirror(void)
 	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "binding");
 	rig_done(&r);
 
-	/* interrupted or failed after `w` (timeout -2, exits 12 and 14, sector 0 changed, busy): failed, may be torn */
+	/* interrupted or failed after the go byte (timeout -2, exits 12 and 14, signal 143, sector 0 changed, busy): failed, may be torn */
 	{
 		static const struct {
 			ntfsmac_dmn_status st;
 			int exit;
 		} after_w[] = { { NTFSMAC_DMN_E_TIMEOUT, -2 }, { NTFSMAC_DMN_E_IO, 12 }, { NTFSMAC_DMN_E_IO, 14 },
-				{ NTFSMAC_DMN_E_IO, 0 }, { NTFSMAC_DMN_E_BUSY, -4 } };
+				{ NTFSMAC_DMN_E_IO, 143 }, { NTFSMAC_DMN_E_IO, 0 },
+				{ NTFSMAC_DMN_E_BUSY, -4 } };
 
 		for (i = 0; i < sizeof after_w / sizeof after_w[0]; i++) {
 			rig_init(&r);

@@ -1682,6 +1682,13 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 			if (e == 1) {
 				close_fd(&w.go_fd);
 				*exit_code = exit_code_of(wst);
+				if (WIFSIGNALED(wst)) {
+					NTFSMAC_LOGW("volmark died by signal %d %s the go byte", WTERMSIG(wst),
+						     w.go_sent ? "after" : "before");
+					/* Without the go byte it wrote nothing: 128 + n is only for after it. */
+					if (!w.go_sent)
+						*exit_code = -1;
+				}
 				return *exit_code == 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 			}
 			if (e < 0) {

@@ -987,6 +987,43 @@ static void test_shared_reader(void)
 #endif
 }
 
+/*
+ * U-DMN-STOP-03 (T-M7-62, M7-F02): the last look before a worker's spawn (ntfsmac_mw_spawn_gate).
+ * Once the daemon is stopping the answer is STOPPING whatever the mount point holds, and the look at
+ * the mount point is not made (it may mark the workers of other volumes); otherwise the look's
+ * answer is the gate's, unchanged. Before the fix the first spawn read only the look, so an attach
+ * whose session began before SIGTERM still started its worker.
+ */
+static int g_gate_calls;
+static ntfsmac_vol_reason g_gate_answer;
+
+static ntfsmac_vol_reason gate_check(void *ctx)
+{
+	(void)ctx;
+	g_gate_calls++;
+	return g_gate_answer;
+}
+
+static void test_spawn_gate(void)
+{
+	static const ntfsmac_vol_reason answers[] = {
+		NTFSMAC_VREASON_NONE, NTFSMAC_VREASON_SPAWN, NTFSMAC_VREASON_STRAY_MOUNT, NTFSMAC_VREASON_MOUNT_POINT,
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof answers / sizeof answers[0]; i++) {
+		g_gate_answer = answers[i];
+		g_gate_calls = 0;
+		CHECK_EQ_INT(ntfsmac_mw_spawn_gate(true, gate_check, NULL), NTFSMAC_VREASON_STOPPING);
+		CHECK_EQ_INT(g_gate_calls, 0);
+		CHECK_EQ_INT(ntfsmac_mw_spawn_gate(false, gate_check, NULL), answers[i]);
+		CHECK_EQ_INT(g_gate_calls, 1);
+	}
+	/* no look to make is no spawn (fail closed) */
+	CHECK_EQ_INT(ntfsmac_mw_spawn_gate(false, NULL, NULL), NTFSMAC_VREASON_SPAWN);
+	CHECK_EQ_INT(ntfsmac_mw_spawn_gate(true, NULL, NULL), NTFSMAC_VREASON_STOPPING);
+}
+
 int main(void)
 {
 	test_basic();
@@ -1010,6 +1047,7 @@ int main(void)
 	test_identity();
 	test_kept_mount();
 	test_spawn_decisions();
+	test_spawn_gate();
 	test_shared_reader();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);

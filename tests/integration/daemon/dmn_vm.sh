@@ -24,7 +24,8 @@
 #             the daemon's mount point directory descriptors do not grow over 20 cycles)
 #   priv      I-DMN-19..22, I-DMN-25 b, I-DMN-27 at daemon level: peers over XPC, the evidence
 #             rule, `repair`, the marker, the disk mounted by another driver, notification text
-#   slow      the mount_timeout regression: a probe that answers 12 s late
+#   slow      the mount_timeout regression: a probe that answers 12 s late; I-DMN-31 (T-M7-28, a stop
+#             during the probe); I-DMN-35 (T-M7-62, a stop after the session began: no worker)
 #   u15       U15: does Apple's ntfs.fs mount the vmk-split and mirror-split images (no daemon)
 #   stress-kill   tests/stress/kill/kill_guest.sh (T-M5-05, S-KILL-*): repeated SIGKILL of the worker, the daemon
 #             and the macFUSE module process and the yank of the image, KILL_REPS (default 2) times each, with
@@ -55,8 +56,8 @@
 #                before the clone and can delete it on every exit path
 #   --only       a space-separated list, given to every suite as DMN_ONLY (and the suites of the run as
 #                DMN_SUITES). classes: fixture names, it runs only those; labels: label fixture names
-#                and/or I-DMN-33, it runs only those; slow: I-DMN-31, it runs only that case and skips
-#                its slow-probe mounts (a list without I-DMN-31 runs nothing of slow and passes, unless
+#                and/or I-DMN-33, it runs only those; slow: I-DMN-31 and/or I-DMN-35, it runs only those
+#                and skips its slow-probe mounts (a list with neither runs nothing of slow and passes, unless
 #                slow is the only suite of the run: then it fails, as a selection of nothing); the
 #                other suites do not read it
 #   --keep       development: copy everything in, run no suite and keep the guest (delete it yourself)

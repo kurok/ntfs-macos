@@ -821,10 +821,13 @@ static void test_sync_mirror(void)
 			r.f.after_verdict = split_verdict();
 			r.f.after_verdict.state = NTFSMAC_PROBE_STATE_CORRUPT;
 			CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), after_w[i].st);
+			/* busy (-4): the volmark may still write, so no fresh probe; the state is unknown */
+			bool held = after_w[i].st == NTFSMAC_DMN_E_BUSY;
+
 			CHECK(has(&r, "\"error\":\"failed\"") && has(&r, "\"reason\":\"volmark_failed\"") &&
-			      has(&r, "\"state\":\"corrupt\""));
+			      has(&r, held ? "\"state\":\"unknown\"" : "\"state\":\"corrupt\""));
 			CHECK(!has(&r, "repaired"));
-			CHECK_EQ_INT(r.f.probes, 2);
+			CHECK_EQ_INT(r.f.probes, held ? 1 : 2);
 			rig_done(&r);
 		}
 	}
@@ -930,8 +933,9 @@ static void test_identity(void)
  * device (`held`: volmark_held or device_busy) refuses both repair actions with `device_busy`,
  * before the fresh probe: no probe, no write, the entry stays.
  * U-CTL-PRIV-HELD-2: a repair write that returns E_BUSY with -4 (its volmark was killed and not
- * reaped) calls the volmark_held callback once, for that BSD name, and the reply is a failure; any
- * other failure (E_TIMEOUT with -2, E_BUSY with another code) does not call it.
+ * reaped) calls the volmark_held callback once, for that BSD name, and the reply is a failure (for
+ * sync_mirror with state `unknown`, and no fresh probe after the write); any other failure
+ * (E_TIMEOUT with -2, E_BUSY with another code) does not call it.
  */
 static void test_held(void)
 {
@@ -970,6 +974,8 @@ static void test_held(void)
 	r.f.sync_exit = -4;
 	CHECK(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
 	CHECK(has(&r, "\"reason\":\"volmark_failed\""));
+	CHECK(has(&r, "\"state\":\"unknown\""));
+	CHECK_EQ_INT(r.f.probes, 1); /* no fresh probe after the write: it may still be writing */
 	CHECK_EQ_INT(r.f.syncs, 1);
 	CHECK_EQ_INT(r.f.held_calls, 1);
 	CHECK(strcmp(r.f.held_bsd, "disk4s1") == 0);

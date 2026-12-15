@@ -102,7 +102,11 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 	ws = p->sys->sync_mirror(p->sys->ctx, bsd, v, &bind, &vexit);
 	bind.fd = -1;
 	ntfsmac_priv_note_write(p, bsd, ws, vexit);
-	state = fresh_state(p, bsd);
+	/*
+	 * M7-F06 review: a volmark killed and not reaped (E_BUSY, -4) may still be writing the device:
+	 * no new probe on it; the state is unknown.
+	 */
+	state = ws == NTFSMAC_DMN_E_BUSY && vexit == -4 ? "unknown" : fresh_state(p, bsd);
 	if (ws == NTFSMAC_DMN_OK) {
 		snprintf(reply, cap,
 			 "{\"ok\":true,\"result\":\"repaired\",\"state\":\"%s\",\"journal_entry\":\"untouched\"}",

@@ -563,12 +563,32 @@ static void test_verdict_and_args(void)
 	CHECK(!ntfsmac_claim_finish(NULL, BSD, NTFSMAC_VOL_FAILED, false, true));
 }
 
+/*
+ * U-DMN-CLM-12 (M7-F05 review): a worker start that was killed and not reaped is a root process
+ * that holds the device and that the device check cannot see: the clean-up counts the check as
+ * E_BUSY, so the device stays busy and the claim is kept, whatever the check found.
+ */
+static void test_start_unreaped(void)
+{
+	bool busy = false;
+
+	CHECK_EQ_INT(ntfsmac_devbusy_after_start(true, NTFSMAC_DMN_OK), NTFSMAC_DMN_E_BUSY);
+	CHECK_EQ_INT(ntfsmac_devbusy_after_start(true, NTFSMAC_DMN_E_STATE), NTFSMAC_DMN_E_BUSY);
+	CHECK_EQ_INT(ntfsmac_devbusy_after_start(false, NTFSMAC_DMN_OK), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(ntfsmac_devbusy_after_start(false, NTFSMAC_DMN_E_STATE), NTFSMAC_DMN_E_STATE);
+	CHECK_EQ_INT(ntfsmac_devbusy_after_start(false, NTFSMAC_DMN_E_IO), NTFSMAC_DMN_E_IO);
+	ntfsmac_devbusy_note(&busy, ntfsmac_devbusy_after_start(true, NTFSMAC_DMN_OK), false);
+	CHECK(busy);
+	CHECK(!ntfsmac_devbusy_free(busy, true));
+}
+
 int main(void)
 {
 	test_classify();
 	test_kind_from_da();
 	test_device_not_free();
 	test_device_busy_sticky();
+	test_start_unreaped();
 	test_volmark_held();
 	test_devbusy_recheck();
 	test_other_fs_at_start();

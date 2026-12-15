@@ -2181,6 +2181,8 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
 	mount_left = v->mp_valid && mount_left_after_force(v, "failed start"); /* T-M7-67 */
 	/* A holder that remains changes nothing below: this session never gets a proof of a clean end. */
 	dc = ntfsmac_child_device_check(&v->worker, &killed);
+	/* M7-F05 review: a start killed and not reaped is a root process the check cannot see */
+	dc = ntfsmac_devbusy_after_start(v->worker.start_unreaped, dc);
 	free_now = (dc == NTFSMAC_DMN_OK || dc == NTFSMAC_DMN_E_STATE) && !mount_left;
 	pthread_mutex_lock(&g_mu);
 	ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
@@ -2244,6 +2246,8 @@ static bool settle_unstarted(vol *v, const ntfsmac_child *child, int rd, int wr)
 	mount_left = v->mp_valid && mount_left_after_force(v, "unstarted"); /* T-M7-67 */
 	/* a forked copy of the daemon that could not report its exec failure held the device too */
 	dc = ntfsmac_child_device_check(child, &killed);
+	/* M7-F05 review: and one that could not be reaped after the kill still holds it */
+	dc = ntfsmac_devbusy_after_start(child->start_unreaped, dc);
 	pthread_mutex_lock(&g_mu);
 	ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
 	v->session_id = 0;
@@ -4474,13 +4478,16 @@ static ntfsmac_doctor_ext_state ext_state_cb(void *ctx)
 		close(p[1]);
 		return NTFSMAC_EXT_UNKNOWN;
 	}
-	(void)posix_spawnattr_setpgroup(&at, 0);
-	(void)posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETPGROUP);
-	(void)posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-	(void)posix_spawn_file_actions_adddup2(&fa, p[1], 1);
-	(void)posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-	if (posix_spawn(&pid, argv[0], &fa, &at, argv, envp) != 0)
+	/* Fail closed (M7-F04 review): without every step the child could get the daemon's descriptors. */
+	if (posix_spawnattr_setpgroup(&at, 0) != 0 ||
+	    posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETPGROUP) != 0 ||
+	    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0) != 0 ||
+	    posix_spawn_file_actions_adddup2(&fa, p[1], 1) != 0 ||
+	    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0) != 0 ||
+	    posix_spawn(&pid, argv[0], &fa, &at, argv, envp) != 0) {
 		ok = false;
+		pid = -1;
+	}
 	posix_spawn_file_actions_destroy(&fa);
 	posix_spawnattr_destroy(&at);
 	close(p[1]);

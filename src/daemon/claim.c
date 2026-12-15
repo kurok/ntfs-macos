@@ -113,6 +113,11 @@ void ntfsmac_devbusy_note(bool *busy, ntfsmac_dmn_status check, bool mount_left)
 		*busy = false;
 }
 
+ntfsmac_dmn_status ntfsmac_devbusy_after_start(bool start_unreaped, ntfsmac_dmn_status check)
+{
+	return start_unreaped ? NTFSMAC_DMN_E_BUSY : check;
+}
+
 void ntfsmac_devbusy_reset(bool *busy)
 {
 	if (busy != NULL)

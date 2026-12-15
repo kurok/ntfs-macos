@@ -419,6 +419,12 @@ bool ntfsmac_claim_end(const ntfsmac_claim_ops *ops, const char *bsd, ntfsmac_vo
  * device known) changes nothing. Pure.
  */
 void ntfsmac_devbusy_note(bool *busy, ntfsmac_dmn_status check, bool mount_left);
+/*
+ * The device check of a failed worker start as the clean-up counts it: E_BUSY when the start was
+ * killed and not reaped (`ntfsmac_child.start_unreaped`), whatever the check found; else `check`.
+ * Pure (M7-F05 review).
+ */
+ntfsmac_dmn_status ntfsmac_devbusy_after_start(bool start_unreaped, ntfsmac_dmn_status check);
 void ntfsmac_devbusy_reset(bool *busy);
 /* What attach_finish() passes to ntfsmac_claim_finish(): this attach's proof AND not busy. */
 bool ntfsmac_devbusy_free(bool busy, bool this_attach_free);
@@ -476,6 +482,14 @@ typedef struct ntfsmac_child {
 	 */
 	bool mount_known;
 	uint64_t mount_id;
+	/*
+	 * Worker only (M7-F05 review). The start was killed (no exec status in time, or a failed
+	 * exec) and the process could not be reaped: it was handed to the list of unreaped children,
+	 * and `pid` is -1. That process runs as root and holds the device descriptor, which the device
+	 * check (it looks at the processes of the worker's user) cannot see, so the device is not
+	 * proven free (ntfsmac_devbusy_after_start()).
+	 */
+	bool start_unreaped;
 } ntfsmac_child;
 
 typedef enum ntfsmac_child_exit_kind {

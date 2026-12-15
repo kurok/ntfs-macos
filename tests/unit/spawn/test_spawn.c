@@ -1215,7 +1215,9 @@ static void test_unreaped(void)
  * out. A volmark whose start timed out "may have run": E_TIMEOUT with -2 when it was reaped, and
  * E_BUSY with -4 and its pid in the list of unreaped children when the reap seam answers "not
  * reaped"; never -3 ("nothing ran"). A probe killed after its start (at its deadline) and not
- * reaped is in that list too. At the end the test process has no child left.
+ * reaped is in that list too. A worker whose start timed out and was not reaped is in the list,
+ * its handle has no pid and says `start_unreaped` (the caller counts the device busy); reaped, the
+ * flag is false. At the end the test process has no child left.
  */
 static void test_start_timeout(void)
 {
@@ -1271,6 +1273,47 @@ static void test_start_timeout(void)
 	CHECK(pid > 1 && ntfsmac_mw_pending_has(pid));
 	if (pid > 1)
 		CHECK(reaped_from_list(pid));
+
+	/* a worker whose start timed out, not reaped: in the list, start_unreaped, no pid */
+	{
+		ntfsmac_worker_run wrun;
+		ntfsmac_child child;
+		bool ro = true;
+		int ep[2];
+
+		link_as("worker-ok");
+		if (pipe(ep) != 0)
+			exit(2);
+		fcntl(ep[0], F_SETFD, FD_CLOEXEC);
+		fcntl(ep[1], F_SETFD, FD_CLOEXEC);
+		c.worker_path = path_of("worker-ok");
+		c.exec_wait_ms = 200;
+		c.exec_hold_ms = 1500;
+		ntfsmac_spawn_config_set(&c);
+		g_polls = 0;
+		g_polls_until_mount = -1;
+		wrun = worker_run(dev, ep[1], false, 1);
+		g_unreaped_pid = -1;
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&wrun, &child, &ro), NTFSMAC_DMN_E_TIMEOUT);
+		CHECK(child.ran);
+		CHECK(child.start_unreaped);
+		CHECK_EQ_INT(child.pid, -1);
+		pid = g_unreaped_pid;
+		CHECK(pid > 1 && ntfsmac_mw_pending_has(pid));
+		if (pid > 1)
+			CHECK(reaped_from_list(pid));
+
+		/* reaped: not flagged */
+		c.reap = NULL;
+		ntfsmac_spawn_config_set(&c);
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&wrun, &child, &ro), NTFSMAC_DMN_E_TIMEOUT);
+		CHECK(!child.start_unreaped);
+		CHECK_EQ_INT(child.pid, -1);
+		c.exec_wait_ms = 0;
+		c.exec_hold_ms = 0;
+		close(ep[0]);
+		close(ep[1]);
+	}
 
 	errno = 0;
 	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);

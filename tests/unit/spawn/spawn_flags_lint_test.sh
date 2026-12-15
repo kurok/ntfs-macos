@@ -3,7 +3,7 @@
 #
 # U-SPN-46 (M7-F04): spawn_flags_lint.sh must catch what it claims to catch. The real sources pass;
 # each mutated copy of src/daemon/notify.c (attributes NULL, as before M7-F04; the flag dropped
-# from setflags; the call split across lines) must fail with the message that names the fault.
+# from setflags; the result of setflags cast to void; the call split across lines) must fail with the message that names the fault.
 #
 # Usage: spawn_flags_lint_test.sh LINT DIR   (LINT is spawn_flags_lint.sh, DIR is src/daemon)
 # Exit:  0 all mutants were caught, 1 one was not, 2 usage error.
@@ -39,6 +39,7 @@ mutant() {
 
 mutant null-attributes 's/posix_spawn(&pid, argv\[0\], &fa, &at,/posix_spawn(\&pid, argv[0], \&fa, NULL,/' 'not &NAME'
 mutant no-cloexec-flag 's/POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETPGROUP/POSIX_SPAWN_SETPGROUP/' 'no posix_spawnattr_setflags(&at'
+mutant unchecked-flag 's/posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETPGROUP) != 0 ||/(void)posix_spawnattr_setflags(\&at, POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETPGROUP) ||/' 'is not checked'
 mutant split-call 's/posix_spawn(&pid, argv\[0\], &fa, &at, argv, envp)/posix_spawn(\&pid, argv[0],\
  \&fa, \&at, argv, envp)/' 'not on one line'
 

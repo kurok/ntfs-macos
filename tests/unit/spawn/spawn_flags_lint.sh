@@ -9,7 +9,9 @@
 #   * a call of posix_spawn( or posix_spawnp( is on one line, and its fourth argument (the
 #     attributes) is `&NAME`, never NULL or 0;
 #   * the same file sets POSIX_SPAWN_CLOEXEC_DEFAULT on NAME:
-#     `posix_spawnattr_setflags(&NAME, ...POSIX_SPAWN_CLOEXEC_DEFAULT...)` on one line.
+#     `posix_spawnattr_setflags(&NAME, ...POSIX_SPAWN_CLOEXEC_DEFAULT...)` on one line, and the
+#     result of that call is used (not cast to void, not a bare statement), so that a failure
+#     can stop the spawn.
 #
 # Usage: spawn_flags_lint.sh DIR   (DIR is src/daemon)
 # Exit:  0 every spawn has the flag, 1 one has not, 2 usage error.
@@ -26,7 +28,11 @@ for f in "$dir"/*.c; do
 		{ line = $0; gsub(/\/\*.*\*\//, "", line) }
 		line ~ /^[ \t]*\*/ { next }
 		line ~ /posix_spawnattr_setflags\(&[A-Za-z_][A-Za-z_0-9]*,.*POSIX_SPAWN_CLOEXEC_DEFAULT/ {
-			s = line; sub(/.*posix_spawnattr_setflags\(&/, "", s); sub(/,.*/, "", s); flagged[s] = 1
+			s = line; sub(/.*posix_spawnattr_setflags\(&/, "", s); sub(/,.*/, "", s)
+			if (line ~ /\(void\)[ \t]*posix_spawnattr_setflags/ || line ~ /^[ \t]*posix_spawnattr_setflags\(.*\);[ \t]*$/)
+				unchecked[s] = NR
+			else
+				flagged[s] = 1
 		}
 		line ~ /(^|[^A-Za-z_0-9])posix_spawnp?\(/ {
 			s = line; sub(/.*posix_spawnp?\(/, "", s)
@@ -39,7 +45,9 @@ for f in "$dir"/*.c; do
 		}
 		END {
 			for (l in use) {
-				if (!(use[l] in flagged))
+				if (!(use[l] in flagged) && (use[l] in unchecked))
+					printf "%d: the result of posix_spawnattr_setflags(&%s, ...) on line %d is not checked\n", l, use[l], unchecked[use[l]]
+				else if (!(use[l] in flagged))
 					printf "%d: no posix_spawnattr_setflags(&%s, ...POSIX_SPAWN_CLOEXEC_DEFAULT...) in this file\n", l, use[l]
 				else
 					printf "ok %d\n", l

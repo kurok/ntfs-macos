@@ -2044,6 +2044,7 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	child->exit_code = 0;
 	child->ran = false;
 	child->mount_known = false;
+	child->start_unreaped = false;
 	child->mount_id = 0;
 	*mounted_ro = false;
 	if (!worker_run_ok(run, &leaf))
@@ -2164,6 +2165,7 @@ rebuild:
 	 * killed start that was not reaped is already in the list of unreaped children (M7-F05).
 	 */
 	child->ran = st == NTFSMAC_DMN_OK || st == NTFSMAC_DMN_E_TIMEOUT;
+	child->start_unreaped = unreaped; /* the caller must not count the device free */
 	if (st != NTFSMAC_DMN_OK)
 		return st;
 

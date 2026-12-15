@@ -31,7 +31,9 @@ Decisions that are open. None of them stops the M7 work in the list below.
    accepted it as a product choice. `docs/LIMITATIONS.md` describes it as proposed.
 2. **ADR-002 and ADR-026 amendment for patch 0016 (F9, `INDEX_ROOT.index_block_size`): Proposed.** The patch is on
    main (14241bd) and edits index code, which the scope sentence of ADR-002 excludes unless amended.
-3. **Upstream report drafts are not posted, by owner decision:** NTFS-3G F2, F5, F6, F7, F8, F9, the stale
+3. **Release key fingerprint:** where to publish it at a place that the GitHub account does not control
+   (`packaging/README.md`, "Release signing key").
+4. **Upstream report drafts are not posted, by owner decision:** NTFS-3G F2, F5, F6, F7, F8, F9, the stale
    `$MFTMirr` report, and the reports for patches 0007 and 0008 (`docs/UPSTREAM_REPORTS.md`). Sending is a human
    act. Two macFUSE reports were posted on 2026-12-11: the stall after heavy writes as macfuse/macfuse#1246, and
    synchronize after every request with directory handles held as macfuse/macfuse#1247.

@@ -589,7 +589,9 @@ for form in nfc mark; do
 	echo "-- $form: the package install and uninstall.sh with a writer on the volume"
 	sh -c 'exec 3>"$1"; exec sleep 300' sh "$mp/hold" &
 	writer=$!
-	check "$form: the writer holds $shown/hold open" wait_for 10 sh -c "lsof -p $writer 2>/dev/null | LC_ALL=C grep -qF '$mp/hold'"
+	# lsof prints non-ASCII path bytes escaped, so match the writer's fd 3 by its inode instead of its name
+	check "$form: the writer holds $shown/hold open" wait_for 10 sh -c 'i=$(stat -f %i "$1" 2>/dev/null) && [ -n "$i" ] &&
+		lsof -a -p "$2" -d 3 -Fi 2>/dev/null | grep -qx "i$i"' sh "$mp/hold" "$writer"
 	d_pid=$(daemon_pid)
 	run_install "$form-busy"
 	[ "$rc" -ne 0 ] && pass "$form: the install is refused (exit $rc)" || failf "$form: the install exits 0 with the volume in use"

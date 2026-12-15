@@ -423,6 +423,12 @@ static void entry_mark_failed(ntfsmac_session *s)
 		(void)entry_change(s, NTFSMAC_JOURNAL_MARKER_FAILED, s->entry.state);
 }
 
+bool ntfsmac_volmark_may_have_written(int exit_code)
+{
+	return exit_code == -2 || exit_code == -4 || exit_code == 12 || exit_code == 14 ||
+	       exit_code >= 128;
+}
+
 static bool config_ok_sys(const ntfsmac_session_sys *sys)
 {
 	return sys != NULL && sys->open_device != NULL && sys->close_fd != NULL &&
@@ -643,8 +649,10 @@ ntfsmac_dmn_status ntfsmac_session_begin(const ntfsmac_session_sys *sys,
 		run.timeout_s = t;
 		st = sys->volmark(sys->ctx, &run, NTFSMAC_VOLMARK_SET, &exit_code);
 		if (st == NTFSMAC_DMN_E_BUSY && exit_code == -4) {
-			/* volmark could not be reaped after SIGKILL: it may still hold the device. */
-			entry_mark_failed(s);
+			/*
+			 * volmark could not be reaped after SIGKILL: it may still hold the device, and it may
+			 * have got the go byte, so the entry stays `pending` (M7-F09).
+			 */
 			sess_close(s);
 			ntfsmac_session_free(s);
 			res->mode = NTFSMAC_VMODE_NONE;
@@ -653,13 +661,19 @@ ntfsmac_dmn_status ntfsmac_session_begin(const ntfsmac_session_sys *sys,
 			return NTFSMAC_DMN_E_DENIED;
 		}
 		if (st != NTFSMAC_DMN_OK || exit_code != 0) {
-			/* -2: timed out after `w`, a write may have been cut: the residual text */
-			ntfsmac_session_reason why = (st == NTFSMAC_DMN_E_TIMEOUT && exit_code == -2)
-							     ? NTFSMAC_SREASON_MARKER_INTERRUPTED
-							     : NTFSMAC_SREASON_MARKER_FAILED;
+			/*
+			 * Stopped or failed after the go byte (-2, 12, 14, ...): a record may be partly
+			 * written. The entry stays `pending`, exactly as after a crash at that point, so the
+			 * next attach also shows the residual text (section 3.6 step 2, M7-F09); `failed`
+			 * is recorded only when volmark wrote nothing.
+			 */
+			bool cut = ntfsmac_volmark_may_have_written(exit_code);
 
-			entry_mark_failed(s);
-			return ro_fallback(s, in, &id_a, why, out, res);
+			if (!cut)
+				entry_mark_failed(s);
+			return ro_fallback(s, in, &id_a,
+					   cut ? NTFSMAC_SREASON_MARKER_INTERRUPTED : NTFSMAC_SREASON_MARKER_FAILED,
+					   out, res);
 		}
 		if (sys->read_block0(sys->ctx, s->fd, now) != 0 ||
 		    memcmp(now, in->block0, sizeof now) != 0) {
@@ -771,9 +785,10 @@ static ntfsmac_dmn_status end_settle(ntfsmac_session *s, bool saw_w, ntfsmac_ses
 		if (st != NTFSMAC_DMN_OK || exit_code != 0) {
 			/* The flag stays on the disk and the entry stays: next attach is ro. */
 			res->report = NTFSMAC_SREPORT_CLEAR_FAILED;
-			res->clear_interrupted = st == NTFSMAC_DMN_E_TIMEOUT && exit_code == -2;
 			/* T-M7-30: killed and not reaped, it may still hold the device: the caller keeps the claim */
 			res->device_held = st == NTFSMAC_DMN_E_BUSY && exit_code == -4;
+			/* stopped or failed after the go byte: a record may be partly written (M7-F09) */
+			res->clear_interrupted = !res->device_held && ntfsmac_volmark_may_have_written(exit_code);
 			sess_close(s);
 			return NTFSMAC_DMN_OK;
 		}

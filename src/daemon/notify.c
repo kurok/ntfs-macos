@@ -63,6 +63,29 @@ static void put_safe(char *out, size_t cap, const char *s)
 	out[i] = '\0';
 }
 
+ntfsmac_notify_kind ntfsmac_notify_refused_kind(const ntfsmac_probe_verdict *pv, ntfsmac_policy_note note,
+						bool have_entry, const ntfsmac_journal_entry *e,
+						const char **remedy)
+{
+	bool interrupted = have_entry && e != NULL &&
+			   (e->marker == NTFSMAC_JOURNAL_MARKER_PENDING ||
+			    (e->marker == NTFSMAC_JOURNAL_MARKER_SET &&
+			     e->state == NTFSMAC_JOURNAL_STATE_OPEN));
+
+	*remedy = NULL;
+	if (note == NTFSMAC_POLICY_NOTE_MIRROR_SPLIT) {
+		if (!interrupted)
+			return NTFSMAC_NOTIFY_MIRROR_SPLIT;
+		*remedy = "Run ntfsmac repair --sync-mirror, or Windows chkdsk.";
+		return NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED;
+	}
+	if (interrupted && pv != NULL && pv->state == NTFSMAC_PROBE_STATE_CORRUPT) {
+		*remedy = "Run Windows chkdsk.";
+		return NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED;
+	}
+	return NTFSMAC_NOTIFY_REFUSED;
+}
+
 size_t ntfsmac_notify_text(ntfsmac_notify_kind kind, const char *label, const char *reason,
 			   char *buf, size_t cap)
 {

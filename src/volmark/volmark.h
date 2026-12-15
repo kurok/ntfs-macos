@@ -15,7 +15,7 @@
 /* Exit statuses (section 3.6). 0 means every step succeeded. */
 #define VOLMARK_EXIT_OK 0
 #define VOLMARK_EXIT_USAGE 2    /* bad command line; nothing opened */
-#define VOLMARK_EXIT_TOOL 3     /* descriptor not usable, out of memory, `w` not delivered; nothing written */
+#define VOLMARK_EXIT_TOOL 3     /* descriptor not usable, out of memory, `w` not delivered, no go byte; nothing written */
 #define VOLMARK_EXIT_REFUSED 10 /* step 1: mount, hibernation or $LogFile refusal; nothing written
 				   (sync-mirror: also any failed rule M1 to M6, or nothing to repair) */
 #define VOLMARK_EXIT_FLAGS 11   /* step 3 of `set`: dirty flag set, or any flag but MODIFIED_BY_CHKDSK, MOUNTED_ON_NT4 */
@@ -40,6 +40,11 @@ typedef enum volmark_mode {
 typedef struct volmark_args {
 	volmark_mode mode;
 	int fd;
+	/*
+	 * --go-fd: after `w`, one byte `g` must be read from this descriptor before the first write;
+	 * end of file, an error or another byte is exit 3 with nothing written (M7-F08). -1: none.
+	 */
+	int go_fd;
 	uint64_t expect_serial;
 	uint64_t expect_sectors;
 	bool debug;
@@ -52,8 +57,8 @@ typedef struct volmark_args {
 /*
  * Parse the command line (args.c, pure):
  *   ntfsmac-volmark set|clear|clear-repair|sync-mirror --fd N --expect-serial <16 hex digits>
- *                   --expect-sectors <decimal> [--debug]
- * `test_opts` also accepts --stop-before-write and --no-alarm. Returns
+ *                   --expect-sectors <decimal> [--go-fd M] [--debug]
+ * M must differ from N. `test_opts` also accepts --stop-before-write and --no-alarm. Returns
  * VOLMARK_EXIT_OK and fills *a, or VOLMARK_EXIT_USAGE.
  */
 int volmark_parse_args(int argc, char **argv, bool test_opts, volmark_args *a);

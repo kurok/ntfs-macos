@@ -3,10 +3,13 @@
  * Command line of ntfsmac-volmark (docs/ARCHITECTURE.md section 3.6):
  *
  *   ntfsmac-volmark set|clear|clear-repair|sync-mirror --fd N --expect-serial <16 hex digits>
- *                   --expect-sectors <decimal> [--debug]
+ *                   --expect-sectors <decimal> [--go-fd M] [--debug]
  *
  * stdout carries only the progress marks `w` (a write is about to start) and
- * `d` (it returned success); diagnostics go to stderr. Exit statuses are in
+ * `d` (it returned success); diagnostics go to stderr. With --go-fd, volmark
+ * reads one byte `g` from descriptor M after `w` and before its first write;
+ * the daemon sends it only while it has time left, so a kill at the 20 s limit
+ * never cuts a write (M7-F08, ARCHITECTURE.md section 3.6). Exit statuses are in
  * volmark.h. The process opens no path: the device is descriptor N.
  *
  * The test build (volmark_test) also takes --stop-before-write and --no-alarm.
@@ -33,7 +36,7 @@ static void on_alarm(int sig)
 static int usage(void)
 {
 	fputs("usage: ntfsmac-volmark set|clear|clear-repair|sync-mirror --fd N --expect-serial <16 hex digits> "
-	      "--expect-sectors <decimal> [--debug]\n",
+	      "--expect-sectors <decimal> [--go-fd M] [--debug]\n",
 	      stderr);
 	return VOLMARK_EXIT_USAGE;
 }

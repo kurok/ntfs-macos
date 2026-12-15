@@ -1518,10 +1518,21 @@ ntfsmac_dmn_status ntfsmac_spawn_probe(const ntfsmac_probe_run *run,
 /* Volmark                                                             */
 /* ------------------------------------------------------------------ */
 
+/*
+ * The go handshake (M7-F08, ARCHITECTURE.md section 3.6). Volmark prints `w`, then reads one byte
+ * from the go pipe and starts its write only if that byte is `g`. The daemon sends the byte from
+ * the thread that reads `w`, and only while the first limit has not run out; from then on the
+ * further limit applies and a kill may cut a write (`go_sent`). When the first limit runs out the
+ * daemon closes the pipe before it sends SIGKILL, so volmark reads end of file and writes nothing.
+ * The kill and the decision whether a write may have begun are made on this one thread, after the
+ * read loop: they cannot disagree.
+ */
 typedef struct volmark_watch {
 	bool saw_w;
+	bool go_sent; /* the go byte is in the pipe: volmark may have begun to write */
 	bool saw_d;
 	unsigned write_wait_s;
+	int go_fd;    /* write end of the go pipe; -1 once closed */
 } volmark_watch;
 
 static void volmark_progress(char c, uint64_t *deadline, void *arg)
@@ -1529,9 +1540,23 @@ static void volmark_progress(char c, uint64_t *deadline, void *arg)
 	volmark_watch *w = arg;
 
 	if (c == 'w' && !w->saw_w) {
-		/* From the first byte of `w` the write has begun: a new, longer limit. */
+		uint64_t now = now_ms();
+		ssize_t n;
+
 		w->saw_w = true;
-		*deadline = now_ms() + (uint64_t)w->write_wait_s * 1000u;
+		if (now >= *deadline)
+			return; /* no time left: no go byte; the read loop ends at the deadline */
+		do {
+			n = write(w->go_fd, "g", 1);
+		} while (n < 0 && errno == EINTR);
+		if (n != 1) {
+			/* Not delivered (volmark is gone): it reads end of file and writes nothing. */
+			close_fd(&w->go_fd);
+			return;
+		}
+		/* From the go byte on the write may begin: a new, longer limit. */
+		w->go_sent = true;
+		*deadline = now + (uint64_t)w->write_wait_s * 1000u;
 	} else if (c == 'd') {
 		w->saw_d = true;
 	}
@@ -1545,9 +1570,9 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	launch_spec ls;
 	sandbox_cmd sb;
 	volmark_watch w;
-	char fdarg[16], serial[24], sectors[24];
-	char *argv[9];
-	int keep[1];
+	char fdarg[16], gofdarg[16], serial[24], sectors[24];
+	char *argv[11];
+	int keep[2], gop[2] = { -1, -1 };
 	pid_t pid;
 	int rfd, rc, wst = 0;
 	bool drop = false, unreaped;
@@ -1567,8 +1592,21 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	if (!privileges_ok(cfg.unpriv_uid, cfg.unpriv_gid, &drop))
 		return NTFSMAC_DMN_E_DENIED;
 
+	/* The go pipe (M7-F08): volmark gets the read end, the write end stays here. */
+	pthread_mutex_lock(&g_lock);
+	rc = pipe_cloexec(gop);
+	pthread_mutex_unlock(&g_lock);
+	if (rc != 0)
+		return NTFSMAC_DMN_E_IO; /* nothing ran: -3 */
+	if (gop[0] > MAX_FD) {
+		close_fd(&gop[0]);
+		close_fd(&gop[1]);
+		return NTFSMAC_DMN_E_IO;
+	}
+
 	/* Both numbers are formatted here from integers (ARCHITECTURE.md section 3.6). */
 	snprintf(fdarg, sizeof(fdarg), "%d", run->device_fd);
+	snprintf(gofdarg, sizeof(gofdarg), "%d", gop[0]);
 	snprintf(serial, sizeof(serial), "%016" PRIX64, run->serial);
 	snprintf(sectors, sizeof(sectors), "%" PRIu64, run->total_sectors);
 	argv[0] = (char *)cfg.volmark_path;
@@ -1582,17 +1620,23 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	argv[5] = serial;
 	argv[6] = (char *)"--expect-sectors";
 	argv[7] = sectors;
-	argv[8] = NULL;
+	argv[8] = (char *)"--go-fd";
+	argv[9] = gofdarg;
+	argv[10] = NULL;
 	keep[0] = run->device_fd;
+	keep[1] = gop[0];
 	st = sandbox_wrap(&cfg, "volmark", false, argv, &sb);
-	if (st != NTFSMAC_DMN_OK)
+	if (st != NTFSMAC_DMN_OK) {
+		close_fd(&gop[0]);
+		close_fd(&gop[1]);
 		return st;
+	}
 	memset(&ls, 0, sizeof(ls));
 	ls.path = sb.path;
 	ls.argv = sb.argv;
 	ls.envp = g_env_min;
 	ls.keep = keep;
-	ls.nkeep = 1;
+	ls.nkeep = 2;
 	ls.capture = true;
 	ls.err_fd = cfg.child_stderr_fd;
 	ls.drop = drop;
@@ -1600,14 +1644,20 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	ls.gid = cfg.unpriv_gid;
 
 	st = launch(&ls, &cfg, &pid, &rfd, &unreaped);
+	close_fd(&gop[0]);
+	if (st != NTFSMAC_DMN_OK)
+		close_fd(&gop[1]); /* before anything else: a volmark that runs reads end of file */
 	if (unreaped) {
 		/* Killed during its start and not reaped: it may still hold the device (M7-F05). */
 		*exit_code = -4;
 		return NTFSMAC_DMN_E_BUSY;
 	}
 	if (st == NTFSMAC_DMN_E_TIMEOUT) {
-		/* The exec status did not come: volmark may have run and written (M7-F05). */
-		*exit_code = -2;
+		/*
+		 * The exec status did not come: volmark may have run, but no go byte was sent, so it
+		 * wrote nothing (M7-F05, M7-F08).
+		 */
+		*exit_code = -1;
 		return st;
 	}
 	if (st != NTFSMAC_DMN_OK)
@@ -1615,8 +1665,13 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 
 	memset(&w, 0, sizeof(w));
 	w.write_wait_s = cfg.volmark_write_wait_s;
+	w.go_fd = gop[1];
 	deadline = now_ms() + (uint64_t)run->timeout_s * 1000u;
-	/* Until `w`, the time limit is `timeout_s` and a kill cannot cut a write. */
+#if defined(NTFSMAC_TEST_SEAMS)
+	if (cfg.volmark_read_hold_ms != 0)
+		sleep_ms(cfg.volmark_read_hold_ms); /* U-SPN-45: `w` waits unread in the pipe */
+#endif
+	/* Until the go byte, the time limit is `timeout_s` and a kill cannot cut a write. */
 	rc = read_output(rfd, NULL, 0, &len, &deadline, volmark_progress, &w);
 	close(rfd);
 	if (rc == 0) {
@@ -1625,11 +1680,15 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 			int e = reap_after_group_kill(&cfg, pid, &wst);
 
 			if (e == 1) {
+				close_fd(&w.go_fd);
 				*exit_code = exit_code_of(wst);
 				return *exit_code == 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 			}
-			if (e < 0)
+			if (e < 0) {
+				close_fd(&w.go_fd);
+				*exit_code = w.go_sent ? -2 : -1;
 				return NTFSMAC_DMN_E_IO;
+			}
 			if (now_ms() >= deadline) {
 				rc = 2;
 				break;
@@ -1637,6 +1696,8 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 			sleep_ms(5);
 		}
 	}
+	/* No go byte after this point: a volmark that waits for it reads end of file, then the kill. */
+	close_fd(&w.go_fd);
 	kill_group_of(pid);
 	if (!reap_killed(&cfg, pid, &wst)) {
 		/*
@@ -1647,11 +1708,9 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 		*exit_code = -4;
 		return NTFSMAC_DMN_E_BUSY;
 	}
-	if (rc == 2) {
-		*exit_code = w.saw_w ? -2 : -1;
-		return NTFSMAC_DMN_E_TIMEOUT;
-	}
-	return NTFSMAC_DMN_E_IO;
+	/* Killed: a write may have been cut only if the go byte was sent. */
+	*exit_code = w.go_sent ? -2 : -1;
+	return rc == 2 ? NTFSMAC_DMN_E_TIMEOUT : NTFSMAC_DMN_E_IO;
 }
 
 ntfsmac_dmn_status ntfsmac_spawn_volmark(const ntfsmac_volmark_run *run, bool set,

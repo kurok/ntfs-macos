@@ -73,11 +73,12 @@ static int parse_fd(const char *s, int *fd)
 
 int volmark_parse_args(int argc, char **argv, bool test_opts, volmark_args *a)
 {
-	bool have_fd = false, have_serial = false, have_sectors = false;
+	bool have_fd = false, have_serial = false, have_sectors = false, have_go = false;
 	int i;
 
 	memset(a, 0, sizeof(*a));
 	a->fd = -1;
+	a->go_fd = -1;
 	if (argc < 2)
 		return VOLMARK_EXIT_USAGE;
 	if (!strcmp(argv[1], "set"))
@@ -98,6 +99,10 @@ int volmark_parse_args(int argc, char **argv, bool test_opts, volmark_args *a)
 			if (parse_fd(argv[++i], &a->fd) != 0)
 				return VOLMARK_EXIT_USAGE;
 			have_fd = true;
+		} else if (!strcmp(o, "--go-fd") && i + 1 < argc && !have_go) {
+			if (parse_fd(argv[++i], &a->go_fd) != 0)
+				return VOLMARK_EXIT_USAGE;
+			have_go = true;
 		} else if (!strcmp(o, "--expect-serial") && i + 1 < argc && !have_serial) {
 			if (volmark_parse_serial(argv[++i], &a->expect_serial) != 0)
 				return VOLMARK_EXIT_USAGE;
@@ -118,6 +123,9 @@ int volmark_parse_args(int argc, char **argv, bool test_opts, volmark_args *a)
 	}
 	/* The binding values are not optional (ADR-020). */
 	if (!have_fd || !have_serial || !have_sectors)
+		return VOLMARK_EXIT_USAGE;
+	/* The go byte comes from the daemon's pipe, never from the device (M7-F08). */
+	if (have_go && a->go_fd == a->fd)
 		return VOLMARK_EXIT_USAGE;
 	return VOLMARK_EXIT_OK;
 }

@@ -226,9 +226,30 @@ static int do_probe(int argc, char **argv, const char *mode)
 	return !strcmp(mode, "probe-exit3") ? 3 : 0;
 }
 
+/*
+ * The file a `volmark-markfile` stand-in creates in place of its write (U-SPN-45): the stand-in's
+ * own path with `.wrote` appended. The environment is the daemon's (PATH only), so the place comes
+ * from argv[0].
+ */
+static int mark_written(const char *self)
+{
+	char path[1100];
+	int fd;
+
+	if (snprintf(path, sizeof(path), "%s.wrote", self) >= (int)sizeof(path))
+		return -1;
+	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0)
+		return -1;
+	close(fd);
+	return 0;
+}
+
 static int do_volmark(int argc, char **argv, const char *mode)
 {
-	int keep[1];
+	int keep[2];
+	unsigned char g = 0;
+	ssize_t n;
 
 	if (!strcmp(mode, "volmark-hang")) {
 		for (;;)
@@ -236,9 +257,9 @@ static int do_volmark(int argc, char **argv, const char *mode)
 	}
 	if (!strcmp(mode, "volmark-exit11"))
 		return 11;
-	if (argc != 8 || strcmp(argv[2], "--fd") != 0 || strcmp(argv[4], "--expect-serial") != 0
+	if (argc != 10 || strcmp(argv[2], "--fd") != 0 || strcmp(argv[4], "--expect-serial") != 0
 	    || strcmp(argv[5], "00000000000012AB") != 0 || strcmp(argv[6], "--expect-sectors") != 0
-	    || strcmp(argv[7], "2048") != 0)
+	    || strcmp(argv[7], "2048") != 0 || strcmp(argv[8], "--go-fd") != 0)
 		return 2;
 	if ((!strcmp(mode, "volmark-set") && strcmp(argv[1], "set") != 0)
 	    || (!strcmp(mode, "volmark-clear") && strcmp(argv[1], "clear") != 0)
@@ -246,16 +267,30 @@ static int do_volmark(int argc, char **argv, const char *mode)
 		return 2;
 	fprintf(stderr, "uid=%u gid=%u\n", (unsigned)getuid(), (unsigned)getgid());
 	keep[0] = atoi(argv[3]);
-	if (!fd_open(keep[0]) || !state_ok() || !only_open(keep, 1))
+	keep[1] = atoi(argv[9]);
+	if (keep[1] == keep[0] || !fd_open(keep[0]) || !fd_open(keep[1]) || !state_ok() || !only_open(keep, 2))
 		return 3;
 	printf("w\n");
 	fflush(stdout);
+	/* As the real tool: nothing is written before the go byte `g` (M7-F08). */
+	do {
+		n = read(keep[1], &g, 1);
+	} while (n < 0 && errno == EINTR);
+	if (n != 1 || g != 'g') {
+		fprintf(stderr, "no go byte\n");
+		return 3;
+	}
 	if (!strcmp(mode, "volmark-hangafterw")) {
 		for (;;)
 			sleep(60);
 	}
 	if (!strcmp(mode, "volmark-slowwrite"))
 		sleep(2);
+	if (!strcmp(mode, "volmark-markfile")) {
+		usleep(50000);
+		if (mark_written(argv[0]) != 0)
+			return 4;
+	}
 	printf("d\n");
 	fflush(stdout);
 	return 0;

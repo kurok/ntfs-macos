@@ -44,11 +44,16 @@
  *                the fork failed or its copy of the daemon reported a failed
  *                exec and was reaped), or the exit code was not 0 (`*exit_code`
  *                holds it; 128 + n for signal n).
- *     TIMEOUT    killed. `*exit_code` is -1 if it never printed `w` (no
- *                write was started) and -2 if it did (a write may be cut).
- *                Also -2 when the start itself timed out (M7-F05): the status
- *                of the exec did not come within 10 s, so volmark may have
- *                started and written; the child was killed and reaped.
+ *     TIMEOUT    killed. `*exit_code` is -1 if the daemon never sent the go
+ *                byte (no write was started) and -2 if it did (a write may be
+ *                cut). The go handshake (M7-F08, ARCHITECTURE.md section 3.6):
+ *                volmark gets `--go-fd N`, prints `w` and writes nothing until
+ *                it has read the byte `g` from N; the daemon sends it when it
+ *                reads `w` with time left, and closes the pipe before any
+ *                SIGKILL. Also -1 when the start itself timed out (M7-F05):
+ *                volmark may have run, but without the go byte it wrote
+ *                nothing; the child was killed and reaped. IO after the
+ *                start (a failed read or reap) gives -1 or -2 the same way.
  *     BUSY       killed but not reaped within the bound (`*exit_code` is -4): the
  *                child may still hold the device. Its pid is handed to the list
  *                of unreaped children (ntfsmac_mw_track_unreaped()), which reaps
@@ -211,6 +216,11 @@ typedef struct ntfsmac_spawn_config {
 	 */
 	unsigned exec_wait_ms;
 	unsigned exec_hold_ms;
+	/*
+	 * M7-F08, U-SPN-45: the volmark read loop starts this many ms late (0: at once), so that `w`
+	 * can wait unread in the pipe until the first limit has run out.
+	 */
+	unsigned volmark_read_hold_ms;
 #endif
 } ntfsmac_spawn_config;
 

@@ -534,8 +534,9 @@ typedef struct ntfsmac_volmark_run {
 
 /*
  * `set` or `clear` of the on-disk marker; the result is volmark's exit code mapped.
- * `*exit_code` is volmark's exit code, or -1 (timeout before `w`: nothing was written), -2
- * (timeout after `w`: a write may have been cut, ARCHITECTURE.md section 3.6), -3 (not run) or -4
+ * `*exit_code` is volmark's exit code, or -1 (stopped before the go byte was sent: nothing was
+ * written), -2 (stopped after it: a write may have been cut, ARCHITECTURE.md section 3.6,
+ * M7-F08), -3 (not run) or -4
  * (status E_BUSY: SIGKILL was sent and the child could not be reaped, so it may still hold the
  * device: the caller must not go on with this descriptor).
  */

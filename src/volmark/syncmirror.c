@@ -13,7 +13,8 @@
  *      write. Exit 10 (rule, mount, hibernation, log, or nothing differs) or 13 (flags). Nothing
  *      is written until all of this has passed.
  *   3  The raw bytes of every differing `$MFT` record k (0 to 3) are those the rule checked (both
- *      copies are read once into memory). Then `w`, and for
+ *      copies are read once into memory). Then `w`, the daemon's go byte (with --go-fd;
+ *      none: exit 3, nothing written, M7-F08), and for
  *      each such k in ascending order one pwrite() of exactly one record to its place in
  *      `$MFTMirr`, through the library's own device write (so that the test-only fault layer of
  *      patch 0004 sees it); then `d`. Nothing else is written: not `$MFT`, not `$LogFile`, no
@@ -261,6 +262,14 @@ int volmark_sync_mirror(const volmark_args *a)
 	if (volmark_progress('w') != 0) {
 		/* The daemon would not know that a write is under way: do not start it. */
 		volmark_say("refused", "progress mark could not be delivered");
+		dev->d_ops->close(dev);
+		ntfs_device_free(dev);
+		rc = VOLMARK_EXIT_TOOL;
+		goto out;
+	}
+	if (volmark_await_go(a->go_fd) != 0) {
+		/* The daemon's time ran out before it answered `w` (M7-F08): do not start the write. */
+		volmark_say("refused", "no go byte from the daemon");
 		dev->d_ops->close(dev);
 		ntfs_device_free(dev);
 		rc = VOLMARK_EXIT_TOOL;

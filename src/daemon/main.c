@@ -176,11 +176,13 @@ struct vol {
 	ntfsmac_claim_keep keep;              /* (m) the last attach end kept the dissent only because the
 					       * device was not proven free, and whether it had removed
 					       * another driver's mount (T-M7-33) */
-	pid_t unreaped_pid;                   /* (m) the worker handed to the list of unreaped children;
-					       * its device is checked again once it is reaped (T-M7-33) */
-	unsigned unreaped_gen;                /* (m) +1 at each such hand-over: a pid can be reused */
+	ntfsmac_unreaped_rec unreaped;        /* (m) the worker, or the worker start, handed to the list of
+					       * unreaped children; the device is checked again once it
+					       * is reaped (T-M7-33, M7-D02) */
 	unsigned claim_req_gen;               /* (m) +1 when a `mount` request takes the dissent outside
 					       * the volume's queue: a `keep` read before is stale */
+	unsigned repairs;                     /* (m) repair requests that run: no kept claim is released
+					       * meanwhile, the system could mount the disk (M7-D02) */
 	bool recheck_queued;                  /* (m) that re-check is queued or runs on the volume's queue */
 	unsigned mount_rq_next;               /* (m) the id of the last `mount` request (never 0) */
 	unsigned mount_rq_started;            /* (m) the id of the last request whose attach started;
@@ -444,7 +446,7 @@ static vol *vol_find(const char *bsd)
 static void worker_forget(vol *v)
 {
 	(void)ntfsmac_child_abandon(&v->worker);
-	v->unreaped_pid = 0;
+	ntfsmac_unreaped_reset(&v->unreaped);
 	memset(&v->worker, 0, sizeof v->worker);
 	v->worker.pid = -1;
 	v->worker.status_fd = -1;
@@ -923,11 +925,13 @@ static void stray_run(void *p);
 /* T-M7-33: one re-check of a volume's device after its abandoned worker was reaped. */
 typedef struct recheck_job {
 	vol *v;
-	pid_t pid;    /* the record's `unreaped_pid` when the job was queued */
-	unsigned gen; /* and its `unreaped_gen`: the same number may be a later worker */
+	pid_t pid;    /* the record's `unreaped.pid` when the job was queued */
+	unsigned gen; /* and its `unreaped.gen`: the same number may be a later worker */
 } recheck_job;
 
 static void devbusy_recheck_run(void *p);
+static void devbusy_revise(vol *v, const char *why);
+static void kept_claim_release(vol *v);
 
 /*
  * T-M7-33, after ntfsmac_mw_reap_pending(): each volume whose abandoned worker has left the list
@@ -944,10 +948,10 @@ static void devbusy_recheck_queue(void)
 
 	pthread_mutex_lock(&g_mu);
 	for (v = g_vols; v != NULL && n < MAX_VOLS; v = v->next)
-		if (v->unreaped_pid > 1 && !v->recheck_queued) {
+		if (v->unreaped.pid > 1 && !v->recheck_queued) {
 			vs[n] = v;
-			gens[n] = v->unreaped_gen;
-			pids[n++] = v->unreaped_pid;
+			gens[n] = v->unreaped.gen;
+			pids[n++] = v->unreaped.pid;
 		}
 	pthread_mutex_unlock(&g_mu);
 	for (i = 0; i < n; i++) {
@@ -961,7 +965,7 @@ static void devbusy_recheck_queue(void)
 		if (j == NULL)
 			continue; /* the next check tries again */
 		pthread_mutex_lock(&g_mu);
-		if (vs[i]->unreaped_pid == pids[i] && vs[i]->unreaped_gen == gens[i] && !vs[i]->recheck_queued) {
+		if (vs[i]->unreaped.pid == pids[i] && vs[i]->unreaped.gen == gens[i] && !vs[i]->recheck_queued) {
 			vs[i]->recheck_queued = true;
 			queue = true;
 		}
@@ -1559,8 +1563,12 @@ static void keep_retry(void *arg)
 	if (stale)
 		return;
 	v->keep_tries++;
-	if (kept_cleanup(v, "retry"))
+	if (kept_cleanup(v, "retry")) {
+		/* M7-D02: the mount may have been all that kept the device busy */
+		devbusy_revise(v, "the kept mount is gone");
+		kept_claim_release(v);
 		return;
+	}
 	if (v->keep_tries < KEEP_RETRY_MAX)
 		keep_schedule(v);
 	else
@@ -1779,24 +1787,53 @@ static bool volmark_end_note(vol *v, const ntfsmac_session_end_result *r)
 	return false;
 }
 
-/*
- * T-M7-33: the end of a teardown or of a failed start lets go of the worker handle. A worker that
- * got SIGKILL and was not reaped in time (its pid is still in the handle) goes to the list of
- * unreaped children (ntfsmac_child_abandon), which mw_check() reaps, and the record keeps its pid:
- * once it is reaped, the device is checked once more (devbusy_recheck_run). On the volume's queue.
- */
-static void worker_abandon(vol *v)
+/* M7-D02: may a killed and unreaped child of this record still hold the device (fail closed)? */
+static bool unreaped_holds(vol *v)
 {
-	pid_t pid = v->worker.pid;
+	ntfsmac_unreaped_rec r;
 
-	if (!ntfsmac_child_abandon(&v->worker))
-		return; /* no pid, or the list was full (logged there): no re-check that would come too soon */
 	pthread_mutex_lock(&g_mu);
-	v->unreaped_pid = pid;
-	v->unreaped_gen++;
+	r = v->unreaped;
 	pthread_mutex_unlock(&g_mu);
-	NTFSMAC_LOGW("%s: the worker (pid %d) was not reaped in time: it is reaped later, and the device is "
-		     "checked again then", v->bsd, (int)pid);
+	/* outside g_mu: the list has a mutex of its own */
+	return ntfsmac_unreaped_may_hold(&r, r.pid > 1 && ntfsmac_mw_pending_has(r.pid));
+}
+
+/*
+ * T-M7-33: the end of a teardown or of a failed start lets go of the worker handle, right after its
+ * device check. A worker that got SIGKILL and was not reaped in time (its pid is still in the handle)
+ * goes to the list of unreaped children (ntfsmac_child_abandon), which mw_check() reaps; a worker
+ * start killed and not reaped is there already (`start_unreaped`, M7-D02). The record keeps the pid:
+ * once it is reaped, the device is checked once more (devbusy_recheck_run). One that the full list
+ * did not take is never followed: the device stays busy until the disk goes. Returns
+ * unreaped_holds(): true, the caller must not count the device free. On the volume's queue.
+ */
+static bool worker_abandon(vol *v, ntfsmac_child *child)
+{
+	pid_t pid = child->start_unreaped ? child->start_unreaped_pid : child->pid, earlier;
+	bool stuck = child->start_unreaped || child->pid > 1;
+	bool taken = ntfsmac_child_abandon(child), earlier_pending;
+
+	if (stuck) {
+		if (!child->start_unreaped && !taken)
+			pid = -1;
+		child->start_unreaped = false; /* handed over once */
+		child->start_unreaped_pid = -1;
+		pthread_mutex_lock(&g_mu);
+		earlier = v->unreaped.pid; /* only this queue sets a pid above 1 */
+		pthread_mutex_unlock(&g_mu);
+		earlier_pending = earlier > 1 && ntfsmac_mw_pending_has(earlier);
+		pthread_mutex_lock(&g_mu);
+		ntfsmac_unreaped_hand_over(&v->unreaped, pid, earlier_pending);
+		pthread_mutex_unlock(&g_mu);
+		if (pid > 1)
+			NTFSMAC_LOGW("%s: the worker (pid %d) was not reaped in time: it is reaped later, and the "
+				     "device is checked again then", v->bsd, (int)pid);
+		else
+			NTFSMAC_LOGE("%s: the worker was not reaped in time and cannot be followed: the device "
+				     "counts as busy until the disk goes", v->bsd);
+	}
+	return unreaped_holds(v);
 }
 
 /*
@@ -1808,7 +1845,7 @@ static void vol_teardown(vol *v, const td_args *a)
 	int exit_status = a->exit_status;
 	bool unmount_first, still_mounted = false, session_ok = true;
 	unsigned killed = 0;
-	bool device_held = false;
+	bool device_held = false, unreaped;
 	ntfsmac_dmn_status st;
 	ntfsmac_vol_state state = vol_state(v);
 	size_t i;
@@ -1911,8 +1948,10 @@ static void vol_teardown(vol *v, const td_args *a)
 	/* 5. Nothing of the worker's user may still hold the device. */
 	st = ntfsmac_child_device_check(&v->worker, &killed);
 	device_held = st != NTFSMAC_DMN_OK && st != NTFSMAC_DMN_E_STATE;
+	unreaped = worker_abandon(v, &v->worker); /* T-M7-33: reaped later, not dropped */
 	pthread_mutex_lock(&g_mu);
-	ntfsmac_devbusy_note(&v->device_busy, st, still_mounted); /* one rule with settle_failed_spawn() */
+	/* one rule with settle_failed_spawn(); M7-D02: never free while an unreaped child may hold it */
+	ntfsmac_devbusy_note(&v->device_busy, ntfsmac_devbusy_after_start(unreaped, st), still_mounted);
 	pthread_mutex_unlock(&g_mu);
 	if (device_held)
 		NTFSMAC_LOGE("%s: a process still holds the device (%s): the session is not clean", v->bsd,
@@ -1974,7 +2013,6 @@ static void vol_teardown(vol *v, const td_args *a)
 		close(v->errrd);
 		v->errrd = -1;
 	}
-	worker_abandon(v); /* T-M7-33: a worker not reaped in time is reaped later, not dropped */
 	v->want_unmount = false;
 	pthread_mutex_lock(&g_mu);
 	ntfsmac_uev_reset(&v->uev);
@@ -2189,8 +2227,11 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
 	mount_left = v->mp_valid && mount_left_after_force(v, "failed start"); /* T-M7-67 */
 	/* A holder that remains changes nothing below: this session never gets a proof of a clean end. */
 	dc = ntfsmac_child_device_check(&v->worker, &killed);
-	/* M7-F05 review: a start killed and not reaped is a root process the check cannot see */
-	dc = ntfsmac_devbusy_after_start(v->worker.start_unreaped, dc);
+	/*
+	 * T-M7-33: a worker not reaped in time is reaped later, not dropped. M7-F05 review: a start
+	 * killed and not reaped is a root process the check cannot see.
+	 */
+	dc = ntfsmac_devbusy_after_start(worker_abandon(v, &v->worker), dc);
 	free_now = (dc == NTFSMAC_DMN_OK || dc == NTFSMAC_DMN_E_STATE) && !mount_left;
 	pthread_mutex_lock(&g_mu);
 	ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
@@ -2214,7 +2255,6 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
 	v->session_id = 0;
 	v->wk_live = false;
 	pthread_mutex_unlock(&g_mu);
-	worker_abandon(v); /* T-M7-33: a worker not reaped in time is reaped later, not dropped */
 	mp_finish(v, mount_left); /* T-M7-27: one rule with the teardown */
 	return free_now;
 }
@@ -2226,7 +2266,7 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
  * a step that fails keeps the entry and the marker, as for a worker that ran (section 7). True
  * when the device is proven free afterwards, as for settle_failed_spawn().
  */
-static bool settle_unstarted(vol *v, const ntfsmac_child *child, int rd, int wr)
+static bool settle_unstarted(vol *v, ntfsmac_child *child, int rd, int wr)
 {
 	unsigned killed = 0;
 	bool mount_left, vm_free;
@@ -2255,13 +2295,14 @@ static bool settle_unstarted(vol *v, const ntfsmac_child *child, int rd, int wr)
 	/* a forked copy of the daemon that could not report its exec failure held the device too */
 	dc = ntfsmac_child_device_check(child, &killed);
 	/* M7-F05 review: and one that could not be reaped after the kill still holds it */
-	dc = ntfsmac_devbusy_after_start(child->start_unreaped, dc);
+	dc = ntfsmac_devbusy_after_start(worker_abandon(v, child), dc);
 	pthread_mutex_lock(&g_mu);
 	ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
 	v->session_id = 0;
 	v->wk_live = false;
+	if (child->dev_known)
+		v->worker = *child; /* M7-D02: the device that a later re-check looks at */
 	pthread_mutex_unlock(&g_mu);
-	worker_abandon(v); /* no worker ran: the handle has no pid; one rule with the other ends */
 	mp_finish(v, mount_left);
 	return (dc == NTFSMAC_DMN_OK || dc == NTFSMAC_DMN_E_STATE) && !mount_left && vm_free;
 }
@@ -2452,59 +2493,61 @@ static void attach_finish(vol *v, bool device_free)
 }
 
 /*
- * T-M7-33: the re-check of a volume's device once the worker that a teardown or a failed start
- * handed to the list of unreaped children has been reaped (queued by devbusy_recheck_queue). Only
- * while the record still names that worker (pid and hand-over count), the disk is still there
- * (state Gone: an old device identity, nothing is checked or killed) and no session runs on the
- * device (a session's end makes its own check): the device check and the presence of the volume's
- * mount revise the busy state (ntfsmac_devbusy_note). When the last attach end kept the dissent
- * only because the device was not proven free (`keep.busy`) and it is free now, the claim is
- * released as that end would have released it, and a mount of another driver that the attach had
- * removed is asked for again (`keep.we_unmounted`). A volmark that may hold the device still keeps
- * it (T-M7-30). `recheck_queued` stays set until the end, so the record is not taken over meanwhile.
+ * The re-check of a volume's busy device when what made it busy may have ended: the unreaped child
+ * was reaped (T-M7-33), the kept mount went, or a repair is asked for (M7-D02). On the volume's
+ * queue. Only while the disk is there (state Gone: an old device identity, nothing is checked or
+ * killed) and no session runs on the device (a session's end makes its own check): the device check
+ * and the presence of the volume's mount revise the busy state (ntfsmac_devbusy_note). It stays busy
+ * while a killed and unreaped child may hold the device (unreaped_holds), while the mount is there or
+ * the table cannot be read (T-M7-67), and when no worker's device is known (E_STATE: nothing to
+ * check). It says nothing about `volmark_held`.
  */
-static void devbusy_recheck_run(void *p)
+static void devbusy_revise(vol *v, const char *why)
 {
-	recheck_job *j = p;
-	vol *v = j->v;
-	bool mine, gone, active, applied = false, busy = true, kept, dev_free, released, asked, stale;
-	bool mount_left = false;
-	unsigned req_gen;
-	unsigned killed = 0;
 	ntfsmac_dmn_status dc;
-	ntfsmac_vol_state s;
-	ntfsmac_claim_keep keep;
+	bool busy, mount_left;
+	unsigned killed = 0;
 
-	s = vol_state(v);
-	gone = s == NTFSMAC_VOL_GONE;
-	active = v->session != NULL;
 	pthread_mutex_lock(&g_mu);
-	mine = v->unreaped_pid == j->pid && v->unreaped_gen == j->gen;
-	if (mine && (gone || active))
-		v->unreaped_pid = 0; /* gone: nothing to check; a session: its end checks the device itself */
+	busy = v->device_busy;
 	pthread_mutex_unlock(&g_mu);
-	if (!mine || gone || active || stopping()) /* T-M7-28: no new work while the daemon stops */
-		goto done;
+	/* T-M7-28: no new work while the daemon stops */
+	if (!busy || vol_state(v) == NTFSMAC_VOL_GONE || v->session != NULL || stopping())
+		return;
+	if (unreaped_holds(v)) {
+		NTFSMAC_LOGW("%s: %s; a killed process that was not reaped may still hold the device: not proven "
+			     "free", v->bsd, why);
+		return;
+	}
 	dc = ntfsmac_child_device_check(&v->worker, &killed);
 	mount_left = v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v)); /* T-M7-67 */
 	pthread_mutex_lock(&g_mu);
-	if (v->unreaped_pid == j->pid && v->unreaped_gen == j->gen) {
-		ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
-		v->unreaped_pid = 0;
-		applied = true;
-	}
+	ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
 	busy = v->device_busy;
 	pthread_mutex_unlock(&g_mu);
-	if (!applied)
-		goto done;
-	NTFSMAC_LOGI("%s: the worker (pid %d) that was not reaped in time is gone; the device check says %s%s%s",
-		     v->bsd, (int)j->pid, ntfsmac_dmn_status_name(dc), mount_left ? ", the mount is still there" : "",
-		     busy ? ": not proven free" : ": free");
+	NTFSMAC_LOGI("%s: %s; the device check says %s%s%s", v->bsd, why, ntfsmac_dmn_status_name(dc),
+		     mount_left ? ", the mount may still be there" : "", busy ? ": not proven free" : ": free");
 	if (killed > 0)
 		NTFSMAC_LOGW("%s: %u process(es) that held the device were killed", v->bsd, killed);
-	s = vol_state(v);
-	if (busy || s == NTFSMAC_VOL_MOUNTING || s == NTFSMAC_VOL_MOUNTED || s == NTFSMAC_VOL_UNMOUNTING)
-		goto done;
+}
+
+/*
+ * After devbusy_revise(), on the volume's queue: when the last attach end kept the dissent only
+ * because the device was not proven free (`keep.busy`) and it is free now, the claim is released as
+ * that end would have released it, and a mount of another driver that the attach had removed is
+ * asked for again (`keep.we_unmounted`). A volmark that may hold the device still keeps it (T-M7-30).
+ * Not while a repair runs: the system could mount the disk under it, so the repair's end does it.
+ */
+static void kept_claim_release(vol *v)
+{
+	ntfsmac_vol_state s = vol_state(v);
+	bool kept, dev_free, released, asked, stale;
+	unsigned req_gen;
+	ntfsmac_claim_keep keep;
+
+	if (s == NTFSMAC_VOL_GONE || s == NTFSMAC_VOL_MOUNTING || s == NTFSMAC_VOL_MOUNTED ||
+	    s == NTFSMAC_VOL_UNMOUNTING || v->session != NULL || stopping())
+		return;
 	/*
 	 * The kept claim is taken here, under g_mu: a `mount` request that took the dissent for its
 	 * attach clears `keep.busy` first (op_mount_held), so it is not released under that attach.
@@ -2514,11 +2557,13 @@ static void devbusy_recheck_run(void *p)
 	keep = v->keep;
 	req_gen = v->claim_req_gen;
 	dev_free = ntfsmac_claim_device_free(v->device_busy, v->volmark_held, true);
+	if (v->repairs != 0)
+		kept = false;
 	if (kept && dev_free)
 		v->keep.busy = false;
 	pthread_mutex_unlock(&g_mu);
 	if (!kept || !dev_free)
-		goto done;
+		return;
 	/*
 	 * Last look before the release: a `mount` request that took the dissent since the read above
 	 * (op_mount_held bumps `claim_req_gen` first) keeps it; its attach decides about the claim. g_mu
@@ -2531,7 +2576,7 @@ static void devbusy_recheck_run(void *p)
 	stale = v->claim_req_gen != req_gen;
 	pthread_mutex_unlock(&g_mu);
 	if (stale)
-		goto done;
+		return;
 	asked = keep.we_unmounted;
 	released = ntfsmac_claim_end(&g_claim_ops, v->bsd, s, false, true, &keep);
 	pthread_mutex_lock(&g_mu);
@@ -2543,7 +2588,28 @@ static void devbusy_recheck_run(void *p)
 	if (released)
 		NTFSMAC_LOGI("%s: the device is free now: the claim is released%s", v->bsd,
 			     asked ? "; the system was asked to mount it again" : "");
-done:
+}
+
+/*
+ * T-M7-33: the job of devbusy_recheck_queue(): the unreaped child has been reaped. Only while the
+ * record still names that child (pid and hand-over count). `recheck_queued` stays set until the end,
+ * so the record is not taken over meanwhile.
+ */
+static void devbusy_recheck_run(void *p)
+{
+	recheck_job *j = p;
+	vol *v = j->v;
+	bool mine;
+
+	pthread_mutex_lock(&g_mu);
+	mine = v->unreaped.pid == j->pid && v->unreaped.gen == j->gen;
+	if (mine)
+		v->unreaped.pid = 0; /* reaped: it holds nothing any more */
+	pthread_mutex_unlock(&g_mu);
+	if (mine) {
+		devbusy_revise(v, "the worker that was not reaped in time is gone");
+		kept_claim_release(v);
+	}
 	pthread_mutex_lock(&g_mu);
 	v->recheck_queued = false;
 	pthread_mutex_unlock(&g_mu);
@@ -2667,7 +2733,7 @@ static void attach_run(void *arg)
 	ntfsmac_policy_decision dec;
 	ntfsmac_vol_result vr;
 	ntfsmac_vol_reason why;
-	bool accepted, device_free = true, vm_held;
+	bool accepted, device_free = true, vm_held, kept;
 	char label[NTFSMAC_LABEL_PART_SIZE];
 
 	memset(&ba, 0, sizeof ba);
@@ -2701,7 +2767,8 @@ static void attach_run(void *arg)
 	 * T-M7-27: a mount of this volume that outlived its last teardown goes first. While it is still
 	 * there, no worker is started (reason `unmount`): the record keeps it and its retry goes on.
 	 */
-	if (v->mp_valid && !kept_cleanup(v, "attach")) {
+	kept = v->mp_valid;
+	if (kept && !kept_cleanup(v, "attach")) {
 		NTFSMAC_LOGW("%s: the mount of the last session is still at %s: no new session", v->bsd, v->mp.path);
 		if (v->keep_tries >= KEEP_RETRY_MAX) {
 			v->keep_tries = 0;
@@ -2711,6 +2778,8 @@ static void attach_run(void *arg)
 		device_free = false;
 		goto out;
 	}
+	if (kept) /* M7-D02; the claim is decided by the end of this attach */
+		devbusy_revise(v, "the kept mount is gone");
 	/*
 	 * T-M7-30: a volmark of an earlier session of this disk was killed and not reaped, and may still
 	 * hold the device: no new session on it until the disk goes (reason `spawn`). Looked at again in
@@ -3291,7 +3360,8 @@ static void disk_gone_run(void *arg)
 		v->reason_token[0] = '\0';
 		v->dissent = false;
 		memset(&v->keep, 0, sizeof v->keep);
-		v->unreaped_pid = 0; /* the disk is gone: its device is never checked again (T-M7-33) */
+		/* the disk is gone: its device is never checked again (T-M7-33) */
+		ntfsmac_unreaped_reset(&v->unreaped);
 		v->apple_mounted = false;
 		ntfsmac_volrec_reset(&v->rec);
 		ntfsmac_devbusy_reset(&v->device_busy); /* the disk is gone */
@@ -4627,11 +4697,35 @@ static ntfsmac_dmn_status op_journal_clear(void *ctx, const ntfsmac_ctl_peer *pe
 	return c.st;
 }
 
+/* M7-D02: how long a repair waits for the volume's queue to check a busy device again. */
+#define REPAIR_RECHECK_MS 5000u
+
+static void repair_recheck_run(void *p)
+{
+	vol **v = p;
+
+	devbusy_revise(*v, "a repair was asked for");
+}
+
+/* After the repair: a claim that only the busy device kept, and the request's hold on the record. */
+static void repair_end_run(void *p)
+{
+	vol *v = p;
+
+	pthread_mutex_lock(&g_mu);
+	v->repairs--;
+	pthread_mutex_unlock(&g_mu);
+	kept_claim_release(v);
+	vol_release(v);
+}
+
 static ntfsmac_dmn_status op_repair(void *ctx, const ntfsmac_ctl_peer *peer, const char *bsd,
 				    const char *action, const char *label, const char *serial,
 				    char *reply, size_t cap)
 {
 	priv_call c;
+	bool recheck;
+	vol *v;
 
 	(void)ctx;
 	memset(&c, 0, sizeof c);
@@ -4643,7 +4737,28 @@ static ntfsmac_dmn_status op_repair(void *ctx, const ntfsmac_ctl_peer *peer, con
 	c.reply = reply;
 	c.cap = cap;
 	c.is_repair = true;
+	/*
+	 * M7-D02: what made the device busy may have ended since (a program closed it, a mount went), so
+	 * it is checked once more before the repair is judged. On the volume's queue, as every device
+	 * check, and before this request enters the journal queue: an attach on the volume's queue waits
+	 * for the journal queue. A check that does not end in time changes nothing for this request: the
+	 * device stays busy and the repair is refused. The kept claim is released only after the repair
+	 * (`repairs`), because the system may then mount the disk.
+	 */
+	v = vol_hold(bsd);
+	if (v != NULL) {
+		pthread_mutex_lock(&g_mu);
+		v->repairs++;
+		recheck = ntfsmac_repair_recheck_wanted(v->device_busy, v->volmark_held);
+		pthread_mutex_unlock(&g_mu);
+		if (recheck &&
+		    !ntfsmac_queue_call_bounded(v->q, &v, sizeof v, repair_recheck_run, REPAIR_RECHECK_MS))
+			NTFSMAC_LOGW("%s: the device was not checked again within %u ms", bsd,
+				     REPAIR_RECHECK_MS);
+	}
 	dispatch_sync_f(g_journal_q, &c, jq_priv);
+	if (v != NULL)
+		dispatch_async_f(v->q, v, repair_end_run); /* behind a check that came late */
 	return c.st;
 }
 

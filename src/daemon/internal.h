@@ -420,11 +420,37 @@ bool ntfsmac_claim_end(const ntfsmac_claim_ops *ops, const char *bsd, ntfsmac_vo
  */
 void ntfsmac_devbusy_note(bool *busy, ntfsmac_dmn_status check, bool mount_left);
 /*
- * The device check of a failed worker start as the clean-up counts it: E_BUSY when the start was
- * killed and not reaped (`ntfsmac_child.start_unreaped`), whatever the check found; else `check`.
- * Pure (M7-F05 review).
+ * The device check as a clean-up or a re-check counts it: E_BUSY while a killed and unreaped child
+ * may hold the device (ntfsmac_unreaped_may_hold(); a start killed and not reaped runs as root, and
+ * the check cannot see it), whatever the check found; else `check`. Pure (M7-F05 review, M7-D02).
  */
-ntfsmac_dmn_status ntfsmac_devbusy_after_start(bool start_unreaped, ntfsmac_dmn_status check);
+ntfsmac_dmn_status ntfsmac_devbusy_after_start(bool unreaped, ntfsmac_dmn_status check);
+/*
+ * M7-D02: the killed and unreaped child of one volume record: a worker, or a worker start. `pid` is
+ * its pid in the list of unreaped children until the re-check after its reap (0: none); `gen` is +1
+ * at each hand-over, because a pid can be reused; `lost`: there is (or was) a child that no re-check
+ * can follow, so the device is not proven free until the disk goes.
+ */
+typedef struct ntfsmac_unreaped_rec {
+	pid_t pid;
+	unsigned gen;
+	bool lost;
+} ntfsmac_unreaped_rec;
+/*
+ * A child was handed over. `pid` of 1 or less: the list was full and did not take it. `earlier_pending`:
+ * the record's earlier pid is still in the list; the record follows one pid, so the earlier one is
+ * then lost. Pure.
+ */
+void ntfsmac_unreaped_hand_over(ntfsmac_unreaped_rec *r, pid_t pid, bool earlier_pending);
+/* May such a child still hold the device? `pending`: the record's pid is still in the list. Pure. */
+bool ntfsmac_unreaped_may_hold(const ntfsmac_unreaped_rec *r, bool pending);
+/* Nothing of the old disk: pid and `lost` go, `gen` stays. Pure. */
+void ntfsmac_unreaped_reset(ntfsmac_unreaped_rec *r);
+/*
+ * M7-D02: must a repair request re-check the device before it is judged? Only for a busy state, and
+ * never for a volmark that may hold the device, which no check can see (T-M7-30). Pure.
+ */
+bool ntfsmac_repair_recheck_wanted(bool busy, bool volmark_held);
 void ntfsmac_devbusy_reset(bool *busy);
 /* What attach_finish() passes to ntfsmac_claim_finish(): this attach's proof AND not busy. */
 bool ntfsmac_devbusy_free(bool busy, bool this_attach_free);
@@ -495,9 +521,11 @@ typedef struct ntfsmac_child {
 	 * exec) and the process could not be reaped: it was handed to the list of unreaped children,
 	 * and `pid` is -1. That process runs as root and holds the device descriptor, which the device
 	 * check (it looks at the processes of the worker's user) cannot see, so the device is not
-	 * proven free (ntfsmac_devbusy_after_start()).
+	 * proven free (ntfsmac_devbusy_after_start()). `start_unreaped_pid` is its pid in that list, or
+	 * -1 when the list was full and did not take it (M7-D02).
 	 */
 	bool start_unreaped;
+	pid_t start_unreaped_pid;
 } ntfsmac_child;
 
 typedef enum ntfsmac_child_exit_kind {

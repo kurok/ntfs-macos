@@ -500,6 +500,9 @@ if [ -n "$wa30c" ] && [ -n "$wb30c" ] && [ "$wa30c" != "$wb30c" ]; then
 	: >"$fufile"
 	gone30c() { ! mount | grep -qF " on $ma30c (" && [ ! -e "$ma30c" ]; }
 	check "I-DMN-30b: after the hooks are released, A's mount and its directory are gone within 70 s" wait_for 70 gone30c
+	# M7-D02: the mount kept the device busy; the retry that removed it must also check the device again
+	revised30c() { contains "$(logcat | tail -n +"$((l30c + 1))")" "$ba30c: the kept mount is gone; the device check says ok: free"; }
+	check "I-DMN-30b: after the mount is gone, A's device is checked again and is free (M7-D02)" wait_for 10 revised30c
 	echo "-- I-DMN-30b daemon lines since the kill:"
 	logcat | tail -n +"$((l30c + 1))" | grep -E "$ba30c|$bb30c" | tail -20
 	eq "I-DMN-30b: B is still Mounted rw after the clean-up" "$(state_of "$bb30c") $(mount_of "$bb30c")" "Mounted rw"

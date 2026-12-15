@@ -109,8 +109,9 @@ extern "C" {
  *                 Unmounting
  *   passive_mode  mount (with "error":"denied"): another NTFS driver is installed (section 8.4)
  *   device_busy   repair (with "error":"denied"): a process may still hold the device (a volmark
- *                 killed and not reaped, or a device not proven free), so nothing was probed or
- *                 written (M7-F06)
+ *                 killed and not reaped, or a device not proven free: a program has it open, the
+ *                 last mount is not gone, a killed worker was not reaped), also after one more
+ *                 check at this request (M7-D02); nothing was probed or written (M7-F06)
  *   busy          unmount, in the member `status`, with `busy_pid` (0 when no holder was found)
  */
 #define NTFSMAC_CTL_REASON_NO_VOLUME "no_volume"

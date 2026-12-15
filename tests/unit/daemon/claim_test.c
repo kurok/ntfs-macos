@@ -607,6 +607,65 @@ static void test_begin_gate(void)
 	CHECK_EQ_INT(f.mounts, 0);
 }
 
+/*
+ * U-DMN-CLM-14 (M7-D02, T-M7-73): the busy state ends when its cause does, and not before. The steps
+ * are those of devbusy_revise() in main.c: the unreaped child (ntfsmac_unreaped_may_hold), the device
+ * check, the look at the mount.
+ */
+static void test_busy_cause_ends(void)
+{
+	ntfsmac_unreaped_rec u = { 0 };
+	bool busy = false;
+
+	/* when a repair asks for a check: a busy device only, never one that a volmark may hold */
+	CHECK(ntfsmac_repair_recheck_wanted(true, false));
+	CHECK(!ntfsmac_repair_recheck_wanted(true, true));
+	CHECK(!ntfsmac_repair_recheck_wanted(false, false));
+	CHECK(!ntfsmac_repair_recheck_wanted(false, true));
+
+	/* (a) a left mount, no holder; the retry removed it: free */
+	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_OK, true);
+	CHECK(busy);
+	ntfsmac_devbusy_note(&busy, ntfsmac_devbusy_after_start(ntfsmac_unreaped_may_hold(&u, false), NTFSMAC_DMN_OK),
+			     false);
+	CHECK(!busy);
+
+	/* (b) a worker start killed and not reaped: the record follows its pid */
+	ntfsmac_unreaped_hand_over(&u, 4242, false);
+	CHECK_EQ_INT(u.pid, 4242);
+	CHECK_EQ_INT((int)u.gen, 1);
+	CHECK(!u.lost);
+	CHECK(!ntfsmac_devbusy_recheck_due(u.pid, true));
+	CHECK(ntfsmac_unreaped_may_hold(&u, true));
+	ntfsmac_devbusy_note(&busy, ntfsmac_devbusy_after_start(ntfsmac_unreaped_may_hold(&u, true), NTFSMAC_DMN_OK),
+			     false);
+	CHECK(busy); /* also at a later teardown whose own device check says OK */
+	/* reaped: a re-check is due, and it finds the device free */
+	CHECK(ntfsmac_devbusy_recheck_due(u.pid, false));
+	CHECK(!ntfsmac_unreaped_may_hold(&u, false));
+	ntfsmac_devbusy_note(&busy, ntfsmac_devbusy_after_start(ntfsmac_unreaped_may_hold(&u, false), NTFSMAC_DMN_OK),
+			     false);
+	CHECK(!busy);
+
+	/* a second child after the first was reaped: followed as the first */
+	ntfsmac_unreaped_hand_over(&u, 4243, false);
+	CHECK(u.pid == 4243 && u.gen == 2 && !u.lost);
+	/* a third while the second is still there: the second is lost, never free until the disk goes */
+	ntfsmac_unreaped_hand_over(&u, 4244, true);
+	CHECK(u.pid == 4244 && u.lost);
+	CHECK(ntfsmac_unreaped_may_hold(&u, false));
+	ntfsmac_unreaped_reset(&u);
+	CHECK(u.pid == 0 && !u.lost && u.gen == 3);
+	CHECK(!ntfsmac_unreaped_may_hold(&u, false));
+	/* the full list did not take it: nothing can tell when it ends */
+	ntfsmac_unreaped_hand_over(&u, -1, false);
+	CHECK(u.pid == 0 && u.lost);
+	CHECK(ntfsmac_unreaped_may_hold(&u, false));
+	CHECK(ntfsmac_unreaped_may_hold(NULL, false)); /* fail closed */
+	ntfsmac_unreaped_hand_over(NULL, 2, false);
+	ntfsmac_unreaped_reset(NULL);
+}
+
 int main(void)
 {
 	test_classify();
@@ -615,6 +674,7 @@ int main(void)
 	test_device_busy_sticky();
 	test_start_unreaped();
 	test_begin_gate();
+	test_busy_cause_ends();
 	test_volmark_held();
 	test_devbusy_recheck();
 	test_other_fs_at_start();

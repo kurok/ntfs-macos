@@ -106,12 +106,15 @@ runs of 2026-11-16 (`tests/fuzz/TRIAGE.md`).
 
 ### 4.1 Status
 
-The full 8 CPU-hour campaign has **not been run yet**; this task built it and checked it with smoke runs
-(section 4.3). The acceptance criterion ("every crash classified: project code or engine, exploitable or
-not") is met for what the smoke runs produced and is met for the full run by the same procedure: run the
-command below, copy `triage.md` into this section, classify every `NEW` row by hand, add a row to
-`tests/fuzz/campaign/known.tsv`, and keep its input in `tests/fuzz/findings/` (`run.sh --adopt` copies it). `run.sh` also fails when a planned unit has no summary, when a unit exits with a
-status other than 0, or 1 with a finding, and when a new UBSan location appears.
+The full 8 CPU-hour campaign ran on 2026-11-25 at `ac5cf2b`. `F-CAMPAIGN-01` passed with 8.00 CPU-hours; every
+signature was already known (the engine leaks F5 and F7), so no new row needed a classification
+(`tests/results/2026-11-25-ac5cf2b-A-fuzz.json`, `docs/audits/M5.md` gate re-check).
+
+The rest of this section is the procedure that T-M5-09 built and checked with smoke runs (section 4.3). It applies to
+every later run: run the command below, copy `triage.md` into this section, classify every `NEW` row by hand ("project
+code or engine, exploitable or not"), add a row to `tests/fuzz/campaign/known.tsv`, and keep its input in
+`tests/fuzz/findings/` (`run.sh --adopt` copies it). `run.sh` also fails when a planned unit has no summary, when a unit
+exits with a status other than 0, or 1 with a finding, and when a new UBSan location appears.
 
 Full campaign (Environment A, ASan + UBSan, clang 19.1.7, aarch64 container; no network, no sudo):
 

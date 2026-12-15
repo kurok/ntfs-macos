@@ -127,6 +127,17 @@ These are recorded in the repository and are not part of the table above.
   `tests/results/evidence/perf-macfuse/2026-12-10-c4bc6d2/`. Measured only in virtual machines on
   disk images.
 
+### `diskutil unmount` and Disk Utility's Unmount fail (R-37)
+
+- **Behaviour.** With macFUSE 5.5.0 on macOS 27, `diskutil unmount` and the Unmount button of Disk Utility answer
+  "failed to unmount" for a volume that this project mounted. Nothing is lost: the volume stays mounted and usable.
+- **What to do.** Use `ntfsmac unmount`, `umount` or the eject in Finder; these work.
+- **Cause, as far as the evidence goes.** The macFUSE FSKit module answers the access check with error 45. It is the
+  same with and without this project's daemon.
+- **Status.** Accepted as a known limitation when criterion 4.3 was amended (2026-11-19). To be tested again with each
+  macFUSE release.
+- **Source.** R-37 in `docs/RISK_REGISTER.md`, `docs/UPSTREAM_REPORTS.md`.
+
 ### `ntfsmac unmount` can wait for Spotlight and Quick Look (ADR-028, still proposed)
 
 - **Behaviour.** After heavy writes, `mds`, `mdworker` or Quick Look can still hold files of the

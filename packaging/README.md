@@ -586,12 +586,17 @@ T-M7-48): before it builds or changes anything, it compares the version of the c
 (`CMakeLists.txt`) with the receipt `org.ntfs-macos.pkg.v2` and the installed `BUILD-INFO`, the
 newer readable one deciding, and stops when the checkout is older, because an older daemon does
 not read the session journal that a newer one wrote. `--allow-downgrade` installs it anyway; check
-every NTFS volume that was left open with Windows chkdsk before you attach it then. The newer
-receipt still decides after such an install (on purpose: the session journal may hold entries that
-the newer version wrote): every later `dev-install.sh` of that checkout needs `--allow-downgrade`
-again, and a package of the version now on disk is refused, until you uninstall (`uninstall.sh`)
-or install a package of the newer version or later; the WARNING line of `--allow-downgrade` says
-so. With `--no-build` the version compared is still the one in the checkout's `CMakeLists.txt`,
+every NTFS volume that was left open with Windows chkdsk before you attach it then. The script
+leaves the receipt as it is and writes a new `BUILD-INFO` with the checkout's version. So when the
+newer version came from the receipt, the receipt still decides after such an install (on purpose:
+the session journal may hold entries that the newer version wrote): every later `dev-install.sh`
+of that checkout needs `--allow-downgrade` again, and a package of the version now on disk is
+refused, until you uninstall (`uninstall.sh`) or install a package of the newer version or later.
+When the newer version came from `BUILD-INFO` (no receipt, or an older or unreadable one), it is
+no longer recorded after the install: then the receipt decides if it is readable and newer than
+the checkout, else the checkout's version, and a later install of a version between them and the
+newer one is not refused (T-M7-71). The WARNING line of `--allow-downgrade` says which case
+applies. With `--no-build` the version compared is still the one in the checkout's `CMakeLists.txt`,
 not that of the binaries already in the build tree (the `BUILD-INFO` it writes says the same
 version). The comparison is the same text as in preinstall (`ver_older`, `installed_pick`;
 U-PKG-14 keeps the copies equal).

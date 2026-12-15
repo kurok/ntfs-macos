@@ -363,7 +363,14 @@ and `ntfs-macos postinstall:`):
   OPTIONS`), only for processes that descend from the running daemon (the pid that `launchctl
   print` gives for the job; a look-alike process of a user is ignored), only below `/Volumes` and
   only while the mount table lists them as macfuse mounts; if `ps` or `mount` fails the upgrade is
-  refused. The output of the installed CLI is not read. `uninstall.sh` and `dev-install.sh` run the
+  refused. `ps` runs with `LC_ALL=en_US.UTF-8`, so a non-ASCII name such as `/Volumes/Café`
+  appears as the mount table prints it (in the C locale `ps` would show `/Volumes/CafM-CM-)`), and
+  a name with `..` inside it (`/Volumes/Backup..2024`) counts like any other. The check fails
+  closed (T-M7-63): while the daemon runs, a macfuse mount of a disk device at `/Volumes/LEAF`
+  that no worker line names exactly (a name that `ps` still shows otherwise, or, for
+  `dev-install.sh`, a worker of another user whose arguments `ps` does not show) is taken as in
+  use: nothing is unmounted and the upgrade is refused with the volume named. Eject it in Finder,
+  then run the installer again. The output of the installed CLI is not read. `uninstall.sh` and `dev-install.sh` run the
   same check (the same block of text in the three scripts, U-PKG-12). Then preinstall stops the running daemon (on
   SIGTERM it unmounts what is still mounted), and removes the files an earlier install of ours had and this package does not ship (the earlier
   `/usr/local/bin/ntfsmac` file and `/usr/local/share/doc/ntfs-macos` included), but only where

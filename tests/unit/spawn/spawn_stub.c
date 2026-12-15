@@ -270,8 +270,14 @@ static int do_volmark(int argc, char **argv, const char *mode)
 	keep[1] = atoi(argv[9]);
 	if (keep[1] == keep[0] || !fd_open(keep[0]) || !fd_open(keep[1]) || !state_ok() || !only_open(keep, 2))
 		return 3;
+	if (!strcmp(mode, "volmark-diebeforew"))
+		raise(SIGTERM);
 	printf("w\n");
 	fflush(stdout);
+	if (!strcmp(mode, "volmark-wexit"))
+		return 3;
+	if (!strcmp(mode, "volmark-wdie"))
+		raise(SIGTERM);
 	/* As the real tool: nothing is written before the go byte `g` (M7-F08). */
 	do {
 		n = read(keep[1], &g, 1);
@@ -280,6 +286,8 @@ static int do_volmark(int argc, char **argv, const char *mode)
 		fprintf(stderr, "no go byte\n");
 		return 3;
 	}
+	if (!strcmp(mode, "volmark-dieaftergo"))
+		raise(SIGTERM);
 	if (!strcmp(mode, "volmark-hangafterw")) {
 		for (;;)
 			sleep(60);

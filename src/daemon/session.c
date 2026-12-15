@@ -664,8 +664,9 @@ ntfsmac_dmn_status ntfsmac_session_begin(const ntfsmac_session_sys *sys,
 			/*
 			 * Stopped or failed after the go byte (-2, 12, 14, ...): a record may be partly
 			 * written. The entry stays `pending`, exactly as after a crash at that point, so the
-			 * next attach also shows the residual text (section 3.6 step 2, M7-F09); `failed`
-			 * is recorded only when volmark wrote nothing.
+			 * next attach also shows the residual text (section 3.6 step 2, M7-F09). A
+			 * `set` that did not exit 0 records `failed` only when volmark wrote nothing (the
+			 * two failures after exit 0 below record it too, with the flag on the disk).
 			 */
 			bool cut = ntfsmac_volmark_may_have_written(exit_code);
 

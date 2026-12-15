@@ -43,7 +43,8 @@
  *     IO         could not start (`*exit_code` is -3: nothing of volmark ran,
  *                the fork failed or its copy of the daemon reported a failed
  *                exec and was reaped), or the exit code was not 0 (`*exit_code`
- *                holds it; 128 + n for signal n).
+ *                holds it; 128 + n for a death by signal n after the go byte,
+ *                -1 for one before it: nothing was written).
  *     TIMEOUT    killed. `*exit_code` is -1 if the daemon never sent the go
  *                byte (no write was started) and -2 if it did (a write may be
  *                cut). The go handshake (M7-F08, ARCHITECTURE.md section 3.6):
@@ -128,7 +129,7 @@ extern "C" {
 #define NTFSMAC_PATH_SANDBOX_DIR "/Library/Application Support/ntfs-macos/sandbox"
 #define NTFSMAC_PATH_SANDBOX_EXEC "/usr/bin/sandbox-exec"
 
-/* Further wait for volmark after it printed `w` (ARCHITECTURE.md section 3.6). */
+/* Further wait for volmark after the go byte (ARCHITECTURE.md section 3.6). */
 #define NTFSMAC_VOLMARK_WRITE_WAIT_S 120u
 
 /* One row of the mount table at a mount point, as the mount wait judges it (T-M7-31). */

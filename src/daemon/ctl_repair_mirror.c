@@ -23,9 +23,10 @@
 
 /*
  * Did volmark stop before its first write? Its exits 10 (refused), 13 (flags), 2 and 3 (usage,
- * descriptor, no go byte) and -1 (stopped before the go byte, also a start that timed out: M7-F05,
- * M7-F08) and -3 (not run) all leave the volume as it was. Everything else (the write timeout -2,
- * exits 12 and 14, E_IO after exit 0 where sector 0 changed, E_BUSY with -4, an unknown exit code)
+ * descriptor, no go byte) and -1 (stopped or died by a signal before the go byte, also a start that
+ * timed out: M7-F05, M7-F08) and -3 (not run) all leave the volume as it was. Everything else (the write timeout -2,
+ * exits 12 and 14, E_IO after exit 0 where sector 0 changed, E_BUSY with -4, 128 + n: a signal after the
+ * go byte, an unknown exit code)
  * may have written: the mirror may be partly written.
  */
 static bool nothing_written(int vexit)
@@ -114,8 +115,8 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 		return NTFSMAC_DMN_OK;
 	}
 	/*
-	 * Not repaired. Say whether volmark stopped before it printed `w` (nothing was written) or
-	 * after (a mirror record may be torn), and what a fresh probe shows now.
+	 * Not repaired. Say whether volmark stopped before the go byte (nothing was written) or
+	 * after it (a mirror record may be torn), and what a fresh probe shows now.
 	 */
 	if (ws == NTFSMAC_DMN_E_DENIED || vexit == 15)
 		reason = "binding";

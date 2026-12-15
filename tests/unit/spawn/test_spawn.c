@@ -1330,7 +1330,8 @@ static void test_start_timeout(void)
  * the daemon reads nothing until the first limit (1 s) has run out, so `w` waits unread in the
  * pipe: the result is E_TIMEOUT with -1, the file is never created and no child is left. Without
  * the seam the go byte comes at once: exit 0 and the file exists. Before M7-F08 volmark wrote right
- * after `w`, so in the first case the file was there while the daemon reported -1.
+ * after `w`, so in the first case the file was there while the daemon reported -1. Last, stand-ins
+ * that print `w` and end without reading the byte: its write fails (EPIPE), so it counts as not sent.
  */
 static void test_go_handshake(void)
 {
@@ -1382,12 +1383,67 @@ static void test_go_handshake(void)
 	CHECK(stat(wrote, &sb) == 0);
 	(void)unlink(wrote);
 
+	/* `w`, then gone before the daemon answers (300 ms late): `g` cannot be delivered */
+	{
+		uint64_t t0 = now_ms();
+
+		link_as("volmark-wexit");
+		link_as("volmark-wdie");
+		c.volmark_read_hold_ms = 300;
+		c.volmark_path = path_of("volmark-wexit");
+		ntfsmac_spawn_config_set(&c);
+		code = 99;
+		CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_E_IO);
+		CHECK_EQ_INT(code, 3);
+		c.volmark_path = path_of("volmark-wdie");
+		ntfsmac_spawn_config_set(&c);
+		code = 99;
+		CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_E_IO);
+		CHECK_EQ_INT(code, -1); /* 143 would say that the byte was sent */
+		CHECK(now_ms() - t0 < 4000);
+		c.volmark_read_hold_ms = 0;
+	}
+
 	/* no descriptor of ours (the go pipe included) is left behind */
 	CHECK_EQ_INT(count_open_fds(), before);
 	errno = 0;
 	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
 	ntfsmac_spawn_config_set(&c);
 	close(dev);
+}
+
+/*
+ * U-SPN-47 (M7-F08, T-M7-68): a volmark that dies by a signal. Before the go byte it wrote nothing:
+ * -1, not 128 + n, which is only for a death after the byte (a write may be cut).
+ */
+static void test_volmark_signal(void)
+{
+	static const struct {
+		const char *mode;
+		int code;
+	} cases[] = { { "volmark-diebeforew", -1 }, { "volmark-dieaftergo", 128 + SIGTERM } };
+	static const ntfsmac_volmark_op ops[] = { NTFSMAC_VOLMARK_SET, NTFSMAC_VOLMARK_SYNC_MIRROR };
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_volmark_run run;
+	size_t i, k;
+	int code;
+
+	memset(&run, 0, sizeof run);
+	run.device_fd = open_device(O_RDWR);
+	run.serial = 0x12AB;
+	run.total_sectors = 2048;
+	run.timeout_s = 5;
+	for (i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		link_as(cases[i].mode);
+		c.volmark_path = path_of(cases[i].mode);
+		ntfsmac_spawn_config_set(&c);
+		for (k = 0; k < sizeof ops / sizeof ops[0]; k++) {
+			code = 99;
+			CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, ops[k], &code), NTFSMAC_DMN_E_IO);
+			CHECK_EQ_INT(code, cases[i].code);
+		}
+	}
+	close(run.device_fd);
 }
 
 int main(void)
@@ -1413,6 +1469,7 @@ int main(void)
 	test_unreaped();
 	test_start_timeout();
 	test_go_handshake();
+	test_volmark_signal();
 
 	snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_dir);
 	if (system(cmd) != 0)

@@ -1026,7 +1026,7 @@ static void test_marker_write(void)
 /*
  * 07, and U-DMN-NT-12 (M7-F09, T-M7-69), session part: every failure of `volmark set` gives ro. A
  * failure before the go byte records marker=failed; a failure that may have cut the write (-2,
- * -4 aside, exits 12 and 14, a signal) leaves the entry `pending`, as a crash at that point does,
+ * exits 12 and 14, a signal; -4: test_volmark_held) leaves the entry `pending`, as a crash at that point does,
  * and gives the interrupted reason. Before M7-F09 every case recorded `failed`.
  */
 static void test_volmark_failures(void)
@@ -1420,6 +1420,42 @@ static void test_end_unmount_evidence(void)
 	}
 }
 
+/*
+ * Part of U-DMN-NT-12 (M7-F09): `clear_interrupted` for each way a `volmark clear` that ran can
+ * fail, at the end of a session and at the end of one whose worker never started.
+ */
+static void check_clear_interrupted(bool unstarted)
+{
+	static const struct {
+		int code;
+		bool cut;
+	} cases[] = {{12, true}, {14, true}, {137, true}, {3, false}};
+	ntfsmac_session_config c = cfg0();
+	size_t i;
+
+	for (i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		fake f;
+		ntfsmac_session_end_result r;
+		ntfsmac_errwatch w = channel("S rw\nU 0\n", true);
+		begun b;
+
+		fake_init(&f);
+		b = rw_session(&f, &c);
+		f.vm_status[1] = NTFSMAC_DMN_E_IO;
+		f.vm_exit[1] = cases[i].code;
+		if (unstarted)
+			CHECK_EQ_INT(ntfsmac_session_abort_unstarted(b.s, &r), NTFSMAC_DMN_OK);
+		else
+			CHECK_EQ_INT(ntfsmac_session_end(b.s, &w, true, 0, false, &r), NTFSMAC_DMN_OK);
+		CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_CLEAR_FAILED);
+		CHECK(r.clear_interrupted == cases[i].cut);
+		CHECK(!r.entry_removed && !r.device_held);
+		CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN));
+		ntfsmac_session_free(b.s);
+		fake_done(&f);
+	}
+}
+
 static void test_end_failures(void)
 {
 	fake f;
@@ -1549,6 +1585,8 @@ static void test_end_failures(void)
 	ntfsmac_session_free(b.s);
 	ntfsmac_session_free(NULL);
 	fake_done(&f);
+
+	check_clear_interrupted(false);
 }
 
 /* ---------------- 19 ---------------- */
@@ -1661,6 +1699,8 @@ static void test_abort_unstarted(void)
 	fake_done(&f);
 
 	CHECK_EQ_INT(ntfsmac_session_abort_unstarted(NULL, &r), NTFSMAC_DMN_E_INVAL);
+
+	check_clear_interrupted(true);
 }
 
 /* the sys facts of the real implementation that need no device: identity and block 0 of a file */

@@ -366,11 +366,15 @@ and `ntfs-macos postinstall:`):
   refused. `ps` runs with `LC_ALL=en_US.UTF-8`, so a non-ASCII name such as `/Volumes/Café`
   appears as the mount table prints it (in the C locale `ps` would show `/Volumes/CafM-CM-)`), and
   a name with `..` inside it (`/Volumes/Backup..2024`) counts like any other. The check fails
-  closed (T-M7-63): while the daemon runs, a macfuse mount of a disk device at `/Volumes/LEAF`
-  that no worker line names exactly (a name that `ps` still shows otherwise, or, for
-  `dev-install.sh`, a worker of another user whose arguments `ps` does not show) is taken as in
-  use: nothing is unmounted and the upgrade is refused with the volume named. Eject it in Finder,
-  then run the installer again. The output of the installed CLI is not read. `uninstall.sh` and `dev-install.sh` run the
+  closed (T-M7-63): while the daemon runs, a worker of the daemon whose volume the mount table
+  does not list exactly as a macfuse mount (a name that `ps` still shows otherwise, a mount not
+  made yet, or, for `dev-install.sh`, a worker of another user whose arguments `ps` does not show)
+  is taken as in use: nothing is unmounted and the upgrade is refused with the mount point or the
+  worker's pid named. Even under `en_US.UTF-8`, `ps` escapes the code points that the macOS C
+  library does not count as printable (for example some that Unicode 17 added); a volume whose
+  name holds one is refused this way until it is ejected. Eject it in Finder, then run the
+  installer again. A macfuse mount that no worker of the daemon serves (an sshfs or another
+  macFUSE file system) is left alone. The output of the installed CLI is not read. `uninstall.sh` and `dev-install.sh` run the
   same check (the same block of text in the three scripts, U-PKG-12). Then preinstall stops the running daemon (on
   SIGTERM it unmounts what is still mounted), and removes the files an earlier install of ours had and this package does not ship (the earlier
   `/usr/local/bin/ntfsmac` file and `/usr/local/share/doc/ntfs-macos` included), but only where

@@ -338,37 +338,53 @@ vm_job=org.ntfs-macos.ntfsmacd
 # label the daemon keeps, T-M7-63). ps runs with LC_ALL=en_US.UTF-8, whatever locale the script
 # got: in the C locale ps shows each byte of a non-ASCII name in vis(3) form (/Volumes/Café as
 # /Volumes/CafM-CM-)), which no line of /sbin/mount matches; awk and sed then work on bytes
-# (LC_ALL=C). A served volume that still does not match (a name that ps shows otherwise, a worker of
-# another user whose arguments ps cannot read) is not dropped: unmatched_mounts names it and
-# release_volumes refuses. Nothing is printed when the job has no running daemon. The output of the
-# installed CLI is not read: its format may differ in an older version. Returns 2 when ps fails.
+# (LC_ALL=C). A worker whose volume still does not match (a code point that ps does not print as
+# it is, a worker of another user whose arguments ps cannot read) is not dropped:
+# unmatched_workers names it and release_volumes refuses. Nothing is printed when the job has no
+# running daemon. The output of the installed CLI is not read: its format may differ in an older
+# version. Returns 2 when ps fails.
 vm_workers() {
+	vm_l=$(vm_wlines) || return 2
+	[ -n "$vm_l" ] || return 0
+	/usr/bin/printf '%s\n' "$vm_l" | LC_ALL=C /usr/bin/sed 's/^[0-9][0-9]* //' | vm_leaf
+	return 0
+}
+# vm_wlines: "PID ARGS", one line for each worker process that descends from the running daemon:
+# its arguments start with the worker path, or ps shows only its name, "(ntfsmac-worker)" (the
+# arguments of a process of another user, which ps cannot read when this script does not run as
+# root). Nothing when the job has no running daemon. Returns 2 when ps fails.
+vm_wlines() {
 	vm_dpid=$(vm_daemon)
 	case $vm_dpid in '' | 0 | 1) return 0 ;; esac
 	vm_ps=$(LC_ALL=en_US.UTF-8 /bin/ps -axww -o pid=,ppid=,args=) || return 2
 	/usr/bin/printf '%s\n' "$vm_ps" |
-		LC_ALL=C /usr/bin/awk -v d="$vm_dpid" '{
+		LC_ALL=C /usr/bin/awk -v d="$vm_dpid" -v w=/usr/local/libexec/ntfs-macos/ntfsmac-worker '{
 			a = $0
 			if (!sub(/^[ \t]*[0-9]+[ \t]+[0-9]+ /, "", a)) next
 			n++; id[n] = $1 + 0; up[$1 + 0] = $2 + 0; args[n] = a
 		}
 		END {
 			for (i = 1; i <= n; i++) {
+				if (index(args[i], w " ") != 1 && args[i] != w && args[i] != "(ntfsmac-worker)") continue
 				q = up[id[i]]
 				for (k = 0; k < 6 && q > 1; k++) {
-					if (q == d + 0) { print args[i]; break }
+					if (q == d + 0) { print id[i] " " args[i]; break }
 					q = up[q]
 				}
 			}
-		}' |
-		LC_ALL=C /usr/bin/sed -n 's|^/usr/local/libexec/ntfs-macos/ntfsmac-worker /dev/fd/[0-9][0-9]* \(.*\) -o [^ ][^ ]*$|\1|p' |
+		}'
+	return 0
+}
+# vm_leaf: for each line of worker arguments on stdin, the mount point that vm_workers accepts,
+# or nothing
+vm_leaf() {
+	LC_ALL=C /usr/bin/sed -n 's|^/usr/local/libexec/ntfs-macos/ntfsmac-worker /dev/fd/[0-9][0-9]* \(.*\) -o [^ ][^ ]*$|\1|p' |
 		while IFS= read -r vm_p; do
 			case $vm_p in
 			*[[:cntrl:]]* | /Volumes/*/* | /Volumes/. | /Volumes/..) continue ;;
 			/Volumes/?*) /usr/bin/printf '%s\n' "$vm_p" ;;
 			esac
 		done
-	return 0
 }
 # vm_daemon: the pid that launchctl prints for the job, or nothing
 vm_daemon() {
@@ -389,23 +405,29 @@ $vm_w
 VM_EOF
 	return 0
 }
-# unmatched_mounts: fail closed (T-M7-63). While the daemon runs, each mount point /Volumes/LEAF
-# (no further /, the leaf not "." or "..") that the mount table lists as a macfuse mount of a disk
-# device (/dev/diskN or /dev/diskNsM...) and that no line of vm_workers names byte for byte, one per
-# line. Such a volume may be one that the daemon serves but that ps shows otherwise, so it is
-# taken as in use, never left out. Nothing when no daemon runs. Returns 2 when ps or mount fails.
-unmatched_mounts() {
+# unmatched_workers: fail closed (T-M7-63). While the daemon runs, one line for each worker of
+# vm_wlines whose volume the mount table does not list as a macfuse mount: its mount point as ps
+# shows it when vm_leaf accepts it (a name that ps shows otherwise than the mount table, a mount
+# not made yet or already gone), else "worker pid PID" (arguments that cannot be read or have
+# another form). Such a worker may serve a volume, so it counts as in use, never left out. A
+# macfuse mount with no worker of the daemon is not looked at: under the FSKit backend every
+# libfuse mount (sshfs, another NTFS driver) has a /dev/diskN source, so the mount table alone
+# cannot tell a volume of ours. Nothing when no daemon runs. Returns 2 when ps or mount fails.
+unmatched_workers() {
 	vm_t=$(/sbin/mount) || return 2
-	vm_dpid=$(vm_daemon)
-	case $vm_dpid in '' | 0 | 1) return 0 ;; esac
-	vm_w=$(vm_workers) || return 2
-	/usr/bin/printf '%s\n' "$vm_t" |
-		LC_ALL=C /usr/bin/sed -n 's|^/dev/disk[0-9][0-9]*\(s[0-9][0-9]*\)* on \(/Volumes/[^/]*\) (macfuse,.*$|\2|p' |
-		while IFS= read -r vm_p; do
-			case $vm_p in /Volumes/ | /Volumes/. | /Volumes/..) continue ;; esac
-			case "$vm_nl$vm_w$vm_nl" in *"$vm_nl$vm_p$vm_nl"*) continue ;; esac
+	vm_l=$(vm_wlines) || return 2
+	while IFS= read -r vm_x; do
+		[ -n "$vm_x" ] || continue
+		vm_p=$(/usr/bin/printf '%s\n' "${vm_x#* }" | vm_leaf)
+		if [ -n "$vm_p" ]; then
+			case $vm_t in *" on $vm_p (macfuse,"*) continue ;; esac
 			/usr/bin/printf '%s\n' "$vm_p"
-		done
+		else
+			/usr/bin/printf 'worker pid %s\n' "${vm_x%% *}"
+		fi
+	done <<VM_EOF
+$vm_l
+VM_EOF
 	return 0
 }
 # vm_mounted MOUNTPOINT: 0 when the mount table lists MOUNTPOINT as a macfuse mount, 1 when it
@@ -526,8 +548,8 @@ VM_EOF
 # device is found, and after it the stop waits, checked each second for at most 15 s, until the
 # volume's worker has exited and that entry is gone (the daemon removes it when it ends the
 # session cleanly). For a read-only mount, or without an entry, only the worker is waited for.
-# First unmatched_mounts: when it names a volume, nothing is unmounted and vm_unknown holds those
-# mount points (fail closed, T-M7-63).
+# First unmatched_workers: when it names a worker, nothing is unmounted and vm_unknown holds its
+# lines (fail closed, T-M7-63).
 # Sets vm_freed (unmounted, session ended), vm_busy (still mounted after the third call),
 # vm_late (unmounted, but the session not ended after 15 s) and vm_unknown, one mount point per
 # line, and vm_notes, one line for each failed unmount call with its error text and for a journal
@@ -541,7 +563,7 @@ release_volumes() {
 	vm_notes=
 	vm_tab=$(/sbin/mount) || return 2
 	vm_all=$(served_mounts) || return 2
-	vm_unknown=$(unmatched_mounts) || return 2
+	vm_unknown=$(unmatched_workers) || return 2
 	if [ -n "$vm_unknown" ]; then
 		vm_unknown=$vm_unknown$vm_nl
 		return 1
@@ -600,7 +622,7 @@ VM_EOF
 # vm_why: the reason of a refusal after release_volumes returned 1, for the caller's message
 vm_why() {
 	vm_y=
-	[ -z "$vm_unknown" ] || vm_y="an NTFS volume is mounted that cannot be matched to a worker of the running daemon, so it is taken as in use and nothing was unmounted: $(vm_show "$vm_unknown"). The process list may show its name otherwise, or its worker runs for another user. Quit the programs that use it, eject the volume in Finder, then run it again."
+	[ -z "$vm_unknown" ] || vm_y="a worker of the running daemon serves an NTFS volume that cannot be matched to the mount table, so it is taken as in use and nothing was unmounted: $(vm_show "$vm_unknown"). The process list may show the volume's name otherwise (a character that ps does not print as it is), the worker may run for another user, or a mount may be under way. Quit the programs that use the volume, eject it in Finder (or wait a minute for a mount to end), then run it again."
 	[ -z "$vm_busy" ] || vm_y="an NTFS volume is in use and cannot be unmounted: $(vm_show "$vm_busy"). A program is using it; quit the program or wait for the copy to end, eject the volume in Finder, then run it again."
 	if [ -n "$vm_late" ]; then
 		if [ -n "$vm_y" ]; then vm_y="$vm_y An"; else vm_y=an; fi

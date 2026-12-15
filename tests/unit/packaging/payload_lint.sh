@@ -37,7 +37,8 @@
 #      installed worker recorded by I-PKG-03) and unmounts with a bounded retry, never forced;
 #      T-M7-63: a ".." inside the leaf and a non-ASCII name (ps in vis(3) form unless the block
 #      sets LC_ALL=en_US.UTF-8) are served, and a macfuse disk mount in /Volumes that no worker
-#      line names refuses (unmatched_mounts, fail closed)
+#      worker of the daemon whose volume the mount table does not list refuses (unmatched_workers,
+#      fail closed); a macfuse mount with no worker of the daemon does not
 #   l. U-PKG-13 (T-M7-22, owner decision 2026-12-02): plist_arg_kind, extracted from preinstall,
 #      prints ro only for exactly --automount-mode=ro, auto only for exactly --automount-mode=auto
 #      and other for every other string of a table; keep_automount, the migration of the
@@ -348,11 +349,12 @@ awk '/^# >>> root-only check/ { on = 1 } on { print } /^# <<< root-only check/ {
 fake_launchctl() { [ ! -f "$tmp/launchctl.fail" ] || return 1; printf '%s = {\n\tactive count = 1\n\tpid = 200\n}\n' "system/$2"; }
 # fake_ps: as /bin/ps prints it: the bytes of a non-ASCII name as they are only with
 # LC_ALL=en_US.UTF-8; in any other locale (the C locale of a package script) in vis(3) form, as
-# /Volumes/CafM-CM-) for /Volumes/Café (T-M7-63)
+# /Volumes/CafM-CM-) for /Volumes/Café (T-M7-63); with ps.vis in every locale (a code point that
+# the C library does not count as printable)
 # shellcheck disable=SC2329
 fake_ps() {
 	[ ! -f "$tmp/ps.fail" ] || return 1
-	if [ "${LC_ALL:-}" = en_US.UTF-8 ]; then cat "$tmp/ps.table"; else LC_ALL=C sed "s/$eacute/M-CM-)/g" "$tmp/ps.table"; fi
+	if [ "${LC_ALL:-}" = en_US.UTF-8 ] && [ ! -f "$tmp/ps.vis" ]; then cat "$tmp/ps.table"; else LC_ALL=C sed "s/$eacute/M-CM-)/g" "$tmp/ps.table"; fi
 }
 # shellcheck disable=SC2329
 fake_mount() { [ ! -f "$tmp/mount.fail" ] || return 1; cat "$tmp/mount.table"; }
@@ -464,13 +466,14 @@ VK_EOF
 /dev/disk15s1 on /Volumes/usb (msdos, local, nodev, nosuid, noowners)
 /dev/disk16s1 on /private/tmp/notme (macfuse, local, nodev, nosuid, mounted by admin)
 user@host:/ on /Volumes/remote (macfuse, nodev, nosuid, synchronous, mounted by admin)
+/dev/disk18s1 on /Volumes/sshfs-home (macfuse, nodev, nosuid, synchronous, mounted by admin)
 VK_EOF
 	printf '/dev/disk17s1 on %s (macfuse, local, nodev, nosuid, mounted by admin)\n' "$cafe" >>"$tmp/mount.table"
 	[ ! -f "$tmp/umount.log" ] || cat "$tmp/umount.log" >>"$tmp/umount.all"
 	: >"$tmp/umount.log"
 	: >"$tmp/umount.mode"
 	: >"$tmp/sleep.log"
-	rm -f "$tmp/ps.fail" "$tmp/mount.fail" "$tmp/launchctl.fail" "$tmp/slow" "$tmp/slowj" "$tmp/run.fail" "$tmp/find.fail" "$tmp/teste2"
+	rm -f "$tmp/ps.vis" "$tmp/ps.fail" "$tmp/mount.fail" "$tmp/launchctl.fail" "$tmp/slow" "$tmp/slowj" "$tmp/run.fail" "$tmp/find.fail" "$tmp/teste2"
 	rm -rf "$tmp/journal" "$tmp/outside"
 	mkdir -p "$tmp/journal/cleared" "$tmp/outside"
 }
@@ -478,18 +481,14 @@ VK_EOF
 vk_entry() {
 	printf 'ntfsmac-journal 2\nserial 0123456789ABCDEF\nlabel 636c65616e\ntotal_sectors 131072\nsession_id 7\ncreated %s\nupdated 1\nlogfile_lsn_at_start 0\nmarker set\nstate open\nmount 501 0000000D00000013 %s\nend\n' "$1" "$(printf '%s' "$2" | od -An -v -tx1 | tr -d ' \n')"
 }
-# keep_only PATTERN...: only the daemon and the workers whose line holds one of the fixed strings;
-# the volumes of the other workers leave the mount table too (else they would be mounted without
-# a worker, which release_volumes refuses: T-M7-63). /Volumes/.., /Volumes/sub/notme, the msdos
-# mount, the mount outside /Volumes and the remote macfuse mount stay: none of them counts.
+# keep_only PATTERN...: only the daemon and the workers whose line holds one of the fixed strings.
+# The mount table stays whole: the mounts that no kept worker serves are mounts without a worker of
+# the daemon (as an sshfs or another macFUSE file system is), which do not count (T-M7-63).
 keep_only() {
 	: >"$tmp/ps.new"
 	grep -F '/ntfsmacd' "$tmp/ps.table" | grep -v -F -e "$W" >>"$tmp/ps.new"
 	for ko in "$@"; do grep -F -e "$ko" "$tmp/ps.table" | grep -v -F -e "$W /dev/fd/12" >>"$tmp/ps.new"; done
 	mv "$tmp/ps.new" "$tmp/ps.table"
-	for ko in /Volumes/clean64m4k /Volumes/second "/Volumes/My Disk" "/Volumes/x -o y" /Volumes/notme /Volumes/a..b "$cafe"; do
-		grep -q -F -e " $ko -o " "$tmp/ps.table" || drop_mount "$ko"
-	done
 }
 vk_tables
 printf '%s\n' /Volumes/clean64m4k /Volumes/second "/Volumes/My Disk" "/Volumes/x -o y" /Volumes/a..b "$cafe" >"$tmp/sm.want"
@@ -701,9 +700,11 @@ if [ "$r" = 1 ] && [ "$vm_late" = "/Volumes/clean64m4k$vm_nl" ] && [ "$(wc -l <"
 else
 	bad "release_volumes with test -e exiting 2: return $r, late '$vm_late', waits $(wc -l <"$tmp/sleep.log" | tr -d ' ')"; vk=1
 fi
-# all six served volumes, all idle (the mount of the look-alikes gone)
+# all six served volumes, all idle; the workers of the daemon with another form or an unmounted or
+# non-macfuse volume gone (each of those refuses, below); the mounts of the look-alikes, the
+# remote mount and the FSKit-style foreign mounts /Volumes/notme and /Volumes/sshfs-home stay
 vk_tables
-drop_mount /Volumes/notme
+awk '$1 !~ /^(308|309|310|312|313|314|315|316|317)$/' "$tmp/ps.table" >"$tmp/ps.new" && mv "$tmp/ps.new" "$tmp/ps.table"
 release_volumes
 r=$?
 if [ "$r" = 0 ] && [ "$(printf '%s' "$vm_freed" | grep -c .)" = 6 ] && [ "$(grep -c '^1|' "$tmp/umount.log")" = 6 ] && [ ! -s "$tmp/sleep.log" ]; then
@@ -726,28 +727,65 @@ if [ "$(cat "$tmp/rv.out")" = "0|/Volumes/a..b$vm_nl$cafe$vm_nl|" ] && [ "$(call
 else
 	bad "release_volumes with '..' in the leaf and a non-ASCII name: '$(cat "$tmp/rv.out")', calls $(calls /Volumes/a..b)/$(calls "$cafe")"; vk=1
 fi
-# T-M7-63, fail closed: a macfuse mount of a disk at /Volumes/LEAF that no worker line names
-# (here a worker of another user, whose arguments ps does not show) is taken as in use: return 1,
-# nothing unmounted, the volume named. A remote macfuse mount, /Volumes/.., a deeper mount point
-# and a mount outside /Volumes do not count, and nothing counts without a running daemon.
+# T-M7-63, fail closed, by worker: a worker of the daemon whose volume the mount table does not
+# list as a macfuse mount is taken as in use: return 1, nothing unmounted, the mount point or the
+# worker's pid named. A macfuse mount with no worker of the daemon (the FSKit form of a foreign
+# libfuse mount, /dev/diskN on /Volumes/LEAF, as /Volumes/Orphan, /Volumes/notme and
+# /Volumes/sshfs-home; the kext form user@host:/ of /Volumes/remote) never refuses.
+vk_tables
+keep_only "$evline"
+printf '/dev/disk20s1 on /Volumes/Orphan (macfuse, local, nodev, nosuid, mounted by admin)\n' >>"$tmp/mount.table"
+printf '%5d %5d %s\n' 920 1 '(ntfsmac-worker)' >>"$tmp/ps.table"
+[ -z "$(unmatched_workers)" ] || { bad "unmatched_workers with foreign macfuse mounts only: '$(unmatched_workers | tr '\n' ' ')'"; vk=1; }
+release_volumes
+r=$?
+if [ "$r" = 0 ] && [ "$vm_freed" = "/Volumes/clean64m4k$vm_nl" ] && [ -z "$vm_unknown" ] && [ "$(calls /Volumes/clean64m4k)" = 1 ] && [ "$(wc -l <"$tmp/umount.log" | tr -d ' ')" = 1 ]; then
+	pass "release_volumes: macfuse mounts with no worker of the daemon (FSKit /dev/diskN form, kext form) and a '(ntfsmac-worker)' that does not descend from the daemon do not refuse, and are not unmounted"
+else
+	bad "release_volumes with foreign macfuse mounts: return $r, unknown '$vm_unknown', freed '$vm_freed', calls $(tr '\n' ' ' <"$tmp/umount.log")"; vk=1
+fi
+# vk_unknown TAG WANT: release_volumes returns 1 with vm_unknown WANT (one line) and unmounts nothing
+vk_unknown() {
+	release_volumes
+	r=$?
+	if [ "$r" = 1 ] && [ "$vm_unknown" = "$2$vm_nl" ] && [ -z "$vm_freed$vm_busy$vm_late" ] && [ ! -s "$tmp/umount.log" ]; then
+		pass "release_volumes: $1 refuses with nothing unmounted, return 1"
+	else
+		bad "release_volumes with $1: return $r, unknown '$vm_unknown' (want '$2'), freed '$vm_freed', calls $(wc -l <"$tmp/umount.log" | tr -d ' ')"; vk=1
+	fi
+}
+# a worker of another user: ps shows only its name
 vk_tables
 keep_only "$evline"
 printf '%5d %5d %s\n' 319 200 '(ntfsmac-worker)' >>"$tmp/ps.table"
-printf '/dev/disk20s1 on /Volumes/Orphan (macfuse, local, nodev, nosuid, mounted by admin)\n' >>"$tmp/mount.table"
-[ "$(unmatched_mounts)" = /Volumes/Orphan ] || { bad "unmatched_mounts: '$(unmatched_mounts | tr '\n' ' ')' (want /Volumes/Orphan)"; vk=1; }
-release_volumes
-r=$?
-if [ "$r" = 1 ] && [ "$vm_unknown" = "/Volumes/Orphan$vm_nl" ] && [ -z "$vm_freed$vm_busy$vm_late" ] && [ ! -s "$tmp/umount.log" ]; then
-	pass "release_volumes: a macfuse disk mount in /Volumes that no worker line names refuses with nothing unmounted, return 1"
-else
-	bad "release_volumes with an unmatched mount: return $r, unknown '$vm_unknown', freed '$vm_freed', calls $(wc -l <"$tmp/umount.log" | tr -d ' ')"; vk=1
-fi
+vk_unknown "a worker of the daemon whose arguments ps cannot read" "worker pid 319"
 case $(vm_why) in
-'an NTFS volume is mounted that cannot be matched to a worker of the running daemon, so it is taken as in use and nothing was unmounted: "/Volumes/Orphan".'*) pass "vm_why names the unmatched volume" ;;
-*) bad "vm_why for an unmatched volume: '$(vm_why)'"; vk=1 ;;
+'a worker of the running daemon serves an NTFS volume that cannot be matched to the mount table, so it is taken as in use and nothing was unmounted: "worker pid 319".'*) pass "vm_why names the unmatched worker" ;;
+*) bad "vm_why for an unmatched worker: '$(vm_why)'"; vk=1 ;;
 esac
+# a name that ps escapes even under en_US.UTF-8
+vk_tables
+keep_only "$cafe"
+: >"$tmp/ps.vis"
+vk_unknown "a non-ASCII name that ps prints in vis(3) form under every locale" "/Volumes/CafM-CM-)"
+# a worker whose volume is not mounted (yet), one whose volume is not a macfuse mount, and one
+# with another form of arguments
+vk_tables
+keep_only "$evline" /Volumes/notmounted
+vk_unknown "a worker whose volume is not in the mount table" /Volumes/notmounted
+vk_tables
+keep_only "$evline" /Volumes/usb
+vk_unknown "a worker whose volume is not a macfuse mount" /Volumes/usb
+vk_tables
+keep_only "$evline" /dev/fd/x
+vk_unknown "a worker with another form of arguments" "worker pid 308"
+vk_tables
+keep_only "$evline" "/Volumes/notme -o a b"
+vk_unknown "a worker whose option string has a space" "worker pid 317"
+vk_tables
+printf '%5d %5d %s\n' 319 200 '(ntfsmac-worker)' >>"$tmp/ps.table"
 : >"$tmp/launchctl.fail"
-if [ -z "$(unmatched_mounts)" ]; then pass "unmatched_mounts: nothing without a running daemon"; else bad "unmatched_mounts lists volumes without a daemon"; vk=1; fi
+if [ -z "$(unmatched_workers)" ]; then pass "unmatched_workers: nothing without a running daemon"; else bad "unmatched_workers lists workers without a daemon"; vk=1; fi
 # ps fails, mount fails: 2, and nothing is unmounted
 for what in ps mount; do
 	vk_tables
@@ -758,9 +796,9 @@ for what in ps mount; do
 	served_mounts >/dev/null
 	r=$?
 	[ "$r" = 2 ] || { bad "served_mounts when $what fails: return $r (want 2)"; vk=1; }
-	unmatched_mounts >/dev/null
+	unmatched_workers >/dev/null
 	r=$?
-	[ "$r" = 2 ] || { bad "unmatched_mounts when $what fails: return $r (want 2)"; vk=1; }
+	[ "$r" = 2 ] || { bad "unmatched_workers when $what fails: return $r (want 2)"; vk=1; }
 done
 cat "$tmp/umount.log" >>"$tmp/umount.all"
 if grep -v '^1|/' "$tmp/umount.all"; then bad "vol_umount was called with -f or more than one argument (lines above)"; vk=1; fi

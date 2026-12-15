@@ -859,12 +859,6 @@ static bool mount_present(const char *path)
 
 #define MOUNT_LOOK_TRIES 3u /* T-M7-67: reads of a table that could not be read, UNMOUNT_VERIFY_STEP_MS apart */
 
-/*
- * T-M7-67: mount_seen() read again, a bounded number of times, while the table cannot be read
- * (ntfsmac_mw_list() already tries 4 times per read). 1, 0 or -1 as mount_seen(); -1 means
- * "unknown", which the callers count as "may still be mounted" (fail safe: a live mount is never
- * forgotten).
- */
 #if defined(NTFSMAC_TEST_SEAMS)
 static bool seam_names_vol(const char *path, const vol *v);
 #endif
@@ -881,6 +875,12 @@ static int vol_mount_seen(const vol *v)
 	return mount_seen(v->mp.path);
 }
 
+/*
+ * T-M7-67: mount_seen() read again, a bounded number of times, while the table cannot be read
+ * (ntfsmac_mw_list() already tries 4 times per read). 1, 0 or -1 as mount_seen(); -1 means
+ * "unknown", which the callers count as "may still be mounted" (fail safe: a live mount is never
+ * forgotten).
+ */
 static int mount_look(const vol *v)
 {
 	int seen = vol_mount_seen(v);

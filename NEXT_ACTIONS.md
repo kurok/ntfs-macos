@@ -9,7 +9,7 @@ holds the status, the A numbers and B's one finished repetition.
 Milestone 6 passed its gate on 2026-11-27 at 811c186 (`docs/audits/M6.md` section 11).
 Milestone 7 (release readiness) started on 2026-12-13: the release audit T-M7-01 at f60507a (`docs/audits/M7.md`) found
 11 findings. M7-F01, the one "data corruption" finding (the probe's name walk could skip a directory), is fixed in
-PR #108 and re-verified, so criterion 7.2 is met. M7-F02 to M7-F11 (#98 to #107) are open, none blocking.
+PR #108 and re-verified, so criterion 7.2 is met. M7-F02 is fixed (PR #109). M7-F03 to M7-F11 (#99 to #107) are open, none blocking.
 
 ## Human actions needed (details: docs/IMPLEMENTATION_PLAN.md section 5)
 
@@ -39,7 +39,7 @@ Decisions that are open. None of them stops the M7 work in the list below.
 
 1. Milestone 7 (`docs/AGENT_TASKS.md` section M7, criteria 7.1 to 7.4 in `docs/IMPLEMENTATION_PLAN.md`):
    - **T-M7-02:** fix the findings of `docs/audits/M7.md`, one issue and one task per finding. M7-F01 is done (PR
-     #108). Next M7-F02 (Medium, #98) and the Low findings M7-F03 to M7-F11 (#99 to #107); fix M7-F05 and M7-F06
+     #108) and M7-F02 (PR #109). Next the Low findings M7-F03 to M7-F11 (#99 to #107); fix M7-F05 and M7-F06
      together.
    - **T-M7-03:** after T-M7-02, the full suite on the release commit and `docs/RELEASE_READINESS.md` (criteria 7.3,
      7.4).

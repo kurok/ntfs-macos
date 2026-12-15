@@ -546,11 +546,12 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark(const ntfsmac_volmark_run *run,
 /*
  * May a volmark run that did not succeed have cut its write (M7-F09)? True for -2 (stopped after
  * the go byte), -4 (killed and not reaped; it may have had the go byte), exits 12 and 14 (the write,
- * the unmount sync or the read-back failed, all after the go byte) and a death by a signal after the go
- * byte (128 + n; before it the spawn module gives -1); then a record may be partly written, and the journal entry of a `set` stays `pending`, as after a
- * crash at the same point (ARCHITECTURE.md section 3.6). False for every other code: the exits 2,
- * 3, 10, 11, 13 and 15 come before the go byte, -1 and -3 had none, and another code is not
- * volmark's own (it never got as far as `w`).
+ * the unmount sync or the read-back failed, all after the go byte) and a death by a signal after
+ * the go byte (128 + n; before it the spawn module gives -1). Then a record may be partly written,
+ * and the journal entry of a `set` stays `pending`, as after a crash at the same point
+ * (ARCHITECTURE.md section 3.6). False for every other code: the exits 2, 3, 10, 11, 13 and 15 come
+ * before the go byte, -1 and -3 had none, and another code is not volmark's own (it never got as
+ * far as `w`).
  */
 bool ntfsmac_volmark_may_have_written(int exit_code);
 

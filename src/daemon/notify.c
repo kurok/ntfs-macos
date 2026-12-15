@@ -320,11 +320,19 @@ static uint64_t now_ms(void)
  * Run one helper with stdio on /dev/null and wait for it at most `wait_ms`, then kill it. Sets
  * `started`, and `status` as ntfsmac_banner_status() reads it; `timed_out` only when our own
  * SIGKILL ended it (a helper that died of another signal keeps its real status).
+ *
+ * M7-F04 (T-M7-64): the banner thread runs while other volumes attach, and some descriptors of
+ * the daemon get FD_CLOEXEC only after pipe() or accept() returned. So the helper is started with
+ * POSIX_SPAWN_CLOEXEC_DEFAULT: it gets 0 to 2 on /dev/null and no other descriptor, whatever
+ * another thread opens meanwhile (ARCHITECTURE.md section 5). It also gets its own process group
+ * (POSIX_SPAWN_SETPGROUP), and the kill at the end of the wait goes to that group before the
+ * leader is reaped, so that a process the helper started (sudo's child) does not outlive it.
  */
 static void run_helper(char *const argv[], unsigned wait_ms, bool *started, bool *timed_out,
 		       int *status)
 {
 	posix_spawn_file_actions_t fa;
+	posix_spawnattr_t at;
 	pid_t pid;
 	char *envp[] = {(char *)"PATH=/usr/bin:/bin:/usr/sbin:/sbin", NULL};
 	int st = 0;
@@ -335,10 +343,21 @@ static void run_helper(char *const argv[], unsigned wait_ms, bool *started, bool
 	*status = -1;
 	if (posix_spawn_file_actions_init(&fa) != 0)
 		return;
-	(void)posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-	(void)posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
-	(void)posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-	if (posix_spawn(&pid, argv[0], &fa, NULL, argv, envp) == 0) {
+	if (posix_spawnattr_init(&at) != 0) {
+		posix_spawn_file_actions_destroy(&fa);
+		return;
+	}
+	/* Every step must hold: without them the helper would start with the daemon's descriptors. */
+	if (posix_spawnattr_setpgroup(&at, 0) != 0 ||
+	    posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETPGROUP) != 0 ||
+	    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0) != 0 ||
+	    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0) != 0 ||
+	    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0) != 0) {
+		posix_spawnattr_destroy(&at);
+		posix_spawn_file_actions_destroy(&fa);
+		return;
+	}
+	if (posix_spawn(&pid, argv[0], &fa, &at, argv, envp) == 0) {
 		uint64_t deadline = now_ms() + wait_ms;
 
 		*started = true;
@@ -355,6 +374,8 @@ static void run_helper(char *const argv[], unsigned wait_ms, bool *started, bool
 			if (now_ms() >= deadline) {
 				pid_t k;
 
+				/* The group first, while the leader is not reaped and keeps the group id. */
+				(void)killpg(pid, SIGKILL);
 				(void)kill(pid, SIGKILL);
 				do {
 					k = waitpid(pid, &st, 0);
@@ -367,8 +388,17 @@ static void run_helper(char *const argv[], unsigned wait_ms, bool *started, bool
 		}
 		*status = ntfsmac_banner_status(waited, st);
 	}
+	posix_spawnattr_destroy(&at);
 	posix_spawn_file_actions_destroy(&fa);
 }
+
+#if defined(NTFSMAC_TEST_SEAMS)
+void ntfsmac_notify_test_run_helper(char *const argv[], unsigned wait_ms, bool *started,
+				    bool *timed_out, int *status)
+{
+	run_helper(argv, wait_ms, started, timed_out, status);
+}
+#endif
 
 static void *banner_thread(void *arg)
 {

@@ -24,6 +24,13 @@ target_include_directories(test_usermap_file PRIVATE ${PROJECT_SOURCE_DIR}/tests
 target_link_libraries(test_usermap_file PRIVATE ntfsmac_daemon ntfsmac_options)
 add_test(NAME daemon.usermap_file COMMAND test_usermap_file ${CMAKE_CURRENT_BINARY_DIR}/usermap_scratch)
 
+# U-SPN-46 (M7-F04, T-M7-64): every posix_spawn() in src/daemon passes attributes with
+# POSIX_SPAWN_CLOEXEC_DEFAULT; the second test runs the lint on mutated copies. No seams needed.
+add_test(NAME daemon.spawn_flags_lint COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/spawn_flags_lint.sh
+         ${PROJECT_SOURCE_DIR}/src/daemon)
+add_test(NAME daemon.spawn_flags_lint_mutants COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/spawn_flags_lint_test.sh
+         ${CMAKE_CURRENT_SOURCE_DIR}/spawn_flags_lint.sh ${PROJECT_SOURCE_DIR}/src/daemon)
+
 # The tests set the test seams of spawn_config.h, which a product build does not have
 # (NTFSMAC_TEST_SEAMS=OFF, preset `product`); that build compiles the library and runs no spawn test.
 if(NOT NTFSMAC_TEST_SEAMS)

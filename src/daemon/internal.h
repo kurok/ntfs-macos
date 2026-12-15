@@ -2107,6 +2107,15 @@ void ntfsmac_banner_record(const ntfsmac_banner_outcome *o);
 uint64_t ntfsmac_banner_begin(void);
 bool ntfsmac_banner_record_seq(uint64_t seq, const ntfsmac_banner_outcome *o);
 ntfsmac_banner_outcome ntfsmac_banner_last(void);
+#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
+/*
+ * Test seam (U-DMN-NT-11, M7-F04): the helper start of the banner, with any argument vector. It
+ * starts argv[0] with stdio on /dev/null, no other descriptor and a process group of its own, and
+ * kills that group after `wait_ms`; the results are those that ntfsmac_banner_classify() takes.
+ */
+void ntfsmac_notify_test_run_helper(char *const argv[], unsigned wait_ms, bool *started,
+				    bool *timed_out, int *status);
+#endif
 
 #ifdef __cplusplus
 }

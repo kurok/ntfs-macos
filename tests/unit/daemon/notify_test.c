@@ -1,11 +1,16 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-NT-01..10: notification texts (src/daemon/notify.c; ARCHITECTURE.md sections 3.2, 3.6, 3.7,
+ * U-DMN-NT-01..11: notification texts (src/daemon/notify.c; ARCHITECTURE.md sections 3.2, 3.6, 3.7,
  * 4.1 step 9, 4.5 step 3, 7). The texts are pure; delivery goes to a sink here, so a unit test never
- * shows a banner.
+ * shows a banner. U-DMN-NT-11 starts the banner's helper through a test seam with a shell in place of
+ * launchctl (macOS only).
  */
+#include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -287,8 +292,86 @@ static void test_banner_store(void)
 	CHECK_EQ_INT(ntfsmac_banner_last().state, NTFSMAC_BANNER_NEVER);
 }
 
+#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
+/*
+ * U-DMN-NT-11 (M7-F04, T-M7-64): the helper of the banner gets no descriptor of the daemon but its
+ * three standard streams (POSIX_SPAWN_CLOEXEC_DEFAULT), and a helper that outlives its wait is
+ * killed with its whole process group. The test opens descriptors without FD_CLOEXEC, as a
+ * pipe() or accept() of another thread would be between the call and its fcntl(); the helper
+ * looks at /dev/fd/3 to /dev/fd/255 (a stat, which opens nothing) and exits 1 if any is open.
+ * The second helper starts a `sleep` in the background, writes its pid to a file and waits; at
+ * the end of the wait both must be gone.
+ */
+static uint64_t nt_now_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static void test_helper_spawn(void)
+{
+	char list[] = "i=3; while [ $i -lt 256 ]; do if [ -e /dev/fd/$i ]; then exit 1; fi; "
+		      "i=$((i+1)); done; exit 0";
+	char *argv_fds[] = {(char *)"/bin/sh", (char *)"-c", list, NULL};
+	char pidfile[256], script[400];
+	char *argv_grp[] = {(char *)"/bin/sh", (char *)"-c", script, NULL};
+	const char *tmp = getenv("TMPDIR");
+	bool started = false, timed_out = true;
+	int status = -1, leak, leak_hi, p[2];
+	FILE *f;
+	long bg = -1;
+	uint64_t end;
+
+	leak = open("/dev/null", O_RDONLY); /* no O_CLOEXEC */
+	leak_hi = leak >= 0 ? fcntl(leak, F_DUPFD, 40) : -1; /* F_DUPFD: FD_CLOEXEC is clear */
+	CHECK(leak >= 3 && leak_hi >= 40);
+	CHECK(pipe(p) == 0);
+	CHECK((fcntl(leak, F_GETFD) & FD_CLOEXEC) == 0 && (fcntl(p[1], F_GETFD) & FD_CLOEXEC) == 0);
+	ntfsmac_notify_test_run_helper(argv_fds, 5000u, &started, &timed_out, &status);
+	CHECK(started);
+	CHECK(!timed_out);
+	CHECK_EQ_INT(status, 0); /* 1: a descriptor above 2 reached the helper */
+	close(p[0]);
+	close(p[1]);
+	close(leak);
+	close(leak_hi);
+
+	if (tmp == NULL || tmp[0] == '\0')
+		tmp = "/tmp";
+	snprintf(pidfile, sizeof pidfile, "%s/nt11-%ld.pid", tmp, (long)getpid());
+	(void)unlink(pidfile);
+	snprintf(script, sizeof script, "sleep 30 & echo $! > '%s'; wait", pidfile);
+	ntfsmac_notify_test_run_helper(argv_grp, 1000u, &started, &timed_out, &status);
+	CHECK(started);
+	CHECK(timed_out);
+	f = fopen(pidfile, "r");
+	CHECK(f != NULL);
+	if (f != NULL) {
+		if (fscanf(f, "%ld", &bg) != 1)
+			bg = -1;
+		fclose(f);
+	}
+	(void)unlink(pidfile);
+	CHECK(bg > 1);
+	if (bg > 1) {
+		/* the orphan is reaped by launchd: wait until it is gone, at most 3 s */
+		end = nt_now_ms() + 3000u;
+		while (kill((pid_t)bg, 0) == 0 && nt_now_ms() < end)
+			usleep(20000);
+		errno = 0;
+		CHECK(kill((pid_t)bg, 0) == -1 && errno == ESRCH); /* the group got the SIGKILL */
+		(void)kill((pid_t)bg, SIGKILL); /* old code: do not leave it behind */
+	}
+}
+#endif
+
 int main(void)
 {
+#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
+	test_helper_spawn();
+#endif
 	test_banner_status();
 	test_banner_probe();
 	test_banner_seq();

@@ -108,6 +108,9 @@ extern "C" {
  *                 (T-M7-60); also the `reason` of a volume in `list` and `status` while it is
  *                 Unmounting
  *   passive_mode  mount (with "error":"denied"): another NTFS driver is installed (section 8.4)
+ *   device_busy   repair (with "error":"denied"): a process may still hold the device (a volmark
+ *                 killed and not reaped, or a device not proven free), so nothing was probed or
+ *                 written (M7-F06)
  *   busy          unmount, in the member `status`, with `busy_pid` (0 when no holder was found)
  */
 #define NTFSMAC_CTL_REASON_NO_VOLUME "no_volume"
@@ -116,6 +119,7 @@ extern "C" {
 #define NTFSMAC_CTL_REASON_WRONG_STATE "wrong_state"
 #define NTFSMAC_CTL_REASON_UNMOUNT_RUNNING "unmount_running"
 #define NTFSMAC_CTL_REASON_PASSIVE_MODE "passive_mode"
+#define NTFSMAC_CTL_REASON_DEVICE_BUSY "device_busy"
 #define NTFSMAC_CTL_STATUS_BUSY "busy"
 
 /*
@@ -137,6 +141,7 @@ extern "C" {
 	X(REASON, NTFSMAC_CTL_REASON_UNMOUNT_RUNNING, MOUNT)      \
 	X(REASON, NTFSMAC_CTL_REASON_UNMOUNT_RUNNING, UNMOUNT)    \
 	X(REASON, NTFSMAC_CTL_REASON_PASSIVE_MODE, MOUNT)         \
+	X(REASON, NTFSMAC_CTL_REASON_DEVICE_BUSY, REPAIR)         \
 	X(STATUS, NTFSMAC_CTL_STATUS_BUSY, UNMOUNT)
 
 typedef enum ntfsmac_ctl_cmd {

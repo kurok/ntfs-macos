@@ -202,6 +202,10 @@ static const struct {
 	{NTFSMAC_CTL_REASON_PASSIVE_MODE,
 	 "Another NTFS driver is installed, so ntfsmac does not mount volumes. `ntfsmac doctor` names "
 	 "it."},
+	{NTFSMAC_CTL_REASON_DEVICE_BUSY,
+	 "A process of an earlier session or repair may still be using the disk (it could not be "
+	 "stopped), so nothing was checked or changed. Eject and unplug the disk, attach it again, "
+	 "then try again."},
 };
 
 const char *ntfsmac_cli_gate_text(const char *id)

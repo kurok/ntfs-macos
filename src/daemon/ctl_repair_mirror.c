@@ -78,6 +78,8 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 	memset(&vol, 0, sizeof vol);
 	if (!p->sys->volume(p->sys->ctx, bsd, &vol))
 		return ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_NO_VOLUME);
+	if (vol.held) /* M7-F06: a process may still hold the device; no probe, no write */
+		return ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_DEVICE_BUSY);
 	memset(v, 0, sizeof *v);
 	bind.fd = -1;
 	if (p->sys->probe_fresh(p->sys->ctx, bsd, v, &bind) != NTFSMAC_DMN_OK) {
@@ -99,6 +101,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 	/* The write takes over and closes the descriptor, whatever it returns. */
 	ws = p->sys->sync_mirror(p->sys->ctx, bsd, v, &bind, &vexit);
 	bind.fd = -1;
+	ntfsmac_priv_note_write(p, bsd, ws, vexit);
 	state = fresh_state(p, bsd);
 	if (ws == NTFSMAC_DMN_OK) {
 		snprintf(reply, cap,

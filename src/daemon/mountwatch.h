@@ -205,7 +205,7 @@ ntfsmac_vol_reason ntfsmac_mw_prespawn_reason(long rows, size_t marked);
  * called: no worker is started after SIGTERM, and the session that is already open ends the clean
  * way (settle_unstarted). Otherwise the answer of `check` (the look at the mount point,
  * prespawn_check() in main.c); when that is NONE the stop is read once more after it, so that a stop
- * during the look is caught too. A NULL `stopping` or `check` fails closed. Pure apart from the
+ * during the look is caught too. A NULL `stopping` or `check` fails closed (SPAWN). Pure apart from the
  * callbacks.
  */
 ntfsmac_vol_reason ntfsmac_mw_spawn_gate(bool (*stopping)(void *ctx), ntfsmac_vol_reason (*check)(void *ctx),

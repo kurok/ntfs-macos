@@ -582,6 +582,31 @@ static void test_start_unreaped(void)
 	CHECK(!ntfsmac_devbusy_free(busy, true));
 }
 
+/*
+ * U-DMN-CLM-13 (M7-D01, T-M7-72): the gate right before a session begins. The flag that a repair
+ * sets after the attach's first check (its volmark was killed and not reaped) refuses the session
+ * with `spawn`, a stop with `stopping` (also when both hold), and the refused attach keeps the
+ * claim: the device is not free.
+ */
+static void test_begin_gate(void)
+{
+	fake_da f;
+	ntfsmac_claim_ops ops;
+	bool held = false, took = false;
+
+	CHECK_EQ_INT(ntfsmac_begin_gate(false, held), NTFSMAC_VREASON_NONE); /* as at the first check */
+	held = true; /* the repair, on the journal queue, while the attach waits for that queue */
+	CHECK_EQ_INT(ntfsmac_begin_gate(false, held), NTFSMAC_VREASON_SPAWN);
+	CHECK_EQ_INT(ntfsmac_begin_gate(true, false), NTFSMAC_VREASON_STOPPING);
+	CHECK_EQ_INT(ntfsmac_begin_gate(true, true), NTFSMAC_VREASON_STOPPING);
+
+	fake_init(&f, &ops, true, false);
+	CHECK_EQ_INT(ntfsmac_claim_take(&ops, BSD, true, "ntfs", &took), NTFSMAC_CLAIM_FREE);
+	CHECK(!ntfsmac_claim_finish(&ops, BSD, NTFSMAC_VOL_FAILED, took, ntfsmac_claim_device_free(false, held, true)));
+	CHECK(ntfsmac_da_table_contains(&f.dissent, BSD));
+	CHECK_EQ_INT(f.mounts, 0);
+}
+
 int main(void)
 {
 	test_classify();
@@ -589,6 +614,7 @@ int main(void)
 	test_device_not_free();
 	test_device_busy_sticky();
 	test_start_unreaped();
+	test_begin_gate();
 	test_volmark_held();
 	test_devbusy_recheck();
 	test_other_fs_at_start();

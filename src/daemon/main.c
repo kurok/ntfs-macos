@@ -712,24 +712,32 @@ static void jq_decide(void *p)
 }
 
 typedef struct jq_begin_arg {
+	vol *v;
 	const ntfsmac_session_begin_in *in;
 	ntfsmac_session *sess;
 	ntfsmac_session_start res;
 	ntfsmac_dmn_status st;
-	bool stopping; /* refused because the daemon stops: no entry, no marker; descriptor A closed */
+	/* not NONE: refused by ntfsmac_begin_gate(): no entry, no marker; descriptor A closed */
+	ntfsmac_vol_reason gate;
 } jq_begin_arg;
 
 static void jq_begin(void *p)
 {
 	jq_begin_arg *a = p;
+	bool vm_held;
 
 	/*
 	 * T-M7-28: checked again on the journal queue, so that a stop that began after the attach's own
-	 * check (just before this job) still creates no entry and no dirty marker. The session module
-	 * owns descriptor A from here on, so it is closed here as the module closes it on a refusal.
+	 * check (just before this job) still creates no entry and no dirty marker. M7-D01: the same for
+	 * `volmark_held`: a repair sets it on this queue, before its job ends (priv_volmark_held_cb), so
+	 * an attach that waited behind that repair sees it here. The session module owns descriptor A
+	 * from here on, so it is closed here as the module closes it on a refusal.
 	 */
-	if (stopping()) {
-		a->stopping = true;
+	pthread_mutex_lock(&g_mu);
+	vm_held = a->v->volmark_held;
+	pthread_mutex_unlock(&g_mu);
+	a->gate = ntfsmac_begin_gate(stopping(), vm_held);
+	if (a->gate != NTFSMAC_VREASON_NONE) {
 		a->st = NTFSMAC_DMN_E_STATE;
 		g_real.sys.close_fd(g_real.sys.ctx, a->in->probe_fd);
 		return;
@@ -2611,19 +2619,29 @@ static ntfsmac_vol_reason attach_preflight(const vol *v, uid_t cuid)
 
 static void console_kick(void);
 
-/*
- * T-M7-28: the end of an attach that the stop reached after the mount point and the session
- * channel were made, before its session: they go as on the other early ends, and the volume ends
- * Failed with reason `stopping`. Descriptor A is closed by the caller.
- */
-static void refuse_stopping(vol *v, ntfsmac_mountpoint *mp, int rd, int wr)
+static void log_volmark_held(const vol *v)
 {
-	NTFSMAC_LOGW("%s: the daemon is stopping: no session", v->bsd);
+	NTFSMAC_LOGE("%s: a volmark that could not be reaped may still hold the device: no new session "
+		     "until the disk goes", v->bsd);
+}
+
+/*
+ * The end of an attach that ntfsmac_begin_gate() refused after the mount point and the session
+ * channel were made, before its session (T-M7-28: the daemon stops; M7-D01: a volmark may hold the
+ * device): they go as on the other early ends, and the volume ends Failed with reason `why`.
+ * Descriptor A is closed by the caller.
+ */
+static void refuse_begin(vol *v, ntfsmac_mountpoint *mp, int rd, int wr, ntfsmac_vol_reason why)
+{
+	if (why == NTFSMAC_VREASON_STOPPING)
+		NTFSMAC_LOGW("%s: the daemon is stopping: no session", v->bsd);
+	else
+		log_volmark_held(v);
 	close(wr);
 	close(rd);
 	(void)ntfsmac_mountpoint_remove(mp);
 	ntfsmac_mountpoint_release(mp);
-	(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_STOPPING, NULL);
+	(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
 }
 
 static void attach_run(void *arg)
@@ -2695,14 +2713,14 @@ static void attach_run(void *arg)
 	}
 	/*
 	 * T-M7-30: a volmark of an earlier session of this disk was killed and not reaped, and may still
-	 * hold the device: no new session on it until the disk goes (reason `spawn`).
+	 * hold the device: no new session on it until the disk goes (reason `spawn`). Looked at again in
+	 * jq_begin(): a repair can set it while this attach runs (M7-D01).
 	 */
 	pthread_mutex_lock(&g_mu);
 	vm_held = v->volmark_held;
 	pthread_mutex_unlock(&g_mu);
 	if (vm_held) {
-		NTFSMAC_LOGE("%s: a volmark that could not be reaped may still hold the device: no new session "
-			     "until the disk goes", v->bsd);
+		log_volmark_held(v);
 		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
 		device_free = false;
 		goto out;
@@ -2928,7 +2946,7 @@ static void attach_run(void *arg)
 	 */
 	if (stopping()) {
 		g_real.sys.close_fd(g_real.sys.ctx, fd);
-		refuse_stopping(v, &mp, rd, wr);
+		refuse_begin(v, &mp, rd, wr, NTFSMAC_VREASON_STOPPING);
 		goto out;
 	}
 
@@ -2937,11 +2955,14 @@ static void attach_run(void *arg)
 	in->verdict = pv;
 	in->decision = dec;
 	in->probe_fd = fd;
+	ba.v = v;
 	ba.in = in;
 	dispatch_sync_f(g_journal_q, &ba, jq_begin);
 	fd = -1; /* NOLINT(clang-analyzer-deadcode.DeadStores): ownership marker, the session module owns it now */
-	if (ba.stopping) { /* jq_begin closed descriptor A */
-		refuse_stopping(v, &mp, rd, wr);
+	if (ba.gate != NTFSMAC_VREASON_NONE) { /* jq_begin closed descriptor A */
+		refuse_begin(v, &mp, rd, wr, ba.gate);
+		if (ba.gate == NTFSMAC_VREASON_SPAWN)
+			device_free = false; /* the claim stays until the disk goes (T-M7-30) */
 		goto out;
 	}
 	if (ba.st != NTFSMAC_DMN_OK) {

@@ -9,8 +9,8 @@ holds the status, the A numbers and B's one finished repetition.
 Milestone 6 passed its gate on 2026-11-27 at 811c186 (`docs/audits/M6.md` section 11).
 Milestone 7 (release readiness) started on 2026-12-13: the release audit T-M7-01 at f60507a (`docs/audits/M7.md`) found
 11 findings. M7-F01, the one "data corruption" finding (the probe's name walk could skip a directory), is fixed in
-PR #108 and re-verified, so criterion 7.2 is met. M7-F02 to
-M7-F11 are fixed too (PRs #109 to #113). Next: T-M7-03.
+PR #108 and re-verified, so criterion 7.2 is met. M7-F02 to M7-F11 are fixed too (PRs #109 to
+#113). Next: T-M7-03.
 
 ## Human actions needed (details: docs/IMPLEMENTATION_PLAN.md section 5)
 

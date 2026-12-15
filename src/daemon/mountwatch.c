@@ -162,10 +162,10 @@ ntfsmac_vol_reason ntfsmac_mw_spawn_gate(bool (*stopping)(void *ctx), ntfsmac_vo
 {
 	ntfsmac_vol_reason r;
 
-	if (stopping == NULL || stopping(ctx))
+	if (stopping == NULL || check == NULL)
+		return NTFSMAC_VREASON_SPAWN; /* an internal fault: no spawn, and not reported as a stop */
+	if (stopping(ctx))
 		return NTFSMAC_VREASON_STOPPING;
-	if (check == NULL)
-		return NTFSMAC_VREASON_SPAWN;
 	r = check(ctx);
 	if (r == NTFSMAC_VREASON_NONE && stopping(ctx))
 		return NTFSMAC_VREASON_STOPPING; /* the stop began during the look */

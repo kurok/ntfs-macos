@@ -992,7 +992,8 @@ static void test_shared_reader(void)
  * Once the daemon is stopping the answer is STOPPING whatever the mount point holds, and the look at
  * the mount point is not made (it may mark the workers of other volumes); otherwise the look's
  * answer is the gate's, unchanged, except that a stop that begins during a look that found the path
- * free (NONE) is STOPPING too (the stop is read again after the look). Before the fix the first spawn read only the look, so an attach
+ * free (NONE) is STOPPING too (the stop is read again after the look). A missing reader or look is
+ * SPAWN (an internal fault, no spawn). Before the fix the first spawn read only the look, so an attach
  * whose session began before SIGTERM still started its worker.
  */
 static int g_gate_calls;
@@ -1045,9 +1046,9 @@ static void test_spawn_gate(void)
 	g_gate_stop = false;
 	CHECK_EQ_INT(ntfsmac_mw_spawn_gate(gate_stopping, NULL, NULL), NTFSMAC_VREASON_SPAWN);
 	g_gate_stop = true;
-	CHECK_EQ_INT(ntfsmac_mw_spawn_gate(gate_stopping, NULL, NULL), NTFSMAC_VREASON_STOPPING);
+	CHECK_EQ_INT(ntfsmac_mw_spawn_gate(gate_stopping, NULL, NULL), NTFSMAC_VREASON_SPAWN);
 	g_gate_calls = 0;
-	CHECK_EQ_INT(ntfsmac_mw_spawn_gate(NULL, gate_check, NULL), NTFSMAC_VREASON_STOPPING);
+	CHECK_EQ_INT(ntfsmac_mw_spawn_gate(NULL, gate_check, NULL), NTFSMAC_VREASON_SPAWN);
 	CHECK_EQ_INT(g_gate_calls, 0);
 }
 

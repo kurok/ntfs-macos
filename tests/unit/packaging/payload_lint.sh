@@ -56,7 +56,9 @@
 #      other readable, both unreadable, both absent; run under set -eu); preinstall calls it in
 #      step 6 with both sources; dev-install.sh carries the same text of ver_older and
 #      installed_pick, compares before its first launchctl bootout (and before it builds) and
-#      refuses with the way out --allow-downgrade
+#      refuses with the way out --allow-downgrade; T-M7-71: its downgrade check, run with
+#      stand-ins, gives a WARNING of --allow-downgrade that says what decides afterwards (the
+#      receipt only when it gave the newer version; else the newer version is no longer recorded)
 #
 # The tool list of rule g has ps, mount and umount as well (T-M7-26), and ls and readlink (T-M7-50).
 #
@@ -1025,6 +1027,79 @@ grep -q -- '--allow-downgrade) allow_downgrade=1 ;;' "$dev" || { bad "dev-instal
 grep -q 'die "this checkout is ntfs-macos $version, older than the installed $inst_ver ($inst_from).*run again with --allow-downgrade to install it anyway' "$dev" ||
 	{ bad "dev-install.sh does not refuse an older checkout with the way out --allow-downgrade"; ip=1; }
 grep -q '^usage() .*\[--allow-downgrade\]' "$dev" || { bad "the usage text of dev-install.sh does not name --allow-downgrade"; ip=1; }
+# T-M7-71: the downgrade check of dev-install.sh, from the version check to the end of the
+# comparison, run under set -eu with stand-ins for pkgutil (the receipt), stat and root_only_dir and
+# a BUILD-INFO in a temporary directory. The WARNING of --allow-downgrade says what decides
+# afterwards: the receipt only when it gave the newer version; else the receipt when it is newer
+# than the checkout, else the checkout's version, which the new BUILD-INFO records. A second run
+# with the BUILD-INFO that the install writes shows that the WARNING is right.
+# shellcheck disable=SC2016 # awk patterns of the text of the script
+awk '/^ver_older "\$version" 0 && rc_v=0 \|\| rc_v=\$\?$/ { on = 1 } on { print } on && /^installed_pick "\$r_ver" "\$b_ver"$/ { seen = 1 } on && seen && /^fi$/ { exit }' "$dev" >"$tmp/dg.sh"
+mkdir -p "$tmp/dg"
+# dg_run VERSION RECEIPT BUILD-INFO ALLOW: the log of the check (DIE: for a refusal), each value
+# empty when absent
+# shellcheck disable=SC1091,SC2329,SC2034 # the extracted text calls the stand-ins and reads the values
+dg_run() {
+	rm -f "$tmp/dg/BUILD-INFO"
+	[ -z "$3" ] || printf 'install      developer install (packaging/dev-install.sh)\nversion      %s\n' "$3" >"$tmp/dg/BUILD-INFO"
+	(
+		set -eu
+		. "$tmp/ver.dev"
+		. "$tmp/pick.dev"
+		pkg_id=$want_id
+		build_info=$tmp/dg/BUILD-INFO
+		root=$tmp/dg
+		version=$1
+		dg_r=$2
+		allow_downgrade=$4
+		pkgutil() { [ -n "$dg_r" ] || return 1; printf 'package-id: %s\nversion: %s\n' "$pkg_id" "$dg_r"; }
+		stat() { echo root; }
+		root_only_dir() { return 0; }
+		log() { printf '%s\n' "$*"; }
+		die() { printf 'DIE: %s\n' "$*"; exit 1; }
+		. "$tmp/dg.sh"
+	) 2>&1
+}
+dg=0
+# shellcheck disable=SC2016 # the text of the script, not an expansion
+if ! grep -q '^installed_pick "\$r_ver" "\$b_ver"$' "$tmp/dg.sh" || [ "$(tail -n 1 "$tmp/dg.sh")" != 'fi' ]; then
+	bad "dev-install.sh: the downgrade check cannot be taken from the text"; dg=1
+fi
+# no receipt, BUILD-INFO 0.4.0, checkout 0.3.0: 0.4.0 is no longer recorded; a later 0.3.5 is not refused
+out=$(dg_run 0.3.0 '' 0.4.0 1)
+case $out in
+*'WARNING: --allow-downgrade: installing ntfs-macos 0.3.0 over the newer installed 0.4.0'*'so 0.4.0 is no longer recorded: afterwards only 0.3.0 is compared'*) ;;
+*) bad "downgrade WARNING with BUILD-INFO 0.4.0 and no receipt: '$out'"; dg=1 ;;
+esac
+case $out in *'older than 0.4.0 is refused'*) bad "downgrade WARNING with no receipt promises that a package older than 0.4.0 is refused"; dg=1 ;; esac
+case $(dg_run 0.3.5 '' 0.3.0 0) in *DIE:*) bad "after that install a checkout 0.3.5 is refused, which the WARNING did not say"; dg=1 ;; esac
+# receipt 0.2.0 older than BUILD-INFO 0.4.0: the same
+case $(dg_run 0.3.0 0.2.0 0.4.0 1) in
+*'so 0.4.0 is no longer recorded: afterwards only 0.3.0 is compared'*) ;;
+*) bad "downgrade WARNING with an older receipt 0.2.0: '$(dg_run 0.3.0 0.2.0 0.4.0 1)'"; dg=1 ;;
+esac
+# receipt 0.3.5 older than BUILD-INFO 0.4.0 but newer than the checkout: the receipt decides then
+case $(dg_run 0.3.0 0.3.5 0.4.0 1) in
+*'so 0.4.0 is no longer recorded: afterwards the receipt '"$want_id"' (0.3.5) decides'*) ;;
+*) bad "downgrade WARNING with a receipt 0.3.5 between: '$(dg_run 0.3.0 0.3.5 0.4.0 1)'"; dg=1 ;;
+esac
+case $(dg_run 0.3.0 0.3.5 0.3.0 0) in *'DIE: this checkout is ntfs-macos 0.3.0, older than the installed 0.3.5'*) ;; *) bad "after that install the receipt 0.3.5 does not decide"; dg=1 ;; esac
+# the receipt 0.4.0 gives the newer version: it keeps it, and a later run is refused
+case $(dg_run 0.3.0 0.4.0 '' 1) in
+*'The receipt keeps 0.4.0, so it still decides afterwards'*'a package older than 0.4.0 is refused'*) ;;
+*) bad "downgrade WARNING with the receipt 0.4.0: '$(dg_run 0.3.0 0.4.0 '' 1)'"; dg=1 ;;
+esac
+case $(dg_run 0.3.0 0.4.0 0.3.0 0) in *'DIE: this checkout is ntfs-macos 0.3.0, older than the installed 0.4.0'*) ;; *) bad "after that install the receipt 0.4.0 does not decide"; dg=1 ;; esac
+# without --allow-downgrade: refused, no WARNING
+case $(dg_run 0.3.0 '' 0.4.0 0) in
+'DIE: this checkout is ntfs-macos 0.3.0, older than the installed 0.4.0 (the installed BUILD-INFO).'*) ;;
+*) bad "the downgrade check without --allow-downgrade: '$(dg_run 0.3.0 '' 0.4.0 0)'"; dg=1 ;;
+esac
+if [ "$dg" -eq 0 ]; then
+	pass "U-PKG-14: the WARNING of --allow-downgrade in dev-install.sh says what decides afterwards: the receipt that gave the newer version keeps it; a newer version from BUILD-INFO is no longer recorded (no receipt, an older one, or one between) (T-M7-71)"
+else
+	ip=1
+fi
 [ "$ip" -eq 1 ] || pass "U-PKG-14: installed_pick ($n_pick rows): the newer readable of receipt and BUILD-INFO decides; the same ver_older and installed_pick in dev-install.sh, which compares before it builds or boots out the job and names --allow-downgrade"
 
 [ "$fail" -eq 0 ] && echo "PASS: payload and package scripts agree with the manifest"

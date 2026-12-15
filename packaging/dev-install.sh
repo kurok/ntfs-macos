@@ -701,7 +701,21 @@ if [ -n "$inst_from" ] && [ "$rc_v" -ne 2 ]; then
 	case $rc_v in
 	0)
 		[ "$allow_downgrade" -eq 1 ] || die "this checkout is ntfs-macos $version, older than the installed $inst_ver ($inst_from). A downgrade is refused: an older ntfs-macos does not read the session journal that a newer one wrote, so it could mount read/write a volume that was left open. Nothing was built or changed. Install from a checkout of version $inst_ver or newer, or run again with --allow-downgrade to install it anyway (then check every NTFS volume that was left open with Windows chkdsk before you attach it)."
-		log "WARNING: --allow-downgrade: installing ntfs-macos $version over the newer installed $inst_ver ($inst_from). The newer version still decides afterwards: a later run of this checkout needs --allow-downgrade again, and a package older than $inst_ver is refused, until you uninstall (uninstall.sh) or install version $inst_ver or newer"
+		# What decides afterwards (T-M7-71): this script leaves the receipt as it is and writes a new
+		# BUILD-INFO with $version, so $inst_ver stays recorded only when the receipt gave it; else
+		# the receipt decides when it is readable and newer than $version, and $version otherwise.
+		case $inst_from in
+		"the receipt "*)
+			log "WARNING: --allow-downgrade: installing ntfs-macos $version over the newer installed $inst_ver ($inst_from). The receipt keeps $inst_ver, so it still decides afterwards: a later run of this checkout needs --allow-downgrade again, and a package older than $inst_ver is refused, until you uninstall (uninstall.sh) or install version $inst_ver or newer"
+			;;
+		*)
+			if [ -n "$r_ver" ] && ver_older "$version" "$r_ver"; then
+				log "WARNING: --allow-downgrade: installing ntfs-macos $version over the newer installed $inst_ver ($inst_from). The new BUILD-INFO says $version, so $inst_ver is no longer recorded: afterwards the receipt $pkg_id ($r_ver) decides. A later run of this checkout needs --allow-downgrade again and a package older than $r_ver is refused, but a package of $r_ver or newer that is older than $inst_ver is not refused"
+			else
+				log "WARNING: --allow-downgrade: installing ntfs-macos $version over the newer installed $inst_ver ($inst_from). The new BUILD-INFO says $version, so $inst_ver is no longer recorded: afterwards only $version is compared, and a later install of a version older than $inst_ver (but not older than $version) is not refused"
+			fi
+			;;
+		esac
 		;;
 	2) log "the installed version ($inst_from) cannot be read; it is not compared with $version" ;;
 	*) log "installed version $inst_ver ($inst_from); this checkout is $version" ;;

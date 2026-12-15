@@ -1245,11 +1245,18 @@ static ntfsmac_vol_reason prespawn_cb(void *p)
 	return prespawn_check(a->v, a->mark);
 }
 
+static bool stopping_cb(void *p)
+{
+	(void)p;
+	return stopping();
+}
+
 /*
  * T-M7-62 (M7-F02): the last look before every spawn of a worker. The stop is read again here, so
  * that an attach that passed the stop checks before its session (refuse_stopping) but met SIGTERM
  * during `volmark set` starts no worker: the reason is then STOPPING and the session is ended the
- * clean way by the caller. Otherwise prespawn_check().
+ * clean way by the caller. Otherwise prespawn_check(), and the stop is read once more after a look
+ * that found the path free.
  */
 static ntfsmac_vol_reason spawn_gate(vol *v, bool mark)
 {
@@ -1257,7 +1264,7 @@ static ntfsmac_vol_reason spawn_gate(vol *v, bool mark)
 
 	a.v = v;
 	a.mark = mark;
-	return ntfsmac_mw_spawn_gate(stopping(), prespawn_cb, &a);
+	return ntfsmac_mw_spawn_gate(stopping_cb, prespawn_cb, &a);
 }
 
 /*
@@ -4790,10 +4797,14 @@ settle:
  * PROBE_TIMEOUT_S, 20 s; then no session); or `volmark set` (20 s, NTFSMAC_VOLMARK_WRITE_WAIT_S
  * after its `w`) followed by the clean end of the session without a worker (settle_unstarted:
  * device sync, `volmark clear` with the same bounds, entry removal), after which shutdown_vol finds
- * no worker; or, when the worker was spawned before the stop, its mount wait (MOUNT_WAIT_S, 30 s)
- * and then the 29 s above. The worst case of one volume is so about 59 s for a worker spawned just
- * before the stop, about 40 s for `volmark set` and `clear` at their 20 s bounds and more after a
- * `w`: it can be more than SHUTDOWN_WAIT_MS. The bound of the stop is still kept: a volume not
+ * no worker; or, when the worker was spawned before the stop, its mount wait (MOUNT_WAIT_S, 30 s;
+ * a wait that runs out goes through settle_failed_spawn: kill, reap, forced unmount, session end)
+ * and then the 29 s above before vol_teardown ends the session (jq_end). Every path ends with the
+ * session end: a device sync and `volmark clear`, 20 s (NTFSMAC_VOLMARK_WRITE_WAIT_S, 120 s, after
+ * a `w`). On that one basis, the end of the session included, the worst case of one volume is
+ * about 79 s for a worker spawned just before the stop (30 + 29 + 20 s) and about 40 s for an
+ * attach in `volmark set` (20 + 20 s), more after a `w`: either can be more than
+ * SHUTDOWN_WAIT_MS. The bound of the stop is still kept: a volume not
  * settled by then is reported ("not every volume was settled") and left to its journal entry
  * (a rw session without a clean end is never taken as clean; its next mount is read-only).
  *

@@ -991,16 +991,27 @@ static void test_shared_reader(void)
  * U-DMN-STOP-03 (T-M7-62, M7-F02): the last look before a worker's spawn (ntfsmac_mw_spawn_gate).
  * Once the daemon is stopping the answer is STOPPING whatever the mount point holds, and the look at
  * the mount point is not made (it may mark the workers of other volumes); otherwise the look's
- * answer is the gate's, unchanged. Before the fix the first spawn read only the look, so an attach
+ * answer is the gate's, unchanged, except that a stop that begins during a look that found the path
+ * free (NONE) is STOPPING too (the stop is read again after the look). Before the fix the first spawn read only the look, so an attach
  * whose session began before SIGTERM still started its worker.
  */
 static int g_gate_calls;
 static ntfsmac_vol_reason g_gate_answer;
+static bool g_gate_stop;        /* the stop flag */
+static bool g_gate_stop_in_look; /* the look sets the stop flag (SIGTERM during the look) */
+
+static bool gate_stopping(void *ctx)
+{
+	(void)ctx;
+	return g_gate_stop;
+}
 
 static ntfsmac_vol_reason gate_check(void *ctx)
 {
 	(void)ctx;
 	g_gate_calls++;
+	if (g_gate_stop_in_look)
+		g_gate_stop = true;
 	return g_gate_answer;
 }
 
@@ -1013,15 +1024,31 @@ static void test_spawn_gate(void)
 
 	for (i = 0; i < sizeof answers / sizeof answers[0]; i++) {
 		g_gate_answer = answers[i];
+		g_gate_stop_in_look = false;
+		g_gate_stop = true;
 		g_gate_calls = 0;
-		CHECK_EQ_INT(ntfsmac_mw_spawn_gate(true, gate_check, NULL), NTFSMAC_VREASON_STOPPING);
+		CHECK_EQ_INT(ntfsmac_mw_spawn_gate(gate_stopping, gate_check, NULL), NTFSMAC_VREASON_STOPPING);
 		CHECK_EQ_INT(g_gate_calls, 0);
-		CHECK_EQ_INT(ntfsmac_mw_spawn_gate(false, gate_check, NULL), answers[i]);
+		g_gate_stop = false;
+		CHECK_EQ_INT(ntfsmac_mw_spawn_gate(gate_stopping, gate_check, NULL), answers[i]);
+		CHECK_EQ_INT(g_gate_calls, 1);
+		/* the stop begins during the look: a free path becomes STOPPING, a refusal stays */
+		g_gate_stop = false;
+		g_gate_stop_in_look = true;
+		g_gate_calls = 0;
+		CHECK_EQ_INT(ntfsmac_mw_spawn_gate(gate_stopping, gate_check, NULL),
+			     answers[i] == NTFSMAC_VREASON_NONE ? NTFSMAC_VREASON_STOPPING : answers[i]);
 		CHECK_EQ_INT(g_gate_calls, 1);
 	}
-	/* no look to make is no spawn (fail closed) */
-	CHECK_EQ_INT(ntfsmac_mw_spawn_gate(false, NULL, NULL), NTFSMAC_VREASON_SPAWN);
-	CHECK_EQ_INT(ntfsmac_mw_spawn_gate(true, NULL, NULL), NTFSMAC_VREASON_STOPPING);
+	g_gate_stop_in_look = false;
+	/* no look to make, or no way to read the stop, is no spawn (fail closed) */
+	g_gate_stop = false;
+	CHECK_EQ_INT(ntfsmac_mw_spawn_gate(gate_stopping, NULL, NULL), NTFSMAC_VREASON_SPAWN);
+	g_gate_stop = true;
+	CHECK_EQ_INT(ntfsmac_mw_spawn_gate(gate_stopping, NULL, NULL), NTFSMAC_VREASON_STOPPING);
+	g_gate_calls = 0;
+	CHECK_EQ_INT(ntfsmac_mw_spawn_gate(NULL, gate_check, NULL), NTFSMAC_VREASON_STOPPING);
+	CHECK_EQ_INT(g_gate_calls, 0);
 }
 
 int main(void)

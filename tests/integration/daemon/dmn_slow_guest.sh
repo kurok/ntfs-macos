@@ -17,7 +17,7 @@
 #
 # I-DMN-35 (T-M7-62, M7-F02): `launchctl bootout` after an attach's session began (journal entry,
 # `volmark set`, marker set) and before its worker is spawned. The daemon runs with the seam
-# --prespawn-delay 15 (the attach waits 15 s right before its last look and the spawn, as a slow
+# --prespawn-delay 22 (the attach waits 22 s right before its last look and the spawn, as a slow
 # `volmark set` would) and --worker-mount-delay 20 (a worker that was started anyway leaves the
 # seam's line in the child log). The attach must start no worker after "ntfsmacd: stopping": it
 # ends Failed with reason `stopping`, its session ended the clean way (marker cleared, entry
@@ -137,13 +137,13 @@ fi
 if [ -z "${DMN_ONLY:-}" ] || contains " $DMN_ONLY " " I-DMN-35 "; then
 	echo "== I-DMN-35 (T-M7-62): launchctl bootout after the session began, before the worker's spawn"
 	use_probe real
-	start_daemon --prespawn-delay 15 --worker-mount-delay 20
+	start_daemon --prespawn-delay 22 --worker-mount-delay 20
 	reset_journal
 	vol0=$(ls -A /Volumes)
 	img=$(fresh_image clean-64m-4k)
 	bsd=$(attach_image "$img")
 	pid=$(daemon_pid)
-	seam35="$bsd: test seam: the worker's start waits 15 s"
+	seam35="$bsd: test seam: the worker's start waits 22 s"
 	if [ -z "$bsd" ] || [ -z "$pid" ]; then
 		failf "I-DMN-35: no disk ('$bsd') or no daemon pid ('$pid')"
 	elif ! wait_for 90 sh -c "sudo -n grep -qF \"\$1\" $LOG" sh "$seam35"; then

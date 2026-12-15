@@ -157,11 +157,19 @@ ntfsmac_vol_reason ntfsmac_mw_prespawn_reason(long rows, size_t marked)
 	return marked > 0 ? NTFSMAC_VREASON_STRAY_MOUNT : NTFSMAC_VREASON_MOUNT_POINT;
 }
 
-ntfsmac_vol_reason ntfsmac_mw_spawn_gate(bool stopping, ntfsmac_vol_reason (*check)(void *ctx), void *ctx)
+ntfsmac_vol_reason ntfsmac_mw_spawn_gate(bool (*stopping)(void *ctx), ntfsmac_vol_reason (*check)(void *ctx),
+					 void *ctx)
 {
-	if (stopping)
+	ntfsmac_vol_reason r;
+
+	if (stopping == NULL || stopping(ctx))
 		return NTFSMAC_VREASON_STOPPING;
-	return check != NULL ? check(ctx) : NTFSMAC_VREASON_SPAWN;
+	if (check == NULL)
+		return NTFSMAC_VREASON_SPAWN;
+	r = check(ctx);
+	if (r == NTFSMAC_VREASON_NONE && stopping(ctx))
+		return NTFSMAC_VREASON_STOPPING; /* the stop began during the look */
+	return r;
 }
 
 ntfsmac_mw_nos ntfsmac_mw_failed_start(ntfsmac_dmn_status st, bool mount_known, bool saw_s, size_t fuse_rows,

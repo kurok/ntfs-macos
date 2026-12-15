@@ -44,6 +44,14 @@
 #           uninstall.sh exits 1 with the same reason and the same state. After the writer ends the
 #           install exits 0, the new daemon mounts the volume rw again, and after `ntfsmac unmount`
 #           no open journal entry is left (then it is mounted again for I-PKG-04).
+#           T-M7-63: the volume is relabelled with the installed ntfslabel to Café in NFC, then in
+#           NFD (Cafe + U+0301), and mounted again; NOTE lines give the bytes of the worker's mount
+#           point under `ps` in en_US.UTF-8 and in the C locale and of the mount table. For NFC the
+#           en_US.UTF-8 bytes equal the mount table's, an install with the volume idle unmounts it
+#           itself and the new daemon mounts it again, and with a writer on it the install and
+#           uninstall.sh are refused with the volume named, the daemon pid unchanged and the volume
+#           mounted; NFD the same when its bytes match, else the idle install must be refused as
+#           a worker that cannot be matched (fail closed). Then the label is clean64m4k again.
 # I-PKG-04: the installed packaging/uninstall.sh removes it: the job is unloaded, no macFUSE mount
 #           is left, the right is removed, the receipt is forgotten, every dir and file of the
 #           manifest is gone (uninstall.sh unmounts the idle volume itself first); nothing else was touched (the non-directory files below /usr/local,
@@ -490,6 +498,91 @@ check "no open journal entry is left after the clean unmount" [ "$(journal_open)
 "$CLI" mount "$bsd" >"$work/mount8.out" 2>&1
 echo "ntfsmac mount $bsd (exit $?): $(tr '\n' ' ' <"$work/mount8.out")"
 check "mounted rw again for I-PKG-04" wait_for 90 vol_mounted_rw
+
+echo "-- T-M7-63: the same with a non-ASCII label (NFC Café, then NFD Café)"
+# The volume is relabelled in the guest (the attached disk is a copy of the fixture) with the
+# installed ntfslabel, while it is unmounted, and mounted again: the daemon makes /Volumes/LABEL.
+# The bytes of the mount point in the worker's arguments as `ps` shows them under
+# LC_ALL=en_US.UTF-8 (what the block of the three scripts runs) must be those of /sbin/mount; then
+# an install with the volume idle unmounts it itself, and with a writer on it the install and
+# uninstall.sh are refused with the volume named and nothing changed. Afterwards the label is set
+# back to clean64m4k for I-PKG-04.
+st_bsd() { list | awk -v b="$1" '$1 == b { print $3 }'; }
+md_bsd() { list | awk -v b="$1" '$1 == b { print $4 }'; }
+at_rw() { [ "$(st_bsd "$bsd")" = Mounted ] && [ "$(md_bsd "$bsd")" = rw ] && mount | LC_ALL=C grep -qF " on $1 (macfuse,"; }
+hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
+relabel_to() { # LABEL: 0 when the volume was unmounted, relabelled and is mounted rw at /Volumes/LABEL again
+	"$CLI" unmount "$bsd" >"$work/rl.out" 2>&1
+	wait_for 60 sh -c "[ \"\$('$CLI' list 2>&1 | awk -v b=$bsd '\$1 == b { print \$3 }')\" = Appeared ]" ||
+		{ echo "  not settled after ntfsmac unmount: $(tr '\n' ' ' <"$work/rl.out")"; return 1; }
+	sudo -n env LC_ALL=en_US.UTF-8 "$LIBEXEC/ntfslabel" "/dev/$bsd" "$1" >"$work/rl.out" 2>&1 ||
+		{ echo "  ntfslabel failed: $(tr '\n' ' ' <"$work/rl.out")"; return 1; }
+	rl_got=$(sudo -n env LC_ALL=en_US.UTF-8 "$LIBEXEC/ntfslabel" "/dev/$bsd" 2>/dev/null)
+	[ "$rl_got" = "$1" ] || { echo "  the label reads back as $(hex "$rl_got"), want $(hex "$1")"; return 1; }
+	"$CLI" mount "$bsd" >"$work/rl.out" 2>&1
+	wait_for 90 at_rw "/Volumes/$1" || { echo "  not mounted rw at /Volumes/$1 ($(hex "/Volumes/$1")): $(tr '\n' ' ' <"$work/rl.out")"; list; mount | grep -F macfuse; return 1; }
+}
+run_install() { # TAG: rc and $work/scripts-TAG.log
+	logmark=$(sudo -n wc -l </var/log/install.log | tr -d ' ')
+	sudo -n /usr/sbin/installer -pkg "$pkg" -target / >"$work/install-$1.out" 2>&1
+	rc=$?
+	cat "$work/install-$1.out"
+	sudo -n tail -n "+$((logmark + 1))" /var/log/install.log | grep -E 'ntfs-macos (pre|post)install' | sed -E 's/^.*(ntfs-macos (pre|post)install:)/  \1/' >"$work/scripts-$1.log"
+	cat "$work/scripts-$1.log"
+}
+for form in nfc nfd; do
+	case $form in nfc) L=$(printf 'Caf\303\251') ;; nfd) L=$(printf 'Cafe\314\201') ;; esac
+	mp=/Volumes/$L
+	shown=$(printf '%s' "$mp" | LC_ALL=C tr -c 'A-Za-z0-9 /._,:@+=-' '?')
+	note "$form: label bytes $(hex "$L"), mount point $mp in messages as \"$shown\""
+	if ! relabel_to "$L"; then failf "$form: the volume could not be relabelled to $(hex "$L") and mounted again"; continue; fi
+	pass "$form: the volume is mounted rw at /Volumes/<label> ($(hex "$mp"))"
+	# the bytes: ps under LC_ALL=en_US.UTF-8, ps in the C locale, the mount table
+	env -i LC_ALL=en_US.UTF-8 /bin/ps -axww -o args= | grep -F "$LIBEXEC/ntfsmac-worker" | grep -v grep >"$work/ps-utf8.$form"
+	env -i /bin/ps -axww -o args= | grep -F "$LIBEXEC/ntfsmac-worker" | grep -v grep >"$work/ps-c.$form"
+	note "$form: ps under en_US.UTF-8: $(LC_ALL=C sed -n "s|^$LIBEXEC/ntfsmac-worker /dev/fd/[0-9]* \(.*\) -o [^ ]*\$|\1|p" "$work/ps-utf8.$form" | while IFS= read -r x; do hex "$x"; echo; done | tr '\n' ' ')"
+	note "$form: ps in the C locale: $(LC_ALL=C sed -n "s|^$LIBEXEC/ntfsmac-worker /dev/fd/[0-9]* \(.*\) -o [^ ]*\$|\1|p" "$work/ps-c.$form" | tr '\n' ' ')"
+	note "$form: mount table: $(mount | LC_ALL=C grep -F '(macfuse,' | LC_ALL=C sed -n 's|^.* on \(/Volumes/[^/]*\) (macfuse,.*$|\1|p' | while IFS= read -r x; do hex "$x"; echo; done | tr '\n' ' ')"
+	same=0
+	LC_ALL=C grep -qF " $mp -o " "$work/ps-utf8.$form" && mount | LC_ALL=C grep -qF " on $mp (macfuse," && same=1
+	if [ "$same" -eq 1 ]; then
+		pass "$form: the worker's mount point under LC_ALL=en_US.UTF-8 has the bytes of the mount table"
+	elif [ "$form" = nfc ]; then
+		failf "$form: ps under LC_ALL=en_US.UTF-8 does not show the bytes of the mount table"
+	else
+		note "$form: ps under LC_ALL=en_US.UTF-8 shows the mount point otherwise; the scripts must refuse (fail closed)"
+	fi
+	echo "-- $form: the package install with the volume idle"
+	run_install "$form-idle"
+	if [ "$same" -eq 1 ]; then
+		[ "$rc" -eq 0 ] && pass "$form: the install exits 0 with the volume idle" || failf "$form: the install exits $rc with the volume idle"
+		check "$form: preinstall unmounted the idle volume itself" grep -qF "unmounted the idle NTFS volumes \"$shown\"" "$work/scripts-$form-idle.log"
+		if wait_for 150 at_rw "$mp"; then pass "$form: the new daemon mounts it rw again at the same mount point"; else failf "$form: not mounted again after the install"; list; continue; fi
+	else
+		[ "$rc" -ne 0 ] && pass "$form: the install is refused (exit $rc)" || failf "$form: the install exits 0 although the worker cannot be matched"
+		check "$form: the refusal names the worker that cannot be matched" grep -qF "REFUSED: a worker of the running daemon serves an NTFS volume that cannot be matched to the mount table" "$work/scripts-$form-idle.log"
+		continue
+	fi
+	echo "-- $form: the package install and uninstall.sh with a writer on the volume"
+	sh -c 'exec 3>"$1"; exec sleep 300' sh "$mp/hold" &
+	writer=$!
+	check "$form: the writer holds $shown/hold open" wait_for 10 sh -c "lsof -p $writer 2>/dev/null | LC_ALL=C grep -qF '$mp/hold'"
+	d_pid=$(daemon_pid)
+	run_install "$form-busy"
+	[ "$rc" -ne 0 ] && pass "$form: the install is refused (exit $rc)" || failf "$form: the install exits 0 with the volume in use"
+	check "$form: the install log names the volume in use" grep -qF "REFUSED: an NTFS volume is in use and cannot be unmounted: \"$shown\"" "$work/scripts-$form-busy.log"
+	sudo -n "$LIBEXEC/uninstall.sh" >"$work/un-$form.out" 2>&1
+	rc=$?
+	cat "$work/un-$form.out"
+	[ "$rc" -eq 1 ] && pass "$form: uninstall.sh exits 1" || failf "$form: uninstall.sh exits $rc with the volume in use (want 1)"
+	check "$form: uninstall.sh names the volume in use" grep -qF "an NTFS volume is in use and cannot be unmounted: \"$shown\"" "$work/un-$form.out"
+	[ "$(daemon_pid)" = "$d_pid" ] && pass "$form: the daemon pid is unchanged ($d_pid)" || failf "$form: the daemon pid is $(daemon_pid), was $d_pid"
+	check "$form: the volume is still mounted rw" at_rw "$mp"
+	check "$form: the job is still loaded" job_loaded
+	kill "$writer" 2>/dev/null
+	wait "$writer" 2>/dev/null
+done
+if relabel_to "$VOL" && vol_mounted_rw; then pass "the label is $VOL again and the volume is mounted rw for I-PKG-04"; else failf "the label could not be set back to $VOL"; fi
 
 # =====================================================================================
 echo "== I-PKG-04: packaging/uninstall.sh (the installed copy)"

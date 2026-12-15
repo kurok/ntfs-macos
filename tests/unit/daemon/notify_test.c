@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-NT-01..11: notification texts (src/daemon/notify.c; ARCHITECTURE.md sections 3.2, 3.6, 3.7,
+ * U-DMN-NT-01..12: notification texts (src/daemon/notify.c; ARCHITECTURE.md sections 3.2, 3.6, 3.7,
  * 4.1 step 9, 4.5 step 3, 7). The texts are pure; delivery goes to a sink here, so a unit test never
  * shows a banner. U-DMN-NT-11 starts the banner's helper through a test seam with a shell in place of
  * launchctl (macOS only).
@@ -367,8 +367,66 @@ static void test_helper_spawn(void)
 }
 #endif
 
+/*
+ * U-DMN-NT-12 (M7-F09, T-M7-69): the notification of a refused volume at the next attach. An entry
+ * as a `set` stopped after the go byte leaves it (marker `pending`; the session part is in
+ * session_test.c, test_volmark_failures) with a `mirror_split` or `corrupt` probe gives the
+ * interrupted text of section 3.6 step 2 with the remedy of the state; an entry as a failure before
+ * the go byte leaves it (`failed`) gives the generic texts, never the interrupted one.
+ */
+static void test_refused_kind(void)
+{
+	ntfsmac_probe_verdict pv;
+	ntfsmac_journal_entry cut, before;
+	const char *remedy = "x";
+	char buf[512];
+
+	memset(&pv, 0, sizeof pv);
+	pv.is_ntfs = true;
+	pv.state = NTFSMAC_PROBE_STATE_MIRROR_SPLIT;
+	memset(&cut, 0, sizeof cut);
+	cut.marker = NTFSMAC_JOURNAL_MARKER_PENDING;
+	cut.state = NTFSMAC_JOURNAL_STATE_OPEN;
+	before = cut;
+	before.marker = NTFSMAC_JOURNAL_MARKER_FAILED;
+
+	/* mirror_split: interrupted after the go byte -> the residual text and the remedy */
+	CHECK_EQ_INT(ntfsmac_notify_refused_kind(&pv, NTFSMAC_POLICY_NOTE_MIRROR_SPLIT, true, &cut, &remedy),
+		     NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED);
+	CHECK(remedy != NULL && strstr(remedy, "ntfsmac repair --sync-mirror") != NULL);
+	CHECK(ntfsmac_notify_text(NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED, "Disk", remedy, buf, sizeof buf) > 0);
+	CHECK(strstr(buf, "this Mac was interrupted while marking the volume") != NULL);
+	/* failed before the go byte -> the generic mirror_split text */
+	CHECK_EQ_INT(ntfsmac_notify_refused_kind(&pv, NTFSMAC_POLICY_NOTE_MIRROR_SPLIT, true, &before, &remedy),
+		     NTFSMAC_NOTIFY_MIRROR_SPLIT);
+	CHECK(remedy == NULL);
+	/* no entry */
+	CHECK_EQ_INT(ntfsmac_notify_refused_kind(&pv, NTFSMAC_POLICY_NOTE_MIRROR_SPLIT, false, &cut, &remedy),
+		     NTFSMAC_NOTIFY_MIRROR_SPLIT);
+	/* a clear that did not finish (marker set, state open) is interrupted too */
+	before.marker = NTFSMAC_JOURNAL_MARKER_SET;
+	CHECK_EQ_INT(ntfsmac_notify_refused_kind(&pv, NTFSMAC_POLICY_NOTE_MIRROR_SPLIT, true, &before, &remedy),
+		     NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED);
+	before.marker = NTFSMAC_JOURNAL_MARKER_FAILED;
+
+	/* corrupt (a torn copy): chkdsk only */
+	pv.state = NTFSMAC_PROBE_STATE_CORRUPT;
+	CHECK_EQ_INT(ntfsmac_notify_refused_kind(&pv, NTFSMAC_POLICY_NOTE_NONE, true, &cut, &remedy),
+		     NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED);
+	CHECK(remedy != NULL && strcmp(remedy, "Run Windows chkdsk.") == 0);
+	CHECK_EQ_INT(ntfsmac_notify_refused_kind(&pv, NTFSMAC_POLICY_NOTE_NONE, true, &before, &remedy),
+		     NTFSMAC_NOTIFY_REFUSED);
+	CHECK(remedy == NULL);
+
+	/* another refusal with an interrupted entry stays the policy's refusal */
+	pv.state = NTFSMAC_PROBE_STATE_HIBERNATED;
+	CHECK_EQ_INT(ntfsmac_notify_refused_kind(&pv, NTFSMAC_POLICY_NOTE_NONE, true, &cut, &remedy),
+		     NTFSMAC_NOTIFY_REFUSED);
+}
+
 int main(void)
 {
+	test_refused_kind();
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
 	test_helper_spawn();
 #endif

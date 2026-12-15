@@ -1023,22 +1023,33 @@ static void test_marker_write(void)
 
 /* ---------------- 07 ---------------- */
 
+/*
+ * 07, and U-DMN-NT-12 (M7-F09, T-M7-69), session part: every failure of `volmark set` gives ro. A
+ * failure before the go byte records marker=failed; a failure that may have cut the write (-2,
+ * -4 aside, exits 12 and 14, a signal) leaves the entry `pending`, as a crash at that point does,
+ * and gives the interrupted reason. Before M7-F09 every case recorded `failed`.
+ */
 static void test_volmark_failures(void)
 {
 	static const struct {
 		ntfsmac_dmn_status st;
 		int code;
 		ntfsmac_session_reason reason;
+		ntfsmac_journal_marker marker;
 		const char *what;
 	} cases[] = {
-		{NTFSMAC_DMN_E_IO, 10, NTFSMAC_SREASON_MARKER_FAILED, "exit 10: engine refused"},
-		{NTFSMAC_DMN_E_IO, 11, NTFSMAC_SREASON_MARKER_FAILED, "exit 11: flag already set"},
-		{NTFSMAC_DMN_E_IO, 12, NTFSMAC_SREASON_MARKER_FAILED, "exit 12: write failed"},
-		{NTFSMAC_DMN_E_IO, 15, NTFSMAC_SREASON_MARKER_FAILED, "exit 15: boot sector disagrees"},
-		{NTFSMAC_DMN_E_IO, 1, NTFSMAC_SREASON_MARKER_FAILED, "exit 1: a test binary"},
-		{NTFSMAC_DMN_E_TIMEOUT, -1, NTFSMAC_SREASON_MARKER_FAILED, "timeout before `w`"},
-		{NTFSMAC_DMN_E_TIMEOUT, -2, NTFSMAC_SREASON_MARKER_INTERRUPTED, "timeout after `w`"},
-		{NTFSMAC_DMN_E_DENIED, -3, NTFSMAC_SREASON_MARKER_FAILED, "not started"},
+		{NTFSMAC_DMN_E_IO, 10, NTFSMAC_SREASON_MARKER_FAILED, NTFSMAC_JOURNAL_MARKER_FAILED, "exit 10: engine refused"},
+		{NTFSMAC_DMN_E_IO, 11, NTFSMAC_SREASON_MARKER_FAILED, NTFSMAC_JOURNAL_MARKER_FAILED, "exit 11: flag already set"},
+		{NTFSMAC_DMN_E_IO, 3, NTFSMAC_SREASON_MARKER_FAILED, NTFSMAC_JOURNAL_MARKER_FAILED, "exit 3: no go byte"},
+		{NTFSMAC_DMN_E_IO, 12, NTFSMAC_SREASON_MARKER_INTERRUPTED, NTFSMAC_JOURNAL_MARKER_PENDING, "exit 12: write failed"},
+		{NTFSMAC_DMN_E_IO, 14, NTFSMAC_SREASON_MARKER_INTERRUPTED, NTFSMAC_JOURNAL_MARKER_PENDING, "exit 14: read-back"},
+		{NTFSMAC_DMN_E_IO, 137, NTFSMAC_SREASON_MARKER_INTERRUPTED, NTFSMAC_JOURNAL_MARKER_PENDING, "killed by a signal"},
+		{NTFSMAC_DMN_E_IO, 15, NTFSMAC_SREASON_MARKER_FAILED, NTFSMAC_JOURNAL_MARKER_FAILED, "exit 15: boot sector disagrees"},
+		{NTFSMAC_DMN_E_IO, 1, NTFSMAC_SREASON_MARKER_FAILED, NTFSMAC_JOURNAL_MARKER_FAILED, "exit 1: a test binary"},
+		{NTFSMAC_DMN_E_TIMEOUT, -1, NTFSMAC_SREASON_MARKER_FAILED, NTFSMAC_JOURNAL_MARKER_FAILED, "timeout before the go byte"},
+		{NTFSMAC_DMN_E_TIMEOUT, -2, NTFSMAC_SREASON_MARKER_INTERRUPTED, NTFSMAC_JOURNAL_MARKER_PENDING, "timeout after the go byte"},
+		{NTFSMAC_DMN_E_IO, -2, NTFSMAC_SREASON_MARKER_INTERRUPTED, NTFSMAC_JOURNAL_MARKER_PENDING, "read error after the go byte"},
+		{NTFSMAC_DMN_E_DENIED, -3, NTFSMAC_SREASON_MARKER_FAILED, NTFSMAC_JOURNAL_MARKER_FAILED, "not started"},
 	};
 	size_t i;
 
@@ -1057,12 +1068,15 @@ static void test_volmark_failures(void)
 			fake_done(&f);
 			continue;
 		}
-		/* never rw: a fresh read-only descriptor, the entry kept with marker=failed */
+		/* never rw: a fresh read-only descriptor, the entry kept (failed, or pending after the go byte) */
 		CHECK_EQ_INT(b.res.mode, NTFSMAC_VMODE_RO);
 		CHECK_EQ_INT(b.res.reason, cases[i].reason);
 		CHECK_EQ_INT(count_open(&f), 1);
 		CHECK(!f.fd_rw[ntfsmac_session_device_fd(b.s)]);
-		CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_FAILED, NTFSMAC_JOURNAL_STATE_OPEN));
+		if (!entry_is(&f, cases[i].marker, NTFSMAC_JOURNAL_STATE_OPEN)) {
+			fprintf(stderr, "case %s: marker\n", cases[i].what);
+			CHECK(false);
+		}
 		CHECK_EQ_INT(f.vm_calls, 1);
 		CHECK(saw(&f, "close_rw") && last_pos(&f, "open_ro") > pos(&f, "close_rw"));
 		ntfsmac_session_free(b.s);
@@ -1100,7 +1114,8 @@ static void test_sector0_after_volmark(void)
 	CHECK(b.s == NULL);
 	CHECK_EQ_INT(b.res.failed, NTFSMAC_VREASON_SPAWN);
 	CHECK_EQ_INT(count_open(&f), 0);
-	CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_FAILED, NTFSMAC_JOURNAL_STATE_OPEN));
+	/* M7-F09: it may have had the go byte, so the entry stays pending (as after a crash) */
+	CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_PENDING, NTFSMAC_JOURNAL_STATE_OPEN));
 	fake_done(&f);
 }
 
@@ -1866,9 +1881,11 @@ static void test_volmark_held(void)
 		f.vm_exit[0] = cases[i].code;
 		b = do_begin(&f, &c, NTFSMAC_POLICY_RW);
 		CHECK(b.res.device_held == cases[i].held);
-		if (cases[i].held)
+		if (cases[i].held) {
 			CHECK_EQ_INT(b.st, NTFSMAC_DMN_E_DENIED);
-		else
+			/* M7-F09: it may have had the go byte: the entry stays pending */
+			CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_PENDING, NTFSMAC_JOURNAL_STATE_OPEN));
+		} else
 			CHECK_EQ_INT(b.res.mode, NTFSMAC_VMODE_RO);
 		ntfsmac_session_free(b.s);
 		fake_done(&f);

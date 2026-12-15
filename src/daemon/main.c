@@ -2322,26 +2322,13 @@ static const char *refuse_reason_for(const ntfsmac_probe_verdict *pv, ntfsmac_po
 static void notify_refused(vol *v, const ntfsmac_probe_verdict *pv, ntfsmac_policy_note note,
 			   bool have_entry, const ntfsmac_journal_entry *e)
 {
-	bool interrupted = have_entry && e != NULL &&
-			   (e->marker == NTFSMAC_JOURNAL_MARKER_PENDING ||
-			    (e->marker == NTFSMAC_JOURNAL_MARKER_SET &&
-			     e->state == NTFSMAC_JOURNAL_STATE_OPEN));
+	const char *remedy;
+	ntfsmac_notify_kind k;
 
 	if (!pv->is_ntfs)
 		return; /* a disk that is not NTFS is none of our business: no noise */
-	if (note == NTFSMAC_POLICY_NOTE_MIRROR_SPLIT) {
-		if (interrupted)
-			notify(v, NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED,
-			       "Run ntfsmac repair --sync-mirror, or Windows chkdsk.");
-		else
-			notify(v, NTFSMAC_NOTIFY_MIRROR_SPLIT, NULL);
-		return;
-	}
-	if (interrupted && pv->state == NTFSMAC_PROBE_STATE_CORRUPT) {
-		notify(v, NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED, "Run Windows chkdsk.");
-		return;
-	}
-	notify(v, NTFSMAC_NOTIFY_REFUSED, refuse_reason_for(pv, note));
+	k = ntfsmac_notify_refused_kind(pv, note, have_entry, e, &remedy);
+	notify(v, k, k == NTFSMAC_NOTIFY_REFUSED ? refuse_reason_for(pv, note) : remedy);
 }
 
 /*

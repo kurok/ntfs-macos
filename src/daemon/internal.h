@@ -544,6 +544,17 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark(const ntfsmac_volmark_run *run,
 					 bool set, int *exit_code);
 
 /*
+ * May a volmark run that did not succeed have cut its write (M7-F09)? True for -2 (stopped after
+ * the go byte), -4 (killed and not reaped; it may have had the go byte), exits 12 and 14 (the write,
+ * the unmount sync or the read-back failed, all after the go byte) and a death by a signal (128 + n);
+ * then a record may be partly written, and the journal entry of a `set` stays `pending`, as after a
+ * crash at the same point (ARCHITECTURE.md section 3.6). False for every other code: the exits 2,
+ * 3, 10, 11, 13 and 15 come before the go byte, -1 and -3 had none, and another code is not
+ * volmark's own (it never got as far as `w`).
+ */
+bool ntfsmac_volmark_may_have_written(int exit_code);
+
+/*
  * The volmark commands: the three marker commands of section 3.6 (T-M4-14 adds `clear-repair`,
  * ADR-017) and the stale-mirror repair `sync-mirror` of section 3.7 (T-M4-16, ADR-021).
  */
@@ -2066,6 +2077,19 @@ ntfsmac_dmn_status ntfsmac_notify_post(ntfsmac_notify_kind kind, const char *lab
  */
 size_t ntfsmac_notify_text(ntfsmac_notify_kind kind, const char *label, const char *reason,
 			   char *buf, size_t cap);
+
+/*
+ * The notification of a refused NTFS volume (ARCHITECTURE.md section 3.6, R-33; M7-F09). When the
+ * probe says `mirror_split` (`note`) or `corrupt` and the journal entry shows a marker step that
+ * did not complete (marker `pending`, which a `set` stopped after the go byte also leaves, or `set`
+ * with state `open` after a `clear` attempt): VOLMARK_INTERRUPTED, with the remedy of the state in
+ * `*remedy`. `mirror_split` without such an entry: MIRROR_SPLIT. Anything else: REFUSED (`*remedy`
+ * NULL; the caller adds the reason of the policy). An entry with marker `failed` (volmark wrote
+ * nothing) never gives VOLMARK_INTERRUPTED. Pure.
+ */
+ntfsmac_notify_kind ntfsmac_notify_refused_kind(const ntfsmac_probe_verdict *pv, ntfsmac_policy_note note,
+						bool have_entry, const ntfsmac_journal_entry *e,
+						const char **remedy);
 
 /*
  * Where the text goes. The default shows a banner to the console user (macOS) and logs it; a

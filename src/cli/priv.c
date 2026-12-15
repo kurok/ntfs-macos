@@ -66,8 +66,8 @@ static bool bsd_shape(const char *s)
 }
 
 /*
- * the re-check of a busy device 5 s, probe 20 s, volmark up to 20 s + 120 s (165 s), and the
- * daemon's own work
+ * The re-check of a busy device 5 s, two probes of 20 s (sync-mirror probes again after the write),
+ * volmark up to 20 s + 120 s: 185 s, and the daemon's own work.
  */
 #define PRIV_EXCHANGE_TIMEOUT_MS 200000
 

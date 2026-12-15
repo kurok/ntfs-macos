@@ -1135,7 +1135,31 @@ int ntfsmac_spawn_exec_as(int argc, char **argv)
 	return 127;
 }
 
-static ntfsmac_dmn_status launch(const launch_spec *s, pid_t *pid_out, int *capture_rd)
+/*
+ * A child killed during its start or after it: SIGKILL to its group, then the bounded reap. A child
+ * that is not reaped in time is handed to the list of unreaped children, never dropped (M7-F05,
+ * T-M7-65). True when it was reaped.
+ */
+static bool kill_and_reap(const ntfsmac_spawn_config *cfg, pid_t pid)
+{
+	int st;
+
+	kill_group_of(pid);
+	if (reap_killed(cfg, pid, &st))
+		return true;
+	ntfsmac_mw_track_unreaped(pid);
+	return false;
+}
+
+/*
+ * Start the child of `s`. OK: it became its program. E_IO: nothing ran (the fork failed, or its
+ * copy of the daemon reported a failed exec and was killed). E_TIMEOUT: the exec status did not
+ * come within the wait, or could not be read, so the program may have run; the child was killed.
+ * `*unreaped` is set when a killed child could not be reaped in time; it was handed to the list
+ * of unreaped children (M7-F05).
+ */
+static ntfsmac_dmn_status launch(const launch_spec *s, const ntfsmac_spawn_config *cfg,
+				 pid_t *pid_out, int *capture_rd, bool *unreaped)
 {
 	int devnull = -1, outp[2] = { -1, -1 }, stp[2] = { -1, -1 };
 	int err_fd = -1;
@@ -1157,6 +1181,7 @@ static ntfsmac_dmn_status launch(const launch_spec *s, pid_t *pid_out, int *capt
 #endif
 
 	*pid_out = -1;
+	*unreaped = false;
 	if (capture_rd != NULL)
 		*capture_rd = -1;
 	if (s->drop && s->user_session) {
@@ -1232,6 +1257,10 @@ static ntfsmac_dmn_status launch(const launch_spec *s, pid_t *pid_out, int *capt
 				goto child_fail;
 			}
 		}
+#if defined(NTFSMAC_TEST_SEAMS)
+		if (cfg->exec_hold_ms != 0)
+			(void)poll(NULL, 0, (int)cfg->exec_hold_ms); /* U-SPN-44: the exec status comes late */
+#endif
 #if defined(__APPLE__)
 		dummy = posix_spawn(NULL, path, &fa, &attr, argv, s->envp);
 #else
@@ -1272,15 +1301,24 @@ child_fail:
 	(void)setpgid(pid, pid);
 
 	/* The pipe closes at a good exec; a number arrives when anything failed. */
-	end = now_ms() + EXEC_STATUS_WAIT_MS;
+	{
+		uint64_t wait_ms = EXEC_STATUS_WAIT_MS;
+
+#if defined(NTFSMAC_TEST_SEAMS)
+		if (cfg->exec_wait_ms != 0)
+			wait_ms = cfg->exec_wait_ms;
+#endif
+		end = now_ms() + wait_ms;
+	}
 	for (;;) {
 		uint64_t now = now_ms();
 
 		if (now >= end) {
-			int st;
-
-			kill_group_of(pid);
-			(void)reap_bounded(pid, &st, REAP_WAIT_MS);
+			/*
+			 * No status in time: the exec may have happened (a copy of the write end that
+			 * another spawn took, or the bound itself), so the program may have run.
+			 */
+			*unreaped = !kill_and_reap(cfg, pid);
 			close_fd(&stp[0]);
 			close_fd(&outp[0]);
 			return NTFSMAC_DMN_E_TIMEOUT;
@@ -1292,13 +1330,14 @@ child_fail:
 		n = read(stp[0], &e, sizeof(e));
 	} while (n < 0 && errno == EINTR);
 	close_fd(&stp[0]);
-	if (n != 0) { /* a number or a read error: the child did not become the program */
-		int st;
-
-		kill_group_of(pid);
-		(void)reap_bounded(pid, &st, REAP_WAIT_MS);
+	if (n != 0) {
+		/*
+		 * A number: the child did not become the program, nothing ran. A read error: as for
+		 * no status, the program may have run.
+		 */
+		*unreaped = !kill_and_reap(cfg, pid);
 		close_fd(&outp[0]);
-		return NTFSMAC_DMN_E_IO;
+		return n > 0 ? NTFSMAC_DMN_E_IO : NTFSMAC_DMN_E_TIMEOUT;
 	}
 	*pid_out = pid;
 	if (capture_rd != NULL)
@@ -1386,7 +1425,7 @@ ntfsmac_dmn_status ntfsmac_spawn_probe(const ntfsmac_probe_run *run,
 	int keep[1];
 	pid_t pid;
 	int rfd, rc, wst = 0;
-	bool drop = false, exited;
+	bool drop = false, exited, unreaped;
 	uint64_t deadline;
 	size_t len;
 	char *buf;
@@ -1421,14 +1460,13 @@ ntfsmac_dmn_status ntfsmac_spawn_probe(const ntfsmac_probe_run *run,
 	ls.uid = cfg.unpriv_uid;
 	ls.gid = cfg.unpriv_gid;
 
-	st = launch(&ls, &pid, &rfd);
+	st = launch(&ls, &cfg, &pid, &rfd, &unreaped);
 	if (st != NTFSMAC_DMN_OK)
-		return st;
+		return st; /* a killed child that is not reaped is in the list (M7-F05) */
 
 	buf = malloc(NTFSMAC_PROBE_MAX_JSON_BYTES);
 	if (buf == NULL) {
-		kill_group_of(pid);
-		(void)reap_bounded(pid, &wst, REAP_WAIT_MS);
+		(void)kill_and_reap(&cfg, pid);
 		close(rfd);
 		return NTFSMAC_DMN_E_IO;
 	}
@@ -1436,14 +1474,12 @@ ntfsmac_dmn_status ntfsmac_spawn_probe(const ntfsmac_probe_run *run,
 	rc = read_output(rfd, buf, NTFSMAC_PROBE_MAX_JSON_BYTES, &len, &deadline, NULL, NULL);
 	close(rfd);
 	if (rc == 2) {
-		kill_group_of(pid);
-		(void)reap_bounded(pid, &wst, REAP_WAIT_MS);
+		(void)kill_and_reap(&cfg, pid);
 		free(buf);
 		return NTFSMAC_DMN_E_TIMEOUT;
 	}
 	if (rc != 0) { /* overflow or read error */
-		kill_group_of(pid);
-		(void)reap_bounded(pid, &wst, REAP_WAIT_MS);
+		(void)kill_and_reap(&cfg, pid);
 		free(buf);
 		return NTFSMAC_DMN_E_IO;
 	}
@@ -1459,8 +1495,7 @@ ntfsmac_dmn_status ntfsmac_spawn_probe(const ntfsmac_probe_run *run,
 			free(buf);
 			return NTFSMAC_DMN_E_IO;
 		} else if (now_ms() >= deadline) {
-			kill_group_of(pid);
-			(void)reap_bounded(pid, &wst, REAP_WAIT_MS);
+			(void)kill_and_reap(&cfg, pid);
 			free(buf);
 			return NTFSMAC_DMN_E_TIMEOUT;
 		} else {
@@ -1515,7 +1550,7 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	int keep[1];
 	pid_t pid;
 	int rfd, rc, wst = 0;
-	bool drop = false;
+	bool drop = false, unreaped;
 	uint64_t deadline;
 	size_t len;
 
@@ -1564,9 +1599,19 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	ls.uid = cfg.unpriv_uid;
 	ls.gid = cfg.unpriv_gid;
 
-	st = launch(&ls, &pid, &rfd);
-	if (st != NTFSMAC_DMN_OK)
+	st = launch(&ls, &cfg, &pid, &rfd, &unreaped);
+	if (unreaped) {
+		/* Killed during its start and not reaped: it may still hold the device (M7-F05). */
+		*exit_code = -4;
+		return NTFSMAC_DMN_E_BUSY;
+	}
+	if (st == NTFSMAC_DMN_E_TIMEOUT) {
+		/* The exec status did not come: volmark may have run and written (M7-F05). */
+		*exit_code = -2;
 		return st;
+	}
+	if (st != NTFSMAC_DMN_OK)
+		return st; /* nothing ran: -3 */
 
 	memset(&w, 0, sizeof(w));
 	w.write_wait_s = cfg.volmark_write_wait_s;
@@ -1978,7 +2023,7 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	size_t nkeep = 0, i;
 	const char *leaf = NULL;
 	pid_t pid;
-	bool drop = false;
+	bool drop = false, unreaped;
 	uint64_t deadline;
 	ntfsmac_usermap_file um;
 	bool use_um;
@@ -2112,10 +2157,11 @@ rebuild:
 	ls.gid = run->console_gid;
 	ls.user_session = true; /* only the worker: it talks to the mount service of the user's session */
 
-	st = launch(&ls, &pid, NULL);
+	st = launch(&ls, &cfg, &pid, NULL, &unreaped);
 	/*
 	 * E_IO and E_INVAL: no program ran (the fork failed, or its copy of the daemon reported a
-	 * failed exec and was killed). E_TIMEOUT: the exec status did not come, so it may have.
+	 * failed exec and was killed). E_TIMEOUT: the exec status did not come, so it may have. A
+	 * killed start that was not reaped is already in the list of unreaped children (M7-F05).
 	 */
 	child->ran = st == NTFSMAC_DMN_OK || st == NTFSMAC_DMN_E_TIMEOUT;
 	if (st != NTFSMAC_DMN_OK)

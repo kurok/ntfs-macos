@@ -40,14 +40,27 @@
  *     OK         exit code 0.
  *     INVAL      bad argument.
  *     DENIED     as for the probe.
- *     IO         could not start (`*exit_code` is -3), or the exit code was
- *                not 0 (`*exit_code` holds it; 128 + n for signal n).
+ *     IO         could not start (`*exit_code` is -3: nothing of volmark ran,
+ *                the fork failed or its copy of the daemon reported a failed
+ *                exec and was reaped), or the exit code was not 0 (`*exit_code`
+ *                holds it; 128 + n for signal n).
  *     TIMEOUT    killed. `*exit_code` is -1 if it never printed `w` (no
  *                write was started) and -2 if it did (a write may be cut).
+ *                Also -2 when the start itself timed out (M7-F05): the status
+ *                of the exec did not come within 10 s, so volmark may have
+ *                started and written; the child was killed and reaped.
  *     BUSY       killed but not reaped within the bound (`*exit_code` is -4): the
  *                child may still hold the device. Its pid is handed to the list
  *                of unreaped children (ntfsmac_mw_track_unreaped()), which reaps
- *                it later (T-M7-30).
+ *                it later (T-M7-30). Also for a child killed during its start
+ *                and not reaped (M7-F05).
+ *     -3 is never given for a child that may have run, so a caller may take
+ *     it as "nothing was written".
+ *
+ * Every child killed during its start (no exec status within 10 s, or a
+ * failed exec), and every probe killed after its start, that is not reaped
+ * within 5 s is handed to the list of unreaped children too, never dropped
+ * (M7-F05, T-M7-65). The probe and the worker keep the statuses listed here.
  *
  *   ntfsmac_spawn_worker
  *     OK         the worker's mount appeared (T-M7-31): exactly one row has the mount point,
@@ -192,6 +205,12 @@ typedef struct ntfsmac_spawn_config {
 	 * the worker process and its descriptors exist from the spawn on.
 	 */
 	unsigned worker_delay_s;
+	/*
+	 * M7-F05, U-SPN-44: the wait for the exec status of a start, in ms (0: 10 s), and a delay in
+	 * the forked child before it execs (0: none), so that a test can make the start time out.
+	 */
+	unsigned exec_wait_ms;
+	unsigned exec_hold_ms;
 #endif
 } ntfsmac_spawn_config;
 

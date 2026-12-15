@@ -135,9 +135,10 @@ fi
 # and the fixture in, running no suite; its name is in its output
 dargs=
 [ -z "$deps_tar" ] || dargs="--deps-tar $deps_tar"
+# --keep runs no suite; the suite name only says which images must be there: `unmount` needs clean-64m-4k alone
 # shellcheck disable=SC2086
 # in the background, so that a TERM reaches it through the trap (a foreground child would only get it after it ends)
-sh "$root/tests/integration/daemon/dmn_vm.sh" --keep --name "$name" --build-dir "$build" --fixtures "$fx" $dargs kill >"$tmp/dmn_vm.log" 2>&1 &
+sh "$root/tests/integration/daemon/dmn_vm.sh" --keep --name "$name" --build-dir "$build" --fixtures "$fx" $dargs unmount >"$tmp/dmn_vm.log" 2>&1 &
 dpid=$!
 wait "$dpid" || true
 dpid=

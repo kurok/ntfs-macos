@@ -68,6 +68,13 @@ void ntfsmac_priv_release_bind(const ntfsmac_priv *p, ntfsmac_priv_bind *bind)
 	bind->fd = -1;
 }
 
+void ntfsmac_priv_note_write(const ntfsmac_priv *p, const char *bsd, ntfsmac_dmn_status ws, int vexit)
+{
+	/* The pair of T-M7-30: killed, not reaped, may still hold the device (M7-F05, M7-F06). */
+	if (ws == NTFSMAC_DMN_E_BUSY && vexit == -4 && p->sys->volmark_held != NULL)
+		p->sys->volmark_held(p->sys->ctx, bsd);
+}
+
 ntfsmac_dmn_status ntfsmac_priv_refuse(char *reply, size_t cap, const char *reason)
 {
 	snprintf(reply, cap, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"%s\"}", reason);
@@ -252,13 +259,18 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 	}
 	pthread_mutex_lock(&g_priv_mu);
 	v = &verdict;
+	bind.fd = -1;
 	memset(&vol, 0, sizeof vol);
 	if (!p->sys->volume(p->sys->ctx, bsd, &vol)) {
 		st = ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_NO_VOLUME);
 		goto out;
 	}
+	if (vol.held) {
+		/* M7-F06: a process may still hold the device; no new volmark, not even a probe. */
+		st = ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_DEVICE_BUSY);
+		goto out;
+	}
 	memset(v, 0, sizeof *v);
-	bind.fd = -1;
 	if (p->sys->probe_fresh(p->sys->ctx, bsd, v, &bind) != NTFSMAC_DMN_OK) {
 		ntfsmac_priv_release_bind(p, &bind);
 		st = ntfsmac_priv_refuse(reply, cap, "probe_failed");
@@ -287,6 +299,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 
 	ws = p->sys->clear_dirty(p->sys->ctx, bsd, v, &bind, &vexit);
 	bind.fd = -1; /* taken over and closed by the write, whatever it returned */
+	ntfsmac_priv_note_write(p, bsd, ws, vexit);
 	if (ws == NTFSMAC_DMN_E_DENIED) {
 		st = ntfsmac_priv_refuse(reply, cap, "binding");
 		goto out;
@@ -406,6 +419,14 @@ static ntfsmac_dmn_status real_sync_mirror(void *ctx, const char *bsd, const ntf
 	return real_bound_write(ctx, bsd, v, bind, NTFSMAC_VOLMARK_SYNC_MIRROR, exit_code);
 }
 
+static void real_volmark_held(void *ctx, const char *bsd)
+{
+	const ntfsmac_priv_sys_real *r = ctx;
+
+	if (r->volmark_held != NULL)
+		r->volmark_held(r->registry_ctx, bsd);
+}
+
 static int64_t real_priv_now(void *ctx)
 {
 	const ntfsmac_priv_sys_real *r = ctx;
@@ -430,4 +451,5 @@ void ntfsmac_priv_sys_real_init(ntfsmac_priv_sys_real *r, const ntfsmac_session_
 	r->sys.clear_dirty = real_clear_dirty;
 	r->sys.sync_mirror = real_sync_mirror;
 	r->sys.now = real_priv_now;
+	r->sys.volmark_held = real_volmark_held; /* forwards to r->volmark_held when the caller sets it */
 }

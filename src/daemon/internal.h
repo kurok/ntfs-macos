@@ -1898,6 +1898,12 @@ ntfsmac_dmn_status ntfsmac_ctl_handle_line(const ntfsmac_ctl_ops *ops, void *ctx
 typedef struct ntfsmac_priv_volume {
 	bool mounted;    /* Mounting, Mounted or Unmounting, in any mode */
 	bool mounted_rw; /* mounted read/write now */
+	/*
+	 * M7-F06 (T-M7-66): a process may still hold the device: a volmark killed and not reaped
+	 * (`volmark_held`, T-M7-30) or a device not proven free since a clean-up (`device_busy`,
+	 * T-M7-11). Both repair actions are then refused (reason `device_busy`) before any probe.
+	 */
+	bool held;
 } ntfsmac_priv_volume;
 
 /*
@@ -1938,6 +1944,12 @@ typedef struct ntfsmac_priv_sys {
 	ntfsmac_dmn_status (*sync_mirror)(void *ctx, const char *bsd, const ntfsmac_probe_verdict *v,
 					  ntfsmac_priv_bind *bind, int *exit_code);
 	int64_t (*now)(void *ctx);
+	/*
+	 * M7-F06: the repair's own volmark (clear_dirty or sync_mirror) returned E_BUSY with exit code
+	 * -4: it was killed and not reaped and may still hold the device. The record of `bsd` keeps
+	 * `volmark_held` until the disk goes, as after a session's volmark (T-M7-30). May be NULL.
+	 */
+	void (*volmark_held)(void *ctx, const char *bsd);
 } ntfsmac_priv_sys;
 
 typedef struct ntfsmac_priv {
@@ -1988,6 +2000,8 @@ ntfsmac_dmn_status ntfsmac_priv_failed(char *reply, size_t cap, ntfsmac_dmn_stat
 bool ntfsmac_priv_confirmation_ok(const ntfsmac_probe_verdict *v, const char *label,
 				  const char *serial);
 void ntfsmac_priv_release_bind(const ntfsmac_priv *p, ntfsmac_priv_bind *bind);
+/* M7-F06: after a repair write, tell the registry of a volmark that may still hold the device. */
+void ntfsmac_priv_note_write(const ntfsmac_priv *p, const char *bsd, ntfsmac_dmn_status ws, int vexit);
 
 /*
  * The real system facts: the fresh probe is open A (O_RDONLY), ntfsmac_spawn_probe(), close A;
@@ -2000,6 +2014,8 @@ typedef struct ntfsmac_priv_sys_real {
 	bool (*volume)(void *ctx, const char *bsd, ntfsmac_priv_volume *out);
 	bool (*session_live)(void *ctx, uint64_t session_id);
 	void *registry_ctx;
+	/* M7-F06: the registry's side of ntfsmac_priv_sys.volmark_held; NULL after init, set by the caller. */
+	void (*volmark_held)(void *ctx, const char *bsd);
 } ntfsmac_priv_sys_real;
 void ntfsmac_priv_sys_real_init(ntfsmac_priv_sys_real *r, const ntfsmac_session_sys *ss,
 				bool (*volume)(void *, const char *, ntfsmac_priv_volume *),

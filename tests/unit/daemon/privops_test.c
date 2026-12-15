@@ -9,6 +9,8 @@
  *   02 journal_clear accepted, warnings, corrupt entry   06 gate names and reply shape
  *   03 live session on another disk (a clone)            07 repair sync_mirror (T-M4-16)
  *   04 repair --clear-dirty                              08 arguments
+ *   U-CTL-PRIV-HELD-1/2 (M7-F06): a device that may still be held refuses both repair actions;
+ *   a repair volmark killed and not reaped is reported to the registry
  */
 #include <errno.h>
 #include <stdlib.h>
@@ -46,7 +48,18 @@ typedef struct fake {
 	char sync_bsd[32];
 	uint64_t sync_serial;
 	int64_t later; /* seconds added to the clock */
+	/* M7-F06: volmark_held calls */
+	int held_calls;
+	char held_bsd[32];
 } fake;
+
+static void f_held(void *ctx, const char *bsd)
+{
+	fake *f = ctx;
+
+	f->held_calls++;
+	snprintf(f->held_bsd, sizeof f->held_bsd, "%s", bsd);
+}
 
 static bool f_volume(void *ctx, const char *bsd, ntfsmac_priv_volume *out)
 {
@@ -209,6 +222,7 @@ static void rig_init(rig *r)
 	r->sys.clear_dirty = f_clear;
 	r->sys.sync_mirror = f_sync;
 	r->sys.now = f_now;
+	r->sys.volmark_held = f_held;
 	r->priv.sys = &r->sys;
 	r->priv.journal = r->j;
 }
@@ -911,6 +925,84 @@ static void test_identity(void)
 	rig_done(&r);
 }
 
+/*
+ * U-CTL-PRIV-HELD-1 (M7-F06, T-M7-66): a volume whose record says a process may still hold the
+ * device (`held`: volmark_held or device_busy) refuses both repair actions with `device_busy`,
+ * before the fresh probe: no probe, no write, the entry stays.
+ * U-CTL-PRIV-HELD-2: a repair write that returns E_BUSY with -4 (its volmark was killed and not
+ * reaped) calls the volmark_held callback once, for that BSD name, and the reply is a failure; any
+ * other failure (E_TIMEOUT with -2, E_BUSY with another code) does not call it.
+ */
+static void test_held(void)
+{
+	static const char *const actions[] = {"clear_dirty", "sync_mirror"};
+	rig r;
+	size_t i;
+
+	for (i = 0; i < 2; i++) {
+		rig_init(&r);
+		r.f.verdict = i == 0 ? dirty_verdict() : split_verdict();
+		r.f.vol.held = true;
+		make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
+		refused(&r, rp(&r, actions[i], GOOD_LABEL, GOOD_SERIAL), NTFSMAC_CTL_REASON_DEVICE_BUSY);
+		CHECK_EQ_INT(r.f.probes, 0);
+		CHECK_EQ_INT(r.f.clears + r.f.syncs, 0);
+		CHECK_EQ_INT(r.f.held_calls, 0);
+		CHECK(entry_exists(&r));
+		rig_done(&r);
+	}
+
+	/* HELD-2: E_BUSY with -4 from the write reaches volmark_held once */
+	rig_init(&r);
+	r.f.verdict = dirty_verdict();
+	r.f.clear_status = NTFSMAC_DMN_E_BUSY;
+	r.f.clear_exit = -4;
+	CHECK(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
+	CHECK(has(&r, "\"ok\":false"));
+	CHECK_EQ_INT(r.f.clears, 1);
+	CHECK_EQ_INT(r.f.held_calls, 1);
+	CHECK(strcmp(r.f.held_bsd, "disk4s1") == 0);
+	rig_done(&r);
+
+	rig_init(&r);
+	r.f.verdict = split_verdict();
+	r.f.sync_status = NTFSMAC_DMN_E_BUSY;
+	r.f.sync_exit = -4;
+	CHECK(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
+	CHECK(has(&r, "\"reason\":\"volmark_failed\""));
+	CHECK_EQ_INT(r.f.syncs, 1);
+	CHECK_EQ_INT(r.f.held_calls, 1);
+	CHECK(strcmp(r.f.held_bsd, "disk4s1") == 0);
+	rig_done(&r);
+
+	/* other failures: no call */
+	rig_init(&r);
+	r.f.verdict = dirty_verdict();
+	r.f.clear_status = NTFSMAC_DMN_E_TIMEOUT;
+	r.f.clear_exit = -2;
+	CHECK(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.f.held_calls, 0);
+	rig_done(&r);
+
+	rig_init(&r);
+	r.f.verdict = split_verdict();
+	r.f.sync_status = NTFSMAC_DMN_E_BUSY;
+	r.f.sync_exit = 12;
+	CHECK(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.f.held_calls, 0);
+	rig_done(&r);
+
+	/* no callback set (a harness without a registry): nothing breaks */
+	rig_init(&r);
+	r.sys.volmark_held = NULL;
+	r.f.verdict = dirty_verdict();
+	r.f.clear_status = NTFSMAC_DMN_E_BUSY;
+	r.f.clear_exit = -4;
+	CHECK(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.f.held_calls, 0);
+	rig_done(&r);
+}
+
 int main(void)
 {
 	const char *t = getenv("TMPDIR");
@@ -925,6 +1017,7 @@ int main(void)
 	test_entry_race();
 	test_repair();
 	test_sync_mirror();
+	test_held();
 	test_confirmation();
 	test_names_and_args();
 	test_journal_member();

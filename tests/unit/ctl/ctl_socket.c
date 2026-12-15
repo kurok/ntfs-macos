@@ -22,6 +22,9 @@
  *      start before a socket is made; it is made 0755 under umask 077 (and set to 0755 when it
  *      exists as 0700); a directory swapped for a link after the mkdir, or for another one after
  *      the bind, changes nothing outside it and refuses the start (T-M7-36)
+ *   DIR-BIND the directory swapped for a link to a scratch directory right before the bind: the
+ *      socket is bound in the directory that was checked, never behind the link, and the start
+ *      is refused (T-M7-70)
  * Nothing here needs root, a signed client or an authorization.
  */
 #include <errno.h>
@@ -931,6 +934,75 @@ static void test_socket_dir_create_and_swap(void)
 	(void)unlink(g_victim);
 }
 
+/* The scratch directory that the link of swap_dir_before_bind() points to; it must stay empty. */
+static char g_scratch[200];
+
+/* right before the bind: the directory is renamed away and a link to the scratch directory takes its name */
+static void swap_dir_before_bind(void *ctx, const char *p)
+{
+	char d[200], old[220];
+	const char *slash = strrchr(p, '/');
+
+	(void)ctx;
+	snprintf(d, sizeof d, "%.*s", (int)(slash - p), p);
+	snprintf(old, sizeof old, "%s.old", d);
+	if (rename(d, old) != 0 || symlink(g_scratch, d) != 0)
+		perror("swap_dir_before_bind");
+}
+
+/*
+ * U-CTL-SOCK-DIR-BIND (T-M7-70): bind() went by the full path, so a directory swapped for a link
+ * between the check and the bind made the daemon create its socket behind the link.
+ */
+static void test_socket_dir_swap_before_bind(void)
+{
+	srv v;
+	char sub[200], sock[220], old[220], oldsock[240], ssock[240];
+	struct stat st;
+	ntfsmac_ctl *c = (ntfsmac_ctl *)1;
+
+	snprintf(sub, sizeof sub, "%s/b", dir);
+	snprintf(sock, sizeof sock, "%s/s", sub);
+	snprintf(old, sizeof old, "%s.old", sub);
+	snprintf(oldsock, sizeof oldsock, "%s/s", old);
+	snprintf(g_scratch, sizeof g_scratch, "%s/scratch", dir);
+	snprintf(ssock, sizeof ssock, "%s/s", g_scratch);
+	CHECK(mkdir(g_scratch, 0755) == 0);
+
+	memset(&v, 0, sizeof v);
+	fake_sys_init(&v.s, &v.sys);
+	ntfsmac_ctl_replay_init(&v.replay);
+	v.env.sys = &v.sys;
+	v.env.replay = &v.replay;
+	v.env.instance_lock_path = lockpath;
+	v.env.dir_check = true;
+	v.env.dir_create = true;
+	v.env.dir_owner = getuid();
+	v.ops = fake_ops();
+
+	/* without the swap the socket is made in the directory, and the start works */
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(sock, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_OK);
+	CHECK(lstat(sock, &st) == 0 && S_ISSOCK(st.st_mode));
+	ntfsmac_ctl_stop(c);
+
+	c = (ntfsmac_ctl *)1;
+	v.env.before_bind = swap_dir_before_bind;
+	CHECK(ntfsmac_ctl_start_env(sock, &v.ops, &v.o, &v.env, &c) != NTFSMAC_DMN_OK);
+	CHECK(c == NULL);
+	v.env.before_bind = NULL;
+	/* nothing was made behind the link */
+	CHECK(lstat(ssock, &st) != 0 && errno == ENOENT);
+	CHECK(lstat(sub, &st) == 0 && S_ISLNK(st.st_mode)); /* the link is left alone */
+	/* the socket bound in the checked directory was removed there at the refusal */
+	CHECK(lstat(oldsock, &st) != 0 && errno == ENOENT);
+
+	(void)unlink(ssock);
+	(void)unlink(sub);
+	(void)unlink(oldsock);
+	(void)rmdir(old);
+	(void)rmdir(g_scratch);
+}
+
 /* U-CTL-SOCK-07: a live daemon is never taken over (L2). */
 static void test_live_socket(void)
 {
@@ -1411,6 +1483,7 @@ int main(void)
 	test_flood_refused();
 	test_socket_dir();
 	test_socket_dir_create_and_swap();
+	test_socket_dir_swap_before_bind();
 	test_live_socket();
 	test_live_socket_full_queue();
 	test_full_queue_stale();

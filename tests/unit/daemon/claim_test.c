@@ -666,6 +666,38 @@ static void test_busy_cause_ends(void)
 	ntfsmac_unreaped_reset(NULL);
 }
 
+/*
+ * U-DMN-CLM-15 (M7-D02, M7-D03 review): the last look before a kept claim is released, and what a
+ * begin leaves on the record for the next job of the journal queue.
+ */
+static void test_last_look_and_publish(void)
+{
+	ntfsmac_session_start res;
+	bool held = true;
+
+	CHECK_EQ_INT(ntfsmac_claim_last_look(false, 0), NTFSMAC_CLAIM_LOOK_RELEASE);
+	/* a repair started since the first read: not released under it, its end does it */
+	CHECK_EQ_INT(ntfsmac_claim_last_look(false, 1), NTFSMAC_CLAIM_LOOK_LATER);
+	/* a mount request cleared `keep.busy` for its attach: never put back */
+	CHECK_EQ_INT(ntfsmac_claim_last_look(true, 0), NTFSMAC_CLAIM_LOOK_DROP);
+	CHECK_EQ_INT(ntfsmac_claim_last_look(true, 1), NTFSMAC_CLAIM_LOOK_DROP);
+
+	memset(&res, 0, sizeof res);
+	res.mode = NTFSMAC_VMODE_RW;
+	CHECK_EQ_INT(ntfsmac_begin_publish(NTFSMAC_DMN_OK, &res, &held), NTFSMAC_VMODE_RW);
+	CHECK(!held);
+	res.mode = NTFSMAC_VMODE_RO;
+	CHECK_EQ_INT(ntfsmac_begin_publish(NTFSMAC_DMN_OK, &res, &held), NTFSMAC_VMODE_RO);
+	CHECK(!held);
+	/* refused: no session; held only when volmark set was killed and not reaped (-4) */
+	res.mode = NTFSMAC_VMODE_NONE;
+	CHECK_EQ_INT(ntfsmac_begin_publish(NTFSMAC_DMN_E_DENIED, &res, &held), NTFSMAC_VMODE_NONE);
+	CHECK(!held);
+	res.device_held = true;
+	CHECK_EQ_INT(ntfsmac_begin_publish(NTFSMAC_DMN_E_DENIED, &res, &held), NTFSMAC_VMODE_NONE);
+	CHECK(held);
+}
+
 int main(void)
 {
 	test_classify();
@@ -675,6 +707,7 @@ int main(void)
 	test_start_unreaped();
 	test_begin_gate();
 	test_busy_cause_ends();
+	test_last_look_and_publish();
 	test_volmark_held();
 	test_devbusy_recheck();
 	test_other_fs_at_start();

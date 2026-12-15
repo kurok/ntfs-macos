@@ -424,6 +424,19 @@ typedef struct ntfsmac_claim_keep {
 bool ntfsmac_claim_end(const ntfsmac_claim_ops *ops, const char *bsd, ntfsmac_vol_state end,
 		       bool we_unmounted, bool device_free, ntfsmac_claim_keep *keep);
 
+/*
+ * The last look before a kept claim is released (T-M7-33, M7-D02), after `keep.busy` was taken:
+ * RELEASE; DROP when a `mount` request took the dissent since (its attach decides about the claim);
+ * LATER when `repairs` repairs run: `keep.busy` is put back and the end of the repair releases it.
+ * Pure.
+ */
+typedef enum ntfsmac_claim_look {
+	NTFSMAC_CLAIM_LOOK_RELEASE = 0,
+	NTFSMAC_CLAIM_LOOK_DROP,
+	NTFSMAC_CLAIM_LOOK_LATER
+} ntfsmac_claim_look;
+ntfsmac_claim_look ntfsmac_claim_last_look(bool mount_requested, unsigned repairs);
+
 /* True for a verdict that says the volume is not NTFS (and not BitLocker): reason NOT_NTFS. */
 /*
  * The sticky "device busy" of one volume record (T-M7-11 review). A clean-up that could not prove
@@ -1366,6 +1379,12 @@ void ntfsmac_session_free(ntfsmac_session *s); /* closes the descriptor if end()
  */
 bool ntfsmac_session_device_free(const ntfsmac_session_start *res);
 bool ntfsmac_session_end_device_free(const ntfsmac_session_end_result *res);
+/*
+ * M7-D03: what a begin puts on the volume record before its job on the journal queue ends, for the
+ * next job there: the mode of the begun session (NONE when it was refused), and `*held`: its
+ * `volmark set` was killed and not reaped and may hold the device (`volmark_held`, T-M7-30). Pure.
+ */
+ntfsmac_vol_mode ntfsmac_begin_publish(ntfsmac_dmn_status st, const ntfsmac_session_start *res, bool *held);
 /*
  * End a session whose worker never started (T-M7-21): no worker process existed, so only volmark
  * wrote to the volume. The clean path of ntfsmac_session_end() without the proof of section 7:

@@ -175,6 +175,21 @@ ntfsmac_vol_reason ntfsmac_begin_gate(bool stopping, bool volmark_held)
 	return volmark_held ? NTFSMAC_VREASON_SPAWN : NTFSMAC_VREASON_NONE;
 }
 
+ntfsmac_claim_look ntfsmac_claim_last_look(bool mount_requested, unsigned repairs)
+{
+	if (mount_requested)
+		return NTFSMAC_CLAIM_LOOK_DROP;
+	return repairs != 0 ? NTFSMAC_CLAIM_LOOK_LATER : NTFSMAC_CLAIM_LOOK_RELEASE;
+}
+
+ntfsmac_vol_mode ntfsmac_begin_publish(ntfsmac_dmn_status st, const ntfsmac_session_start *res, bool *held)
+{
+	*held = st != NTFSMAC_DMN_OK && !ntfsmac_session_device_free(res);
+	if (st != NTFSMAC_DMN_OK)
+		return NTFSMAC_VMODE_NONE;
+	return res->mode == NTFSMAC_VMODE_RW ? NTFSMAC_VMODE_RW : NTFSMAC_VMODE_RO;
+}
+
 bool ntfsmac_session_device_free(const ntfsmac_session_start *res)
 {
 	return res != NULL && !res->device_held;

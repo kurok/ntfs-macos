@@ -65,7 +65,10 @@ static bool bsd_shape(const char *s)
 	return s[i] == '\0';
 }
 
-/* probe 20 s, volmark up to 20 s + 120 s, and the daemon's own work */
+/*
+ * the re-check of a busy device 5 s, probe 20 s, volmark up to 20 s + 120 s (165 s), and the
+ * daemon's own work
+ */
 #define PRIV_EXCHANGE_TIMEOUT_MS 200000
 
 static void usage_priv(const ntfsmac_cli_ctx *ctx, const char *name, const char *flag)

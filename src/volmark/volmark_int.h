@@ -27,6 +27,12 @@ int volmark_check_fits(ntfs_volume *vol, const vdev *v);
 /* `w` and `d`: one line each on stdout, delivered before the process goes on. 0, or -1. */
 int volmark_progress(char c);
 
+/*
+ * After `w`: wait for the daemon's go byte on `go_fd` (M7-F08). 0 when `g` was read, or when there
+ * is no go descriptor (-1); -1 on end of file, an error or another byte: then nothing may be written.
+ */
+int volmark_await_go(int go_fd);
+
 /* Block every catchable signal that would end the process, for the rest of the run. */
 void volmark_block_termination(void);
 

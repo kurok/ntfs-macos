@@ -19,6 +19,7 @@
 #endif
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1212,7 +1213,8 @@ static void test_unreaped(void)
 /*
  * U-SPN-44 (M7-F05, T-M7-65): a child killed during its start. The seam holds the forked child
  * 1.5 s before its exec and the daemon waits only 200 ms for the exec status, so the start times
- * out. A volmark whose start timed out "may have run": E_TIMEOUT with -2 when it was reaped, and
+ * out. A volmark whose start timed out may have run, but got no go byte (M7-F08), so it wrote
+ * nothing: E_TIMEOUT with -1 when it was reaped, and
  * E_BUSY with -4 and its pid in the list of unreaped children when the reap seam answers "not
  * reaped"; never -3 ("nothing ran"). A probe killed after its start (at its deadline) and not
  * reaped is in that list too. A worker whose start timed out and was not reaped is in the list,
@@ -1237,14 +1239,14 @@ static void test_start_timeout(void)
 	vrun.total_sectors = 2048;
 	vrun.timeout_s = 5;
 
-	/* the start times out, the child is reaped: "may have run" (-2), not "not run" (-3) */
+	/* the start times out, the child is reaped: ran but had no go byte (-1), not "not run" (-3) */
 	c.volmark_path = path_of("volmark-set");
 	c.exec_wait_ms = 200;
 	c.exec_hold_ms = 1500;
 	ntfsmac_spawn_config_set(&c);
 	code = 0;
 	CHECK_EQ_INT(ntfsmac_spawn_volmark(&vrun, true, &code), NTFSMAC_DMN_E_TIMEOUT);
-	CHECK_EQ_INT(code, -2);
+	CHECK_EQ_INT(code, -1);
 	errno = 0;
 	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
 
@@ -1322,6 +1324,72 @@ static void test_start_timeout(void)
 	close(dev);
 }
 
+/*
+ * U-SPN-45 (M7-F08, T-M7-68): the go handshake. The stand-in `volmark-markfile` prints `w`, waits
+ * for the go byte and creates a file 50 ms later in place of its write. With the read-loop seam
+ * the daemon reads nothing until the first limit (1 s) has run out, so `w` waits unread in the
+ * pipe: the result is E_TIMEOUT with -1, the file is never created and no child is left. Without
+ * the seam the go byte comes at once: exit 0 and the file exists. Before M7-F08 volmark wrote right
+ * after `w`, so in the first case the file was there while the daemon reported -1.
+ */
+static void test_go_handshake(void)
+{
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_volmark_run run;
+	char wrote[320];
+	struct stat sb;
+	int dev, code, before;
+
+	link_as("volmark-markfile");
+	snprintf(wrote, sizeof(wrote), "%s.wrote", path_of("volmark-markfile"));
+	dev = open_device(O_RDWR);
+	memset(&run, 0, sizeof run);
+	run.device_fd = dev;
+	run.serial = 0x12AB;
+	run.total_sectors = 2048;
+	before = count_open_fds();
+
+	/* the first limit runs out with `w` unread: no go byte, nothing written, -1 */
+	(void)unlink(wrote);
+	c.volmark_path = path_of("volmark-markfile");
+	c.volmark_read_hold_ms = 1500;
+	ntfsmac_spawn_config_set(&c);
+	run.timeout_s = 1;
+	code = 0;
+	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(code, -1);
+	(void)poll(NULL, 0, 300); /* longer than the stand-in's 50 ms */
+	CHECK(stat(wrote, &sb) != 0 && errno == ENOENT);
+	errno = 0;
+	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+
+	/* the same for sync-mirror, which shares the handshake */
+	code = 0;
+	c.volmark_path = path_of("volmark-markfile");
+	ntfsmac_spawn_config_set(&c);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SYNC_MIRROR, &code), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(code, -1);
+	(void)poll(NULL, 0, 300);
+	CHECK(stat(wrote, &sb) != 0 && errno == ENOENT);
+
+	/* `w` read in time: the go byte is sent, the write happens, exit 0 */
+	c.volmark_read_hold_ms = 0;
+	ntfsmac_spawn_config_set(&c);
+	run.timeout_s = 5;
+	code = 99;
+	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(code, 0);
+	CHECK(stat(wrote, &sb) == 0);
+	(void)unlink(wrote);
+
+	/* no descriptor of ours (the go pipe included) is left behind */
+	CHECK_EQ_INT(count_open_fds(), before);
+	errno = 0;
+	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+	ntfsmac_spawn_config_set(&c);
+	close(dev);
+}
+
 int main(void)
 {
 	const char *tmp = getenv("TMPDIR");
@@ -1344,6 +1412,7 @@ int main(void)
 	test_worker();
 	test_unreaped();
 	test_start_timeout();
+	test_go_handshake();
 
 	snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_dir);
 	if (system(cmd) != 0)

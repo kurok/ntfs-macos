@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""U-VMK-01..10 (docs/TEST_STRATEGY.md), the crash table of docs/ARCHITECTURE.md section 3.6 and
+"""U-VMK-01..10 and U-VMK-15 (docs/TEST_STRATEGY.md), the crash table of docs/ARCHITECTURE.md section 3.6 and
 the vmk-split image for U15 (T-M3-12). Stdlib only.
 
 Runs the built ntfsmac-volmark over copies of the fixture images (Environment A:
@@ -17,6 +17,7 @@ classified from the two copies of record 3 and checked against its row of the cr
 against a fresh probe verdict.
 """
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -96,6 +97,29 @@ def run_volmark(img, mode, tool=None, serial=None, sectors=None, env=None, extra
     full_env.update(env or {})
     return subprocess.run(["sh", "-c", 'img=$1; shift; exec "$@" 3%s"$img"' % redirect, "sh", img] + argv,
                           env=full_env, capture_output=True)
+
+
+def run_with_go(img, mode, go, tool=None):
+    """Run volmark with `img` as descriptor 3 and --go-fd on a pipe that holds `go` (bytes, maybe
+    empty) and is then closed by this side, as the daemon does (M7-F08)."""
+    r, w = os.pipe()
+    go_r = fcntl.fcntl(r, fcntl.F_DUPFD, 20)  # never 3, which the redirect takes
+    os.close(r)
+    try:
+        if go:
+            os.write(w, go)
+        os.close(w)
+        w = -1
+        serial, sectors = boot_ids(img)
+        argv = [tool or ARGS.volmark, mode, "--fd", "3", "--expect-serial", serial, "--expect-sectors",
+                str(sectors), "--go-fd", str(go_r)]
+        env = {k: v for k, v in os.environ.items() if not k.startswith("NTFSMAC_FAULT_")}
+        return subprocess.run(["sh", "-c", 'img=$1; shift; exec "$@" 3<>"$img"', "sh", img] + argv,
+                              env=env, capture_output=True, pass_fds=(go_r,))
+    finally:
+        os.close(go_r)
+        if w >= 0:
+            os.close(w)
 
 
 def probe(img):
@@ -369,6 +393,39 @@ class VolmarkSteps(Base):
                             "--expect-serial", "%016x" % 1, "--expect-sectors", "1"], capture_output=True)
         self.assertEqual(r.returncode, 10)
         self.assertEqual(sha256(img), before)
+
+    # ---- U-VMK-15 (M7-F08): the go byte ------------------------------------------------------------
+    def test_vmk15_go_byte(self):
+        orig = fx("clean-64m-4k")
+        dirty = copy(orig)
+        self.assertMarked(orig, dirty, "set", VOLUME_IS_DIRTY)
+        for mode, src, want in (("set", orig, VOLUME_IS_DIRTY), ("clear", dirty, 0), ("clear-repair", dirty, 0)):
+            # no go byte (end of file), or another byte: `w`, then exit 3, nothing written
+            for go in (b"", b"x"):
+                with self.subTest(mode=mode, go=go):
+                    img = copy(src)
+                    before = sha256(img)
+                    r = run_with_go(img, mode, go)
+                    self.assertEqual(r.returncode, 3, "exit %d, stderr %r" % (r.returncode, r.stderr[-300:]))
+                    self.assertEqual(r.stdout, b"w\n", "no `w`, or `d` without the go byte")
+                    self.assertIn(b"no go byte", r.stderr)
+                    self.assertEqual(sha256(img), before, "written without the go byte")
+            # the go byte: the write, as without --go-fd
+            with self.subTest(mode=mode, go=b"g"):
+                img = copy(src)
+                r = run_with_go(img, mode, b"g")
+                self.assertEqual(r.returncode, 0, "exit %d, stderr %r" % (r.returncode, r.stderr[-300:]))
+                self.assertEqual(r.stdout, b"w\nd\n")
+                self.assertEqual(outside_record3(src, img), [])
+                self.assertEqual(disk_flags(img), (want, want))
+        # a refusal before `w` does not wait for the go byte
+        img = copy(fx("dirty-flag"))
+        before = sha256(img)
+        r = run_with_go(img, "set", b"")
+        self.assertEqual((r.returncode, r.stdout), (11, b""))
+        self.assertEqual(sha256(img), before)
+        EVIDENCE.append("U-VMK-15 --go-fd (set, clear, clear-repair): end of file or a byte other than `g` "
+                        "after `w`: exit 3, image unchanged; `g`: exit 0, w d; exit 11 before `w` unchanged")
 
     # ---- U-VMK-07 (first part): SIGKILL before step 4 ---------------------------------------------
     def test_vmk07_sigkill_before_step4(self):

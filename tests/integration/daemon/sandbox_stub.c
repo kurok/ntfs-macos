@@ -370,7 +370,7 @@ int main(int argc, char **argv)
 	/* The device descriptor is the one thing every role must still be able to use. */
 	if (probe && argc == 3 && strcmp(argv[1], "--fd") == 0)
 		fd = atoi(argv[2]);
-	else if (volmark && argc == 8)
+	else if (volmark && argc == 10 && strcmp(argv[8], "--go-fd") == 0)
 		fd = atoi(argv[3]);
 	else if (worker && argc == 5 && strncmp(argv[1], "/dev/fd/", 8) == 0)
 		fd = atoi(argv[1] + 8);
@@ -459,7 +459,21 @@ int main(int argc, char **argv)
 			printf("BAD:checks failed\n");
 		fflush(stdout);
 	} else if (volmark) {
-		printf("w\nd\n");
+		/*
+		 * M7-F08: the go byte comes through the inherited pipe after `w`; the profile must let the
+		 * real volmark read it, or every marker step would fail with exit 3.
+		 */
+		unsigned char g = 0;
+		ssize_t n;
+
+		printf("w\n");
+		fflush(stdout);
+		do {
+			n = read(atoi(argv[9]), &g, 1);
+		} while (n < 0 && errno == EINTR);
+		snprintf(name, sizeof(name), "%s: read the go byte from the inherited pipe", role);
+		say(n == 1 && g == 'g', name, NULL);
+		printf("d\n");
 		fflush(stdout);
 	}
 	return g_fails == 0 ? 0 : 1;

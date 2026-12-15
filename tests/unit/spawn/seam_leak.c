@@ -17,5 +17,6 @@ int main(void)
 	c.after_check_hook = NULL;
 	c.reap = NULL;
 	c.worker_delay_s = 0; /* T-M7-43: --worker-mount-delay */
+	c.volmark_read_hold_ms = 0; /* M7-F08: U-SPN-45 */
 	return 0;
 }

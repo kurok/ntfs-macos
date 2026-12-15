@@ -14,10 +14,11 @@
  *      sector count must equal the expected values. Exit 15.
  *   3  The raw on-disk flags decide (volmark_next_flags(), args.c). Exit 11
  *      (set) or 13 (clear, clear-repair).
- *   4  `w` on stdout, ntfs_volume_write_flags() with only VOLUME_IS_DIRTY
- *      changed, `d` when it returned 0. This is the only write: record 3 to
- *      $MFT, then to $MFTMirr (ntfs_mft_records_write()). A failed write is
- *      not repeated by the unmount (exit 12).
+ *   4  `w` on stdout, then (with --go-fd) the daemon's go byte (none: exit
+ *      3, nothing written; M7-F08), then ntfs_volume_write_flags() with only
+ *      VOLUME_IS_DIRTY changed, `d` when it returned 0. This is the only
+ *      write: record 3 to $MFT, then to $MFTMirr (ntfs_mft_records_write()).
+ *      A failed write is not repeated by the unmount (exit 12).
  *   5  ntfs_umount(); fsync() of the descriptor and the drive flush
  *      (DKIOCSYNCHRONIZE on a device node, F_FULLFSYNC on a regular file;
  *      macOS only, ADR-022). fsync or unmount failure: exit 12; a failed
@@ -26,8 +27,8 @@
  *      compares records 0 to 3 of $MFT and $MFTMirr). Exit 14.
  * Nothing before step 4 can write: every refusal leaves the device as it was.
  * From `w` on, catchable termination signals are blocked so that only
- * SIGKILL (which the daemon does not send until `d` or the 120 s limit) can
- * stop the process inside the write.
+ * SIGKILL (which the daemon sends after the go byte only at the 120 s limit)
+ * can stop the process inside the write.
  */
 #include "posix.h"
 #include "volmark.h"
@@ -174,6 +175,19 @@ int volmark_progress(char c)
 	return 0;
 }
 
+int volmark_await_go(int go_fd)
+{
+	unsigned char g;
+	ssize_t n;
+
+	if (go_fd < 0)
+		return 0;
+	do {
+		n = read(go_fd, &g, 1);
+	} while (n < 0 && errno == EINTR);
+	return n == 1 && g == 'g' ? 0 : -1;
+}
+
 /* Block every catchable signal that would end the process, for the rest of the run. */
 void volmark_block_termination(void)
 {
@@ -306,6 +320,12 @@ int volmark_run(const volmark_args *a)
 	if (volmark_progress('w') != 0) {
 		/* The daemon would not know that a write is under way: do not start it. */
 		volmark_say("refused", "progress mark could not be delivered");
+		ntfs_umount(vol, FALSE);
+		return VOLMARK_EXIT_TOOL;
+	}
+	if (volmark_await_go(a->go_fd) != 0) {
+		/* The daemon's time ran out before it answered `w` (M7-F08): do not start the write. */
+		volmark_say("refused", "no go byte from the daemon");
 		ntfs_umount(vol, FALSE);
 		return VOLMARK_EXIT_TOOL;
 	}

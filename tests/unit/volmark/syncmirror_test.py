@@ -23,8 +23,11 @@ the daemon does. Every run is checked against a copy of the image taken before i
             section 3.7 and a fresh probe; a rerun after a cut that was not inside a record write exits 0;
             without the kill, a lost write is never reported as success.
   U-VMK-14  a second run finds nothing to do: exit 10, image unchanged.
+  U-VMK-16  --go-fd (M7-F08): without the go byte `g` after `w` (end of file, another byte) exit 3 and
+            the image unchanged; with it the repair as in U-VMK-11.
 """
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -88,6 +91,28 @@ def run_sync(img, tool=None, serial=None, sectors=None, env=None, extra=(), redi
     full_env.update(env or {})
     return subprocess.run(["sh", "-c", 'img=$1; shift; exec "$@" 3%s"$img"' % redirect, "sh", img] + argv,
                           env=full_env, capture_output=True)
+
+
+def run_sync_go(img, go):
+    """sync-mirror with --go-fd on a pipe that holds `go` and is then closed by this side (M7-F08)."""
+    r, w = os.pipe()
+    go_r = fcntl.fcntl(r, fcntl.F_DUPFD, 20)  # never 3, which the redirect takes
+    os.close(r)
+    try:
+        if go:
+            os.write(w, go)
+        os.close(w)
+        w = -1
+        serial, sectors = boot_ids(img)
+        argv = [ARGS.volmark, "sync-mirror", "--fd", "3", "--expect-serial", serial, "--expect-sectors",
+                str(sectors), "--go-fd", str(go_r)]
+        env = {k: v for k, v in os.environ.items() if not k.startswith("NTFSMAC_FAULT_")}
+        return subprocess.run(["sh", "-c", 'img=$1; shift; exec "$@" 3<>"$img"', "sh", img] + argv,
+                              env=env, capture_output=True, pass_fds=(go_r,))
+    finally:
+        os.close(go_r)
+        if w >= 0:
+            os.close(w)
 
 
 def probe(img):
@@ -283,6 +308,27 @@ class SyncMirror(Base):
         img = self.assertRepaired("mirror-split", "clean", [0], tag="twice")
         self.assertRefused(img, 10, "the mirror rule does not hold")
         EVIDENCE.append("U-VMK-14 second run: exit 10, image unchanged")
+
+    # ---- U-VMK-16 (M7-F08): the go byte -------------------------------------------------------------
+    def test_vmk16_go_byte(self):
+        for go in (b"", b"x"):
+            with self.subTest(go=go):
+                img = copy(fx("mirror-split"), "go")
+                before = sha256(img)
+                r = run_sync_go(img, go)
+                self.assertEqual(r.returncode, 3, "exit %d, stderr %r" % (r.returncode, r.stderr[-300:]))
+                self.assertEqual(r.stdout, b"w\n")
+                self.assertIn(b"no go byte", r.stderr)
+                self.assertEqual(sha256(img), before, "written without the go byte")
+                self.assertEqual(probe(img)["state"], "mirror_split")
+        img = copy(fx("mirror-split"), "go")
+        r = run_sync_go(img, b"g")
+        self.assertEqual(r.returncode, 0, "exit %d, stderr %r" % (r.returncode, r.stderr[-300:]))
+        self.assertEqual(r.stdout, b"w\nd\n")
+        self.assertEqual(differing(img), [])
+        self.assertEqual(probe(img)["state"], "clean")
+        EVIDENCE.append("U-VMK-16 sync-mirror --go-fd: end of file or another byte after `w`: exit 3, image "
+                        "unchanged, probe mirror_split; `g`: exit 0, w d, probe clean")
 
     # ---- nothing is written before `w` --------------------------------------------------------------
     def test_sigkill_before_write(self):

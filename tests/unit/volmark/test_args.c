@@ -163,9 +163,58 @@ static void test_flags(void)
 	}
 }
 
+static int parse_v(volmark_args *a, const char *const *v)
+{
+	char *argv[16];
+	int argc = 1;
+
+	argv[0] = (char *)"ntfsmac-volmark";
+	while (*v != NULL && argc < 15)
+		argv[argc++] = (char *)*v++;
+	argv[argc] = NULL;
+	return volmark_parse_args(argc, argv, false, a);
+}
+
+/*
+ * U-VMK-15 (M7-F08, T-M7-68), pure part: --go-fd names the descriptor of the daemon's go byte. It
+ * is optional (none: -1), takes a descriptor as --fd does, is given once and never equals --fd.
+ */
+static void test_go_fd(void)
+{
+	volmark_args a;
+	static const char *const ok[] = { "set", "--fd", "3", "--expect-serial", S, "--expect-sectors", "9",
+					  "--go-fd", "4", NULL };
+	static const char *const first[] = { "sync-mirror", "--go-fd", "7", "--fd", "3", "--expect-serial", S,
+					     "--expect-sectors", "9", NULL };
+	static const char *const none[] = { "clear", "--fd", "3", "--expect-serial", S, "--expect-sectors", "9", NULL };
+	static const char *const same[] = { "set", "--fd", "3", "--expect-serial", S, "--expect-sectors", "9",
+					    "--go-fd", "3", NULL };
+	static const char *const twice[] = { "set", "--fd", "3", "--expect-serial", S, "--expect-sectors", "9",
+					     "--go-fd", "4", "--go-fd", "5", NULL };
+	static const char *const low[] = { "set", "--fd", "3", "--expect-serial", S, "--expect-sectors", "9",
+					   "--go-fd", "0", NULL };
+	static const char *const zero[] = { "set", "--fd", "3", "--expect-serial", S, "--expect-sectors", "9",
+					    "--go-fd", "04", NULL };
+	static const char *const big[] = { "set", "--fd", "3", "--expect-serial", S, "--expect-sectors", "9",
+					   "--go-fd", "1024", NULL };
+	static const char *const bare[] = { "set", "--fd", "3", "--expect-serial", S, "--expect-sectors", "9",
+					    "--go-fd", NULL };
+
+	CHECK(parse_v(&a, ok) == VOLMARK_EXIT_OK && a.fd == 3 && a.go_fd == 4);
+	CHECK(parse_v(&a, first) == VOLMARK_EXIT_OK && a.mode == VOLMARK_SYNC_MIRROR && a.go_fd == 7);
+	CHECK(parse_v(&a, none) == VOLMARK_EXIT_OK && a.go_fd == -1);
+	CHECK(parse_v(&a, same) == VOLMARK_EXIT_USAGE);
+	CHECK(parse_v(&a, twice) == VOLMARK_EXIT_USAGE);
+	CHECK(parse_v(&a, low) == VOLMARK_EXIT_USAGE);
+	CHECK(parse_v(&a, zero) == VOLMARK_EXIT_USAGE);
+	CHECK(parse_v(&a, big) == VOLMARK_EXIT_USAGE);
+	CHECK(parse_v(&a, bare) == VOLMARK_EXIT_USAGE);
+}
+
 int main(void)
 {
 	test_args();
+	test_go_fd();
 	test_numbers();
 	test_flags();
 	if (failures) {

@@ -10,7 +10,8 @@ Milestone 6 passed its gate on 2026-11-27 at 811c186 (`docs/audits/M6.md` sectio
 Milestone 7 (release readiness) started on 2026-12-13: the release audit T-M7-01 at f60507a (`docs/audits/M7.md`) found
 11 findings. M7-F01, the one "data corruption" finding (the probe's name walk could skip a directory), is fixed in
 PR #108 and re-verified, so criterion 7.2 is met. M7-F02 to M7-F11 are fixed too (PRs #109 to
-#113). Next: T-M7-03.
+#113), and so are the three findings of the delta audit of 2026-12-15 (M7-D01 to M7-D03, section 6a). T-M7-03 is in
+progress: `docs/RELEASE_READINESS.md` is written; the release check goes into section 7 of the audit.
 
 ## Human actions needed (details: docs/IMPLEMENTATION_PLAN.md section 5)
 

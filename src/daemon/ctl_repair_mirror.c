@@ -24,6 +24,7 @@
 /*
  * Did volmark stop before its first write? Its exits 10 (refused), 13 (flags), 2 and 3 (usage,
  * descriptor) and the pre-write timeout (-1) and "not run" (-3) all leave the volume as it was.
+ * -3 is given only when no program ran; a start that timed out may have run and is -2 (M7-F05).
  * Everything else (the write timeout -2, exits 12 and 14, E_IO after exit 0 where sector 0
  * changed, E_BUSY with -4, an unknown exit code) may have written: the mirror may be partly written.
  */

@@ -1209,6 +1209,76 @@ static void test_unreaped(void)
 	close(dev);
 }
 
+/*
+ * U-SPN-44 (M7-F05, T-M7-65): a child killed during its start. The seam holds the forked child
+ * 1.5 s before its exec and the daemon waits only 200 ms for the exec status, so the start times
+ * out. A volmark whose start timed out "may have run": E_TIMEOUT with -2 when it was reaped, and
+ * E_BUSY with -4 and its pid in the list of unreaped children when the reap seam answers "not
+ * reaped"; never -3 ("nothing ran"). A probe killed after its start (at its deadline) and not
+ * reaped is in that list too. At the end the test process has no child left.
+ */
+static void test_start_timeout(void)
+{
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_volmark_run vrun;
+	ntfsmac_probe_run prun;
+	ntfsmac_probe_verdict v;
+	int dev, code = 0;
+	pid_t pid;
+
+	link_as("volmark-set");
+	link_as("probe-hang");
+	dev = open_device(O_RDWR);
+	memset(&vrun, 0, sizeof vrun);
+	vrun.device_fd = dev;
+	vrun.serial = 0x12AB;
+	vrun.total_sectors = 2048;
+	vrun.timeout_s = 5;
+
+	/* the start times out, the child is reaped: "may have run" (-2), not "not run" (-3) */
+	c.volmark_path = path_of("volmark-set");
+	c.exec_wait_ms = 200;
+	c.exec_hold_ms = 1500;
+	ntfsmac_spawn_config_set(&c);
+	code = 0;
+	CHECK_EQ_INT(ntfsmac_spawn_volmark(&vrun, true, &code), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(code, -2);
+	errno = 0;
+	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+
+	/* the same, not reaped: E_BUSY, -4, and the pid is in the list */
+	c.reap = reap_never;
+	ntfsmac_spawn_config_set(&c);
+	g_unreaped_pid = -1;
+	code = 0;
+	CHECK_EQ_INT(ntfsmac_spawn_volmark(&vrun, true, &code), NTFSMAC_DMN_E_BUSY);
+	CHECK_EQ_INT(code, -4);
+	pid = g_unreaped_pid;
+	CHECK(pid > 1 && ntfsmac_mw_pending_has(pid));
+	if (pid > 1)
+		CHECK(reaped_from_list(pid));
+
+	/* a probe killed at its deadline and not reaped: E_TIMEOUT, and the pid is in the list */
+	c.exec_wait_ms = 0;
+	c.exec_hold_ms = 0;
+	c.probe_path = path_of("probe-hang");
+	ntfsmac_spawn_config_set(&c);
+	prun.device_fd = dev;
+	prun.timeout_s = 1;
+	g_unreaped_pid = -1;
+	CHECK_EQ_INT(ntfsmac_spawn_probe(&prun, &v), NTFSMAC_DMN_E_TIMEOUT);
+	pid = g_unreaped_pid;
+	CHECK(pid > 1 && ntfsmac_mw_pending_has(pid));
+	if (pid > 1)
+		CHECK(reaped_from_list(pid));
+
+	errno = 0;
+	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+	c.reap = NULL;
+	ntfsmac_spawn_config_set(&c);
+	close(dev);
+}
+
 int main(void)
 {
 	const char *tmp = getenv("TMPDIR");
@@ -1230,6 +1300,7 @@ int main(void)
 	test_volmark();
 	test_worker();
 	test_unreaped();
+	test_start_timeout();
 
 	snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_dir);
 	if (system(cmd) != 0)

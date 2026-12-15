@@ -151,8 +151,9 @@ fi
 
 dargs=
 [ -z "$deps_tar" ] || dargs="--deps-tar $deps_tar"
+# --keep runs no suite; the suite name only says which images must be there: `unmount` needs clean-64m-4k alone
 # shellcheck disable=SC2086
-sh "$root/tests/integration/daemon/dmn_vm.sh" --keep --name "$name" --build-dir "$build" --fixtures "$fx" $dargs kill >"$tmp/dmn_vm.log" 2>&1 &
+sh "$root/tests/integration/daemon/dmn_vm.sh" --keep --name "$name" --build-dir "$build" --fixtures "$fx" $dargs unmount >"$tmp/dmn_vm.log" 2>&1 &
 dpid=$!
 wait "$dpid" || true
 dpid=

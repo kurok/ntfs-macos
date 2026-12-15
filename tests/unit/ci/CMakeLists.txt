@@ -42,6 +42,10 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.run_inputs
     COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_run_inputs.sh)
   set_tests_properties(ci.run_inputs PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS ci)
+  # each stress entry makes the images that the dmn_vm.sh suite it names needs (broken 2026-12-09 to -15)
+  add_test(NAME ci.stress_fixtures
+    COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_stress_fixtures.py ${PROJECT_SOURCE_DIR})
+  set_tests_properties(ci.stress_fixtures PROPERTIES TIMEOUT 30 LABELS ci)
   add_test(NAME ci.gate_cases
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/gate_cases_check.py ${PROJECT_SOURCE_DIR} M5)
   set_tests_properties(ci.local ci.local_full PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS ci)

@@ -266,7 +266,7 @@ static void list_notes(FILE *f, const json_node *vols)
 		const char *text = ntfsmac_cli_vreason_text(r);
 		bool seen = false;
 
-		if (text == NULL)
+		if (r == NULL || text == NULL)
 			continue;
 		for (u = vols->first; u != v && !seen; u = u->next) {
 			const char *ur = u->type == JSON_OBJECT ? json_member_str(u, "reason") : NULL;

@@ -214,10 +214,12 @@ static size_t nfc_of_codepoints(const uint32_t *src, size_t nsrc, uint32_t *out)
 NTFSMAC_NFC_LINKAGE size_t ntfsmac_nfc_normalize(const uint16_t *u, size_t n, uint32_t *out, size_t cap)
 {
 	uint32_t src[NTFSMAC_NFC_MAX_UNITS];
+	size_t len;
 
 	if (n > NTFSMAC_NFC_MAX_UNITS || cap < NTFSMAC_NFC_MAX_CODEPOINTS)
 		return (size_t)-1;
-	return nfc_of_codepoints(src, decode_utf16(u, n, src), out);
+	len = decode_utf16(u, n, src);
+	return nfc_of_codepoints(src, len, out);
 }
 
 NTFSMAC_NFC_LINKAGE size_t ntfsmac_nfc_normalize_codepoints(const uint32_t *cp, size_t n, uint32_t *out,

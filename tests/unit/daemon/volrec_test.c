@@ -121,11 +121,39 @@ static void test_keep_mount(void)
 	CHECK(!ntfsmac_volrec_keep_mount(false));
 }
 
+/*
+ * U-DMN-KEEP-02 (T-M7-67): a look at a mount table that could not be read (-1) is no proof that
+ * the mount is gone. The record keeps its mount point after such a look, and after a forced unmount
+ * whose last look could not read the table either; only a look that read the table and did not find
+ * the mount lets the record forget it. Before T-M7-67 -1 counted as "gone" (mount_present()).
+ */
+static void test_keep_after_look(void)
+{
+	CHECK(ntfsmac_volrec_may_be_mounted(1));
+	CHECK(ntfsmac_volrec_may_be_mounted(-1));
+	CHECK(!ntfsmac_volrec_may_be_mounted(0));
+	/* the look said "gone": nothing to keep, whatever `after` holds (no forced unmount was made) */
+	CHECK(!ntfsmac_volrec_keep_after_look(0, 0));
+	CHECK(!ntfsmac_volrec_keep_after_look(0, 1));
+	CHECK(!ntfsmac_volrec_keep_after_look(0, -1));
+	/* listed: kept unless the forced unmount's last look read the table without it */
+	CHECK(ntfsmac_volrec_keep_after_look(1, 1));
+	CHECK(ntfsmac_volrec_keep_after_look(1, -1));
+	CHECK(!ntfsmac_volrec_keep_after_look(1, 0));
+	/* unreadable table: kept (the finding), unless a later look read the table without the mount */
+	CHECK(ntfsmac_volrec_keep_after_look(-1, -1));
+	CHECK(ntfsmac_volrec_keep_after_look(-1, 1));
+	CHECK(!ntfsmac_volrec_keep_after_look(-1, 0));
+	/* and the kept record goes through the T-M7-27 rule as a mount still there */
+	CHECK(ntfsmac_volrec_keep_mount(ntfsmac_volrec_keep_after_look(-1, -1)));
+}
+
 int main(void)
 {
 	test_name_reuse();
 	test_helpers();
 	test_keep_mount();
+	test_keep_after_look();
 	if (g_failures != 0) {
 		fprintf(stderr, "volrec_test: %d failure(s)\n", g_failures);
 		return 1;

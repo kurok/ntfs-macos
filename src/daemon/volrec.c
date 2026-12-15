@@ -63,3 +63,14 @@ bool ntfsmac_volrec_keep_mount(bool still_mounted)
 	/* A mount that is still there stays this volume's own: forgetting it would make it stray. */
 	return still_mounted;
 }
+
+bool ntfsmac_volrec_may_be_mounted(int seen)
+{
+	/* Only a table that was read and does not list the mount says "gone" (T-M7-67). */
+	return seen != 0;
+}
+
+bool ntfsmac_volrec_keep_after_look(int seen, int after)
+{
+	return ntfsmac_volrec_may_be_mounted(seen) && ntfsmac_volrec_may_be_mounted(after);
+}

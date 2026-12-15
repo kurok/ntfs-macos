@@ -841,10 +841,35 @@ static int mount_seen(const char *path)
 	return found;
 }
 
-/* A mount table that cannot be read counts as "gone": the verify-after rule then falls back to trusting the answer. */
+/*
+ * A mount table that cannot be read counts as "gone" here: the verify-after rule then falls back to
+ * trusting the answer. Only for the verify-after looks of unmount_checked() and note_unmount_call()
+ * and for looks that decide nothing about safety; where the answer decides whether the record may
+ * forget a mount, mount_look() and ntfsmac_volrec_may_be_mounted() are used (T-M7-67).
+ */
 static bool mount_present(const char *path)
 {
 	return mount_seen(path) == 1;
+}
+
+#define MOUNT_LOOK_TRIES 3u /* T-M7-67: reads of a table that could not be read, UNMOUNT_VERIFY_STEP_MS apart */
+
+/*
+ * T-M7-67: mount_seen() read again, a bounded number of times, while the table cannot be read
+ * (ntfsmac_mw_list() already tries 4 times per read). 1, 0 or -1 as mount_seen(); -1 means
+ * "unknown", which the callers count as "may still be mounted" (fail safe: a live mount is never
+ * forgotten).
+ */
+static int mount_look(const char *path)
+{
+	int seen = mount_seen(path);
+	unsigned i;
+
+	for (i = 1; seen < 0 && i < MOUNT_LOOK_TRIES; i++) {
+		sleep_ms(UNMOUNT_VERIFY_STEP_MS);
+		seen = mount_seen(path);
+	}
+	return seen;
 }
 
 /*
@@ -1389,21 +1414,41 @@ static ntfsmac_dmn_status force_unmount_vol(vol *v)
 /*
  * T-M7-27: a forced unmount of the volume's mount with the verify-after wait of section 4.5 (up to
  * UNMOUNT_VERIFY_POLLS looks, UNMOUNT_VERIFY_STEP_MS apart, while the mount is still listed), so
- * that a mount that FSKit drops a moment late is not taken as left. True when it is still there.
+ * that a mount that FSKit drops a moment late is not taken as left. Returns the last look (1, 0 or
+ * -1 as mount_seen()); a table that cannot be read is looked at again too, and -1 at the end counts
+ * as still there (T-M7-67, ntfsmac_volrec_keep_after_look()).
  */
-static bool force_unmount_verified(vol *v, const char *why)
+static int force_unmount_look(vol *v, const char *why)
 {
 	ntfsmac_dmn_status st = force_unmount_vol(v);
-	bool still = mount_present(v->mp.path);
+	int after = mount_seen(v->mp.path);
 	unsigned i;
 
-	for (i = 0; still && i < UNMOUNT_VERIFY_POLLS; i++) {
+	for (i = 0; ntfsmac_volrec_may_be_mounted(after) && i < UNMOUNT_VERIFY_POLLS; i++) {
 		sleep_ms(UNMOUNT_VERIFY_STEP_MS);
-		still = mount_present(v->mp.path);
+		after = mount_seen(v->mp.path);
 	}
 	NTFSMAC_LOGW("%s: forced unmount of the volume (%s): %s%s", v->bsd, why, ntfsmac_dmn_status_name(st),
-		     still ? " (still mounted)" : "");
-	return still;
+		     after > 0   ? " (still mounted)"
+		     : after < 0 ? " (the mount table cannot be read: counted as still mounted)"
+				 : "");
+	return after;
+}
+
+/*
+ * T-M7-67: the look, then the forced unmount when the look did not say "gone". True when the record
+ * must keep the mount point (the mount is still listed, or the table could not be read).
+ */
+static bool mount_left_after_force(vol *v, const char *why)
+{
+	int seen = mount_look(v->mp.path), after = 0;
+
+	if (seen < 0)
+		NTFSMAC_LOGW("%s: the mount table cannot be read (%s): %s counts as still mounted", v->bsd, why,
+			     v->mp.path);
+	if (ntfsmac_volrec_may_be_mounted(seen))
+		after = force_unmount_look(v, why);
+	return ntfsmac_volrec_keep_after_look(seen, after);
 }
 
 /* The record has no mount point any more: the watcher forgets the volume's mount. */
@@ -1460,7 +1505,7 @@ static bool kept_cleanup(vol *v, const char *why)
 {
 	if (!v->mp_valid)
 		return true;
-	if (mount_present(v->mp.path) && force_unmount_verified(v, why))
+	if (mount_left_after_force(v, why)) /* T-M7-67: an unreadable table keeps the record */
 		return false;
 	NTFSMAC_LOGI("%s: the mount left after the teardown is gone (%s)", v->bsd, why);
 	mp_finish(v, false);
@@ -1621,7 +1666,8 @@ static ntfsmac_dmn_status unmount_checked(vol *v, const char *src, bool force, u
  */
 static bool unmount_still_running(vol *v, ntfsmac_dmn_status st, const char *src)
 {
-	bool present = v->mp_valid && mount_present(v->mp.path);
+	/* T-M7-67: a table that cannot be read is no proof that the mount is gone: back to Mounted. */
+	bool present = v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v->mp.path));
 
 	if (ntfsmac_unmount_failed_event(st, present) != NTFSMAC_VEV_COUNT_)
 		return false;
@@ -1802,25 +1848,31 @@ static void vol_teardown(vol *v, const td_args *a)
 	if (v->mp_valid) {
 		bool requested = false, da_seen = false;
 
-		still_mounted = mount_present(v->mp.path);
+		/* T-M7-67: a table that cannot be read is no proof that the mount is gone (-1). */
+		int seen = mount_look(v->mp.path);
+		bool gone = !ntfsmac_volrec_may_be_mounted(seen);
+
 		/* Only a worker that ended by itself with exit 0 can still make a clean session. */
-		if (!still_mounted && exit_status == 0 && !stray && !a->kill_first)
+		if (gone && exit_status == 0 && !stray && !a->kill_first)
 			wait_unmount_evidence(v);
 		(void)unmount_evidence(v, &requested, &da_seen);
-		unmount_first = ntfsmac_unmount_seen(!still_mounted, requested, da_seen);
-		if (!still_mounted && !unmount_first)
+		unmount_first = ntfsmac_unmount_seen(gone, requested, da_seen);
+		if (gone && !unmount_first)
 			NTFSMAC_LOGW("%s: the mount ended with no unmount request of ours and no Disk "
 				     "Arbitration report of one (the macFUSE module died?): the session is "
 				     "not clean", v->bsd);
-		if (still_mounted && a->worker_reaped && !a->kill_first && !stray)
+		if (seen < 0)
+			NTFSMAC_LOGW("%s: the mount table cannot be read: %s counts as still mounted, and the "
+				     "session is not clean", v->bsd, v->mp.path);
+		if (seen > 0 && a->worker_reaped && !a->kill_first && !stray)
 			note_row_after_exit(v);
-		if (still_mounted) {
+		if (!gone) {
 			/*
 			 * The session's device descriptor (s->fd) stays open here: the journal step below
 			 * still needs it to write the entry and the marker. The unmount child does not
 			 * inherit it (run_bounded closes every descriptor >= 3 in the child).
 			 */
-			still_mounted = force_unmount_verified(v, "teardown");
+			still_mounted = ntfsmac_volrec_keep_after_look(seen, force_unmount_look(v, "teardown"));
 		}
 	} else {
 		unmount_first = true;
@@ -2029,7 +2081,8 @@ static void vol_tick(void *p)
 		 * itself with UNMOUNT_BUSY, so the stuck net is suspended meanwhile and starts over after it. */
 		v->unmounting_since = ext_now_ms();
 	} else if (ntfsmac_unmount_stuck(v->unmounting_since, ext_now_ms(), UNMOUNTING_STUCK_MS)) {
-		bool present = v->mp_valid && mount_present(v->mp.path);
+		/* T-M7-67: an unreadable table is no proof that the mount is gone */
+		bool present = v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v->mp.path));
 
 		NTFSMAC_LOGW("%s: Unmounting for over %u s with the worker alive and the mount %s", v->bsd,
 			     UNMOUNTING_STUCK_MS / 1000u,
@@ -2103,7 +2156,7 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
 		(void)ntfsmac_child_kill_group(&v->worker);
 		(void)reap_within(v, REAP_WAIT_MS, &es);
 	}
-	mount_left = v->mp_valid && mount_present(v->mp.path) && force_unmount_verified(v, "failed start");
+	mount_left = v->mp_valid && mount_left_after_force(v, "failed start"); /* T-M7-67 */
 	/* A holder that remains changes nothing below: this session never gets a proof of a clean end. */
 	dc = ntfsmac_child_device_check(&v->worker, &killed);
 	free_now = (dc == NTFSMAC_DMN_OK || dc == NTFSMAC_DMN_E_STATE) && !mount_left;
@@ -2166,7 +2219,7 @@ static bool settle_unstarted(vol *v, const ntfsmac_child *child, int rd, int wr)
 	 * this attach in a root-owned parent, so root unmounts nothing but what covers that directory
 	 * (the rule of section 4.5 for the daemon's own mount points). One that stays is kept (T-M7-27).
 	 */
-	mount_left = v->mp_valid && mount_present(v->mp.path) && force_unmount_verified(v, "unstarted");
+	mount_left = v->mp_valid && mount_left_after_force(v, "unstarted"); /* T-M7-67 */
 	/* a forked copy of the daemon that could not report its exec failure held the device too */
 	dc = ntfsmac_child_device_check(child, &killed);
 	pthread_mutex_lock(&g_mu);
@@ -2215,7 +2268,7 @@ static bool worker_retry_ok(vol *v, ntfsmac_dmn_status st, ntfsmac_child *child,
 		return false;
 	if ((v->ew.flags & ~(uint32_t)NTFSMAC_EW_EOF) != 0)
 		return false;
-	if (v->mp_valid && mount_present(v->mp.path))
+	if (v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v->mp.path))) /* T-M7-67: fail closed */
 		return false;
 	/* A leftover that had to be killed may also hold the write end of the channel. */
 	if (ntfsmac_child_device_check(child, &killed) != NTFSMAC_DMN_OK || killed != 0)

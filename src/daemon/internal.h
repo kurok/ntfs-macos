@@ -314,6 +314,21 @@ void ntfsmac_volrec_set_kind(ntfsmac_volrec *r, const char *kind);
  * both use it. Pure.
  */
 bool ntfsmac_volrec_keep_mount(bool still_mounted);
+/*
+ * T-M7-67: a look at the mount table for the volume's mount is 1 (listed), 0 (not listed) or -1
+ * (the table could not be read). Where the answer decides about safety (the teardown, the end of a
+ * failed start, the clean-up of a kept mount point, the end of an unmount call that did not answer
+ * OK), -1 counts as "may still be mounted": a mount that is forgotten while it is there becomes
+ * stray at the next good read and stops the user's other volumes. True unless `seen` is 0. Pure.
+ */
+bool ntfsmac_volrec_may_be_mounted(int seen);
+/*
+ * T-M7-67: what the record keeps after a look (`seen`) and, when that look did not say "gone", a
+ * forced unmount with its verify-after looks, the last of which is `after` (ignored when `seen` is
+ * 0). True (keep the mount point, ntfsmac_volrec_keep_mount()) unless one of the looks read the
+ * table and did not find the mount. Pure.
+ */
+bool ntfsmac_volrec_keep_after_look(int seen, int after);
 
 /* ------------------------------------------------------------------ */
 /* Another driver's mount at attach time (claim.c, T-M7-11)            */

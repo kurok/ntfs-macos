@@ -200,6 +200,15 @@ size_t ntfsmac_mw_fuse_rows_at(const ntfsmac_mw_mount *m, size_t n, const char *
 ntfsmac_vol_reason ntfsmac_mw_prespawn_reason(long rows, size_t marked);
 
 /*
+ * T-M7-62 (M7-F02): the last look before a worker is spawned, first start and retry alike. When the
+ * daemon is stopping (`stopping`, read right before) the answer is STOPPING and `check` is not
+ * called: no worker is started after SIGTERM, and the session that is already open ends the clean
+ * way (settle_unstarted). Otherwise the answer of `check` (the look at the mount point,
+ * prespawn_check() in main.c). Pure apart from `check`.
+ */
+ntfsmac_vol_reason ntfsmac_mw_spawn_gate(bool stopping, ntfsmac_vol_reason (*check)(void *ctx), void *ctx);
+
+/*
  * T-M7-31: what the attach does with FUSE rows at the mount point when the mount wait ended without
  * the worker's mount (`st` E_IO: the worker ended; E_TIMEOUT: the 30 s ran out). `mount_known`: the
  * wait took a mount (never for these results today); `saw_s`: the worker wrote its S record;

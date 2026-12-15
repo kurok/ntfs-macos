@@ -129,6 +129,9 @@ static struct {
 				    * unmount that worked is reported as a time-out, as after heavy writes
 				    * on macFUSE 5.5.0 (the mount is gone, the call did not answer in time;
 				    * T-M7-60, I-DMN-34) */
+	unsigned prespawn_delay_s; /* --prespawn-delay SECONDS (1..60): an attach whose session began
+				    * waits this long before its last look and the worker's spawn
+				    * (T-M7-62, I-DMN-35) */
 #endif
 } g_opt;
 
@@ -1228,6 +1231,33 @@ static ntfsmac_vol_reason prespawn_check(vol *v, bool mark)
 		NTFSMAC_LOGE("%s: the mount table could not be read before the worker's start; no worker is "
 			     "started", v->bsd);
 	return ntfsmac_mw_prespawn_reason(rows, marked);
+}
+
+typedef struct prespawn_arg {
+	vol *v;
+	bool mark;
+} prespawn_arg;
+
+static ntfsmac_vol_reason prespawn_cb(void *p)
+{
+	prespawn_arg *a = p;
+
+	return prespawn_check(a->v, a->mark);
+}
+
+/*
+ * T-M7-62 (M7-F02): the last look before every spawn of a worker. The stop is read again here, so
+ * that an attach that passed the stop checks before its session (refuse_stopping) but met SIGTERM
+ * during `volmark set` starts no worker: the reason is then STOPPING and the session is ended the
+ * clean way by the caller. Otherwise prespawn_check().
+ */
+static ntfsmac_vol_reason spawn_gate(vol *v, bool mark)
+{
+	prespawn_arg a;
+
+	a.v = v;
+	a.mark = mark;
+	return ntfsmac_mw_spawn_gate(stopping(), prespawn_cb, &a);
 }
 
 /*
@@ -2896,9 +2926,23 @@ static void attach_run(void *arg)
 	memset(&child, 0, sizeof child);
 	child.pid = -1;
 	child.status_fd = -1;
-	why = prespawn_check(v, true);
+#if defined(NTFSMAC_TEST_SEAMS)
+	if (g_opt.prespawn_delay_s != 0) {
+		/* T-M7-62 test seam: a slow `volmark set`, so that a stop can come before the spawn */
+		NTFSMAC_LOGI("%s: test seam: the worker's start waits %u s", v->bsd, g_opt.prespawn_delay_s);
+		sleep_ms(g_opt.prespawn_delay_s * 1000u);
+	}
+#endif
+	why = spawn_gate(v, true);
 	if (why != NTFSMAC_VREASON_NONE) {
-		/* nothing was started: the session ends the clean way, the foreign mount is removed */
+		/*
+		 * Nothing was started: the session ends the clean way (sync, volmark clear, entry
+		 * removed), a foreign mount is removed. T-M7-62: also when the stop began after the
+		 * checks before the session, so that no worker runs after SIGTERM.
+		 */
+		if (why == NTFSMAC_VREASON_STOPPING)
+			NTFSMAC_LOGW("%s: the daemon is stopping: no worker; the session is ended (reason %s)", v->bsd,
+				     ntfsmac_report_vreason_token(why));
 		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
 		device_free = settle_unstarted(v, &child, rd, wr);
 		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
@@ -2929,7 +2973,7 @@ static void attach_run(void *arg)
 		close(wr);
 		close(rd);
 		sleep_ms(WORKER_RETRY_DELAY_MS);
-		why = stopping() ? NTFSMAC_VREASON_STOPPING : prespawn_check(v, false);
+		why = spawn_gate(v, false);
 		if (why != NTFSMAC_VREASON_NONE) {
 			/* T-M7-31: a mount found before the second start ends as stray_mount or mount_point */
 			NTFSMAC_LOGW("%s: the retry is dropped (daemon stopping or a mount appeared)", v->bsd);
@@ -4739,6 +4783,20 @@ settle:
  * (FORCE_UNMOUNT_MS, T-M7-20), 8 s for the worker (NTFSMAC_SHUTDOWN_WORKER_WAIT_MS) and 5 s for the
  * reap after a kill (REAP_WAIT_MS): 29 s before the settlement, under SHUTDOWN_WAIT_MS.
  *
+ * T-M7-62 (M7-F02): shutdown_vol runs on the volume's serial queue, so it starts only after an
+ * attach in progress there. An attach reads the stop before its session, on the journal queue at
+ * the start of the session, and again right before every spawn of its worker (spawn_gate), so no
+ * worker is started after the stop began. What the attach still runs first: the probe (at most
+ * PROBE_TIMEOUT_S, 20 s; then no session); or `volmark set` (20 s, NTFSMAC_VOLMARK_WRITE_WAIT_S
+ * after its `w`) followed by the clean end of the session without a worker (settle_unstarted:
+ * device sync, `volmark clear` with the same bounds, entry removal), after which shutdown_vol finds
+ * no worker; or, when the worker was spawned before the stop, its mount wait (MOUNT_WAIT_S, 30 s)
+ * and then the 29 s above. The worst case of one volume is so about 59 s for a worker spawned just
+ * before the stop, about 40 s for `volmark set` and `clear` at their 20 s bounds and more after a
+ * `w`: it can be more than SHUTDOWN_WAIT_MS. The bound of the stop is still kept: a volume not
+ * settled by then is reported ("not every volume was settled") and left to its journal entry
+ * (a rw session without a clean end is never taken as clean; its next mount is read-only).
+ *
  * The bound counts from the start of the stop (g_stop_deadline, set by step 1), so the time the
  * listeners take to stop (step 2) is inside it. The whole stop then stays under the ExitTimeOut:
  * 50 s for steps 1 to 3, DA_USERS_WAIT_MS (2 s) for step 4 and JOURNAL_DRAIN_MS (2 s) for step 5.
@@ -4877,7 +4935,7 @@ static void usage(void)
 #if defined(NTFSMAC_TEST_SEAMS)
 	      " [--socket PATH] [--journal-dir DIR] [--child-log FILE] [--no-marker] [--console-uid UID]"
 	      " [--console-uid-file PATH] [--fail-forced-unmount-file PATH] [--worker-mount-delay SECONDS]"
-	      " [--stall-plain-unmount-file PATH]"
+	      " [--stall-plain-unmount-file PATH] [--prespawn-delay SECONDS]"
 #endif
 	      "\n",
 	      stderr);
@@ -4922,6 +4980,13 @@ static bool parse_args(int argc, char **argv)
 			if (*end != '\0' || ds == 0 || ds > NTFSMAC_TEST_WORKER_DELAY_MAX)
 				return false;
 			g_opt.worker_delay_s = (unsigned)ds;
+		} else if (strcmp(a, "--prespawn-delay") == 0 && i + 1 < argc) {
+			char *end;
+			unsigned long ds = strtoul(argv[++i], &end, 10);
+
+			if (*end != '\0' || ds == 0 || ds > NTFSMAC_TEST_WORKER_DELAY_MAX)
+				return false;
+			g_opt.prespawn_delay_s = (unsigned)ds;
 		}
 #endif
 		else

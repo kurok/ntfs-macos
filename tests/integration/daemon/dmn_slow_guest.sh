@@ -14,18 +14,26 @@
 # left. Run it once with the release daemon and once with an AddressSanitizer build of the daemon
 # (dmn_vm.sh --daemon-from build/asan); the ASan run catches a use of the freed Disk Arbitration
 # object. DMN_ONLY="I-DMN-31" runs this case alone.
+#
+# I-DMN-35 (T-M7-62, M7-F02): `launchctl bootout` after an attach's session began (journal entry,
+# `volmark set`, marker set) and before its worker is spawned. The daemon runs with the seam
+# --prespawn-delay 15 (the attach waits 15 s right before its last look and the spawn, as a slow
+# `volmark set` would) and --worker-mount-delay 20 (a worker that was started anyway leaves the
+# seam's line in the child log). The attach must start no worker after "ntfsmacd: stopping": it
+# ends Failed with reason `stopping`, its session ended the clean way (marker cleared, entry
+# removed), and the daemon logs "ntfsmacd: stopped". DMN_ONLY="I-DMN-35" runs this case alone.
 [ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo "$0: guest only" >&2; exit 2; }
 set -u
 d=${1:?directory}
 . "$d/tests/integration/daemon/dmn_lib.sh"
-# DMN_ONLY names the cases to run; the only named case here is I-DMN-31 (the slow-probe mounts run
-# only without DMN_ONLY). dmn_vm.sh gives its one --only list to every suite (DMN_SUITES names
+# DMN_ONLY names the cases to run; the named cases here are I-DMN-31 and I-DMN-35 (the slow-probe
+# mounts run only without DMN_ONLY). dmn_vm.sh gives its one --only list to every suite (DMN_SUITES names
 # them): a list for other suites (fixture names of classes or labels) runs nothing here and
 # passes, as labels does with a list for classes; a list given for this suite alone that names
 # nothing of it would run nothing and pass, so it fails.
-if [ -n "${DMN_ONLY:-}" ] && ! contains " $DMN_ONLY " " I-DMN-31 "; then
+if [ -n "${DMN_ONLY:-}" ] && ! contains " $DMN_ONLY " " I-DMN-31 " && ! contains " $DMN_ONLY " " I-DMN-35 "; then
 	if [ "$(echo ${DMN_SUITES:-})" = slow ]; then
-		echo "FAIL: DMN_ONLY='$DMN_ONLY' selects no case of this suite (its case: I-DMN-31)"
+		echo "FAIL: DMN_ONLY='$DMN_ONLY' selects no case of this suite (its cases: I-DMN-31, I-DMN-35)"
 		echo "result: 1 check(s) failed"
 		exit 1
 	fi
@@ -120,6 +128,74 @@ if [ -z "${DMN_ONLY:-}" ] || contains " $DMN_ONLY " " I-DMN-31 "; then
 		n=0
 		while [ "$(ls -A /Volumes)" != "$vol0" ] && [ $n -lt 10 ]; do sleep 1; n=$((n + 1)); done
 		eq "I-DMN-31: /Volumes is as before once the image is detached (no mount point directory left)" \
+			"$(ls -A /Volumes)" "$vol0"
+	fi
+	rm -f "$img"
+	reset_journal
+fi
+
+if [ -z "${DMN_ONLY:-}" ] || contains " $DMN_ONLY " " I-DMN-35 "; then
+	echo "== I-DMN-35 (T-M7-62): launchctl bootout after the session began, before the worker's spawn"
+	use_probe real
+	start_daemon --prespawn-delay 15 --worker-mount-delay 20
+	reset_journal
+	vol0=$(ls -A /Volumes)
+	img=$(fresh_image clean-64m-4k)
+	bsd=$(attach_image "$img")
+	pid=$(daemon_pid)
+	seam35="$bsd: test seam: the worker's start waits 15 s"
+	if [ -z "$bsd" ] || [ -z "$pid" ]; then
+		failf "I-DMN-35: no disk ('$bsd') or no daemon pid ('$pid')"
+	elif ! wait_for 90 sh -c "sudo -n grep -qF \"\$1\" $LOG" sh "$seam35"; then
+		mount_diag "$bsd"
+		failf "I-DMN-35: the attach did not reach the seam before the spawn within 90 s"
+	else
+		# the session began: rw decided, the journal entry is there with the marker set
+		eq "I-DMN-35: the volume is Mounting when the job is stopped" "$(state_of "$bsd")" Mounting
+		note "I-DMN-35: mode shown then: '$(mount_of "$bsd")'"
+		eq "I-DMN-35: the journal entry of the session is there" "$(journal_count)" 1
+		check "I-DMN-35: the daemon log has 'DECIDED -> Mounting' (the session began)" \
+			contains "$(logcat)" "$bsd: DECIDED -> Mounting"
+		# the workers seen while the daemon stops, one line every 0.2 s
+		seen35=$work/i35.workers
+		(while ps -p "$pid" >/dev/null 2>&1; do workers; sleep 0.2; done) >"$seen35" 2>/dev/null &
+		wpoll=$!
+		b0=$(date +%s)
+		brc=0
+		tmo 90 sudo -n launchctl bootout system/$LABEL || brc=$?
+		bdt=$(($(date +%s) - b0))
+		eq "I-DMN-35: launchctl bootout returned ($bdt s)" "$brc" 0
+		wait_for 70 sh -c "! ps -p $pid >/dev/null 2>&1" || true
+		check "I-DMN-35: the daemon (pid $pid) has ended" sh -c "! ps -p $pid >/dev/null 2>&1"
+		wait "$wpoll" 2>/dev/null || true
+		wmax=$(sort -n "$seen35" | tail -1)
+		eq "I-DMN-35: no worker ran while the daemon stopped ($(wc -l <"$seen35" | tr -d ' ') looks)" "${wmax:-0}" 0
+		dl=$(logcat)
+		# the lines from the stop on
+		after=$(printf '%s\n' "$dl" | sed -n '/ntfsmacd: stopping/,$p')
+		check "I-DMN-35: the daemon log has 'ntfsmacd: stopping'" contains "$dl" "ntfsmacd: stopping"
+		check "I-DMN-35: after the stop the attach started no worker and ended with reason stopping" \
+			contains "$after" "$bsd: the daemon is stopping: no worker; the session is ended (reason stopping)"
+		check "I-DMN-35: the volume ended Failed ('$bsd: MOUNT_FAILED -> Failed' after the stop)" \
+			contains "$after" "$bsd: MOUNT_FAILED -> Failed"
+		check "I-DMN-35: the session ended the clean way (marker cleared, entry removed)" \
+			contains "$after" "$bsd: the worker did not start; the session was ended (marker cleared, entry removed)"
+		check "I-DMN-35: no 'not every volume was settled' line" lacks "$dl" "not every volume was settled"
+		check "I-DMN-35: the daemon log has 'ntfsmacd: stopped'" contains "$after" "ntfsmacd: stopped"
+		check "I-DMN-35: no worker program was started (no --worker-mount-delay line in the child log)" \
+			lacks "$(sudo -n cat "$CLOG" 2>/dev/null)" "--exec-as: test seam: the program starts"
+		eq "I-DMN-35: no worker afterwards" "$(workers)" 0
+		check "I-DMN-35: no macFUSE mount afterwards" no_fuse_mount
+		eq "I-DMN-35: no journal entry afterwards" "$(journal_count)" 0
+		am=$(mount | grep "^/dev/$bsd" || true)
+		[ -z "$am" ] || note "I-DMN-35: after the stop the system mounted the disk: $am"
+		printf '%s\n' "$after" | tail -15
+	fi
+	[ -z "$bsd" ] || _detach_raw "$bsd" || true
+	if [ -n "$bsd" ] && [ -n "$pid" ]; then
+		n=0
+		while [ "$(ls -A /Volumes)" != "$vol0" ] && [ $n -lt 10 ]; do sleep 1; n=$((n + 1)); done
+		eq "I-DMN-35: /Volumes is as before once the image is detached (no mount point directory left)" \
 			"$(ls -A /Volumes)" "$vol0"
 	fi
 	rm -f "$img"

@@ -139,6 +139,13 @@ bool ntfsmac_claim_device_free(bool busy, bool volmark_held, bool this_attach_fr
 	return ntfsmac_devbusy_free(busy, this_attach_free) && !volmark_held;
 }
 
+ntfsmac_vol_reason ntfsmac_begin_gate(bool stopping, bool volmark_held)
+{
+	if (stopping)
+		return NTFSMAC_VREASON_STOPPING;
+	return volmark_held ? NTFSMAC_VREASON_SPAWN : NTFSMAC_VREASON_NONE;
+}
+
 bool ntfsmac_session_device_free(const ntfsmac_session_start *res)
 {
 	return res != NULL && !res->device_held;

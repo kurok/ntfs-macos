@@ -440,6 +440,14 @@ bool ntfsmac_devbusy_recheck_due(pid_t unreaped_pid, bool still_pending);
  * this_attach_free), and no volmark that may hold the device (`volmark_held`). Pure.
  */
 bool ntfsmac_claim_device_free(bool busy, bool volmark_held, bool this_attach_free);
+/*
+ * The last gate of an attach, on the journal queue right before its session begins. NONE: go.
+ * STOPPING: the daemon stops (T-M7-28). SPAWN: a volmark killed and not reaped may hold the device
+ * (T-M7-30); a privileged repair that held the journal queue while this attach waited for it can
+ * have set that after the attach's first check (M7-D01). Not NONE: no session, no journal entry, no
+ * volmark. Pure.
+ */
+ntfsmac_vol_reason ntfsmac_begin_gate(bool stopping, bool volmark_held);
 
 bool ntfsmac_verdict_not_ntfs(const ntfsmac_probe_verdict *pv);
 

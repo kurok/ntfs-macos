@@ -185,7 +185,8 @@ static const struct {
 	{"flags",
 	 "The volume has flags besides the dirty flag that this tool will not clear. Run Windows "
 	 "chkdsk."},
-	{"mounted", "The volume is mounted. Unmount it first."},
+	{"mounted",
+	 "The volume is mounted or is being mounted. Unmount it first, or try again in a minute."},
 	{"peer", "The request did not pass the checks for who may send it."},
 	{"confirmation", "The label or the serial you typed does not match the volume."},
 	{"volmark_refused",

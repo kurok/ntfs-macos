@@ -739,6 +739,7 @@ static void jq_begin(void *p)
 {
 	jq_begin_arg *a = p;
 	bool vm_held;
+	ntfsmac_vol_mode mode;
 
 	/*
 	 * T-M7-28: checked again on the journal queue, so that a stop that began after the attach's own
@@ -763,18 +764,25 @@ static void jq_begin(void *p)
 	 * gives rw, and the rw begin checks the disk again: `volmark set` reads the volume itself and
 	 * writes nothing (exit 10 or 11, the session falls back to ro) when the flag is set already, the
 	 * mirror differs or the log is not clean. A volmark that may still write was refused above.
+	 * A probe made while the repair wrote is safe as well: the decision and this begin both wait
+	 * behind the repair; a repair that failed keeps its entry, if there was one (ro); one that gave
+	 * -4 is refused above; and `volmark set` reads what the repair left.
 	 */
 	a->st = ntfsmac_session_begin(&g_real.sys, &g_scfg, g_journal, a->in, &a->sess, &a->res);
-	if (a->st != NTFSMAC_DMN_OK)
-		return;
 	/*
-	 * M7-D03: the session is on the record before this job ends, so every later job of this queue
+	 * M7-D03: the result is on the record before this job ends, so every later job of this queue
 	 * (repair, journal_clear, another attach's decision, the restart's second look) sees it, also
-	 * before the attach has applied DECIDED.
+	 * before the attach thread goes on: a begun session (before DECIDED), or, after a refusal, a
+	 * `volmark set` that was killed and not reaped and may hold the device (T-M7-30).
 	 */
+	mode = ntfsmac_begin_publish(a->st, &a->res, &vm_held);
 	pthread_mutex_lock(&g_mu);
-	a->v->session_id = ntfsmac_session_id(a->sess);
-	a->v->session_mode = a->res.mode == NTFSMAC_VMODE_RW ? NTFSMAC_VMODE_RW : NTFSMAC_VMODE_RO;
+	if (vm_held)
+		a->v->volmark_held = true;
+	if (mode != NTFSMAC_VMODE_NONE) {
+		a->v->session_id = ntfsmac_session_id(a->sess);
+		a->v->session_mode = mode;
+	}
 	pthread_mutex_unlock(&g_mu);
 }
 
@@ -2573,8 +2581,9 @@ static void devbusy_revise(vol *v, const char *why)
 static void kept_claim_release(vol *v)
 {
 	ntfsmac_vol_state s = vol_state(v);
-	bool kept, dev_free, released, asked, stale;
+	bool kept, dev_free, released, asked;
 	unsigned req_gen;
+	ntfsmac_claim_look look;
 	ntfsmac_claim_keep keep;
 
 	if (s == NTFSMAC_VOL_GONE || s == NTFSMAC_VOL_MOUNTING || s == NTFSMAC_VOL_MOUNTED ||
@@ -2602,12 +2611,16 @@ static void kept_claim_release(vol *v)
 	 * is not held across the Disk Arbitration call (no slow call under g_mu), so a request that
 	 * comes between this look and the release can still lose its dissent; its attach then takes it
 	 * again (claim_again) and removes a mount the system made meanwhile: a needless mount and
-	 * unmount, nothing worse.
+	 * unmount, nothing worse. A repair that started since then also keeps it, and its end releases
+	 * it (repair_end_run(), behind this job on this queue). One that starts after this look can meet
+	 * the system's mount, as after any attach that released its claim.
 	 */
 	pthread_mutex_lock(&g_mu);
-	stale = v->claim_req_gen != req_gen;
+	look = ntfsmac_claim_last_look(v->claim_req_gen != req_gen, v->repairs);
+	if (look == NTFSMAC_CLAIM_LOOK_LATER)
+		v->keep.busy = true;
 	pthread_mutex_unlock(&g_mu);
-	if (stale)
+	if (look != NTFSMAC_CLAIM_LOOK_RELEASE)
 		return;
 	asked = keep.we_unmounted;
 	released = ntfsmac_claim_end(&g_claim_ops, v->bsd, s, false, true, &keep);
@@ -3075,10 +3088,7 @@ static void attach_run(void *arg)
 		ntfsmac_mountpoint_release(&mp); /* T-M7-32: also when the directory was left */
 		why = ba.res.failed != NTFSMAC_VREASON_NONE ? ba.res.failed : NTFSMAC_VREASON_BINDING;
 		if (!ntfsmac_session_device_free(&ba.res)) {
-			/* T-M7-30: volmark set was killed and not reaped: the claim stays until the disk goes */
-			pthread_mutex_lock(&g_mu);
-			v->volmark_held = true;
-			pthread_mutex_unlock(&g_mu);
+			/* T-M7-30: volmark set was killed and not reaped (`volmark_held`, set in jq_begin()) */
 			device_free = false;
 			NTFSMAC_LOGE("%s: volmark set could not be reaped after SIGKILL and may still hold the "
 				     "device: the claim stays until the disk goes", v->bsd);

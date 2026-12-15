@@ -264,13 +264,15 @@ typedef struct ntfsmac_ctl_env {
 	 * the owner the directory must have; with `dir_create` too the directory is made as for the
 	 * built-in path. `after_mkdir` (after the mkdir, before the directory is opened) and
 	 * `after_bind` (after the bind, before the owner and the mode are set) let a test swap the
-	 * directory at the worst moment; NULL in production.
+	 * directory at the worst moment, and `before_bind` (after the directory was opened and the
+	 * stale socket handled, right before the bind, T-M7-70) too; NULL in production.
 	 */
 	bool dir_check;
 	bool dir_create;
 	uid_t dir_owner;
 	void (*after_mkdir)(void *ctx, const char *dir);
 	void (*after_bind)(void *ctx, const char *path);
+	void (*before_bind)(void *ctx, const char *path);
 	void *seam_ctx;
 } ntfsmac_ctl_env;
 

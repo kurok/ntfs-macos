@@ -27,6 +27,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -618,10 +619,14 @@ static bool socket_in_use(const struct sockaddr_un *sa)
  * the lookups, the unlink, the owner and the mode go through that descriptor
  * without following links, so only root can change a name the daemon acts on.
  * The name /var/run/ntfs-macos itself can still be renamed away and replaced
- * by group daemon, at start or later: the daemon then refuses to start (the
- * check, or the re-check of the directory's inode after the bind), and the
- * CLI, which accepts only a root peer on the built-in path, sends nothing to a
- * socket put there by anyone else. What remains is a denial of the start.
+ * by group daemon, at start or later. The bind() also goes through the held
+ * descriptor (T-M7-70, bind_in_dir()): a bind by the full path would resolve
+ * the directory's name again, and a link put there would make root create the
+ * socket in a directory that group daemon chose. The daemon then refuses to
+ * start (the check, or the re-check of the directory's inode after the bind)
+ * and removes the socket it made in the held directory, and the CLI, which
+ * accepts only a root peer on the built-in path, sends nothing to a socket put
+ * there by anyone else. What remains is a denial of the start.
  */
 ntfsmac_ctl_stale_action ntfsmac_ctl_stale_socket_decide(dev_t want_dev, ino_t want_ino,
 							 const ntfsmac_ctl_stale_stat *now)
@@ -764,6 +769,95 @@ static int chmod_nofollow(int dfd, const char *name, mode_t mode)
 	return -1;
 }
 
+/*
+ * T-M7-70: a Unix socket bound in the held directory (c->dir_fd) by its name alone, never by the
+ * full path, which would resolve the directory's name again. macOS has no bindat() and the working
+ * directory is process wide (the daemon has threads by now), so a short child changes to the held
+ * directory, binds the relative name and passes the bound socket back over a socket pair
+ * (SCM_RIGHTS). The child only makes async-signal-safe calls and ends at once (no exec, so the
+ * descriptors it inherits go with it). Returns the socket (close-on-exec, not yet listening), or
+ * -1 with errno set (the bind's errno when the child's bind failed).
+ */
+static int bind_in_dir(const struct ntfsmac_ctl *c)
+{
+	struct sockaddr_un rel;
+	union {
+		struct cmsghdr h;
+		char buf[CMSG_SPACE(sizeof(int))];
+	} ctl;
+	struct msghdr msg;
+	struct cmsghdr *cm;
+	struct iovec iov;
+	int sp[2], err = 0, fd = -1, wst;
+	size_t n = strlen(c->base);
+	ssize_t got;
+	pid_t pid;
+
+	if (n == 0 || n >= sizeof rel.sun_path) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	memset(&rel, 0, sizeof rel);
+	rel.sun_family = AF_UNIX;
+	memcpy(rel.sun_path, c->base, n + 1);
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sp) != 0)
+		return -1;
+	memset(&ctl, 0, sizeof ctl);
+	memset(&msg, 0, sizeof msg);
+	iov.iov_base = &err;
+	iov.iov_len = sizeof err;
+	msg.msg_iov = &iov;
+	msg.msg_iovlen = 1;
+	pid = fork();
+	if (pid < 0) {
+		err = errno;
+		(void)close(sp[0]);
+		(void)close(sp[1]);
+		errno = err;
+		return -1;
+	}
+	if (pid == 0) {
+		/* the child: async-signal-safe calls only */
+		int s = socket(AF_UNIX, SOCK_STREAM, 0);
+
+		if (s < 0 || fchdir(c->dir_fd) != 0 || bind(s, (struct sockaddr *)&rel, sizeof rel) != 0) {
+			err = errno != 0 ? errno : EIO;
+		} else {
+			msg.msg_control = ctl.buf;
+			msg.msg_controllen = sizeof ctl.buf;
+			cm = CMSG_FIRSTHDR(&msg);
+			cm->cmsg_level = SOL_SOCKET;
+			cm->cmsg_type = SCM_RIGHTS;
+			cm->cmsg_len = CMSG_LEN(sizeof(int));
+			memcpy(CMSG_DATA(cm), &s, sizeof s);
+		}
+		_exit(sendmsg(sp[1], &msg, 0) == (ssize_t)sizeof err ? 0 : 1);
+	}
+	(void)close(sp[1]);
+	msg.msg_control = ctl.buf;
+	msg.msg_controllen = sizeof ctl.buf;
+	do
+		got = recvmsg(sp[0], &msg, 0);
+	while (got < 0 && errno == EINTR);
+	if (got == (ssize_t)sizeof err) {
+		for (cm = CMSG_FIRSTHDR(&msg); cm != NULL; cm = CMSG_NXTHDR(&msg, cm))
+			if (cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_RIGHTS &&
+			    cm->cmsg_len == CMSG_LEN(sizeof(int)))
+				memcpy(&fd, CMSG_DATA(cm), sizeof fd);
+	} else {
+		err = EIO;
+	}
+	(void)close(sp[0]);
+	while (waitpid(pid, &wst, 0) < 0 && errno == EINTR)
+		;
+	if (fd < 0) {
+		errno = err != 0 ? err : EIO;
+		return -1;
+	}
+	(void)fcntl(fd, F_SETFD, FD_CLOEXEC);
+	return fd;
+}
+
 /* Bind with mode 0660 and, as root, group staff (section 3.4). */
 static ntfsmac_dmn_status bind_socket(struct ntfsmac_ctl *c)
 {
@@ -810,11 +904,8 @@ static ntfsmac_dmn_status bind_socket(struct ntfsmac_ctl *c)
 			}
 		}
 	}
-	c->listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
-	if (c->listen_fd < 0)
-		return NTFSMAC_DMN_E_IO;
-	(void)fcntl(c->listen_fd, F_SETFD, FD_CLOEXEC);
-	(void)fcntl(c->listen_fd, F_SETFL, fcntl(c->listen_fd, F_GETFL) | O_NONBLOCK);
+	if (c->env.before_bind != NULL)
+		c->env.before_bind(c->env.seam_ctx, c->path);
 
 	/*
 	 * No umask change: it is process wide, and other threads may be running.
@@ -824,10 +915,13 @@ static ntfsmac_dmn_status bind_socket(struct ntfsmac_ctl *c)
 	 * listen() comes last; chown comes before chmod so that the group never
 	 * gets access under a wrong owner. Both go through the directory's
 	 * descriptor and never follow a link (T-M7-36), and the result is checked
-	 * again before listen().
+	 * again before listen(). The bind itself is made in that directory too
+	 * (T-M7-70, bind_in_dir()).
 	 */
-	if (bind(c->listen_fd, (struct sockaddr *)&sa, sizeof sa) != 0)
+	c->listen_fd = bind_in_dir(c);
+	if (c->listen_fd < 0)
 		return NTFSMAC_DMN_E_IO;
+	(void)fcntl(c->listen_fd, F_SETFL, fcntl(c->listen_fd, F_GETFL) | O_NONBLOCK);
 	c->bound = true;
 	{
 		/* the identity of the file our own bind() made; stop and failure unlink only that */

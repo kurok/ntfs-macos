@@ -233,6 +233,23 @@ These are recorded in the repository and are not part of the table above.
   `docs/UPSTREAM_REPORTS.md` (F10: reading the tag of such data is left to NTFS-3G upstream), test
   `I-META-08`.
 
+### macOS's file event log uses space on the volume (T-M7-03)
+
+- **Behaviour.** macOS keeps a log of file events in the folder `.fseventsd` in the root of every
+  volume it mounts read/write. The product does not write it. On a busy volume the log grows by
+  about 1.2 KB per second (8 MB in 1 h 50 min of the soak workload, about 6 bytes per operation),
+  and it did not shrink during the test runs. On a small volume this is noticeable:
+  in the release check of 2026-12-16 the log filled most of the free space of a 64 MiB test volume
+  in 6 h, and a write then failed with "No space left on device". A repeat with the volume nearly
+  full gave the same error while `statfs` still showed 6.4 MB free (6.4 MB of 64 MB; free space on
+  a nearly full NTFS volume is fragmented); a 64 KiB write right after it succeeded, and the volume
+  was consistent (`ntfsfix -n`) with every file intact after a remount.
+- **What to do.** Nothing on volumes of normal size. On a small, nearly full volume, delete files,
+  or unmount and remount it (Windows and NTFS-3G ignore `.fseventsd`, and it can be deleted while
+  the volume is not mounted on macOS). The stress suites use a 256 MiB volume for this reason.
+- **Source.** `tests/stress/soak/README.md` ("Free space"), `RISK_REGISTER.md` R-26,
+  `tests/compatibility/expected-differences.md` ED-01.
+
 ## Other behaviour that follows from the design
 
 - macFUSE is not part of the package. You install it and approve its file system extension in

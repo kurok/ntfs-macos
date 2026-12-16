@@ -127,6 +127,47 @@ def _describe_error(e, op):
     return "; ".join(parts)
 
 
+def volume_space(path):
+    """(free, total) bytes of the filesystem that holds path, (-1, -1) when it cannot be asked"""
+    try:
+        st = os.statvfs(path)
+        return st.f_bfree * st.f_frsize, st.f_blocks * st.f_frsize
+    except OSError:
+        return -1, -1
+
+
+def retry_write(path, waits=(0, 1, 4, 15)):
+    """After an ENOSPC: can 64 KiB be written to a new file, now and after the waits (seconds)? One word per try
+    ("ok" or the errno name), up to the first success: it tells a full volume from a short refusal. The file is
+    removed again. Never raises."""
+    out = []
+    for w in waits:
+        time.sleep(w)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                n = os.write(fd, b"\x5a" * 65536)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            res = "ok" if n == 65536 else "short %d" % n
+        except OSError as e:
+            res = errno.errorcode.get(e.errno, str(e.errno))
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        out.append("+%ds %s" % (w, res))
+        if res == "ok":
+            break
+    return ", ".join(out)
+
+
+def covered(rel, uncertain):
+    """rel is one of the paths in uncertain or lies below one"""
+    return any(rel == u or rel.startswith(u + "/") for u in uncertain)
+
+
 def bucket(lat):
     """log2 bucket of a latency in milliseconds: 0 = under 1 ms, k = under 2**k ms"""
     ms = lat * 1000.0
@@ -187,6 +228,7 @@ class Worker:
         self.slow = []  # (secs, op)
         self.mism = []
         self.errs = []
+        self.touched = set()  # the paths the current operation named: their state is unknown when it fails
         self.verifies = 0
         self.bytes_written = 0
         self.bytes_verified = 0
@@ -198,6 +240,7 @@ class Worker:
     # ---- timing ----
     def timed(self, op, fn, *a):
         self.err_op = None  # an error raised outside an operation is not blamed on an earlier one
+        self.touched = set()
         t = time.time()
         c = self.cur
         c[0] = t
@@ -229,6 +272,8 @@ class Worker:
 
     # ---- helpers ----
     def ap(self, rel):
+        if rel:
+            self.touched.add("%s/w%02d/%s" % (self.c["kind"], self.wid, rel))
         return os.path.join(self.root, rel) if rel else self.root
 
     def rb(self, n):
@@ -482,6 +527,7 @@ class Worker:
 
     # ---- shared operations ----
     def sdir(self, k):
+        self.touched.add("%s/shared/s%d" % (self.c["kind"], k))
         return os.path.join(self.c["mp"], self.c["kind"], "shared", "s%d" % k)
 
     def shared_bytes(self):
@@ -578,7 +624,22 @@ class Worker:
         finally:
             os.close(fd)
 
-    def manifest(self, path):
+    def after_error(self, e):
+        """what an error record needs to be understood later: the space on the volume and on the disk of the state
+        directory (the guest's own), the size of the model, and for ENOSPC whether a write works again"""
+        free, total = volume_space(self.c["mp"])
+        own, _ = volume_space(self.c["state"])
+        self.fix_total()
+        s = "volume free %d of %d bytes, model %d bytes in %d files, own disk free %d bytes" % (
+            free, total, self.total + self.shared_bytes(), len(self.files) + len(self.sh), own)
+        if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+            s += "; 64 KiB write to a new file: " + retry_write(os.path.join(self.root, "enospc-retry"))
+            s += "; free afterwards %d" % volume_space(self.c["mp"])[0]
+        return s
+
+    def manifest(self, path, uncertain=()):
+        """every file and directory of the model; after an error also U lines: the paths of the failed operation,
+        which the verification leaves out (with what is below them)"""
         lines = []
         rt = os.path.join(self.c["kind"], "w%02d" % self.wid)
         lines.append("D\t%s" % rt)
@@ -591,6 +652,7 @@ class Worker:
             k, name = r.split("/")
             n = shared_size(name)
             lines.append("F\t%s/shared/%s/%s\t%d\t%s" % (self.c["kind"], k, name, n, sha_hex(shake(shared_key(name), n))))
+        lines += ["U\t%s" % u for u in sorted(uncertain)]
         with open(path + ".tmp", "w") as f:
             f.write("\n".join(lines) + "\n")
         os.rename(path + ".tmp", path)
@@ -620,6 +682,7 @@ class Worker:
 
     def run(self):
         c = self.c
+        failed = set()
         try:
             self.timed("setup", os.mkdir, self.root)
             next_verify = self.t0 + c["verify_every"]
@@ -634,10 +697,16 @@ class Worker:
         except Mismatch as e:
             self.mism.append(str(e))
         except Exception as e:  # noqa: BLE001 - every unexpected error is a failure, with its errno
+            failed = set(self.touched)  # taken before after_error, which is no operation of the workload
             self.errs.append(describe_error(e, getattr(self, "err_op", None)))
+            try:
+                self.errs[-1] += "; " + self.after_error(e)
+            except Exception as e2:  # noqa: BLE001 - the error itself is already recorded
+                self.errs[-1] += "; no state after the error: %r" % e2
         ok = not self.mism and not self.errs
-        if not self.errs:  # after a mismatch the model is still the truth: the remount check must see the disk differ from it
-            self.manifest(os.path.join(c["state"], "man-%02d.tsv" % self.wid))
+        # after a mismatch the model is still the truth: the remount check must see the disk differ from it. After an
+        # error it is the truth for every path but those of the failed operation.
+        self.manifest(os.path.join(c["state"], "man-%02d.tsv" % self.wid), failed)
         res = {"id": self.wid, "ok": ok, "ops": self.ops, "ops_total": sum(self.ops.values()), "lat_max_by_op": {k: round(v, 4) for k, v in self.lat.items()},
                "lat_max_s": round(self.cur[2], 4), "hist": self.hist, "slow": self.slow, "mismatches": self.mism, "errors": self.errs,
                "verifies": self.verifies, "bytes_written": self.bytes_written, "bytes_verified": self.bytes_verified,
@@ -722,6 +791,10 @@ def cmd_run(a):
     ps_errors = 0
     samples = []
     rss_f = open(os.path.join(a.state, "rss.tsv"), "w") if a.rss_pid else None
+    # seconds, free bytes of the volume, free bytes of the disk with the state directory (the guest's own)
+    space_f = open(os.path.join(a.state, "space.tsv"), "w")
+    space = []
+    next_space = 0.0
     next_rss = 0.0
     hang = None
     hard = t_start + a.duration + a.grace
@@ -742,6 +815,12 @@ def cmd_run(a):
                 rss_f.write("%.2f\t%d\n" % (t, r))
                 rss_f.flush()
             next_rss += a.rss_every
+        if t >= next_space:
+            fr = volume_space(a.mp)[0]
+            space.append(fr)
+            space_f.write("%.2f\t%d\t%d\n" % (t, fr, volume_space(a.state)[0]))
+            space_f.flush()
+            next_space += a.rss_every
         for i, pid in pids.items():
             if i in exited:
                 continue
@@ -787,6 +866,7 @@ def cmd_run(a):
             time.sleep(0.2)
     if rss_f:
         rss_f.close()
+    space_f.close()
     workers = []
     for i in range(n):
         p = os.path.join(a.state, "worker-%02d.json" % i)
@@ -823,6 +903,7 @@ def cmd_run(a):
         if r["status"] != "pass":
             failures.append({"kind": "rss_growth" if r["status"] == "fail" else "rss_error", "detail": json.dumps(r)})
     summary["ps_errors"] = ps_errors
+    summary["volume_free_min"] = min(space) if space else None
     summary["failures"] = failures
     summary["verdict"] = "fail" if failures else "pass"
     with open(os.path.join(a.state, "summary.json"), "w") as f:
@@ -831,7 +912,7 @@ def cmd_run(a):
         kind, summary["verdict"].upper(), summary["ops_total"], summary["verifies"], len(mism), len(errs), lat_max, summary["lat_p99_s"],
         (" rss=" + json.dumps(summary["rss"])) if "rss" in summary else ""))
     for fl in failures:
-        print("  FAIL %s: %s" % (fl["kind"], fl["detail"][:300]))
+        print("  FAIL %s: %s" % (fl["kind"], fl["detail"][:900]))
     return 1 if failures else 0
 
 
@@ -848,7 +929,7 @@ def sha_file(p):
 
 def cmd_verify(a):
     """compare the tree under MP/KIND with the manifests in the state directory"""
-    expf, expd = {}, set()
+    expf, expd, unc = {}, set(), set()
     for n in sorted(os.listdir(a.state)):
         if n.startswith("man-") and n.endswith(".tsv"):
             with open(os.path.join(a.state, n)) as f:
@@ -858,6 +939,8 @@ def cmd_verify(a):
                         expd.add(c[1])
                     elif c[0] == "F":
                         expf[c[1]] = (int(c[2]), c[3])
+                    elif c[0] == "U":
+                        unc.add(c[1])
     if not expf:
         print("verify: no manifest entries in %s" % a.state)
         return 2
@@ -875,6 +958,14 @@ def cmd_verify(a):
                 gotf[r] = (os.path.getsize(os.path.join(dp, fn)), sha_file(os.path.join(dp, fn)))
             except OSError as e:
                 bad.append("%s: %s" % (r, e))
+    if unc:
+        # the paths of an operation that failed: nothing is known about them, everything else must match
+        print("verify: left out, named by a failed operation: %s" % ", ".join(sorted(unc)))
+        expf = {k: v for k, v in expf.items() if not covered(k, unc)}
+        gotf = {k: v for k, v in gotf.items() if not covered(k, unc)}
+        expd = {k for k in expd if not covered(k, unc)}
+        gotd = {k for k in gotd if not covered(k, unc)}
+        bad = [b for b in bad if not covered(b.split(": ", 1)[0], unc)]
     for r in sorted(expf):
         if r not in gotf:
             bad.append("missing file %s" % r)
@@ -883,7 +974,8 @@ def cmd_verify(a):
     bad += ["extra file %s" % r for r in sorted(set(gotf) - set(expf))]
     bad += ["missing directory %s" % d for d in sorted(expd - gotd)]
     bad += ["extra directory %s" % d for d in sorted(gotd - expd)]
-    res = {"files": len(expf), "dirs": len(expd), "bytes": sum(v[0] for v in expf.values()), "mismatches": len(bad), "detail": bad[:20]}
+    res = {"files": len(expf), "dirs": len(expd), "bytes": sum(v[0] for v in expf.values()), "mismatches": len(bad), "detail": bad[:20],
+           "left_out": sorted(unc)}
     with open(a.out, "w") as f:
         json.dump(res, f, indent=1)
     print("verify: %d files, %d directories, %d bytes, %d mismatch(es)" % (res["files"], res["dirs"], res["bytes"], len(bad)))
@@ -932,7 +1024,36 @@ def selftest_local():
         assert sm["verifies_min_per_worker"] >= 6
         left = sum(len(f) for _, _, f in os.walk(os.path.join(mp, "par", "shared")))
         assert left <= 4 * 5, "%d files left in the shared directories" % left
-        # 2. a TERM of the driver leaves no worker behind
+        # 2. after an ENOSPC the worker records the state and the verification covers all but the failed operation's file
+        mp3, st3 = os.path.join(tmp, "mp3"), os.path.join(tmp, "st3")
+        os.mkdir(mp3)
+        os.mkdir(st3)
+        w = Worker({"mp": mp3, "kind": "soak", "seed": 1, "verify_every": 60.0, "state": st3, "cap": 1 << 20, "filecap": 1 << 18,
+                    "shared_max": 0, "nshared": 0, "corrupt": False, "stall": None, "parent": os.getppid(), "stop_at": time.time() + 20}, 0, Slots(1))
+        real_wall, left_ops = w.wall, [40]
+
+        def full_wall(fd, data, off=None):
+            left_ops[0] -= 1
+            if left_ops[0] == 0:
+                os.write(fd, b"partial")
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real_wall(fd, data, off)
+        w.wall = full_wall
+        os.mkdir(os.path.join(mp3, "soak"))
+        assert w.run() == 1 and len(w.errs) == 1, w.errs
+        assert "errno ENOSPC" in w.errs[0] and "volume free " in w.errs[0] and "new file: +0s ok" in w.errs[0], w.errs[0]
+        va = argparse.Namespace(mp=mp3, kind="soak", state=st3, out=os.path.join(st3, "remount.json"))
+        with open(os.path.join(st3, "man-parent.tsv"), "w") as f:
+            f.write("D\tsoak\n")
+        assert cmd_verify(va) == 0, open(va.out).read()
+        rm = json.load(open(va.out))
+        assert len(rm["left_out"]) == 1 and rm["files"] >= 1, rm
+        other = next(r for r in sorted(w.files) if "soak/w00/" + r not in rm["left_out"])
+        with open(os.path.join(w.root, other), "ab") as f:
+            f.write(b"x")
+        assert cmd_verify(va) == 1, "a changed file next to the failed operation was not seen"
+        assert covered("a/b/c", {"a/b"}) and covered("a/b", {"a/b"}) and not covered("a/bc", {"a/b"})
+        # 3. a TERM of the driver leaves no worker behind
         mp2 = os.path.join(tmp, "mp2")
         os.mkdir(mp2)
         st2 = os.path.join(tmp, "st2")

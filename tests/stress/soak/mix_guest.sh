@@ -166,6 +166,12 @@ cycle() {
 	# the parent is gone, and the driver's process group is killed on TERM and ALRM; this is the last resort)
 	pkill -9 -f "$here/mixlib.py run" >/dev/null 2>&1
 	cat "$st/run.log"
+	if [ "$drc" -ne 0 ] && [ -z "$inj" ]; then
+		# a failure nobody asked for: what the engine, the macFUSE module and fskit logged around it
+		tmo 120 log show --last 5m --style compact --predicate 'process CONTAINS[c] "ntfs" OR process CONTAINS[c] "fskit" OR process CONTAINS[c] "macfuse" OR sender CONTAINS[c] "macfuse" OR eventMessage CONTAINS[c] "No space"' 2>/dev/null |
+			tail -n 400 >"$st/system-log.txt"
+		df -k >"$st/df.txt" 2>&1
+	fi
 	vrc=NA nf1=NA nf2=NA mode2=NA
 	if [ -f "$st/summary.json" ] && [ -z "$(json_get "$st/summary.json" hang)" ]; then
 		sync
@@ -187,6 +193,8 @@ cycle() {
 			reset_journal
 			return 0
 		fi
+		# the volume as the failed run left it (not mounted now), before the next session writes to it
+		[ "$drc" -eq 0 ] || [ -n "$inj" ] || gzip -c "$img" >"$st/volume.img.gz"
 		tmo 120 "$HOME/ntfsmac/deps/bin/ntfsfix" -n "$img" >"$st/ntfsfix1.txt" 2>&1
 		nf1=$?
 		eq "$nm ntfsfix -n after the unmount" "$nf1" 0

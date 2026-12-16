@@ -225,7 +225,7 @@ def build_cases(kind, plan, runs, meta, d, have):
     pr = real_problems(kind, plan, real, d)
     s = read_json(os.path.join(d, "%s-real" % kind, "summary.json")) or {}
     ev = [e for e in ("plan.txt", "meta.txt", "runs.tsv", "guest.log", "provenance.txt") if e in have]
-    for n in ("summary.json", "run.log", "rss.tsv", "workers.json", "remount.json", "verify.log", "state.tar.gz"):
+    for n in ("summary.json", "run.log", "rss.tsv", "space.tsv", "workers.json", "remount.json", "verify.log", "state.tar.gz", "system-log.txt", "df.txt"):
         if os.path.isfile(os.path.join(d, "%s-real" % kind, n)):
             ev.append("%s-real/%s" % (kind, n))
     if s:

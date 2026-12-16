@@ -30,6 +30,13 @@ RSS rule (`mixlib.rss_growth`): samples of `ps -o rss=` of the worker that holds
 more (exactly 10 fails), `error` (also a FAIL) when the rule cannot be applied (no baseline sample, fewer than 3
 samples after it). The guest computes it; the host computes it again from `rss.tsv`.
 
+Space record: `space.tsv` holds the free bytes of the volume and of the guest's own disk every `--rss-every` s
+(`volume_free_min` in the summary). After an operation fails, the error record adds both values, the size of the model
+and, for ENOSPC, whether a 64 KiB write to a new file works at once or after 1, 5 and 20 s. The manifest is written
+after an error too: its `U` lines name the paths of the failed operation, which the remount verification leaves out;
+every other file and directory must still match. A failed real run also keeps `system-log.txt` (the last 5 minutes),
+`df.txt` and `volume.img.gz` (the volume after the unmount, before `ntfsfix -n`). None of this turns a failure into a pass.
+
 Cases: `S-SOAK-01` passes only when the driver exited 0, ran the planned duration, made at least duration/verify
 full verifications, had zero mismatches/errors, no operation or gap of 60 s or more, unmounted cleanly,
 `ntfsfix -n` exit 0 before and after, the remount came up `Mounted rw` and the walk of the tree matched the

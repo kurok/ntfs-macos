@@ -821,15 +821,22 @@ def cmd_run(a):
     space_stop = threading.Event()
 
     def sample_space():
+        # one sample at the start, every --rss-every s (at least 0.5 s) and one at the stop
         while True:
+            last = space_stop.is_set()
             t_ = time.time() - t_start
             fr = volume_space(a.mp)[0]
             ev_last[0] = events_log(a.mp)[1]
-            space.append(fr)
-            space_f.write("%.2f\t%d\t%d\t%d\n" % (t_, fr, volume_space(a.state)[0], ev_last[0]))
-            space_f.flush()
-            if space_stop.wait(a.rss_every):
+            if fr >= 0:
+                space.append(fr)
+            try:
+                space_f.write("%.2f\t%d\t%d\t%d\n" % (t_, fr, volume_space(a.state)[0], ev_last[0]))
+                space_f.flush()
+            except (OSError, ValueError):
+                pass
+            if last:
                 return
+            space_stop.wait(max(a.rss_every, 0.5))
 
     space_t = threading.Thread(target=sample_space, daemon=True)
     space_t.start()

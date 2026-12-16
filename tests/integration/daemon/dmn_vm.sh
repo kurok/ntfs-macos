@@ -31,6 +31,8 @@
 #   stress-kill   tests/stress/kill/kill_guest.sh (T-M5-05, S-KILL-*): repeated SIGKILL of the worker, the daemon
 #             and the macFUSE module process and the yank of the image, KILL_REPS (default 2) times each, with
 #             deadlines; started by tests/stress/kill/run.sh, which takes the KILL_* parameters from its options
+#   stress-mix    no guest script here: the image of tests/stress/soak/mix_host.sh (S-SOAK-01, S-PAR-01), which
+#             asks for the guest with --keep and runs its own script in it; refused without --keep
 #   perf      tests/perf/perf_guest.sh (T-M5-07, P-*): the benchmark on a daemon mount, PERF_ARGS are the bench.py
 #             parameters; started by tests/perf/run.sh, which makes the fixture perf-ntfs.img
 #   finder    tests/integration/finder: what Finder (and the system) show for a mounted volume
@@ -153,6 +155,10 @@ if [ "$fx_unkeyed" -eq 1 ] && [ "$(echo $suites)" != perf ]; then
 	exit 2
 fi
 
+case " $suites " in
+*" stress-mix "*) [ "$keep" -eq 1 ] || { echo "dmn_vm: stress-mix has no guest script here: it only names the images of tests/stress/soak/mix_host.sh, with --keep" >&2; exit 2; } ;;
+esac
+
 # The fixtures a suite needs (names without .img)
 fixtures_for() {
 	case $1 in
@@ -161,6 +167,7 @@ fixtures_for() {
 		echo "clean-64m-4k log-init log-bumped chkdsk-flag hiber-inactive hiber-subdir txf-nonresident dirty-flag dirty-chkdsk-flag unclean-log log-v2 hiber-lower hiber-upper hiber-case hiber-short hiber-wake hiber-unknown truncated truncated-60 bitlocker-sig vmk-split vmk-split-clear mirror-split" ;;
 	kill) echo "clean-64m-4k label-dup-a" ;; # I-DMN-30 mounts label-dup-a as its second volume
 	stress-kill) echo "clean-64m-4k" ;;
+	stress-mix) echo "clean-256m-4k" ;; # soak and parallel (tests/stress/soak/mix_host.sh), with --keep only
 	perf) echo "perf-ntfs" ;;
 	priv) echo "clean-64m-4k dirty-flag dirty-chkdsk-flag unclean-log hiber-lower log-init mirror-split" ;;
 	unmount | finder) echo "clean-64m-4k" ;;
@@ -172,7 +179,7 @@ fixtures_for() {
 }
 need=
 for s in $suites; do
-	[ -f "$here/dmn_${s}_guest.sh" ] || [ "$s" = finder ] || [ "$s" = stress-kill ] || [ "$s" = perf ] || { echo "dmn_vm: no suite $s" >&2; exit 2; }
+	[ -f "$here/dmn_${s}_guest.sh" ] || [ "$s" = finder ] || [ "$s" = stress-kill ] || [ "$s" = stress-mix ] || [ "$s" = perf ] || { echo "dmn_vm: no suite $s" >&2; exit 2; }
 	for f in $(fixtures_for "$s"); do
 		case " $need " in *" $f "*) ;; *) need="$need $f" ;; esac
 		[ -f "$fx/$f.img" ] || { echo "dmn_vm: $fx/$f.img is missing" >&2; exit 2; }

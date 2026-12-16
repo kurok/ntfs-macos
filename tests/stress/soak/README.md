@@ -22,7 +22,7 @@ Workload (one worker process, private tree `soak/w00`, model = every file's byte
 files (0 to 8 KiB around block and sector sizes), sequential appends, random `pwrite` (also past the end: a hole
 reads as zeros), truncate (shrink and extend), rename (also over an existing file), mmap read and write with
 `msync`, mkdir, rmdir (and the ENOTEMPTY error path), directory rename, delete, readdir and read-back with `stat`.
-Working set at most 16 MiB of the 64 MiB volume. A mismatch or unexpected error stops the worker and fails the run.
+Working set at most 16 MiB of the 256 MiB volume (`clean-256m-4k`; see "Free space" below). A mismatch or unexpected error stops the worker and fails the run.
 
 RSS rule (`mixlib.rss_growth`): samples of `ps -o rss=` of the worker that holds the device, taken every
 `--rss-every` s from the start. Baseline = the first sample at or after the baseline point (rejected when later than
@@ -30,12 +30,14 @@ RSS rule (`mixlib.rss_growth`): samples of `ps -o rss=` of the worker that holds
 more (exactly 10 fails), `error` (also a FAIL) when the rule cannot be applied (no baseline sample, fewer than 3
 samples after it). The guest computes it; the host computes it again from `rss.tsv`.
 
-Space record: `space.tsv` holds the free bytes of the volume and of the guest's own disk every `--rss-every` s
-(`volume_free_min` in the summary). After an operation fails, the error record adds both values, the size of the model
-and, for ENOSPC, whether a 64 KiB write to a new file works at once or after 1, 5 and 20 s. The manifest is written
-after an error too: its `U` lines name the paths of the failed operation, which the remount verification leaves out;
-every other file and directory must still match. A failed real run also keeps `system-log.txt` (the last 5 minutes),
-`df.txt` and `volume.img.gz` (the volume after the unmount, before `ntfsfix -n`). None of this turns a failure into a pass.
+Free space: macOS (`fseventsd`) logs the file events of every volume in `.fseventsd` in its root, and the log grows with
+the number of operations. `space.tsv` holds, every `--rss-every` s, the free bytes of the volume, the free bytes of the
+guest's own disk and the size of that log (`volume_free_min` and `events_log_bytes` in the summary). After an operation
+fails, the error record adds these values, the size of the model and, for ENOSPC, whether a 64 KiB write to a new file
+works at once or after 1, 5 and 20 s. The manifest is written after an error too: its `U` lines name the paths of the
+failed operation, which the remount verification leaves out; every other file and directory must still match. A failed
+real run also keeps `system-log.txt` (the last 5 minutes), `df.txt` and `volume.img.gz` (the volume after the unmount,
+before `ntfsfix -n`). None of this turns a failure into a pass.
 
 Cases: `S-SOAK-01` passes only when the driver exited 0, ran the planned duration, made at least duration/verify
 full verifications, had zero mismatches/errors, no operation or gap of 60 s or more, unmounted cleanly,
@@ -60,7 +62,7 @@ Outside the hang rule and the controls (read this before relying on a pass):
 - Slots in shared memory carry one aligned 8-byte store per field; the watchdog reads the `last progress` field and
   needs two consecutive polls (0.5 s apart) to agree on a stale value, so a torn read cannot make a false hang.
 - The shared directories of the parallel suite hold at most 40 files per writer (a create at the limit becomes a
-  delete) and their bytes count in the writer's working-set cap, so the volume cannot fill up.
+  delete) and their bytes count in the writer's working-set cap, so the files of the suite cannot fill the volume.
 - A driver that is killed (deadline, TERM) kills its process group; workers also exit when their parent is gone.
 
 ## Criterion run and its result (M5-F04, M5-F05)

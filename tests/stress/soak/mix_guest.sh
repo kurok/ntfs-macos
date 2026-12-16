@@ -11,7 +11,7 @@
 #      MIX_CONTROLS (list of "corrupt stall": the negative controls to run, short runs on their own mount;
 #      empty: none), MIX_FAULT (corrupt|stall: a fault injected into the REAL run, to show that the suite FAILs).
 #
-# Per run (one image file copy of clean-64m-4k): attach, the daemon mounts it rw, mixlib.py runs the workload
+# Per run (one image file copy of clean-256m-4k): attach, the daemon mounts it rw, mixlib.py runs the workload
 # (every byte compared with its model, periodic and final full verification, worker RSS from `ps`, hang
 # watchdog), then the volume is unmounted through the daemon, `ntfsfix -n` must exit 0, the image is attached
 # again (the daemon mounts it rw: the session was clean), and `mixlib.py verify` compares the whole tree with the
@@ -135,16 +135,18 @@ cycle() {
 	nm=$1 role=$2 cdur=$3 cnw=$4 chang=$5 cbase=$6 inj=$7
 	echo "== $nm ($role): $kind, $cdur s, $cnw worker(s), hang limit $chang s${inj:+, injected: $inj}"
 	img=$work/$nm.img
-	cp "$d/fixtures/clean-64m-4k.img" "$img" || { failf "$nm the image copy"; return 0; }
+	cp "$d/fixtures/clean-256m-4k.img" "$img" || { failf "$nm the image copy"; return 0; }
 	st=$out/$nm
 	mkdir -p "$st"
 	bsd=$(rw_mount "$img")
 	mode1="$(state_of "$bsd") $(mount_of "$bsd")"
 	eq "$nm the volume mounts rw" "$mode1" "Mounted rw"
 	mp=$(mpoint_of "$bsd")
-	# separate words: a mount point can contain a space ("/Volumes/clean64m4k 2" after a stale mount)
+	# separate words: a mount point can contain a space ("/Volumes/clean256m4k 2" after a stale mount)
 	set -- --kind "$kind" --mp "$mp" --state "$st" --duration "$cdur" --workers "$cnw" --verify-every "$verify" --hang-limit "$chang"
-	# the working set of the models stays far below the 64 MiB volume: 16 MiB (soak) or 16 workers of 1.5 MiB (par)
+	# the working set of the models stays far below the 256 MiB volume: 16 MiB (soak) or 16 workers of 1.5 MiB (par).
+	# The rest is room for the event log that macOS keeps in .fseventsd on every volume: about 6 bytes per operation,
+	# so tens of MiB in the 6 h soak (a 64 MiB volume ran full that way)
 	if [ "$kind" = soak ]; then
 		set -- "$@" --cap 16777216 --filecap 1048576
 	else

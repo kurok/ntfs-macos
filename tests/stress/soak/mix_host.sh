@@ -49,7 +49,7 @@ Usage: run.sh --out DIR [--duration S | --full | --smoke] [--baseline S] [--veri
   --controls LIST    negative controls, short runs on their own mount (default: "corrupt" for soak, "corrupt stall"
                      for parallel; "" for none)
   --fault KIND       corrupt|stall: inject that fault into the REAL run (the suite must then FAIL); a test seam
-  --fixtures DIR     directory with clean-64m-4k.img (default: generated in Environment A, needs Docker)
+  --fixtures DIR     directory with clean-256m-4k.img (default: generated in Environment A, needs Docker)
   --build-dir DIR    CMake tree with src/daemon/ntfsmacd and src/cli/ntfsmac (default build/release)
   --deps-tar FILE    tar of the guest's ~/ntfsmac/deps (as dmn_vm.sh), used instead of building NTFS-3G when it exists
   --keep             keep the guest (delete it yourself with vm/macos/tart.sh delete NAME)
@@ -144,16 +144,16 @@ trap 'exit 130' INT TERM HUP
 
 if [ -z "$fx" ]; then
 	fx=$tmp/fixtures
-	echo "$tag: generating clean-64m-4k in Environment A" >&2
-	sh "$root/tests/fixtures/gen/clean.sh" --only clean-64m-4k --export "$fx" >&2 || { echo "$tag: fixture generation failed" >&2; exit 2; }
+	echo "$tag: generating clean-256m-4k in Environment A" >&2
+	sh "$root/tests/fixtures/gen/clean.sh" --only clean-256m-4k --export "$fx" >&2 || { echo "$tag: fixture generation failed" >&2; exit 2; }
 fi
-[ -f "$fx/clean-64m-4k.img" ] || { echo "$tag: $fx/clean-64m-4k.img is missing" >&2; exit 2; }
+[ -f "$fx/clean-256m-4k.img" ] || { echo "$tag: $fx/clean-256m-4k.img is missing" >&2; exit 2; }
 
 dargs=
 [ -z "$deps_tar" ] || dargs="--deps-tar $deps_tar"
-# --keep runs no suite; the suite name only says which images must be there: `unmount` needs clean-64m-4k alone
+# --keep runs no suite; the suite name only says which images must be there: `stress-mix` needs clean-256m-4k alone
 # shellcheck disable=SC2086
-sh "$root/tests/integration/daemon/dmn_vm.sh" --keep --name "$name" --build-dir "$build" --fixtures "$fx" $dargs unmount >"$tmp/dmn_vm.log" 2>&1 &
+sh "$root/tests/integration/daemon/dmn_vm.sh" --keep --name "$name" --build-dir "$build" --fixtures "$fx" $dargs stress-mix >"$tmp/dmn_vm.log" 2>&1 &
 dpid=$!
 wait "$dpid" || true
 dpid=
@@ -164,7 +164,7 @@ if ! grep -q 'is up with everything copied in' "$tmp/dmn_vm.log"; then
 fi
 
 # what the run used (deps tar hash and key, fixtures key and manifest): inputs.txt, meta.txt, and every case note
-sh "$root/scripts/run-inputs.sh" record "$out/inputs.txt" --snapshot "$out/provenance.txt" --deps-tar "$deps_tar" --fixtures "$fx" --names clean-64m-4k >&2 ||
+sh "$root/scripts/run-inputs.sh" record "$out/inputs.txt" --snapshot "$out/provenance.txt" --deps-tar "$deps_tar" --fixtures "$fx" --names clean-256m-4k >&2 ||
 	{ echo "$tag: the inputs check failed" >&2; exit 2; }
 {
 	echo "kind=$kind"

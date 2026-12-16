@@ -136,6 +136,23 @@ def volume_space(path):
         return -1, -1
 
 
+def events_log(mp):
+    """(files, bytes rounded up to 4 KiB clusters) of .fseventsd in the root of the volume: macOS logs the file events
+    of every volume there, and the log grows with the number of operations. (0, 0) when there is none."""
+    n = size = 0
+    try:
+        with os.scandir(os.path.join(mp, ".fseventsd")) as it:
+            for e in it:
+                try:
+                    size += (e.stat(follow_symlinks=False).st_size + 4095) // 4096 * 4096
+                    n += 1
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return n, size
+
+
 def retry_write(path, waits=(0, 1, 4, 15)):
     """After an ENOSPC: can 64 KiB be written to a new file, now and after the waits (seconds)? One word per try
     ("ok" or the errno name), up to the first success: it tells a full volume from a short refusal. The file is
@@ -630,8 +647,8 @@ class Worker:
         free, total = volume_space(self.c["mp"])
         own, _ = volume_space(self.c["state"])
         self.fix_total()
-        s = "volume free %d of %d bytes, model %d bytes in %d files, own disk free %d bytes" % (
-            free, total, self.total + self.shared_bytes(), len(self.files) + len(self.sh), own)
+        s = "volume free %d of %d bytes, model %d bytes in %d files, .fseventsd %d files of %d bytes, own disk free %d bytes" % (
+            (free, total, self.total + self.shared_bytes(), len(self.files) + len(self.sh)) + events_log(self.c["mp"]) + (own,))
         if isinstance(e, OSError) and e.errno == errno.ENOSPC:
             s += "; 64 KiB write to a new file: " + retry_write(os.path.join(self.root, "enospc-retry"))
             s += "; free afterwards %d" % volume_space(self.c["mp"])[0]
@@ -791,7 +808,8 @@ def cmd_run(a):
     ps_errors = 0
     samples = []
     rss_f = open(os.path.join(a.state, "rss.tsv"), "w") if a.rss_pid else None
-    # seconds, free bytes of the volume, free bytes of the disk with the state directory (the guest's own)
+    # seconds, free bytes of the volume, free bytes of the disk with the state directory (the guest's own), bytes of
+    # the event log macOS keeps on the volume (.fseventsd)
     space_f = open(os.path.join(a.state, "space.tsv"), "w")
     space = []
     next_space = 0.0
@@ -818,7 +836,8 @@ def cmd_run(a):
         if t >= next_space:
             fr = volume_space(a.mp)[0]
             space.append(fr)
-            space_f.write("%.2f\t%d\t%d\n" % (t, fr, volume_space(a.state)[0]))
+            ev_bytes = events_log(a.mp)[1]
+            space_f.write("%.2f\t%d\t%d\t%d\n" % (t, fr, volume_space(a.state)[0], ev_bytes))
             space_f.flush()
             next_space += a.rss_every
         for i, pid in pids.items():
@@ -904,6 +923,7 @@ def cmd_run(a):
             failures.append({"kind": "rss_growth" if r["status"] == "fail" else "rss_error", "detail": json.dumps(r)})
     summary["ps_errors"] = ps_errors
     summary["volume_free_min"] = min(space) if space else None
+    summary["events_log_bytes"] = events_log(a.mp)[1]
     summary["failures"] = failures
     summary["verdict"] = "fail" if failures else "pass"
     with open(os.path.join(a.state, "summary.json"), "w") as f:

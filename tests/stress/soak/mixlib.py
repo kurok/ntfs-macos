@@ -38,6 +38,7 @@ import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 import traceback
 
@@ -158,8 +159,10 @@ def retry_write(path, waits=(0, 1, 4, 15)):
     ("ok" or the errno name), up to the first success: it tells a full volume from a short refusal. The file is
     removed again. Never raises."""
     out = []
+    total = 0
     for w in waits:
         time.sleep(w)
+        total += w
         try:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             try:
@@ -174,7 +177,7 @@ def retry_write(path, waits=(0, 1, 4, 15)):
             os.unlink(path)
         except OSError:
             pass
-        out.append("+%ds %s" % (w, res))
+        out.append("+%ds %s" % (total, res))
         if res == "ok":
             break
     return ", ".join(out)
@@ -810,9 +813,26 @@ def cmd_run(a):
     rss_f = open(os.path.join(a.state, "rss.tsv"), "w") if a.rss_pid else None
     # seconds, free bytes of the volume, free bytes of the disk with the state directory (the guest's own), bytes of
     # the event log macOS keeps on the volume (.fseventsd)
+    # sampled in a thread: a call on a filesystem that is stuck does not return, and the loop below must still see
+    # the hang
     space_f = open(os.path.join(a.state, "space.tsv"), "w")
     space = []
-    next_space = 0.0
+    ev_last = [0]
+    space_stop = threading.Event()
+
+    def sample_space():
+        while True:
+            t_ = time.time() - t_start
+            fr = volume_space(a.mp)[0]
+            ev_last[0] = events_log(a.mp)[1]
+            space.append(fr)
+            space_f.write("%.2f\t%d\t%d\t%d\n" % (t_, fr, volume_space(a.state)[0], ev_last[0]))
+            space_f.flush()
+            if space_stop.wait(a.rss_every):
+                return
+
+    space_t = threading.Thread(target=sample_space, daemon=True)
+    space_t.start()
     next_rss = 0.0
     hang = None
     hard = t_start + a.duration + a.grace
@@ -833,13 +853,6 @@ def cmd_run(a):
                 rss_f.write("%.2f\t%d\n" % (t, r))
                 rss_f.flush()
             next_rss += a.rss_every
-        if t >= next_space:
-            fr = volume_space(a.mp)[0]
-            space.append(fr)
-            ev_bytes = events_log(a.mp)[1]
-            space_f.write("%.2f\t%d\t%d\t%d\n" % (t, fr, volume_space(a.state)[0], ev_bytes))
-            space_f.flush()
-            next_space += a.rss_every
         for i, pid in pids.items():
             if i in exited:
                 continue
@@ -885,7 +898,10 @@ def cmd_run(a):
             time.sleep(0.2)
     if rss_f:
         rss_f.close()
-    space_f.close()
+    space_stop.set()
+    space_t.join(10)
+    if not space_t.is_alive():
+        space_f.close()
     workers = []
     for i in range(n):
         p = os.path.join(a.state, "worker-%02d.json" % i)
@@ -923,7 +939,7 @@ def cmd_run(a):
             failures.append({"kind": "rss_growth" if r["status"] == "fail" else "rss_error", "detail": json.dumps(r)})
     summary["ps_errors"] = ps_errors
     summary["volume_free_min"] = min(space) if space else None
-    summary["events_log_bytes"] = events_log(a.mp)[1]
+    summary["events_log_bytes"] = ev_last[0]  # the last sample: the volume may be stuck
     summary["failures"] = failures
     summary["verdict"] = "fail" if failures else "pass"
     with open(os.path.join(a.state, "summary.json"), "w") as f:

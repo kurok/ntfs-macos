@@ -239,14 +239,14 @@ These are recorded in the repository and are not part of the table above.
   volume it mounts read/write. The product does not write it. On a busy volume the log grows by
   about 1.2 KB per second (8 MB in 1 h 50 min of the soak workload, about 6 bytes per operation),
   and it did not shrink during the test runs. On a small volume this is noticeable:
-  in the release check of 2026-12-16 the log filled most of the free space of a 64 MiB test volume
-  in 6 h, and a write then failed with "No space left on device". A repeat with the volume nearly
+  in a 6 h test on a 64 MiB volume a write failed with "No space left on device", most likely because
+  the log had used up most of the free space (`docs/audits/M7.md` section 7). A run with the volume nearly
   full gave the same error while `statfs` still showed 6.4 MB free (probably because free space on
   a nearly full NTFS volume is fragmented; not measured); a 64 KiB write right after it succeeded,
   and the volume was consistent (`ntfsfix -n`) with every file intact after a remount.
-- **What to do.** Nothing on volumes of normal size. On a small, nearly full volume, delete files,
-  or unmount and remount it (Windows and NTFS-3G ignore `.fseventsd`, and it can be deleted while
-  the volume is not mounted on macOS). The stress suites use a 256 MiB volume for this reason.
+- **What to do.** Nothing on volumes of normal size. On a small, nearly full volume, delete files.
+  The folder `.fseventsd` can also be deleted on Windows or Linux: nothing there uses it. Whether a
+  remount makes the log smaller was not tested. The stress suites use a 256 MiB volume for this reason.
 - **Source.** `tests/stress/soak/README.md` ("Free space"), `RISK_REGISTER.md` R-26,
   `tests/compatibility/expected-differences.md` ED-01.
 

@@ -1,5 +1,5 @@
 tart.sh: cloned ntfsmac-golden -> ntfsmac-harness-32596
-tart.sh: started ntfsmac-harness-32596 (pid 32977, log /Users/yuriyryabikov/.cache/ntfsmac-vm/ntfsmac-harness-32596.log); waiting for guest (exec)
+tart.sh: started ntfsmac-harness-32596 (pid 32977, log ~/.cache/ntfsmac-vm/ntfsmac-harness-32596.log); waiting for guest (exec)
 tart.sh: ntfsmac-harness-32596 up at 192.168.64.8 after 24s
 192.168.64.8
 run-env-b: building NTFS-3G in the guest

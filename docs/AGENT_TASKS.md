@@ -129,7 +129,7 @@ Hard rules for every task: no mount on the host; no write to a physical device; 
 |---|---|---|---|---|---|---|---|---|---|
 | T-M7-01 | **Done 2026-12-13 at `f60507a`: BLOCKED** (`docs/audits/M7.md`: 11 findings, M7-F01 data corruption, M7-F02 Medium, M7-F03..F11 Low; criterion 7.2 not met until M7-F01 is fixed; fixed 2026-12-13, see T-M7-02). Release audit of data path, probe, policy, privilege code since M3 | E | R | M6 | `docs/audits/M7.md` | Criterion 7.1 | M | a | all |
 | T-M7-02 | **Done 2026-12-15** (M7-F01..F11 fixed in PRs #108 to #113, issues #97-#107 closed; M7-F01 re-verified by role E; delta audit of the fixes: M7-D01 to M7-D03, tasks T-M7-72 to T-M7-74, fixed and re-verified, `docs/audits/M7.md` section 6a; criterion 7.2 met). Fix blocking findings (one task per finding, created by the coordinator) | B or C | I, R if data-loss | T-M7-01 | per finding | Finding's reproducer passes; E re-verifies | varies | b | all |
-| T-M7-03 | Full suite on the release commit and `RELEASE_READINESS.md` | D | I | T-M7-02 | `docs/RELEASE_READINESS.md`, `tests/results/release/*` | Criteria 7.3, 7.4 | S | c | A, B |
+| T-M7-03 | **Done 2026-12-17** (release commit `fc2d047`, `docs/audits/M7.md` section 7; results are in `tests/results/` under `2026-12-16-fc2d047-*`). Full suite on the release commit and `RELEASE_READINESS.md` | D | I | T-M7-02 | `docs/RELEASE_READINESS.md`, `tests/results/release/*` | Criteria 7.3, 7.4 | S | c | A, B |
 
 ## Independent review summary
 

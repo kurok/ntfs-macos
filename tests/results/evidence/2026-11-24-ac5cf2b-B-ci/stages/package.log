@@ -814,9 +814,9 @@ verify: PASSED
 
 == release-local: done: <repo>/dist/0.1.0-dev.20261124.gac5cf2b5dab7/ntfs-macos-0.1.0-dev.20261124.gac5cf2b5dab7.pkg ==
 total 2288
--rw-r--r--@ 1 yuriyryabikov  staff      390 Nov 24 22:26 BUILD-INFO
--rw-r--r--@ 1 yuriyryabikov  staff      272 Nov 24 22:26 SHA256SUMS
--rw-r--r--@ 1 yuriyryabikov  staff     3515 Nov 24 22:26 manifest.txt
--rw-r--r--@ 1 yuriyryabikov  staff  1146018 Nov 24 22:26 ntfs-macos-0.1.0-dev.20261124.gac5cf2b5dab7.pkg
--rwxr-xr-x@ 1 yuriyryabikov  staff     8972 Nov 24 22:26 uninstall.sh
+-rw-r--r--@ 1 user  staff      390 Nov 24 22:26 BUILD-INFO
+-rw-r--r--@ 1 user  staff      272 Nov 24 22:26 SHA256SUMS
+-rw-r--r--@ 1 user  staff     3515 Nov 24 22:26 manifest.txt
+-rw-r--r--@ 1 user  staff  1146018 Nov 24 22:26 ntfs-macos-0.1.0-dev.20261124.gac5cf2b5dab7.pkg
+-rwxr-xr-x@ 1 user  staff     8972 Nov 24 22:26 uninstall.sh
 NOTE: package built and installed in a VM clone; output in dist/ (git-ignored)

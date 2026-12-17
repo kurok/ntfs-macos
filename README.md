@@ -10,7 +10,7 @@ filesystem.
 > Finder work, and the release package installs, upgrades and
 > uninstalls cleanly. Everything is tested in macOS virtual machines on disk images; it has not been
 > run against real USB drives yet (`docs/HARDWARE_TEST_PROTOCOL.md`). Milestone 7 (release
-> readiness) has started. Do not use this on a drive that holds data you care about.
+> readiness) is done. Do not use this on a drive that holds data you care about.
 
 ## Status
 
@@ -22,7 +22,7 @@ filesystem.
 | M4 macOS integration (daemon, automount, `ntfsmac` command, Finder) | Done (gate 2026-11-20, [audit](docs/audits/M4.md)) |
 | M5 Automated validation (stress, kill, disconnect, fuzz, full local CI) | Gate recorded 2026-11-25 (results at `ac5cf2b`, [audit](docs/audits/M5.md)) except 5.6, the performance report (blocked on macFUSE 5.5.0, owner decision 2026-12-11); hardware protocol 5.8 not done |
 | M6 Packaging (release package, reproducible build, signed checksums, GPL source archive) | Done (gate 2026-11-27 at `811c186`, [audit](docs/audits/M6.md)) |
-| M7 Release readiness | In progress (release audit T-M7-01 done; its data-corruption finding M7-F01 fixed; release signing key added) |
+| M7 Release readiness | Done (release check passed 2026-12-17 at `fc2d047`, [audit](docs/audits/M7.md), [readiness](docs/RELEASE_READINESS.md)) |
 
 ### Verification status
 

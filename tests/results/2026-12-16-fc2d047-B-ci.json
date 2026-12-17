@@ -1,0 +1,23 @@
+{
+  "schema": "ntfsmac-test-result/1",
+  "git_sha": "fc2d0474b5c6cf9fadb9489c84df770419c903ec",
+  "dirty_tree": false,
+  "env": "B",
+  "host_os": "macOS 27.2.1 (26B131) arm64",
+  "guest_os": null,
+  "macfuse_version": null,
+  "ntfs3g_version": null,
+  "started": "2026-12-16T14:26:20Z",
+  "finished": "2026-12-16T15:56:09Z",
+  "cases": [
+    {
+      "id": "STAGE-B-PACKAGE",
+      "status": "pass",
+      "duration_s": 129.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-B-ci/stages/package.log"
+      ],
+      "note": "package built and installed in a VM clone; output in dist/ (git-ignored)"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+unit: ctl-s0  target: ctl  seconds: 2880  host: aarch64  clang: Debian clang version 19.1.7 (3+b1)
+start: 2026-12-16T23:19:13Z
+engine-patches: series
+seeds: 450
+run 1: exit 0 after 2881 s wall, 2881 s charged (00:07:16Z)
+executions in all runs: 346355537
+stat::average_exec_per_sec:     120220
+stat::new_units_added:          17231
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              754
+last progress line: #346355537	DONE   cov: 405 ft: 4221 corp: 1958/144Kb lim: 8200 exec/s: 120220 rss: 754Mb
+fuzz CPU seconds: 2881
+fuzz wall seconds: 2881
+corpus after the run: 2495 inputs
+UBSan locations in the engine (distinct, with counts): 0
+artifacts: 0  distinct signatures: 0
+end: 2026-12-17T00:07:16Z
+RESULT: no finding in 2880 s

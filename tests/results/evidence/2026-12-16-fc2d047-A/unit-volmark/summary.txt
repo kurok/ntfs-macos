@@ -1,0 +1,10 @@
+deps-release     ok       10s
+deps-faultio     ok        9s
+deps-asan        ok       10s
+deps-faultio-asan ok       11s
+fixtures-unsafe  ok        3s
+fixtures-clean   ok        1s
+fixtures-mirror  ok       26s
+build-faultio    ok        0s
+release          ok       57s
+asan             ok       50s

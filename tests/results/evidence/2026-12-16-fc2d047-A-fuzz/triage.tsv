@@ -1,0 +1,5 @@
+id	status	kind	component	class	exploitable	signature	caller	count	units	fixed_by	input
+F7	known	leak	engine	L	no (bounded per process)	leak ntfs_attr_open < ntfs_device_mount < mount_view @attrib.c:426	mount_view@src/probe/probe.c:98	1	probe-s0	-	-
+F7	known	leak	engine	L	no (bounded per process)	leak ntfs_inode_open < ntfs_device_mount < mount_view @inode.c:95	mount_view@src/probe/probe.c:98	1	probe-s1	-	-
+F7	known	leak	engine	L	no (bounded per process)	leak ntfs_inode_open < ntfs_device_mount @inode.c:95	-	2	mountwalk-s0,mountwalk-s2	-	-
+F2	known	leak	engine	L	no (bounded per process)	leak ntfs_mapping_pairs_decompress < ntfs_mft_load < ntfs_volume_startup @runlist.c:820	-	2	mountwalk-s1,mountwalk-s3	-	-

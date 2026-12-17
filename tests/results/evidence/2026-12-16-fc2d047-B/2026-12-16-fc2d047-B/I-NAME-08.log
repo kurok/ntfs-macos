@@ -1,0 +1,225 @@
+15:10:45 start I-NAME-08 (env B)
+15:10:45 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-y161yidv/vol.img -> rc=0
+15:10:45 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:10:45 stderr: <tmp>/ntfsmac-case-y161yidv/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:10:45 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-y161yidv/vol.img -> rc=0
+15:10:45 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:10:45 stderr: <tmp>/ntfsmac-case-y161yidv/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:10:45 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20 <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:10:48 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, noowners, noatime, fskit, mounted by admin)
+15:10:48 $ sync -> rc=0
+15:10:48 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:10:48 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:10:52 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:10:52 $ sync -> rc=0
+15:10:52 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:10:52 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:10:55 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:10:55 $ sync -> rc=0
+15:10:55 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:10:55 default|nfc read by default mount: {'listing': ['NFD'], 'read_nfc': 'nfc', 'read_nfd': 'nfc'}
+15:10:55 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:10:59 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:10:59 $ sync -> rc=0
+15:10:59 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:10:59 default|nfc read by nonfconv mount: {'listing': ['NFC'], 'read_nfc': 'nfc', 'read_nfd': 'ERRNO2'}
+15:10:59 default|nfc: on disk ['NFC']
+15:10:59 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-y161yidv/vol.img -> rc=0
+15:10:59 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:10:59 stderr: <tmp>/ntfsmac-case-y161yidv/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:10:59 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20 <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:02 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, noowners, noatime, fskit, mounted by admin)
+15:11:02 $ sync -> rc=0
+15:11:02 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:02 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:05 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:11:05 $ sync -> rc=0
+15:11:05 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:05 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:08 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:11:08 $ sync -> rc=0
+15:11:08 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:08 default|nfd read by default mount: {'listing': ['NFD'], 'read_nfc': 'nfd', 'read_nfd': 'nfd'}
+15:11:08 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:12 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:11:12 $ sync -> rc=0
+15:11:12 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:12 default|nfd read by nonfconv mount: {'listing': ['NFC'], 'read_nfc': 'nfd', 'read_nfd': 'ERRNO2'}
+15:11:12 default|nfd: on disk ['NFC']
+15:11:12 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-y161yidv/vol.img -> rc=0
+15:11:12 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:11:12 stderr: <tmp>/ntfsmac-case-y161yidv/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:11:12 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20 <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:15 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, noowners, noatime, fskit, mounted by admin)
+15:11:15 $ sync -> rc=0
+15:11:15 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:15 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:19 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:11:19 $ sync -> rc=0
+15:11:19 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:19 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:22 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:11:22 $ sync -> rc=0
+15:11:22 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:22 default|nfc+nfd read by default mount: {'listing': ['NFD'], 'read_nfc': 'nfd', 'read_nfd': 'nfd'}
+15:11:22 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:26 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:11:26 $ sync -> rc=0
+15:11:26 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:26 default|nfc+nfd read by nonfconv mount: {'listing': ['NFC'], 'read_nfc': 'nfd', 'read_nfd': 'ERRNO2'}
+15:11:26 default|nfc+nfd: on disk ['NFC']
+15:11:26 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-y161yidv/vol.img -> rc=0
+15:11:26 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:11:26 stderr: <tmp>/ntfsmac-case-y161yidv/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:11:26 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:29 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, noowners, noatime, fskit, mounted by admin)
+15:11:29 $ sync -> rc=0
+15:11:29 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:29 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:33 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:11:33 $ sync -> rc=0
+15:11:33 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:33 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:36 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:11:36 $ sync -> rc=0
+15:11:36 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:36 nonfconv|nfc read by default mount: {'listing': ['NFD'], 'read_nfc': 'nfc', 'read_nfd': 'nfc'}
+15:11:36 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:39 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:11:39 $ sync -> rc=0
+15:11:39 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:39 nonfconv|nfc read by nonfconv mount: {'listing': ['NFC'], 'read_nfc': 'nfc', 'read_nfd': 'ERRNO2'}
+15:11:39 nonfconv|nfc: on disk ['NFC']
+15:11:39 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-y161yidv/vol.img -> rc=0
+15:11:39 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:11:39 stderr: <tmp>/ntfsmac-case-y161yidv/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:11:39 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:43 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, noowners, noatime, fskit, mounted by admin)
+15:11:43 $ sync -> rc=0
+15:11:43 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:43 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:47 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:11:47 $ sync -> rc=0
+15:11:47 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:47 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:50 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:11:50 $ sync -> rc=0
+15:11:50 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:50 nonfconv|nfd read by default mount: {'listing': ['NFD'], 'read_nfc': 'ERRNO2', 'read_nfd': 'ERRNO2'}
+15:11:50 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:53 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:11:53 $ sync -> rc=0
+15:11:53 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:53 nonfconv|nfd read by nonfconv mount: {'listing': ['NFD'], 'read_nfc': 'ERRNO2', 'read_nfd': 'nfd'}
+15:11:53 nonfconv|nfd: on disk ['NFD']
+15:11:53 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-y161yidv/vol.img -> rc=0
+15:11:53 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:11:53 stderr: <tmp>/ntfsmac-case-y161yidv/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:11:53 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:57 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, noowners, noatime, fskit, mounted by admin)
+15:11:57 $ sync -> rc=0
+15:11:57 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:11:57 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:12:00 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:12:00 $ sync -> rc=0
+15:12:00 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:12:00 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:12:03 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:12:03 $ sync -> rc=0
+15:12:03 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:12:03 nonfconv|nfc+nfd read by default mount: {'listing': ['NFD', 'NFD'], 'read_nfc': 'nfc', 'read_nfd': 'nfc'}
+15:12:03 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:12:06 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:12:06 $ sync -> rc=0
+15:12:06 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:12:06 nonfconv|nfc+nfd read by nonfconv mount: {'listing': ['NFD', 'NFC'], 'read_nfc': 'nfc', 'read_nfd': 'nfd'}
+15:12:06 nonfconv|nfc+nfd: on disk ['NFD', 'NFC']
+15:12:06 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-y161yidv/vol.img -> rc=0
+15:12:06 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:12:06 stderr: <tmp>/ntfsmac-case-y161yidv/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-y161yidv/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:12:06 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,nonfconv <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:12:10 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, noowners, noatime, fskit, mounted by admin)
+15:12:10 $ sync -> rc=0
+15:12:10 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:12:10 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,debug <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt
+15:12:13 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:12:13 $ sync -> rc=0
+15:12:13 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:12:13 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,nonfconv,debug <tmp>/ntfsmac-case-y161yidv/vol.img <tmp>/ntfsmac-case-y161yidv/mnt
+15:12:16 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-y161yidv/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:12:16 $ sync -> rc=0
+15:12:16 $ /sbin/umount <tmp>/ntfsmac-case-y161yidv/mnt -> rc=0
+15:12:16 worker received: {'default': [('LOOKUP /', '636166c3a9'), ('getattr /', '636166c3a9'), ('LOOKUP /', '63616665cc81'), ('getattr /', '63616665cc81')], 'nonfconv': [('LOOKUP /', '636166c3a9'), ('getattr /', '636166c3a9'), ('LOOKUP /', '63616665cc81'), ('getattr /', '63616665cc81')]}
+15:12:16 end I-NAME-08: pass

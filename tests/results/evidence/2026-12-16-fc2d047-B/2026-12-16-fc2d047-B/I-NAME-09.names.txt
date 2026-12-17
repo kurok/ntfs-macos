@@ -1,0 +1,7 @@
+# I-NAME-09: names with U+1FAE9 as created, as stored, and as the probe found them (UTF-8 hex)
+created:          6e6f74657320f09faba92e747874, 64697220f09faba9
+product listing:  64697220f09faba9, 6e6f74657320f09faba92e747874
+on disk:          64697220f09faba9, 6e6f74657320f09faba92e747874
+probe version:    ntfsmac-probe schema 1, NFC tables Unicode 17.0.0
+probe state:      clean, reason_codes [], nonnfc_count 0
+probe paths:      

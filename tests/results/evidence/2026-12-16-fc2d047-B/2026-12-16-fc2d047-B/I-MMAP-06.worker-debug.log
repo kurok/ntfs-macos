@@ -1,0 +1,1616 @@
+1797433554.405 FUSE library version: 2.9.9
+1797433554.405 nullpath_ok: 0
+1797433554.405 nopath: 0
+1797433554.405 utime_omit_ok: 0
+1797433554.405 Version 2026.9.28 external FUSE 29
+1797433554.405 Requested device <tmp>/ntfsmac-case-lj69x57p/vol.img canonicalized as <tmp>/ntfsmac-case-lj69x57p/vol.img
+1797433554.405 Mounted <tmp>/ntfsmac-case-lj69x57p/vol.img (Read-Write, label "ntfsmac", NTFS 3.1)
+1797433554.405 Cmdline options: backend=fskit,local,norecover,uid=501,gid=20,no_detach,debug
+1797433554.405 Mount options: backend=fskit,local,allow_other,nonempty,relatime,default_permissions,fsname=<tmp>/ntfsmac-case-lj69x57p/vol.img
+1797433554.405 Global ownership and permissions enforced, configuration type 1
+1797433557.424 unique: 1, opcode: INIT (26), nodeid: 0, insize: 56, pid: 0
+1797433557.424 INIT: 7.19
+1797433557.424 flags=0x6fa00000
+1797433557.424 max_readahead=0x01000000
+1797433557.424    INIT: 7.19
+1797433557.424    flags=0x80200050
+1797433557.424    max_readahead=0x01000000
+1797433557.424    max_write=0x02000000
+1797433557.424    max_background=0
+1797433557.424    congestion_threshold=0
+1797433557.424    unique: 1, success, outsize: 40
+1797433557.424 unique: 2, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.424 statfs /
+1797433557.424    unique: 2, success, outsize: 96
+1797433557.428 unique: 3, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433557.428 getattr /
+1797433557.428    unique: 3, success, outsize: 136
+1797433557.430 unique: 4, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.430 statfs /
+1797433557.430    unique: 4, success, outsize: 96
+1797433557.430 unique: 5, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433557.430 getattr /
+1797433557.430    unique: 5, success, outsize: 136
+1797433557.431 unique: 6, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.431 statfs /
+1797433557.431    unique: 6, success, outsize: 96
+1797433557.432 unique: 7, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.432 statfs /
+1797433557.432    unique: 7, success, outsize: 96
+1797433557.432 unique: 8, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.432 statfs /
+1797433557.432    unique: 8, success, outsize: 96
+1797433557.432 unique: 9, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.432 statfs /
+1797433557.432    unique: 9, success, outsize: 96
+1797433557.433 unique: 10, opcode: ACCESS (34), nodeid: 1, insize: 48, pid: 0
+1797433557.433 access / 00
+1797433557.433    unique: 10, error: -78 (Function not implemented), outsize: 16
+1797433557.433 unique: 11, opcode: ACCESS (34), nodeid: 1, insize: 48, pid: 0
+1797433557.433 access / 00
+1797433557.433    unique: 11, error: -78 (Function not implemented), outsize: 16
+1797433557.435 unique: 12, opcode: LOOKUP (1), nodeid: 1, insize: 46, pid: 0
+1797433557.435 LOOKUP /VSCAN
+1797433557.435 getattr /VSCAN
+1797433557.435    unique: 12, error: -2 (No such file or directory), outsize: 16
+1797433557.435 unique: 13, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.435 getxattr / com.apple.FinderInfo 0 0
+1797433557.435    unique: 13, success, outsize: 24
+1797433557.436 unique: 14, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.436 getxattr / com.apple.FinderInfo 32 0
+1797433557.436    unique: 14, success, outsize: 48
+1797433557.436 unique: 15, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.436 getxattr / com.apple.FinderInfo 0 0
+1797433557.436    unique: 15, success, outsize: 24
+1797433557.436 unique: 16, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.436 getxattr / com.apple.FinderInfo 32 0
+1797433557.436    unique: 16, success, outsize: 48
+1797433557.436 unique: 17, opcode: LOOKUP (1), nodeid: 1, insize: 45, pid: 0
+1797433557.436 LOOKUP /DCIM
+1797433557.436 getattr /DCIM
+1797433557.436    unique: 17, error: -2 (No such file or directory), outsize: 16
+1797433557.436 unique: 18, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.436 statfs /
+1797433557.436    unique: 18, success, outsize: 96
+1797433557.436 unique: 19, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.436 statfs /
+1797433557.436    unique: 19, success, outsize: 96
+1797433557.437 unique: 20, opcode: GETXATTR (22), nodeid: 1, insize: 80, pid: 0
+1797433557.437 getxattr / com.apple.icon.folder#S 0 0
+1797433557.437    unique: 20, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.437 unique: 21, opcode: GETXATTR (22), nodeid: 1, insize: 92, pid: 0
+1797433557.437 getxattr / com.apple.metadata:_kMDItemUserTags 0 0
+1797433557.437    unique: 21, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.437 unique: 22, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.437 statfs /
+1797433557.437    unique: 22, success, outsize: 96
+1797433557.438 unique: 23, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.438 statfs /
+1797433557.438    unique: 23, success, outsize: 96
+1797433557.438 unique: 24, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.438 statfs /
+1797433557.438    unique: 24, success, outsize: 96
+1797433557.438 unique: 25, opcode: LOOKUP (1), nodeid: 1, insize: 57, pid: 0
+1797433557.438 LOOKUP /Backups.backupdb
+1797433557.438 getattr /Backups.backupdb
+1797433557.438    unique: 25, error: -2 (No such file or directory), outsize: 16
+1797433557.439 unique: 26, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.439 statfs /
+1797433557.439    unique: 26, success, outsize: 96
+1797433557.444 unique: 27, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.444 statfs /
+1797433557.444    unique: 27, success, outsize: 96
+1797433557.446 unique: 28, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.446 getxattr / com.apple.FinderInfo 0 0
+1797433557.446    unique: 28, success, outsize: 24
+1797433557.447 unique: 29, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.447 getxattr / com.apple.FinderInfo 32 0
+1797433557.447    unique: 29, success, outsize: 48
+1797433557.461 unique: 30, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.461 getxattr / com.apple.FinderInfo 0 0
+1797433557.461    unique: 30, success, outsize: 24
+1797433557.461 unique: 31, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.461 getxattr / com.apple.FinderInfo 32 0
+1797433557.461    unique: 31, success, outsize: 48
+1797433557.461 unique: 32, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.461 statfs /
+1797433557.461    unique: 32, success, outsize: 96
+1797433557.462 unique: 33, opcode: GETXATTR (22), nodeid: 1, insize: 80, pid: 0
+1797433557.462 getxattr / com.apple.icon.folder#S 0 0
+1797433557.462    unique: 33, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.462 unique: 34, opcode: GETXATTR (22), nodeid: 1, insize: 92, pid: 0
+1797433557.462 getxattr / com.apple.metadata:_kMDItemUserTags 0 0
+1797433557.462    unique: 34, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.463 unique: 35, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.463 getxattr / com.apple.FinderInfo 0 0
+1797433557.463    unique: 35, success, outsize: 24
+1797433557.463 unique: 36, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.463 getxattr / com.apple.FinderInfo 32 0
+1797433557.463    unique: 36, success, outsize: 48
+1797433557.463 unique: 37, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.463 statfs /
+1797433557.463    unique: 37, success, outsize: 96
+1797433557.464 unique: 38, opcode: GETXATTR (22), nodeid: 1, insize: 80, pid: 0
+1797433557.464 getxattr / com.apple.icon.folder#S 0 0
+1797433557.464    unique: 38, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.464 unique: 39, opcode: GETXATTR (22), nodeid: 1, insize: 92, pid: 0
+1797433557.464 getxattr / com.apple.metadata:_kMDItemUserTags 0 0
+1797433557.464    unique: 39, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.464 unique: 40, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.464 statfs /
+1797433557.464    unique: 40, success, outsize: 96
+1797433557.465 unique: 41, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.465 statfs /
+1797433557.465    unique: 41, success, outsize: 96
+1797433557.465 unique: 42, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.465 statfs /
+1797433557.465    unique: 42, success, outsize: 96
+1797433557.465 unique: 43, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.465 statfs /
+1797433557.465    unique: 43, success, outsize: 96
+1797433557.465 unique: 44, opcode: LOOKUP (1), nodeid: 1, insize: 51, pid: 0
+1797433557.465 LOOKUP /.localized
+1797433557.466 getattr /.localized
+1797433557.466    unique: 44, error: -2 (No such file or directory), outsize: 16
+1797433557.466 unique: 45, opcode: GETXATTR (22), nodeid: 1, insize: 80, pid: 0
+1797433557.466 getxattr / com.apple.icon.folder#S 0 0
+1797433557.466    unique: 45, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.466 unique: 46, opcode: GETXATTR (22), nodeid: 1, insize: 92, pid: 0
+1797433557.466 getxattr / com.apple.metadata:_kMDItemUserTags 0 0
+1797433557.466    unique: 46, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.467 unique: 47, opcode: GETXATTR (22), nodeid: 1, insize: 80, pid: 0
+1797433557.467 getxattr / com.apple.icon.folder#S 0 0
+1797433557.467    unique: 47, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.467 unique: 48, opcode: GETXATTR (22), nodeid: 1, insize: 80, pid: 0
+1797433557.467 getxattr / com.apple.icon.folder#S 0 0
+1797433557.467    unique: 48, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.467 unique: 49, opcode: LOOKUP (1), nodeid: 1, insize: 49, pid: 0
+1797433557.467 LOOKUP /.Trashes
+1797433557.467 getattr /.Trashes
+1797433557.467    unique: 49, error: -2 (No such file or directory), outsize: 16
+1797433557.467 unique: 50, opcode: GETXATTR (22), nodeid: 1, insize: 92, pid: 0
+1797433557.467 getxattr / com.apple.metadata:_kMDItemUserTags 0 0
+1797433557.467    unique: 50, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.467 unique: 51, opcode: GETXATTR (22), nodeid: 1, insize: 92, pid: 0
+1797433557.467 getxattr / com.apple.metadata:_kMDItemUserTags 0 0
+1797433557.467    unique: 51, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.467 unique: 52, opcode: GETXATTR (22), nodeid: 1, insize: 80, pid: 0
+1797433557.467 getxattr / com.apple.icon.folder#S 0 0
+1797433557.467    unique: 52, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.468 unique: 53, opcode: GETXATTR (22), nodeid: 1, insize: 92, pid: 0
+1797433557.468 getxattr / com.apple.metadata:_kMDItemUserTags 0 0
+1797433557.468    unique: 53, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.468 unique: 54, opcode: LOOKUP (1), nodeid: 1, insize: 50, pid: 0
+1797433557.468 LOOKUP /.DS_Store
+1797433557.468 getattr /.DS_Store
+1797433557.468    unique: 54, error: -2 (No such file or directory), outsize: 16
+1797433557.468 unique: 55, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.468 getxattr / com.apple.quarantine 0 0
+1797433557.468    unique: 55, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.468 unique: 56, opcode: GETXATTR (22), nodeid: 1, insize: 92, pid: 0
+1797433557.468 getxattr / com.apple.metadata:_kMDItemUserTags 0 0
+1797433557.468    unique: 56, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.469 unique: 57, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.469 statfs /
+1797433557.469    unique: 57, success, outsize: 96
+1797433557.469 unique: 58, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.469 statfs /
+1797433557.469    unique: 58, success, outsize: 96
+1797433557.470 unique: 59, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.470 getxattr / com.apple.FinderInfo 0 0
+1797433557.470    unique: 59, success, outsize: 24
+1797433557.470 unique: 60, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.470 getxattr / com.apple.FinderInfo 32 0
+1797433557.470    unique: 60, success, outsize: 48
+1797433557.471 unique: 61, opcode: LOOKUP (1), nodeid: 1, insize: 57, pid: 0
+1797433557.471 LOOKUP /.VolumeIcon.icns
+1797433557.471 getattr /.VolumeIcon.icns
+1797433557.471    NODEID: 2
+1797433557.471    unique: 61, success, outsize: 160
+1797433557.471 unique: 62, opcode: LOOKUP (1), nodeid: 1, insize: 59, pid: 0
+1797433557.471 LOOKUP /._.VolumeIcon.icns
+1797433557.471 getattr /._.VolumeIcon.icns
+1797433557.471    unique: 62, error: -2 (No such file or directory), outsize: 16
+1797433557.472 unique: 63, opcode: OPEN (14), nodeid: 2, insize: 48, pid: 0
+1797433557.472 open flags: 0x0 /.VolumeIcon.icns
+1797433557.472    open[0] flags: 0x0 /.VolumeIcon.icns
+1797433557.472    unique: 63, success, outsize: 32
+1797433557.472 unique: 64, opcode: READ (15), nodeid: 2, insize: 80, pid: 0
+1797433557.472 read[0] 1048576 bytes from 0 flags: 0x0
+1797433557.472    read[0] 1048576 bytes from 0
+1797433557.472    unique: 64, success, outsize: 24
+1797433557.472 unique: 65, opcode: READ (15), nodeid: 2, insize: 80, pid: 0
+1797433557.472 read[0] 660480 bytes from 1048576 flags: 0x0
+1797433557.472    read[0] 659970 bytes from 1048576
+1797433557.472    unique: 65, success, outsize: 24
+1797433557.472 unique: 66, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 0
+1797433557.472 fgetattr[0] /.VolumeIcon.icns
+1797433557.472    unique: 66, success, outsize: 136
+1797433557.473 unique: 67, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 0
+1797433557.473 fgetattr[0] /.VolumeIcon.icns
+1797433557.473    unique: 67, success, outsize: 136
+1797433557.473 unique: 68, opcode: FLUSH (25), nodeid: 2, insize: 64, pid: 0
+1797433557.473 flush[0]
+1797433557.473    unique: 68, success, outsize: 16
+1797433557.473 unique: 69, opcode: RELEASE (18), nodeid: 2, insize: 64, pid: 0
+1797433557.473 release[0] flags: 0x0
+1797433557.473    unique: 69, success, outsize: 16
+1797433557.473 unique: 70, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.473 statfs /
+1797433557.473    unique: 70, success, outsize: 96
+1797433557.494 unique: 71, opcode: LOOKUP (1), nodeid: 1, insize: 51, pid: 0
+1797433557.494 LOOKUP /.fseventsd
+1797433557.494 getattr /.fseventsd
+1797433557.494    unique: 71, error: -2 (No such file or directory), outsize: 16
+1797433557.494 unique: 72, opcode: LOOKUP (1), nodeid: 1, insize: 48, pid: 0
+1797433557.494 LOOKUP /private
+1797433557.494 getattr /private
+1797433557.494    unique: 72, error: -2 (No such file or directory), outsize: 16
+1797433557.494 unique: 73, opcode: MKDIR (9), nodeid: 1, insize: 59, pid: 0
+1797433557.494 mkdir /.fseventsd 040700 umask=0000
+1797433557.495 getattr /.fseventsd
+1797433557.495    NODEID: 3
+1797433557.495    unique: 73, success, outsize: 160
+1797433557.495 unique: 74, opcode: SETATTR (4), nodeid: 3, insize: 168, pid: 0
+1797433557.495 setattr_x /.fseventsd
+1797433557.495 setcrtime /.fseventsd 1797433557.494073627
+1797433557.495 chown /.fseventsd 0 20
+1797433557.495 getattr /.fseventsd
+1797433557.495    unique: 74, success, outsize: 136
+1797433557.495 unique: 75, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433557.495 getattr /
+1797433557.495    unique: 75, success, outsize: 136
+1797433557.495 unique: 76, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.495 statfs /
+1797433557.495    unique: 76, success, outsize: 96
+1797433557.495 unique: 77, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.495 statfs /
+1797433557.495    unique: 77, success, outsize: 96
+1797433557.496 unique: 78, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.496 statfs /
+1797433557.496    unique: 78, success, outsize: 96
+1797433557.496 unique: 79, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.496 statfs /
+1797433557.496    unique: 79, success, outsize: 96
+1797433557.496 unique: 80, opcode: OPENDIR (27), nodeid: 3, insize: 48, pid: 0
+1797433557.496 opendir flags: 0x0 /.fseventsd
+1797433557.496    opendir[515078504608] flags: 0x0 /.fseventsd
+1797433557.496    unique: 80, success, outsize: 32
+1797433557.496 unique: 81, opcode: READDIR (28), nodeid: 3, insize: 80, pid: 0
+1797433557.496 readdir[515078504608] from 0
+1797433557.496    unique: 81, success, outsize: 80
+1797433557.496 unique: 82, opcode: READDIR (28), nodeid: 3, insize: 80, pid: 0
+1797433557.496 readdir[515078504608] from 2
+1797433557.496    unique: 82, success, outsize: 16
+1797433557.496 unique: 83, opcode: BATCH_FORGET (42), nodeid: 0, insize: 48, pid: 0
+1797433557.496 unique: 84, opcode: RELEASEDIR (29), nodeid: 3, insize: 64, pid: 0
+1797433557.496 releasedir[515078504608] flags: 0x0
+1797433557.496    unique: 84, success, outsize: 16
+1797433557.497 unique: 85, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.497 statfs /
+1797433557.497    unique: 85, success, outsize: 96
+1797433557.497 unique: 86, opcode: LOOKUP (1), nodeid: 3, insize: 59, pid: 0
+1797433557.497 LOOKUP /.fseventsd/.ramdisk-boot-done
+1797433557.497 getattr /.fseventsd/.ramdisk-boot-done
+1797433557.497    unique: 86, error: -2 (No such file or directory), outsize: 16
+1797433557.497 unique: 87, opcode: LOOKUP (1), nodeid: 3, insize: 55, pid: 0
+1797433557.497 LOOKUP /.fseventsd/fseventsd-uuid
+1797433557.497 getattr /.fseventsd/fseventsd-uuid
+1797433557.497    unique: 87, error: -2 (No such file or directory), outsize: 16
+1797433557.497 unique: 88, opcode: CREATE (35), nodeid: 3, insize: 71, pid: 0
+1797433557.497 create flags: 0xa02 /.fseventsd/fseventsd-uuid 0100600 umask=0000
+1797433557.497    create[0] flags: 0xa02 /.fseventsd/fseventsd-uuid
+1797433557.497 fgetattr[0] /.fseventsd/fseventsd-uuid
+1797433557.497    NODEID: 4
+1797433557.497    unique: 88, success, outsize: 176
+1797433557.497 unique: 89, opcode: SETATTR (4), nodeid: 4, insize: 168, pid: 0
+1797433557.497 fsetattr_x[0] /.fseventsd/fseventsd-uuid
+1797433557.497 setcrtime /.fseventsd/fseventsd-uuid 1797433557.497163169
+1797433557.497 chown /.fseventsd/fseventsd-uuid 0 20
+1797433557.497 fgetattr[0] /.fseventsd/fseventsd-uuid
+1797433557.497    unique: 89, success, outsize: 136
+1797433557.498 unique: 90, opcode: GETATTR (3), nodeid: 3, insize: 56, pid: 0
+1797433557.498 getattr /.fseventsd
+1797433557.498    unique: 90, success, outsize: 136
+1797433557.498 unique: 91, opcode: RELEASE (18), nodeid: 4, insize: 64, pid: 0
+1797433557.498 release[0] flags: 0x202
+1797433557.498    unique: 91, success, outsize: 16
+1797433557.498 unique: 92, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.498 statfs /
+1797433557.498    unique: 92, success, outsize: 96
+1797433557.498 unique: 93, opcode: OPEN (14), nodeid: 4, insize: 48, pid: 0
+1797433557.498 open flags: 0x2 /.fseventsd/fseventsd-uuid
+1797433557.498    open[0] flags: 0x2 /.fseventsd/fseventsd-uuid
+1797433557.498    unique: 93, success, outsize: 32
+1797433557.498 unique: 94, opcode: FSYNC (20), nodeid: 4, insize: 56, pid: 0
+1797433557.498 fsync[0] datasync: 1
+1797433557.506    unique: 94, success, outsize: 16
+1797433557.507 unique: 95, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.507 statfs /
+1797433557.507    unique: 95, success, outsize: 96
+1797433557.507 unique: 96, opcode: FSYNC (20), nodeid: 4, insize: 56, pid: 0
+1797433557.507 fsync[0] datasync: 1
+1797433557.507    unique: 96, success, outsize: 16
+1797433557.507 unique: 97, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.507 statfs /
+1797433557.507    unique: 97, success, outsize: 96
+1797433557.507 unique: 98, opcode: FSYNC (20), nodeid: 4, insize: 56, pid: 0
+1797433557.507 fsync[0] datasync: 1
+1797433557.507    unique: 98, success, outsize: 16
+1797433557.507 unique: 99, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.507 statfs /
+1797433557.507    unique: 99, success, outsize: 96
+1797433557.508 unique: 100, opcode: FSYNC (20), nodeid: 4, insize: 56, pid: 0
+1797433557.508 fsync[0] datasync: 1
+1797433557.508    unique: 100, success, outsize: 16
+1797433557.508 unique: 101, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.508 statfs /
+1797433557.508    unique: 101, success, outsize: 96
+1797433557.508 unique: 102, opcode: FSYNC (20), nodeid: 4, insize: 56, pid: 0
+1797433557.508 fsync[0] datasync: 1
+1797433557.508    unique: 102, success, outsize: 16
+1797433557.508 unique: 103, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.508 statfs /
+1797433557.508    unique: 103, success, outsize: 96
+1797433557.508 unique: 104, opcode: WRITE (16), nodeid: 4, insize: 116, pid: 0
+1797433557.508 write[0] 36 bytes to 0 flags: 0x0
+1797433557.508    write[0] 36 bytes to 0
+1797433557.508    unique: 104, success, outsize: 24
+1797433557.508 unique: 105, opcode: GETATTR (3), nodeid: 4, insize: 56, pid: 0
+1797433557.508 fgetattr[0] /.fseventsd/fseventsd-uuid
+1797433557.508    unique: 105, success, outsize: 136
+1797433557.508 unique: 106, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.508 statfs /
+1797433557.508    unique: 106, success, outsize: 96
+1797433557.509 unique: 107, opcode: FLUSH (25), nodeid: 4, insize: 64, pid: 0
+1797433557.509 flush[0]
+1797433557.509    unique: 107, error: -78 (Function not implemented), outsize: 16
+1797433557.509 unique: 108, opcode: RELEASE (18), nodeid: 4, insize: 64, pid: 0
+1797433557.509 release[0] flags: 0x2
+1797433557.509    unique: 108, success, outsize: 16
+1797433557.509 unique: 109, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.509 statfs /
+1797433557.509    unique: 109, success, outsize: 96
+1797433557.509 unique: 110, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.509 statfs /
+1797433557.509    unique: 110, success, outsize: 96
+1797433557.509 unique: 111, opcode: LOOKUP (1), nodeid: 3, insize: 47, pid: 0
+1797433557.509 LOOKUP /.fseventsd/no_log
+1797433557.509 getattr /.fseventsd/no_log
+1797433557.509    unique: 111, error: -2 (No such file or directory), outsize: 16
+1797433557.509 unique: 112, opcode: LOOKUP (1), nodeid: 3, insize: 47, pid: 0
+1797433557.509 LOOKUP /.fseventsd/ignore
+1797433557.509 getattr /.fseventsd/ignore
+1797433557.509    unique: 112, error: -2 (No such file or directory), outsize: 16
+1797433557.612 unique: 113, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.612 statfs /
+1797433557.612    unique: 113, success, outsize: 96
+1797433557.612 unique: 114, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433557.612 getattr /
+1797433557.612    unique: 114, success, outsize: 136
+1797433557.612 unique: 115, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433557.612 getattr /
+1797433557.612    unique: 115, success, outsize: 136
+1797433557.612 unique: 116, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.612 statfs /
+1797433557.612    unique: 116, success, outsize: 96
+1797433557.613 unique: 117, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.613 getxattr / com.apple.FinderInfo 0 0
+1797433557.613    unique: 117, success, outsize: 24
+1797433557.613 unique: 118, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.613 getxattr / com.apple.FinderInfo 32 0
+1797433557.613    unique: 118, success, outsize: 48
+1797433557.613 unique: 119, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.613 getxattr / com.apple.quarantine 0 0
+1797433557.613    unique: 119, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.614 unique: 120, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.614 statfs /
+1797433557.614    unique: 120, success, outsize: 96
+1797433557.614 unique: 121, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.614 statfs /
+1797433557.614    unique: 121, success, outsize: 96
+1797433557.615 unique: 122, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.615 statfs /
+1797433557.615    unique: 122, success, outsize: 96
+1797433557.615 unique: 123, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.615 statfs /
+1797433557.615    unique: 123, success, outsize: 96
+1797433557.615 unique: 124, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.615 statfs /
+1797433557.615    unique: 124, success, outsize: 96
+1797433557.618 unique: 125, opcode: LOOKUP (1), nodeid: 1, insize: 49, pid: 0
+1797433557.618 LOOKUP /.Trashes
+1797433557.618 getattr /.Trashes
+1797433557.618    unique: 125, error: -2 (No such file or directory), outsize: 16
+1797433557.619 unique: 126, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.619 getxattr / com.apple.FinderInfo 0 0
+1797433557.619    unique: 126, success, outsize: 24
+1797433557.619 unique: 127, opcode: GETXATTR (22), nodeid: 1, insize: 77, pid: 0
+1797433557.619 getxattr / com.apple.FinderInfo 32 0
+1797433557.619    unique: 127, success, outsize: 48
+1797433557.619 unique: 128, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.619 statfs /
+1797433557.619    unique: 128, success, outsize: 96
+1797433557.620 unique: 129, opcode: GETXATTR (22), nodeid: 1, insize: 80, pid: 0
+1797433557.620 getxattr / com.apple.icon.folder#S 0 0
+1797433557.620    unique: 129, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.620 unique: 130, opcode: GETXATTR (22), nodeid: 1, insize: 92, pid: 0
+1797433557.620 getxattr / com.apple.metadata:_kMDItemUserTags 0 0
+1797433557.620    unique: 130, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.621 unique: 131, opcode: LOOKUP (1), nodeid: 1, insize: 51, pid: 0
+1797433557.621 LOOKUP /.localized
+1797433557.621 getattr /.localized
+1797433557.621    unique: 131, error: -2 (No such file or directory), outsize: 16
+1797433557.621 unique: 132, opcode: GETXATTR (22), nodeid: 1, insize: 80, pid: 0
+1797433557.621 getxattr / com.apple.icon.folder#S 0 0
+1797433557.621    unique: 132, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.621 unique: 133, opcode: GETXATTR (22), nodeid: 1, insize: 92, pid: 0
+1797433557.621 getxattr / com.apple.metadata:_kMDItemUserTags 0 0
+1797433557.621    unique: 133, error: -102 (Operation not supported on socket), outsize: 16
+1797433557.622 unique: 134, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.622 statfs /
+1797433557.622    unique: 134, success, outsize: 96
+1797433557.622 unique: 135, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.622 statfs /
+1797433557.622    unique: 135, success, outsize: 96
+1797433557.624 unique: 136, opcode: OPEN (14), nodeid: 2, insize: 48, pid: 0
+1797433557.624 open flags: 0x0 /.VolumeIcon.icns
+1797433557.624    open[0] flags: 0x0 /.VolumeIcon.icns
+1797433557.624    unique: 136, success, outsize: 32
+1797433557.624 unique: 137, opcode: RELEASE (18), nodeid: 2, insize: 64, pid: 0
+1797433557.624 release[0] flags: 0x0
+1797433557.624    unique: 137, success, outsize: 16
+1797433557.624 unique: 138, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433557.624 statfs /
+1797433557.624    unique: 138, success, outsize: 96
+1797433559.308 unique: 139, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433559.309 statfs /
+1797433559.309    unique: 139, success, outsize: 96
+1797433560.666 unique: 140, opcode: LOOKUP (1), nodeid: 1, insize: 52, pid: 0
+1797433560.666 LOOKUP /s1-idle.bin
+1797433560.666 getattr /s1-idle.bin
+1797433560.666    unique: 140, error: -2 (No such file or directory), outsize: 16
+1797433560.666 unique: 141, opcode: CREATE (35), nodeid: 1, insize: 68, pid: 0
+1797433560.666 create flags: 0xa02 /s1-idle.bin 0100644 umask=0000
+1797433560.666    create[0] flags: 0xa02 /s1-idle.bin
+1797433560.666 fgetattr[0] /s1-idle.bin
+1797433560.666    NODEID: 5
+1797433560.666    unique: 141, success, outsize: 176
+1797433560.666 unique: 142, opcode: SETATTR (4), nodeid: 5, insize: 168, pid: 0
+1797433560.666 fsetattr_x[0] /s1-idle.bin
+1797433560.666 setcrtime /s1-idle.bin 1797433560.665945126
+1797433560.666 chown /s1-idle.bin 501 20
+1797433560.666 fgetattr[0] /s1-idle.bin
+1797433560.666    unique: 142, success, outsize: 136
+1797433560.666 unique: 143, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.666 getattr /
+1797433560.666    unique: 143, success, outsize: 136
+1797433560.667 unique: 144, opcode: RELEASE (18), nodeid: 5, insize: 64, pid: 0
+1797433560.667 release[0] flags: 0x202
+1797433560.667    unique: 144, success, outsize: 16
+1797433560.667 unique: 145, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.667 statfs /
+1797433560.667    unique: 145, success, outsize: 96
+1797433560.667 unique: 146, opcode: OPEN (14), nodeid: 5, insize: 48, pid: 0
+1797433560.667 open flags: 0x1 /s1-idle.bin
+1797433560.667    open[0] flags: 0x1 /s1-idle.bin
+1797433560.667    unique: 146, success, outsize: 32
+1797433560.668 unique: 147, opcode: WRITE (16), nodeid: 5, insize: 1048656, pid: 0
+1797433560.668 write[0] 1048576 bytes to 0 flags: 0x0
+1797433560.668    write[0] 1048576 bytes to 0
+1797433560.668    unique: 147, success, outsize: 24
+1797433560.668 unique: 148, opcode: GETATTR (3), nodeid: 5, insize: 56, pid: 0
+1797433560.668 fgetattr[0] /s1-idle.bin
+1797433560.668    unique: 148, success, outsize: 136
+1797433560.668 unique: 149, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.668 statfs /
+1797433560.668    unique: 149, success, outsize: 96
+1797433560.668 unique: 150, opcode: RELEASE (18), nodeid: 5, insize: 64, pid: 0
+1797433560.668 release[0] flags: 0x1
+1797433560.668    unique: 150, success, outsize: 16
+1797433560.671 unique: 151, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.671 statfs /
+1797433560.671    unique: 151, success, outsize: 96
+1797433560.671 unique: 152, opcode: LOOKUP (1), nodeid: 1, insize: 59, pid: 0
+1797433560.671 LOOKUP /s2-msync-async.bin
+1797433560.671 getattr /s2-msync-async.bin
+1797433560.671    unique: 152, error: -2 (No such file or directory), outsize: 16
+1797433560.671 unique: 153, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.671 getattr /
+1797433560.671    unique: 153, success, outsize: 136
+1797433560.672 unique: 154, opcode: CREATE (35), nodeid: 1, insize: 75, pid: 0
+1797433560.672 create flags: 0xa02 /s2-msync-async.bin 0100644 umask=0000
+1797433560.672    create[0] flags: 0xa02 /s2-msync-async.bin
+1797433560.672 fgetattr[0] /s2-msync-async.bin
+1797433560.672    NODEID: 6
+1797433560.672    unique: 154, success, outsize: 176
+1797433560.672 unique: 155, opcode: SETATTR (4), nodeid: 6, insize: 168, pid: 0
+1797433560.672 fsetattr_x[0] /s2-msync-async.bin
+1797433560.672 setcrtime /s2-msync-async.bin 1797433560.671633710
+1797433560.672 chown /s2-msync-async.bin 501 20
+1797433560.672 fgetattr[0] /s2-msync-async.bin
+1797433560.672    unique: 155, success, outsize: 136
+1797433560.672 unique: 156, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.672 getattr /
+1797433560.672    unique: 156, success, outsize: 136
+1797433560.672 unique: 157, opcode: RELEASE (18), nodeid: 6, insize: 64, pid: 0
+1797433560.672 release[0] flags: 0x202
+1797433560.672    unique: 157, success, outsize: 16
+1797433560.672 unique: 158, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.672 statfs /
+1797433560.672    unique: 158, success, outsize: 96
+1797433560.672 unique: 159, opcode: OPEN (14), nodeid: 6, insize: 48, pid: 0
+1797433560.672 open flags: 0x1 /s2-msync-async.bin
+1797433560.672    open[0] flags: 0x1 /s2-msync-async.bin
+1797433560.672    unique: 159, success, outsize: 32
+1797433560.673 unique: 160, opcode: WRITE (16), nodeid: 6, insize: 1048656, pid: 0
+1797433560.673 write[0] 1048576 bytes to 0 flags: 0x0
+1797433560.673    write[0] 1048576 bytes to 0
+1797433560.673    unique: 160, success, outsize: 24
+1797433560.673 unique: 161, opcode: GETATTR (3), nodeid: 6, insize: 56, pid: 0
+1797433560.673 fgetattr[0] /s2-msync-async.bin
+1797433560.673    unique: 161, success, outsize: 136
+1797433560.673 unique: 162, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.673 statfs /
+1797433560.673    unique: 162, success, outsize: 96
+1797433560.674 unique: 163, opcode: RELEASE (18), nodeid: 6, insize: 64, pid: 0
+1797433560.674 release[0] flags: 0x1
+1797433560.674    unique: 163, success, outsize: 16
+1797433560.676 unique: 164, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.676 statfs /
+1797433560.676    unique: 164, success, outsize: 96
+1797433560.677 unique: 165, opcode: LOOKUP (1), nodeid: 1, insize: 58, pid: 0
+1797433560.677 LOOKUP /s3-msync-sync.bin
+1797433560.677 getattr /s3-msync-sync.bin
+1797433560.677    unique: 165, error: -2 (No such file or directory), outsize: 16
+1797433560.677 unique: 166, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.677 getattr /
+1797433560.677    unique: 166, success, outsize: 136
+1797433560.677 unique: 167, opcode: CREATE (35), nodeid: 1, insize: 74, pid: 0
+1797433560.677 create flags: 0xa02 /s3-msync-sync.bin 0100644 umask=0000
+1797433560.677    create[0] flags: 0xa02 /s3-msync-sync.bin
+1797433560.677 fgetattr[0] /s3-msync-sync.bin
+1797433560.677    NODEID: 7
+1797433560.677    unique: 167, success, outsize: 176
+1797433560.677 unique: 168, opcode: SETATTR (4), nodeid: 7, insize: 168, pid: 0
+1797433560.677 fsetattr_x[0] /s3-msync-sync.bin
+1797433560.677 setcrtime /s3-msync-sync.bin 1797433560.677145918
+1797433560.677 chown /s3-msync-sync.bin 501 20
+1797433560.677 fgetattr[0] /s3-msync-sync.bin
+1797433560.677    unique: 168, success, outsize: 136
+1797433560.678 unique: 169, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.678 getattr /
+1797433560.678    unique: 169, success, outsize: 136
+1797433560.678 unique: 170, opcode: RELEASE (18), nodeid: 7, insize: 64, pid: 0
+1797433560.678 release[0] flags: 0x202
+1797433560.678    unique: 170, success, outsize: 16
+1797433560.678 unique: 171, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.678 statfs /
+1797433560.678    unique: 171, success, outsize: 96
+1797433560.678 unique: 172, opcode: OPEN (14), nodeid: 7, insize: 48, pid: 0
+1797433560.678 open flags: 0x1 /s3-msync-sync.bin
+1797433560.678    open[0] flags: 0x1 /s3-msync-sync.bin
+1797433560.678    unique: 172, success, outsize: 32
+1797433560.678 unique: 173, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.678 getattr /
+1797433560.678    unique: 173, success, outsize: 136
+1797433560.719 unique: 174, opcode: WRITE (16), nodeid: 7, insize: 1048656, pid: 0
+1797433560.719 write[0] 1048576 bytes to 0 flags: 0x0
+1797433560.719    write[0] 1048576 bytes to 0
+1797433560.719    unique: 174, success, outsize: 24
+1797433560.720 unique: 175, opcode: GETATTR (3), nodeid: 7, insize: 56, pid: 0
+1797433560.720 fgetattr[0] /s3-msync-sync.bin
+1797433560.720    unique: 175, success, outsize: 136
+1797433560.720 unique: 176, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.720 statfs /
+1797433560.720    unique: 176, success, outsize: 96
+1797433560.720 unique: 177, opcode: RELEASE (18), nodeid: 7, insize: 64, pid: 0
+1797433560.720 release[0] flags: 0x1
+1797433560.720    unique: 177, success, outsize: 16
+1797433560.723 unique: 178, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.723 statfs /
+1797433560.723    unique: 178, success, outsize: 96
+1797433560.723 unique: 179, opcode: LOOKUP (1), nodeid: 1, insize: 53, pid: 0
+1797433560.723 LOOKUP /s4-fsync.bin
+1797433560.723 getattr /s4-fsync.bin
+1797433560.723    unique: 179, error: -2 (No such file or directory), outsize: 16
+1797433560.723 unique: 180, opcode: CREATE (35), nodeid: 1, insize: 69, pid: 0
+1797433560.723 create flags: 0xa02 /s4-fsync.bin 0100644 umask=0000
+1797433560.723    create[0] flags: 0xa02 /s4-fsync.bin
+1797433560.723 fgetattr[0] /s4-fsync.bin
+1797433560.723    NODEID: 8
+1797433560.723    unique: 180, success, outsize: 176
+1797433560.723 unique: 181, opcode: SETATTR (4), nodeid: 8, insize: 168, pid: 0
+1797433560.723 fsetattr_x[0] /s4-fsync.bin
+1797433560.723 setcrtime /s4-fsync.bin 1797433560.722952460
+1797433560.723 chown /s4-fsync.bin 501 20
+1797433560.723 fgetattr[0] /s4-fsync.bin
+1797433560.723    unique: 181, success, outsize: 136
+1797433560.723 unique: 182, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.723 getattr /
+1797433560.723    unique: 182, success, outsize: 136
+1797433560.724 unique: 183, opcode: RELEASE (18), nodeid: 8, insize: 64, pid: 0
+1797433560.724 release[0] flags: 0x202
+1797433560.724    unique: 183, success, outsize: 16
+1797433560.724 unique: 184, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.724 statfs /
+1797433560.724    unique: 184, success, outsize: 96
+1797433560.724 unique: 185, opcode: OPEN (14), nodeid: 8, insize: 48, pid: 0
+1797433560.724 open flags: 0x1 /s4-fsync.bin
+1797433560.724    open[0] flags: 0x1 /s4-fsync.bin
+1797433560.724    unique: 185, success, outsize: 32
+1797433560.724 unique: 186, opcode: WRITE (16), nodeid: 8, insize: 1048656, pid: 0
+1797433560.724 write[0] 1048576 bytes to 0 flags: 0x0
+1797433560.725    write[0] 1048576 bytes to 0
+1797433560.725    unique: 186, success, outsize: 24
+1797433560.725 unique: 187, opcode: GETATTR (3), nodeid: 8, insize: 56, pid: 0
+1797433560.725 fgetattr[0] /s4-fsync.bin
+1797433560.725    unique: 187, success, outsize: 136
+1797433560.725 unique: 188, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.725 statfs /
+1797433560.725    unique: 188, success, outsize: 96
+1797433560.725 unique: 189, opcode: RELEASE (18), nodeid: 8, insize: 64, pid: 0
+1797433560.725 release[0] flags: 0x1
+1797433560.725    unique: 189, success, outsize: 16
+1797433560.728 unique: 190, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.728 statfs /
+1797433560.728    unique: 190, success, outsize: 96
+1797433560.728 unique: 191, opcode: LOOKUP (1), nodeid: 1, insize: 57, pid: 0
+1797433560.728 LOOKUP /s5-fullfsync.bin
+1797433560.728 getattr /s5-fullfsync.bin
+1797433560.728    unique: 191, error: -2 (No such file or directory), outsize: 16
+1797433560.728 unique: 192, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.728 getattr /
+1797433560.728    unique: 192, success, outsize: 136
+1797433560.728 unique: 193, opcode: CREATE (35), nodeid: 1, insize: 73, pid: 0
+1797433560.728 create flags: 0xa02 /s5-fullfsync.bin 0100644 umask=0000
+1797433560.729    create[0] flags: 0xa02 /s5-fullfsync.bin
+1797433560.729 fgetattr[0] /s5-fullfsync.bin
+1797433560.729    NODEID: 9
+1797433560.729    unique: 193, success, outsize: 176
+1797433560.729 unique: 194, opcode: SETATTR (4), nodeid: 9, insize: 168, pid: 0
+1797433560.729 fsetattr_x[0] /s5-fullfsync.bin
+1797433560.729 setcrtime /s5-fullfsync.bin 1797433560.728320835
+1797433560.729 chown /s5-fullfsync.bin 501 20
+1797433560.729 fgetattr[0] /s5-fullfsync.bin
+1797433560.729    unique: 194, success, outsize: 136
+1797433560.729 unique: 195, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.729 getattr /
+1797433560.729    unique: 195, success, outsize: 136
+1797433560.729 unique: 196, opcode: RELEASE (18), nodeid: 9, insize: 64, pid: 0
+1797433560.729 release[0] flags: 0x202
+1797433560.729    unique: 196, success, outsize: 16
+1797433560.729 unique: 197, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.729 statfs /
+1797433560.729    unique: 197, success, outsize: 96
+1797433560.729 unique: 198, opcode: OPEN (14), nodeid: 9, insize: 48, pid: 0
+1797433560.729 open flags: 0x1 /s5-fullfsync.bin
+1797433560.729    open[0] flags: 0x1 /s5-fullfsync.bin
+1797433560.729    unique: 198, success, outsize: 32
+1797433560.730 unique: 199, opcode: WRITE (16), nodeid: 9, insize: 1048656, pid: 0
+1797433560.730 write[0] 1048576 bytes to 0 flags: 0x0
+1797433560.730    write[0] 1048576 bytes to 0
+1797433560.730    unique: 199, success, outsize: 24
+1797433560.730 unique: 200, opcode: GETATTR (3), nodeid: 9, insize: 56, pid: 0
+1797433560.730 fgetattr[0] /s5-fullfsync.bin
+1797433560.730    unique: 200, success, outsize: 136
+1797433560.730 unique: 201, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.730 statfs /
+1797433560.730    unique: 201, success, outsize: 96
+1797433560.730 unique: 202, opcode: RELEASE (18), nodeid: 9, insize: 64, pid: 0
+1797433560.730 release[0] flags: 0x1
+1797433560.730    unique: 202, success, outsize: 16
+1797433560.733 unique: 203, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.733 statfs /
+1797433560.733    unique: 203, success, outsize: 96
+1797433560.734 unique: 204, opcode: LOOKUP (1), nodeid: 1, insize: 53, pid: 0
+1797433560.734 LOOKUP /s6-sync2.bin
+1797433560.734 getattr /s6-sync2.bin
+1797433560.734    unique: 204, error: -2 (No such file or directory), outsize: 16
+1797433560.734 unique: 205, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.734 getattr /
+1797433560.734    unique: 205, success, outsize: 136
+1797433560.734 unique: 206, opcode: CREATE (35), nodeid: 1, insize: 69, pid: 0
+1797433560.734 create flags: 0xa02 /s6-sync2.bin 0100644 umask=0000
+1797433560.734    create[0] flags: 0xa02 /s6-sync2.bin
+1797433560.734 fgetattr[0] /s6-sync2.bin
+1797433560.734    NODEID: 10
+1797433560.734    unique: 206, success, outsize: 176
+1797433560.735 unique: 207, opcode: SETATTR (4), nodeid: 10, insize: 168, pid: 0
+1797433560.735 fsetattr_x[0] /s6-sync2.bin
+1797433560.735 setcrtime /s6-sync2.bin 1797433560.734246835
+1797433560.735 chown /s6-sync2.bin 501 20
+1797433560.735 fgetattr[0] /s6-sync2.bin
+1797433560.735    unique: 207, success, outsize: 136
+1797433560.735 unique: 208, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.735 getattr /
+1797433560.735    unique: 208, success, outsize: 136
+1797433560.735 unique: 209, opcode: RELEASE (18), nodeid: 10, insize: 64, pid: 0
+1797433560.735 release[0] flags: 0x202
+1797433560.735    unique: 209, success, outsize: 16
+1797433560.735 unique: 210, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.735 statfs /
+1797433560.735    unique: 210, success, outsize: 96
+1797433560.735 unique: 211, opcode: OPEN (14), nodeid: 10, insize: 48, pid: 0
+1797433560.735 open flags: 0x1 /s6-sync2.bin
+1797433560.735    open[0] flags: 0x1 /s6-sync2.bin
+1797433560.735    unique: 211, success, outsize: 32
+1797433560.736 unique: 212, opcode: WRITE (16), nodeid: 10, insize: 1048656, pid: 0
+1797433560.736 write[0] 1048576 bytes to 0 flags: 0x0
+1797433560.736    write[0] 1048576 bytes to 0
+1797433560.736    unique: 212, success, outsize: 24
+1797433560.736 unique: 213, opcode: GETATTR (3), nodeid: 10, insize: 56, pid: 0
+1797433560.736 fgetattr[0] /s6-sync2.bin
+1797433560.736    unique: 213, success, outsize: 136
+1797433560.736 unique: 214, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.736 statfs /
+1797433560.736    unique: 214, success, outsize: 96
+1797433560.736 unique: 215, opcode: RELEASE (18), nodeid: 10, insize: 64, pid: 0
+1797433560.736 release[0] flags: 0x1
+1797433560.736    unique: 215, success, outsize: 16
+1797433560.739 unique: 216, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.739 statfs /
+1797433560.739    unique: 216, success, outsize: 96
+1797433560.739 unique: 217, opcode: LOOKUP (1), nodeid: 1, insize: 54, pid: 0
+1797433560.739 LOOKUP /s7-munmap.bin
+1797433560.739 getattr /s7-munmap.bin
+1797433560.739    unique: 217, error: -2 (No such file or directory), outsize: 16
+1797433560.739 unique: 218, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.739 getattr /
+1797433560.739    unique: 218, success, outsize: 136
+1797433560.740 unique: 219, opcode: CREATE (35), nodeid: 1, insize: 70, pid: 0
+1797433560.740 create flags: 0xa02 /s7-munmap.bin 0100644 umask=0000
+1797433560.740    create[0] flags: 0xa02 /s7-munmap.bin
+1797433560.740 fgetattr[0] /s7-munmap.bin
+1797433560.740    NODEID: 11
+1797433560.740    unique: 219, success, outsize: 176
+1797433560.740 unique: 220, opcode: SETATTR (4), nodeid: 11, insize: 168, pid: 0
+1797433560.740 fsetattr_x[0] /s7-munmap.bin
+1797433560.740 setcrtime /s7-munmap.bin 1797433560.739411335
+1797433560.740 chown /s7-munmap.bin 501 20
+1797433560.740 fgetattr[0] /s7-munmap.bin
+1797433560.740    unique: 220, success, outsize: 136
+1797433560.740 unique: 221, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.740 getattr /
+1797433560.740    unique: 221, success, outsize: 136
+1797433560.740 unique: 222, opcode: RELEASE (18), nodeid: 11, insize: 64, pid: 0
+1797433560.740 release[0] flags: 0x202
+1797433560.740    unique: 222, success, outsize: 16
+1797433560.740 unique: 223, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.740 statfs /
+1797433560.740    unique: 223, success, outsize: 96
+1797433560.740 unique: 224, opcode: OPEN (14), nodeid: 11, insize: 48, pid: 0
+1797433560.740 open flags: 0x1 /s7-munmap.bin
+1797433560.740    open[0] flags: 0x1 /s7-munmap.bin
+1797433560.740    unique: 224, success, outsize: 32
+1797433560.741 unique: 225, opcode: WRITE (16), nodeid: 11, insize: 1048656, pid: 0
+1797433560.741 write[0] 1048576 bytes to 0 flags: 0x0
+1797433560.741    write[0] 1048576 bytes to 0
+1797433560.741    unique: 225, success, outsize: 24
+1797433560.741 unique: 226, opcode: GETATTR (3), nodeid: 11, insize: 56, pid: 0
+1797433560.741 fgetattr[0] /s7-munmap.bin
+1797433560.741    unique: 226, success, outsize: 136
+1797433560.742 unique: 227, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.742 statfs /
+1797433560.742    unique: 227, success, outsize: 96
+1797433560.742 unique: 228, opcode: RELEASE (18), nodeid: 11, insize: 64, pid: 0
+1797433560.742 release[0] flags: 0x1
+1797433560.742    unique: 228, success, outsize: 16
+1797433560.745 unique: 229, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.745 statfs /
+1797433560.745    unique: 229, success, outsize: 96
+1797433560.745 unique: 230, opcode: LOOKUP (1), nodeid: 1, insize: 60, pid: 0
+1797433560.745 LOOKUP /s8-munmap-close.bin
+1797433560.745 getattr /s8-munmap-close.bin
+1797433560.745    unique: 230, error: -2 (No such file or directory), outsize: 16
+1797433560.745 unique: 231, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.745 getattr /
+1797433560.745    unique: 231, success, outsize: 136
+1797433560.745 unique: 232, opcode: CREATE (35), nodeid: 1, insize: 76, pid: 0
+1797433560.745 create flags: 0xa02 /s8-munmap-close.bin 0100644 umask=0000
+1797433560.745    create[0] flags: 0xa02 /s8-munmap-close.bin
+1797433560.745 fgetattr[0] /s8-munmap-close.bin
+1797433560.745    NODEID: 12
+1797433560.745    unique: 232, success, outsize: 176
+1797433560.746 unique: 233, opcode: SETATTR (4), nodeid: 12, insize: 168, pid: 0
+1797433560.746 fsetattr_x[0] /s8-munmap-close.bin
+1797433560.746 setcrtime /s8-munmap-close.bin 1797433560.745256585
+1797433560.746 chown /s8-munmap-close.bin 501 20
+1797433560.746 fgetattr[0] /s8-munmap-close.bin
+1797433560.746    unique: 233, success, outsize: 136
+1797433560.746 unique: 234, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.746 getattr /
+1797433560.746    unique: 234, success, outsize: 136
+1797433560.746 unique: 235, opcode: RELEASE (18), nodeid: 12, insize: 64, pid: 0
+1797433560.746 release[0] flags: 0x202
+1797433560.746    unique: 235, success, outsize: 16
+1797433560.746 unique: 236, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.746 statfs /
+1797433560.746    unique: 236, success, outsize: 96
+1797433560.746 unique: 237, opcode: OPEN (14), nodeid: 12, insize: 48, pid: 0
+1797433560.746 open flags: 0x1 /s8-munmap-close.bin
+1797433560.746    open[0] flags: 0x1 /s8-munmap-close.bin
+1797433560.746    unique: 237, success, outsize: 32
+1797433560.747 unique: 238, opcode: WRITE (16), nodeid: 12, insize: 1048656, pid: 0
+1797433560.747 write[0] 1048576 bytes to 0 flags: 0x0
+1797433560.747    write[0] 1048576 bytes to 0
+1797433560.747    unique: 238, success, outsize: 24
+1797433560.747 unique: 239, opcode: GETATTR (3), nodeid: 12, insize: 56, pid: 0
+1797433560.747 fgetattr[0] /s8-munmap-close.bin
+1797433560.747    unique: 239, success, outsize: 136
+1797433560.747 unique: 240, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.747 statfs /
+1797433560.747    unique: 240, success, outsize: 96
+1797433560.747 unique: 241, opcode: RELEASE (18), nodeid: 12, insize: 64, pid: 0
+1797433560.747 release[0] flags: 0x1
+1797433560.747    unique: 241, success, outsize: 16
+1797433560.750 unique: 242, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.750 statfs /
+1797433560.750    unique: 242, success, outsize: 96
+1797433560.750 unique: 243, opcode: LOOKUP (1), nodeid: 1, insize: 62, pid: 0
+1797433560.750 LOOKUP /s9-close-map-live.bin
+1797433560.750 getattr /s9-close-map-live.bin
+1797433560.750    unique: 243, error: -2 (No such file or directory), outsize: 16
+1797433560.750 unique: 244, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.750 getattr /
+1797433560.750    unique: 244, success, outsize: 136
+1797433560.751 unique: 245, opcode: CREATE (35), nodeid: 1, insize: 78, pid: 0
+1797433560.751 create flags: 0xa02 /s9-close-map-live.bin 0100644 umask=0000
+1797433560.751    create[0] flags: 0xa02 /s9-close-map-live.bin
+1797433560.751 fgetattr[0] /s9-close-map-live.bin
+1797433560.751    NODEID: 13
+1797433560.751    unique: 245, success, outsize: 176
+1797433560.751 unique: 246, opcode: SETATTR (4), nodeid: 13, insize: 168, pid: 0
+1797433560.751 fsetattr_x[0] /s9-close-map-live.bin
+1797433560.751 setcrtime /s9-close-map-live.bin 1797433560.750548043
+1797433560.751 chown /s9-close-map-live.bin 501 20
+1797433560.751 fgetattr[0] /s9-close-map-live.bin
+1797433560.751    unique: 246, success, outsize: 136
+1797433560.751 unique: 247, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.751 getattr /
+1797433560.751    unique: 247, success, outsize: 136
+1797433560.751 unique: 248, opcode: RELEASE (18), nodeid: 13, insize: 64, pid: 0
+1797433560.751 release[0] flags: 0x202
+1797433560.751    unique: 248, success, outsize: 16
+1797433560.751 unique: 249, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.751 statfs /
+1797433560.751    unique: 249, success, outsize: 96
+1797433560.751 unique: 250, opcode: OPEN (14), nodeid: 13, insize: 48, pid: 0
+1797433560.751 open flags: 0x1 /s9-close-map-live.bin
+1797433560.751    open[0] flags: 0x1 /s9-close-map-live.bin
+1797433560.751    unique: 250, success, outsize: 32
+1797433560.752 unique: 251, opcode: WRITE (16), nodeid: 13, insize: 1048656, pid: 0
+1797433560.752 write[0] 1048576 bytes to 0 flags: 0x0
+1797433560.752    write[0] 1048576 bytes to 0
+1797433560.752    unique: 251, success, outsize: 24
+1797433560.752 unique: 252, opcode: GETATTR (3), nodeid: 13, insize: 56, pid: 0
+1797433560.752 fgetattr[0] /s9-close-map-live.bin
+1797433560.752    unique: 252, success, outsize: 136
+1797433560.752 unique: 253, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.752 statfs /
+1797433560.752    unique: 253, success, outsize: 96
+1797433560.752 unique: 254, opcode: RELEASE (18), nodeid: 13, insize: 64, pid: 0
+1797433560.752 release[0] flags: 0x1
+1797433560.752    unique: 254, success, outsize: 16
+1797433560.755 unique: 255, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.755 statfs /
+1797433560.755    unique: 255, success, outsize: 96
+1797433560.755 unique: 256, opcode: LOOKUP (1), nodeid: 1, insize: 54, pid: 0
+1797433560.755 LOOKUP /s10-read2.bin
+1797433560.755 getattr /s10-read2.bin
+1797433560.755    unique: 256, error: -2 (No such file or directory), outsize: 16
+1797433560.755 unique: 257, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.755 getattr /
+1797433560.755    unique: 257, success, outsize: 136
+1797433560.756 unique: 258, opcode: CREATE (35), nodeid: 1, insize: 70, pid: 0
+1797433560.756 create flags: 0xa02 /s10-read2.bin 0100644 umask=0000
+1797433560.756    create[0] flags: 0xa02 /s10-read2.bin
+1797433560.756 fgetattr[0] /s10-read2.bin
+1797433560.756    NODEID: 14
+1797433560.756    unique: 258, success, outsize: 176
+1797433560.756 unique: 259, opcode: SETATTR (4), nodeid: 14, insize: 168, pid: 0
+1797433560.756 fsetattr_x[0] /s10-read2.bin
+1797433560.756 setcrtime /s10-read2.bin 1797433560.755554418
+1797433560.756 chown /s10-read2.bin 501 20
+1797433560.756 fgetattr[0] /s10-read2.bin
+1797433560.756    unique: 259, success, outsize: 136
+1797433560.756 unique: 260, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433560.756 getattr /
+1797433560.756    unique: 260, success, outsize: 136
+1797433560.756 unique: 261, opcode: RELEASE (18), nodeid: 14, insize: 64, pid: 0
+1797433560.756 release[0] flags: 0x202
+1797433560.756    unique: 261, success, outsize: 16
+1797433560.756 unique: 262, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.756 statfs /
+1797433560.756    unique: 262, success, outsize: 96
+1797433560.756 unique: 263, opcode: OPEN (14), nodeid: 14, insize: 48, pid: 0
+1797433560.756 open flags: 0x1 /s10-read2.bin
+1797433560.756    open[0] flags: 0x1 /s10-read2.bin
+1797433560.756    unique: 263, success, outsize: 32
+1797433560.757 unique: 264, opcode: WRITE (16), nodeid: 14, insize: 1048656, pid: 0
+1797433560.757 write[0] 1048576 bytes to 0 flags: 0x0
+1797433560.757    write[0] 1048576 bytes to 0
+1797433560.757    unique: 264, success, outsize: 24
+1797433560.757 unique: 265, opcode: GETATTR (3), nodeid: 14, insize: 56, pid: 0
+1797433560.757 fgetattr[0] /s10-read2.bin
+1797433560.757    unique: 265, success, outsize: 136
+1797433560.757 unique: 266, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.757 statfs /
+1797433560.757    unique: 266, success, outsize: 96
+1797433560.757 unique: 267, opcode: RELEASE (18), nodeid: 14, insize: 64, pid: 0
+1797433560.757 release[0] flags: 0x1
+1797433560.757    unique: 267, success, outsize: 16
+1797433560.757 unique: 268, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433560.757 statfs /
+1797433560.757    unique: 268, success, outsize: 96
+1797433561.182 unique: 269, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 0
+1797433561.182 getattr /
+1797433561.182    unique: 269, success, outsize: 136
+1797433561.913 unique: 270, opcode: OPEN (14), nodeid: 5, insize: 48, pid: 0
+1797433561.913 open flags: 0x2 /s1-idle.bin
+1797433561.913    open[0] flags: 0x2 /s1-idle.bin
+1797433561.913    unique: 270, success, outsize: 32
+1797433589.181 unique: 271, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433589.181 fsync[0] datasync: 1
+1797433589.202    unique: 271, success, outsize: 16
+1797433589.202 unique: 272, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433589.203 statfs /
+1797433589.203    unique: 272, success, outsize: 96
+1797433589.203 unique: 273, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433589.203 fsync[0] datasync: 1
+1797433589.203    unique: 273, success, outsize: 16
+1797433589.203 unique: 274, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433589.203 statfs /
+1797433589.203    unique: 274, success, outsize: 96
+1797433589.203 unique: 275, opcode: WRITE (16), nodeid: 5, insize: 1048656, pid: 0
+1797433589.203 write[0] 1048576 bytes to 0 flags: 0x0
+1797433589.203    write[0] 1048576 bytes to 0
+1797433589.203    unique: 275, success, outsize: 24
+1797433589.203 unique: 276, opcode: GETATTR (3), nodeid: 5, insize: 56, pid: 0
+1797433589.203 fgetattr[0] /s1-idle.bin
+1797433589.203    unique: 276, success, outsize: 136
+1797433589.204 unique: 277, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433589.204 statfs /
+1797433589.204    unique: 277, success, outsize: 96
+1797433603.968 unique: 278, opcode: OPEN (14), nodeid: 6, insize: 48, pid: 0
+1797433603.968 open flags: 0x2 /s2-msync-async.bin
+1797433603.968    open[0] flags: 0x2 /s2-msync-async.bin
+1797433603.968    unique: 278, success, outsize: 32
+1797433606.125 unique: 279, opcode: WRITE (16), nodeid: 6, insize: 1048656, pid: 0
+1797433606.125 write[0] 1048576 bytes to 0 flags: 0x0
+1797433606.125    write[0] 1048576 bytes to 0
+1797433606.125    unique: 279, success, outsize: 24
+1797433606.126 unique: 280, opcode: GETATTR (3), nodeid: 6, insize: 56, pid: 0
+1797433606.126 fgetattr[0] /s2-msync-async.bin
+1797433606.126    unique: 280, success, outsize: 136
+1797433606.126 unique: 281, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433606.126 statfs /
+1797433606.126    unique: 281, success, outsize: 96
+1797433609.282 unique: 282, opcode: OPEN (14), nodeid: 7, insize: 48, pid: 0
+1797433609.282 open flags: 0x2 /s3-msync-sync.bin
+1797433609.282    open[0] flags: 0x2 /s3-msync-sync.bin
+1797433609.282    unique: 282, success, outsize: 32
+1797433611.436 unique: 283, opcode: WRITE (16), nodeid: 7, insize: 1048656, pid: 0
+1797433611.436 write[0] 1048576 bytes to 0 flags: 0x0
+1797433611.436    write[0] 1048576 bytes to 0
+1797433611.436    unique: 283, success, outsize: 24
+1797433611.437 unique: 284, opcode: GETATTR (3), nodeid: 7, insize: 56, pid: 0
+1797433611.437 fgetattr[0] /s3-msync-sync.bin
+1797433611.437    unique: 284, success, outsize: 136
+1797433611.437 unique: 285, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433611.437 statfs /
+1797433611.437    unique: 285, success, outsize: 96
+1797433613.562 unique: 286, opcode: OPEN (14), nodeid: 8, insize: 48, pid: 0
+1797433613.562 open flags: 0x2 /s4-fsync.bin
+1797433613.562    open[0] flags: 0x2 /s4-fsync.bin
+1797433613.562    unique: 286, success, outsize: 32
+1797433615.684 unique: 287, opcode: WRITE (16), nodeid: 8, insize: 1048656, pid: 0
+1797433615.684 write[0] 1048576 bytes to 0 flags: 0x0
+1797433615.684    write[0] 1048576 bytes to 0
+1797433615.684    unique: 287, success, outsize: 24
+1797433615.684 unique: 288, opcode: GETATTR (3), nodeid: 8, insize: 56, pid: 0
+1797433615.684 fgetattr[0] /s4-fsync.bin
+1797433615.684    unique: 288, success, outsize: 136
+1797433615.685 unique: 289, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433615.685 statfs /
+1797433615.685    unique: 289, success, outsize: 96
+1797433615.686 unique: 290, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433615.686 fsync[0] datasync: 1
+1797433615.698    unique: 290, success, outsize: 16
+1797433615.699 unique: 292, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433615.699 fsync[0] datasync: 1
+1797433615.699    unique: 292, success, outsize: 16
+1797433615.699 unique: 291, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433615.699 fsync[0] datasync: 1
+1797433615.699    unique: 291, success, outsize: 16
+1797433615.699 unique: 293, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433615.699 fsync[0] datasync: 1
+1797433615.699    unique: 293, success, outsize: 16
+1797433615.699 unique: 294, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433615.699 statfs /
+1797433615.699    unique: 294, success, outsize: 96
+1797433617.862 unique: 295, opcode: OPEN (14), nodeid: 9, insize: 48, pid: 0
+1797433617.862 open flags: 0x2 /s5-fullfsync.bin
+1797433617.862    open[0] flags: 0x2 /s5-fullfsync.bin
+1797433617.862    unique: 295, success, outsize: 32
+1797433619.296 unique: 296, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433619.296 fsync[0] datasync: 1
+1797433619.296    unique: 296, success, outsize: 16
+1797433619.296 unique: 298, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433619.296 fsync[0] datasync: 1
+1797433619.296    unique: 298, success, outsize: 16
+1797433619.296 unique: 299, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433619.296 fsync[0] datasync: 1
+1797433619.296    unique: 299, success, outsize: 16
+1797433619.296 unique: 300, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433619.296 fsync[0] datasync: 1
+1797433619.296    unique: 300, success, outsize: 16
+1797433619.296 unique: 297, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433619.296 fsync[0] datasync: 1
+1797433619.296    unique: 297, success, outsize: 16
+1797433619.296 unique: 302, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433619.296 fsync[0] datasync: 1
+1797433619.296    unique: 302, success, outsize: 16
+1797433619.296 unique: 301, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433619.296 fsync[0] datasync: 1
+1797433619.296    unique: 301, success, outsize: 16
+1797433619.296 unique: 303, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433619.296 fsync[0] datasync: 1
+1797433619.296    unique: 303, success, outsize: 16
+1797433619.296 unique: 304, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433619.296 fsync[0] datasync: 1
+1797433619.296    unique: 304, success, outsize: 16
+1797433619.296 unique: 306, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433619.296 statfs /
+1797433619.296    unique: 306, success, outsize: 96
+1797433619.297 unique: 305, opcode: WRITE (16), nodeid: 9, insize: 1048656, pid: 0
+1797433619.297 write[0] 1048576 bytes to 0 flags: 0x0
+1797433619.297    write[0] 1048576 bytes to 0
+1797433619.297    unique: 305, success, outsize: 24
+1797433619.297 unique: 307, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433619.297 fsync[0] datasync: 1
+1797433619.313    unique: 307, success, outsize: 16
+1797433619.313 unique: 308, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433619.313 fsync[0] datasync: 1
+1797433619.313    unique: 308, success, outsize: 16
+1797433619.313 unique: 309, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433619.313 fsync[0] datasync: 1
+1797433619.313    unique: 309, success, outsize: 16
+1797433619.313 unique: 310, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433619.313 fsync[0] datasync: 1
+1797433619.313    unique: 310, success, outsize: 16
+1797433619.313 unique: 311, opcode: GETATTR (3), nodeid: 9, insize: 56, pid: 0
+1797433619.313 fgetattr[0] /s5-fullfsync.bin
+1797433619.313    unique: 311, success, outsize: 136
+1797433619.313 unique: 312, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433619.313 fsync[0] datasync: 1
+1797433619.313    unique: 312, success, outsize: 16
+1797433619.313 unique: 313, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433619.313 fsync[0] datasync: 1
+1797433619.313    unique: 313, success, outsize: 16
+1797433619.313 unique: 314, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433619.313 fsync[0] datasync: 1
+1797433619.313    unique: 314, success, outsize: 16
+1797433619.313 unique: 315, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433619.313 fsync[0] datasync: 1
+1797433619.313    unique: 315, success, outsize: 16
+1797433619.313 unique: 316, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433619.313 fsync[0] datasync: 1
+1797433619.313    unique: 316, success, outsize: 16
+1797433619.313 unique: 317, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433619.313 statfs /
+1797433619.313    unique: 317, success, outsize: 96
+1797433619.313 unique: 318, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433619.313 fsync[0] datasync: 1
+1797433619.313    unique: 318, success, outsize: 16
+1797433619.313 unique: 319, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433619.313 statfs /
+1797433619.313    unique: 319, success, outsize: 96
+1797433619.314 unique: 320, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433619.314 fsync[0] datasync: 1
+1797433619.314    unique: 320, success, outsize: 16
+1797433619.314 unique: 321, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433619.314 statfs /
+1797433619.314    unique: 321, success, outsize: 96
+1797433619.314 unique: 322, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433619.314 statfs /
+1797433619.314    unique: 322, success, outsize: 96
+1797433619.910 unique: 324, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433619.910 fsync[0] datasync: 1
+1797433619.910    unique: 324, success, outsize: 16
+1797433619.910 unique: 326, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433619.910 fsync[0] datasync: 1
+1797433619.910    unique: 326, success, outsize: 16
+1797433619.910 unique: 323, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433619.910 fsync[0] datasync: 1
+1797433619.910    unique: 323, success, outsize: 16
+1797433619.910 unique: 325, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433619.910 fsync[0] datasync: 1
+1797433619.910    unique: 325, success, outsize: 16
+1797433619.910 unique: 327, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433619.910 fsync[0] datasync: 1
+1797433619.910    unique: 327, success, outsize: 16
+1797433619.911 unique: 328, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433619.911 statfs /
+1797433619.911    unique: 328, success, outsize: 96
+1797433622.059 unique: 329, opcode: OPEN (14), nodeid: 10, insize: 48, pid: 0
+1797433622.059 open flags: 0x2 /s6-sync2.bin
+1797433622.059    open[0] flags: 0x2 /s6-sync2.bin
+1797433622.059    unique: 329, success, outsize: 32
+1797433624.113 unique: 330, opcode: FSYNC (20), nodeid: 10, insize: 56, pid: 0
+1797433624.113 fsync[0] datasync: 1
+1797433624.113    unique: 330, success, outsize: 16
+1797433624.113 unique: 333, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433624.113 fsync[0] datasync: 1
+1797433624.113    unique: 333, success, outsize: 16
+1797433624.113 unique: 332, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433624.113 fsync[0] datasync: 1
+1797433624.113    unique: 332, success, outsize: 16
+1797433624.113 unique: 334, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433624.113 fsync[0] datasync: 1
+1797433624.113    unique: 334, success, outsize: 16
+1797433624.113 unique: 335, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433624.113 fsync[0] datasync: 1
+1797433624.113    unique: 335, success, outsize: 16
+1797433624.113 unique: 331, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433624.113 fsync[0] datasync: 1
+1797433624.113    unique: 331, success, outsize: 16
+1797433624.113 unique: 336, opcode: FSYNC (20), nodeid: 10, insize: 56, pid: 0
+1797433624.113 fsync[0] datasync: 1
+1797433624.113    unique: 336, success, outsize: 16
+1797433624.113 unique: 337, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433624.113 fsync[0] datasync: 1
+1797433624.113    unique: 337, success, outsize: 16
+1797433624.113 unique: 338, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433624.113 fsync[0] datasync: 1
+1797433624.113    unique: 338, success, outsize: 16
+1797433624.113 unique: 339, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433624.113 fsync[0] datasync: 1
+1797433624.113    unique: 339, success, outsize: 16
+1797433624.113 unique: 341, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433624.113 fsync[0] datasync: 1
+1797433624.113    unique: 341, success, outsize: 16
+1797433624.113 unique: 340, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433624.113 fsync[0] datasync: 1
+1797433624.113    unique: 340, success, outsize: 16
+1797433624.113 unique: 342, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433624.113 statfs /
+1797433624.113    unique: 342, success, outsize: 96
+1797433624.113 unique: 344, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433624.113 statfs /
+1797433624.113    unique: 344, success, outsize: 96
+1797433624.113 unique: 343, opcode: WRITE (16), nodeid: 10, insize: 1048656, pid: 0
+1797433624.113 write[0] 1048576 bytes to 0 flags: 0x0
+1797433624.113    write[0] 1048576 bytes to 0
+1797433624.113    unique: 343, success, outsize: 24
+1797433624.113 unique: 345, opcode: GETATTR (3), nodeid: 10, insize: 56, pid: 0
+1797433624.113 fgetattr[0] /s6-sync2.bin
+1797433624.113    unique: 345, success, outsize: 136
+1797433624.114 unique: 346, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433624.114 statfs /
+1797433624.114    unique: 346, success, outsize: 96
+1797433627.143 unique: 347, opcode: OPEN (14), nodeid: 11, insize: 48, pid: 0
+1797433627.143 open flags: 0x2 /s7-munmap.bin
+1797433627.143    open[0] flags: 0x2 /s7-munmap.bin
+1797433627.143    unique: 347, success, outsize: 32
+1797433632.330 unique: 348, opcode: WRITE (16), nodeid: 11, insize: 1048656, pid: 0
+1797433632.330 write[0] 1048576 bytes to 0 flags: 0x0
+1797433632.330    write[0] 1048576 bytes to 0
+1797433632.330    unique: 348, success, outsize: 24
+1797433632.331 unique: 349, opcode: GETATTR (3), nodeid: 11, insize: 56, pid: 0
+1797433632.331 fgetattr[0] /s7-munmap.bin
+1797433632.331    unique: 349, success, outsize: 136
+1797433632.332 unique: 350, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433632.332 statfs /
+1797433632.332    unique: 350, success, outsize: 96
+1797433632.332 unique: 351, opcode: RELEASE (18), nodeid: 11, insize: 64, pid: 0
+1797433632.332 release[0] flags: 0x2
+1797433632.332    unique: 351, success, outsize: 16
+1797433632.333 unique: 352, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433632.333 statfs /
+1797433632.333    unique: 352, success, outsize: 96
+1797433635.478 unique: 353, opcode: OPEN (14), nodeid: 12, insize: 48, pid: 0
+1797433635.478 open flags: 0x2 /s8-munmap-close.bin
+1797433635.478    open[0] flags: 0x2 /s8-munmap-close.bin
+1797433635.478    unique: 353, success, outsize: 32
+1797433638.681 unique: 354, opcode: WRITE (16), nodeid: 12, insize: 1048656, pid: 0
+1797433638.681 write[0] 1048576 bytes to 0 flags: 0x0
+1797433638.682    write[0] 1048576 bytes to 0
+1797433638.682    unique: 354, success, outsize: 24
+1797433638.682 unique: 355, opcode: GETATTR (3), nodeid: 12, insize: 56, pid: 0
+1797433638.682 fgetattr[0] /s8-munmap-close.bin
+1797433638.682    unique: 355, success, outsize: 136
+1797433638.682 unique: 356, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433638.682 statfs /
+1797433638.682    unique: 356, success, outsize: 96
+1797433638.682 unique: 357, opcode: RELEASE (18), nodeid: 12, insize: 64, pid: 0
+1797433638.682 release[0] flags: 0x2
+1797433638.682    unique: 357, success, outsize: 16
+1797433638.682 unique: 358, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433638.682 statfs /
+1797433638.682    unique: 358, success, outsize: 96
+1797433649.315 unique: 359, opcode: FSYNC (20), nodeid: 10, insize: 56, pid: 0
+1797433649.315 fsync[0] datasync: 1
+1797433649.334    unique: 359, success, outsize: 16
+1797433649.334 unique: 362, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433649.334 fsync[0] datasync: 1
+1797433649.334    unique: 362, success, outsize: 16
+1797433649.334 unique: 361, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433649.334 fsync[0] datasync: 1
+1797433649.334    unique: 361, success, outsize: 16
+1797433649.334 unique: 364, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433649.334 fsync[0] datasync: 1
+1797433649.334    unique: 364, success, outsize: 16
+1797433649.334 unique: 360, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433649.334 fsync[0] datasync: 1
+1797433649.334    unique: 360, success, outsize: 16
+1797433649.334 unique: 363, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433649.334 fsync[0] datasync: 1
+1797433649.334    unique: 363, success, outsize: 16
+1797433649.334 unique: 365, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433649.334 statfs /
+1797433649.334    unique: 365, success, outsize: 96
+1797433679.243 unique: 366, opcode: FSYNC (20), nodeid: 10, insize: 56, pid: 0
+1797433679.244 fsync[0] datasync: 1
+1797433679.244    unique: 366, success, outsize: 16
+1797433679.244 unique: 369, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433679.244 fsync[0] datasync: 1
+1797433679.244    unique: 369, success, outsize: 16
+1797433679.244 unique: 370, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433679.244 fsync[0] datasync: 1
+1797433679.244    unique: 370, success, outsize: 16
+1797433679.244 unique: 367, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433679.244 fsync[0] datasync: 1
+1797433679.244    unique: 367, success, outsize: 16
+1797433679.244 unique: 371, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433679.244 fsync[0] datasync: 1
+1797433679.244    unique: 371, success, outsize: 16
+1797433679.244 unique: 368, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433679.244 fsync[0] datasync: 1
+1797433679.244    unique: 368, success, outsize: 16
+1797433679.244 unique: 372, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433679.244 statfs /
+1797433679.244    unique: 372, success, outsize: 96
+1797433679.889 unique: 373, opcode: OPEN (14), nodeid: 13, insize: 48, pid: 0
+1797433679.889 open flags: 0x2 /s9-close-map-live.bin
+1797433679.889    open[0] flags: 0x2 /s9-close-map-live.bin
+1797433679.889    unique: 373, success, outsize: 32
+1797433682.031 unique: 374, opcode: WRITE (16), nodeid: 13, insize: 1048656, pid: 0
+1797433682.031 write[0] 1048576 bytes to 0 flags: 0x0
+1797433682.031    write[0] 1048576 bytes to 0
+1797433682.031    unique: 374, success, outsize: 24
+1797433682.031 unique: 375, opcode: GETATTR (3), nodeid: 13, insize: 56, pid: 0
+1797433682.031 fgetattr[0] /s9-close-map-live.bin
+1797433682.031    unique: 375, success, outsize: 136
+1797433682.032 unique: 376, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433682.032 statfs /
+1797433682.032    unique: 376, success, outsize: 96
+1797433705.226 unique: 377, opcode: OPEN (14), nodeid: 14, insize: 48, pid: 0
+1797433705.226 open flags: 0x2 /s10-read2.bin
+1797433705.226    open[0] flags: 0x2 /s10-read2.bin
+1797433705.226    unique: 377, success, outsize: 32
+1797433707.279 unique: 378, opcode: WRITE (16), nodeid: 14, insize: 1048656, pid: 0
+1797433707.279 write[0] 1048576 bytes to 0 flags: 0x0
+1797433707.279    write[0] 1048576 bytes to 0
+1797433707.279    unique: 378, success, outsize: 24
+1797433707.279 unique: 379, opcode: GETATTR (3), nodeid: 14, insize: 56, pid: 0
+1797433707.279 fgetattr[0] /s10-read2.bin
+1797433707.279    unique: 379, success, outsize: 136
+1797433707.279 unique: 380, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433707.279 statfs /
+1797433707.279    unique: 380, success, outsize: 96
+1797433709.139 unique: 383, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433709.139 fsync[0] datasync: 1
+1797433709.151    unique: 383, success, outsize: 16
+1797433709.151 unique: 381, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433709.151 fsync[0] datasync: 1
+1797433709.151    unique: 381, success, outsize: 16
+1797433709.151 unique: 382, opcode: FSYNC (20), nodeid: 10, insize: 56, pid: 0
+1797433709.151 fsync[0] datasync: 1
+1797433709.151    unique: 382, success, outsize: 16
+1797433709.151 unique: 386, opcode: FSYNC (20), nodeid: 13, insize: 56, pid: 0
+1797433709.151 fsync[0] datasync: 1
+1797433709.151    unique: 386, success, outsize: 16
+1797433709.151 unique: 387, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433709.151 fsync[0] datasync: 1
+1797433709.151    unique: 387, success, outsize: 16
+1797433709.151 unique: 388, opcode: FSYNC (20), nodeid: 14, insize: 56, pid: 0
+1797433709.151 fsync[0] datasync: 1
+1797433709.151    unique: 388, success, outsize: 16
+1797433709.151 unique: 385, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433709.151 fsync[0] datasync: 1
+1797433709.151    unique: 385, success, outsize: 16
+1797433709.151 unique: 384, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433709.151 fsync[0] datasync: 1
+1797433709.151    unique: 384, success, outsize: 16
+1797433709.152 unique: 389, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.152 statfs /
+1797433709.152    unique: 389, success, outsize: 96
+1797433709.300 unique: 392, opcode: FSYNC (20), nodeid: 10, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 392, success, outsize: 16
+1797433709.300 unique: 391, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 391, success, outsize: 16
+1797433709.300 unique: 395, opcode: FSYNC (20), nodeid: 13, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 395, success, outsize: 16
+1797433709.300 unique: 394, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 394, success, outsize: 16
+1797433709.300 unique: 393, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 393, success, outsize: 16
+1797433709.300 unique: 397, opcode: FSYNC (20), nodeid: 14, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 397, success, outsize: 16
+1797433709.300 unique: 390, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 390, success, outsize: 16
+1797433709.300 unique: 396, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 396, success, outsize: 16
+1797433709.300 unique: 398, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.300 statfs /
+1797433709.300    unique: 398, success, outsize: 96
+1797433709.300 unique: 399, opcode: FSYNC (20), nodeid: 10, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 399, success, outsize: 16
+1797433709.300 unique: 400, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 400, success, outsize: 16
+1797433709.300 unique: 401, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 401, success, outsize: 16
+1797433709.300 unique: 402, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 402, success, outsize: 16
+1797433709.300 unique: 403, opcode: FSYNC (20), nodeid: 13, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 403, success, outsize: 16
+1797433709.300 unique: 404, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 404, success, outsize: 16
+1797433709.300 unique: 405, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 405, success, outsize: 16
+1797433709.300 unique: 406, opcode: FSYNC (20), nodeid: 14, insize: 56, pid: 0
+1797433709.300 fsync[0] datasync: 1
+1797433709.300    unique: 406, success, outsize: 16
+1797433709.300 unique: 407, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.300 statfs /
+1797433709.300    unique: 407, success, outsize: 96
+1797433709.301 unique: 408, opcode: FORGET (2), nodeid: 12, insize: 48, pid: 0
+1797433709.301 FORGET 12/1
+1797433709.301 DELETE: 12
+1797433709.301 unique: 409, opcode: FSYNC (20), nodeid: 10, insize: 56, pid: 0
+1797433709.301 fsync[0] datasync: 1
+1797433709.301    unique: 409, success, outsize: 16
+1797433709.301 unique: 410, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433709.301 fsync[0] datasync: 1
+1797433709.301    unique: 410, success, outsize: 16
+1797433709.301 unique: 411, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433709.301 fsync[0] datasync: 1
+1797433709.301    unique: 411, success, outsize: 16
+1797433709.301 unique: 413, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433709.301 fsync[0] datasync: 1
+1797433709.301    unique: 413, success, outsize: 16
+1797433709.301 unique: 412, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433709.301 fsync[0] datasync: 1
+1797433709.301    unique: 412, success, outsize: 16
+1797433709.301 unique: 414, opcode: FSYNC (20), nodeid: 13, insize: 56, pid: 0
+1797433709.301 fsync[0] datasync: 1
+1797433709.301    unique: 414, success, outsize: 16
+1797433709.301 unique: 415, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433709.301 fsync[0] datasync: 1
+1797433709.301    unique: 415, success, outsize: 16
+1797433709.301 unique: 416, opcode: FSYNC (20), nodeid: 14, insize: 56, pid: 0
+1797433709.301 fsync[0] datasync: 1
+1797433709.301    unique: 416, success, outsize: 16
+1797433709.301 unique: 417, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.301 statfs /
+1797433709.301    unique: 417, success, outsize: 96
+1797433709.301 unique: 418, opcode: FORGET (2), nodeid: 11, insize: 48, pid: 0
+1797433709.301 FORGET 11/1
+1797433709.301 DELETE: 11
+1797433709.301 unique: 419, opcode: FSYNC (20), nodeid: 10, insize: 56, pid: 0
+1797433709.301 fsync[0] datasync: 1
+1797433709.301    unique: 419, success, outsize: 16
+1797433709.302 unique: 420, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 420, success, outsize: 16
+1797433709.302 unique: 421, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 421, success, outsize: 16
+1797433709.302 unique: 422, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 422, success, outsize: 16
+1797433709.302 unique: 423, opcode: FSYNC (20), nodeid: 13, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 423, success, outsize: 16
+1797433709.302 unique: 425, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 425, success, outsize: 16
+1797433709.302 unique: 424, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 424, success, outsize: 16
+1797433709.302 unique: 426, opcode: FSYNC (20), nodeid: 14, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 426, success, outsize: 16
+1797433709.302 unique: 427, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.302 statfs /
+1797433709.302    unique: 427, success, outsize: 96
+1797433709.302 unique: 428, opcode: FORGET (2), nodeid: 4, insize: 48, pid: 0
+1797433709.302 FORGET 4/1
+1797433709.302 DELETE: 4
+1797433709.302 unique: 429, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.302 statfs /
+1797433709.302    unique: 429, success, outsize: 96
+1797433709.302 unique: 430, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 430, success, outsize: 16
+1797433709.302 unique: 431, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 431, success, outsize: 16
+1797433709.302 unique: 432, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 432, success, outsize: 16
+1797433709.302 unique: 433, opcode: FSYNC (20), nodeid: 10, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 433, success, outsize: 16
+1797433709.302 unique: 434, opcode: FSYNC (20), nodeid: 13, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 434, success, outsize: 16
+1797433709.302 unique: 435, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 435, success, outsize: 16
+1797433709.302 unique: 436, opcode: FSYNC (20), nodeid: 14, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 436, success, outsize: 16
+1797433709.302 unique: 437, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433709.302 fsync[0] datasync: 1
+1797433709.302    unique: 437, success, outsize: 16
+1797433709.302 unique: 438, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.302 statfs /
+1797433709.302    unique: 438, success, outsize: 96
+1797433709.303 unique: 439, opcode: FORGET (2), nodeid: 3, insize: 48, pid: 0
+1797433709.303 FORGET 3/1
+1797433709.303 DELETE: 3
+1797433709.303 unique: 440, opcode: FSYNC (20), nodeid: 8, insize: 56, pid: 0
+1797433709.303 fsync[0] datasync: 1
+1797433709.303    unique: 440, success, outsize: 16
+1797433709.303 unique: 441, opcode: FSYNC (20), nodeid: 9, insize: 56, pid: 0
+1797433709.303 fsync[0] datasync: 1
+1797433709.303    unique: 441, success, outsize: 16
+1797433709.303 unique: 442, opcode: FSYNC (20), nodeid: 10, insize: 56, pid: 0
+1797433709.303 fsync[0] datasync: 1
+1797433709.303    unique: 442, success, outsize: 16
+1797433709.303 unique: 443, opcode: FSYNC (20), nodeid: 6, insize: 56, pid: 0
+1797433709.303 fsync[0] datasync: 1
+1797433709.303    unique: 443, success, outsize: 16
+1797433709.303 unique: 444, opcode: FSYNC (20), nodeid: 13, insize: 56, pid: 0
+1797433709.303 fsync[0] datasync: 1
+1797433709.303    unique: 444, success, outsize: 16
+1797433709.303 unique: 445, opcode: FSYNC (20), nodeid: 7, insize: 56, pid: 0
+1797433709.303 fsync[0] datasync: 1
+1797433709.303    unique: 445, success, outsize: 16
+1797433709.303 unique: 446, opcode: FSYNC (20), nodeid: 14, insize: 56, pid: 0
+1797433709.303 fsync[0] datasync: 1
+1797433709.303    unique: 446, success, outsize: 16
+1797433709.303 unique: 447, opcode: FSYNC (20), nodeid: 5, insize: 56, pid: 0
+1797433709.303 fsync[0] datasync: 1
+1797433709.303    unique: 447, success, outsize: 16
+1797433709.303 unique: 448, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.303 statfs /
+1797433709.303    unique: 448, success, outsize: 96
+1797433709.303 unique: 449, opcode: FORGET (2), nodeid: 2, insize: 48, pid: 0
+1797433709.303 FORGET 2/1
+1797433709.303 DELETE: 2
+1797433709.311 unique: 450, opcode: RELEASE (18), nodeid: 5, insize: 64, pid: 0
+1797433709.311 release[0] flags: 0x2
+1797433709.311    unique: 450, success, outsize: 16
+1797433709.311 unique: 451, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.311 statfs /
+1797433709.311    unique: 451, success, outsize: 96
+1797433709.311 unique: 452, opcode: RELEASE (18), nodeid: 6, insize: 64, pid: 0
+1797433709.311 release[0] flags: 0x2
+1797433709.311    unique: 452, success, outsize: 16
+1797433709.312 unique: 453, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.312 statfs /
+1797433709.312    unique: 453, success, outsize: 96
+1797433709.312 unique: 454, opcode: RELEASE (18), nodeid: 7, insize: 64, pid: 0
+1797433709.312 release[0] flags: 0x2
+1797433709.312    unique: 454, success, outsize: 16
+1797433709.313 unique: 455, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.313 statfs /
+1797433709.313    unique: 455, success, outsize: 96
+1797433709.313 unique: 456, opcode: RELEASE (18), nodeid: 8, insize: 64, pid: 0
+1797433709.313 release[0] flags: 0x2
+1797433709.313    unique: 456, success, outsize: 16
+1797433709.313 unique: 457, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.313 statfs /
+1797433709.313    unique: 457, success, outsize: 96
+1797433709.314 unique: 458, opcode: RELEASE (18), nodeid: 9, insize: 64, pid: 0
+1797433709.314 release[0] flags: 0x2
+1797433709.314    unique: 458, success, outsize: 16
+1797433709.314 unique: 459, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.314 statfs /
+1797433709.314    unique: 459, success, outsize: 96
+1797433709.315 unique: 460, opcode: RELEASE (18), nodeid: 10, insize: 64, pid: 0
+1797433709.315 release[0] flags: 0x2
+1797433709.315    unique: 460, success, outsize: 16
+1797433709.315 unique: 461, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.315 statfs /
+1797433709.315    unique: 461, success, outsize: 96
+1797433709.316 unique: 462, opcode: RELEASE (18), nodeid: 13, insize: 64, pid: 0
+1797433709.316 release[0] flags: 0x2
+1797433709.316    unique: 462, success, outsize: 16
+1797433709.317 unique: 463, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.317 statfs /
+1797433709.317    unique: 463, success, outsize: 96
+1797433709.317 unique: 464, opcode: RELEASE (18), nodeid: 14, insize: 64, pid: 0
+1797433709.317 release[0] flags: 0x2
+1797433709.317    unique: 464, success, outsize: 16
+1797433709.318 unique: 465, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.318 statfs /
+1797433709.318    unique: 465, success, outsize: 96
+1797433709.326 unique: 466, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.326 statfs /
+1797433709.326    unique: 466, success, outsize: 96
+1797433709.326 unique: 467, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.326 statfs /
+1797433709.326    unique: 467, success, outsize: 96
+1797433709.326 unique: 468, opcode: FORGET (2), nodeid: 14, insize: 48, pid: 0
+1797433709.326 FORGET 14/1
+1797433709.326 DELETE: 14
+1797433709.326 unique: 469, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.326 statfs /
+1797433709.326    unique: 469, success, outsize: 96
+1797433709.327 unique: 470, opcode: FORGET (2), nodeid: 13, insize: 48, pid: 0
+1797433709.327 FORGET 13/1
+1797433709.327 DELETE: 13
+1797433709.327 unique: 471, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.327 statfs /
+1797433709.327    unique: 471, success, outsize: 96
+1797433709.327 unique: 472, opcode: FORGET (2), nodeid: 10, insize: 48, pid: 0
+1797433709.327 FORGET 10/1
+1797433709.327 DELETE: 10
+1797433709.327 unique: 473, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.327 statfs /
+1797433709.327    unique: 473, success, outsize: 96
+1797433709.328 unique: 474, opcode: FORGET (2), nodeid: 9, insize: 48, pid: 0
+1797433709.328 FORGET 9/1
+1797433709.328 DELETE: 9
+1797433709.328 unique: 475, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.328 statfs /
+1797433709.328    unique: 475, success, outsize: 96
+1797433709.328 unique: 476, opcode: FORGET (2), nodeid: 8, insize: 48, pid: 0
+1797433709.328 FORGET 8/1
+1797433709.328 DELETE: 8
+1797433709.328 unique: 477, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.328 statfs /
+1797433709.328    unique: 477, success, outsize: 96
+1797433709.328 unique: 478, opcode: FORGET (2), nodeid: 7, insize: 48, pid: 0
+1797433709.328 FORGET 7/1
+1797433709.328 DELETE: 7
+1797433709.329 unique: 479, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.329 statfs /
+1797433709.329    unique: 479, success, outsize: 96
+1797433709.329 unique: 480, opcode: FORGET (2), nodeid: 6, insize: 48, pid: 0
+1797433709.329 FORGET 6/1
+1797433709.329 DELETE: 6
+1797433709.329 unique: 481, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.329 statfs /
+1797433709.329    unique: 481, success, outsize: 96
+1797433709.329 unique: 482, opcode: FORGET (2), nodeid: 5, insize: 48, pid: 0
+1797433709.329 FORGET 5/1
+1797433709.329 DELETE: 5
+1797433709.330 unique: 483, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.330 statfs /
+1797433709.330    unique: 483, success, outsize: 96
+1797433709.330 unique: 484, opcode: STATFS (17), nodeid: 1, insize: 40, pid: 0
+1797433709.330 statfs /
+1797433709.330    unique: 484, success, outsize: 96
+1797433709.330 unique: 485, opcode: DESTROY (38), nodeid: 1, insize: 40, pid: 0
+1797433709.330 Unmounting <tmp>/ntfsmac-case-lj69x57p/vol.img (ntfsmac)
+1797433709.338    unique: 485, success, outsize: 16

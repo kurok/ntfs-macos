@@ -1,0 +1,18 @@
+[0/2] Re-checking globbed directories...
+[1/6] Building C object tests/unit/contracts/CMakeFiles/test_headers.dir/hdr_probe.c.o
+[2/6] Building C object tests/unit/contracts/CMakeFiles/test_headers.dir/hdr_policy.c.o
+[3/6] Building C object tests/unit/contracts/CMakeFiles/test_headers.dir/hdr_journal.c.o
+[4/6] Building C object tests/unit/contracts/CMakeFiles/test_headers.dir/hdr_options.c.o
+[5/6] Linking C executable tests/unit/contracts/test_headers
+Test project <repo>/build/tsan
+    Start 116: tsan.statemachine
+1/3 Test #116: tsan.statemachine ................   Passed    0.85 sec
+    Start 117: tsan.ctl_journal
+2/3 Test #117: tsan.ctl_journal .................   Passed    1.18 sec
+    Start 118: tsan.session
+3/3 Test #118: tsan.session .....................   Passed    1.18 sec
+
+100% tests passed out of 3
+
+Total Test time (real) =   3.22 sec
+NOTE: U-TSAN-* under ThreadSanitizer (build/tsan)

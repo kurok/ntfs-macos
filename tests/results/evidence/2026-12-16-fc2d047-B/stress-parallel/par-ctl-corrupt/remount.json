@@ -1,0 +1,10 @@
+{
+ "files": 201,
+ "dirs": 97,
+ "bytes": 4991344,
+ "mismatches": 1,
+ "detail": [
+  "par/w00/d000018/d000026/d000046/f000212: size/sha256 differ (disk (1000, '350f169af6534ea48df9906831feb9a381c2d284c065d305edf359a11ff809aa'), expected (1000, 'e747ad50b7a89b0968321df443ccea42defd0b90c9ea28650fe1ca6e59e0fa50'))"
+ ],
+ "left_out": []
+}

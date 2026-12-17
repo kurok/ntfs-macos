@@ -1,0 +1,103 @@
+15:05:25 start I-MMAP-05 (env B)
+15:05:25 $ cc -Wall -Wextra -Werror -o <tmp>/ntfsmac-case-r47g59ks/mmaptool <tmp>/ntfsmac-h.AvYutv/integration/mmap/mmaptool.c -> rc=0
+15:05:25 $ cc -Wall -Wextra -Werror -dynamiclib -arch arm64 -arch arm64e -o <tmp>/ntfsmac-case-r47g59ks/syncspy.dylib <tmp>/ntfsmac-h.AvYutv/integration/sync/syncspy.c -> rc=0
+15:05:25 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-r47g59ks/vol.img -> rc=0
+15:05:25 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:05:25 stderr: <tmp>/ntfsmac-case-r47g59ks/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-r47g59ks/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-r47g59ks/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-r47g59ks/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-r47g59ks/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:05:26 mount table clear for <tmp>/ntfsmac-case-r47g59ks/mnt after 0.00 s, settled 1.0 s
+15:05:26 worker: <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,no_detach,debug <tmp>/ntfsmac-case-r47g59ks/vol.img <tmp>/ntfsmac-case-r47g59ks/mnt
+15:05:30 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-r47g59ks/mnt (macfuse, local, nodev, nosuid, noowners, noatime, fskit, mounted by admin)
+15:05:33 tool> open <tmp>/ntfsmac-case-r47g59ks/mnt/ext-4096.bin create => ok fd=3
+15:05:33 tool> ftruncate 4096 => ok
+15:05:33 STEP ext-4096.bin: ftruncate up                   ret=ok 0 ms | WRITE x0 0 B (0 B before return), device writes 12 syncs 0 | <CREATE n1 +-1ms <SETATTR n5 +-1ms <RELEASE n5 +-0ms <OPEN n5 +-0ms <SETATTR n5 +0ms
+15:05:33 tool> map 4096 rw => ok
+15:05:33 tool> mput 0 <tmp>/ntfsmac-case-r47g59ks/tool-in.bin => ok 4096
+15:05:34 STEP ext-4096.bin: mapped write over the new range ret=ok 4096 2 ms | WRITE x0 0 B (0 B before return), device writes 2 syncs 0 | <READ n5 4096@0 +1ms
+15:05:34 tool> fsize => ok 4096
+15:05:34 tool> msync sync => ok
+15:05:36 STEP ext-4096.bin: msync sync                     ret=ok 3 ms | WRITE x1 4096 B (4096 B before return), device writes 5 syncs 0 | <WRITE n5 4096@0 +1ms
+15:05:36 tool> munmap => ok
+15:05:36 tool> close => ok
+15:05:36 tool> quit => EOF
+15:05:36 tool> open <tmp>/ntfsmac-case-r47g59ks/mnt/ext-16484.bin create => ok fd=3
+15:05:36 tool> ftruncate 16484 => ok
+15:05:36 STEP ext-16484.bin: ftruncate up                  ret=ok 0 ms | WRITE x0 0 B (0 B before return), device writes 12 syncs 0 | <RELEASE n5 +-5ms <CREATE n1 +-1ms <SETATTR n6 +-1ms <RELEASE n6 +-0ms <OPEN n6 +-0ms <SETATTR n6 +0ms
+15:05:36 tool> map 16484 rw => ok
+15:05:36 tool> mput 0 <tmp>/ntfsmac-case-r47g59ks/tool-in.bin => ok 16484
+15:05:37 STEP ext-16484.bin: mapped write over the new range ret=ok 16484 3 ms | WRITE x0 0 B (0 B before return), device writes 2 syncs 0 | <READ n6 16896@0 +2ms
+15:05:37 tool> fsize => ok 16484
+15:05:37 tool> msync sync => ok
+15:05:38 STEP ext-16484.bin: msync sync                    ret=ok 1 ms | WRITE x1 16484 B (16484 B before return), device writes 5 syncs 0 | <WRITE n6 16484@0 +1ms
+15:05:38 tool> munmap => ok
+15:05:38 tool> close => ok
+15:05:38 tool> quit => EOF
+15:05:38 tool> open <tmp>/ntfsmac-case-r47g59ks/mnt/ext-1048589.bin create => ok fd=3
+15:05:38 tool> ftruncate 1048589 => ok
+15:05:39 STEP ext-1048589.bin: ftruncate up                ret=ok 0 ms | WRITE x0 0 B (0 B before return), device writes 12 syncs 0 | <RELEASE n6 +-8ms <CREATE n1 +-1ms <SETATTR n7 +-1ms <RELEASE n7 +-0ms <OPEN n7 +-0ms <SETATTR n7 +0ms
+15:05:39 tool> map 1048589 rw => ok
+15:05:39 tool> mput 0 <tmp>/ntfsmac-case-r47g59ks/tool-in.bin => ok 1048589
+15:05:40 STEP ext-1048589.bin: mapped write over the new range ret=ok 1048589 9 ms | WRITE x0 0 B (0 B before return), device writes 2 syncs 0 | <READ n7 32768@0 +2ms <READ n7 16384@32768 +3ms <READ n7 16384@49152 +4ms <READ n7 65536@65536 +5ms <READ n7 131072@131072 +6ms <READ n7 262144@262144 +7ms <READ n7 524288@524288 +8ms <READ n7 512@1048576 +9ms
+15:05:40 tool> fsize => ok 1048589
+15:05:40 tool> msync sync => ok
+15:05:41 STEP ext-1048589.bin: msync sync                  ret=ok 4 ms | WRITE x2 1048589 B (1048589 B before return), device writes 10 syncs 0 | <WRITE n7 1048576@0 +1ms <WRITE n7 13@1048576 +3ms
+15:05:41 tool> munmap => ok
+15:05:41 tool> close => ok
+15:05:41 tool> quit => EOF
+15:05:41 tool> open <tmp>/ntfsmac-case-r47g59ks/mnt/ext-nosync.bin create => ok fd=3
+15:05:41 tool> ftruncate 1048589 => ok
+15:05:41 tool> map 1048589 rw => ok
+15:05:41 tool> mput 0 <tmp>/ntfsmac-case-r47g59ks/tool-in.bin => ok 1048589
+15:05:41 tool> munmap => ok
+15:05:43 STEP ext-nosync.bin: munmap                       ret=ok 0 ms | WRITE x0 0 B (0 B before return), device writes 0 syncs 0 | <READ n8 16384@49152 +-6ms <READ n8 32768@65536 +-6ms <READ n8 32768@98304 +-5ms <READ n8 32768@131072 +-5ms <READ n8 32768@163840 +-4ms <READ n8 49152@196608 +-4ms ... (14)
+15:05:43 tool> close => ok
+15:05:45 STEP ext-nosync.bin: close                        ret=ok 4 ms | WRITE x2 1048589 B (1048589 B before return), device writes 10 syncs 0 | <WRITE n8 1048576@0 +2ms <WRITE n8 13@1048576 +3ms <RELEASE n8 +3ms
+15:05:45 tool> quit => EOF
+15:05:45 tool> open <tmp>/ntfsmac-case-r47g59ks/mnt/pastEOF.bin rw => ok fd=3
+15:05:45 tool> map 49152 rw => ok
+15:05:45 tool> mtouch 24586 => ok 0
+15:05:45 tool> mtouch 32769 => sigbus
+15:05:45 tool> mput 24586 <tmp>/ntfsmac-case-r47g59ks/tool-c1.bin => ok 32
+15:05:45 tool> mput 32769 <tmp>/ntfsmac-case-r47g59ks/tool-c2.bin => sigbus
+15:05:45 tool> msync sync => ok
+15:05:45 tool> fsize => ok 24576
+15:05:45 NOTE past EOF: {'read_in_last_page': 'ok 0', 'read_whole_page_after_eof': 'sigbus', 'write_in_last_page_after_eof': 'ok 32', 'write_whole_page_after_eof': 'sigbus', 'fsize_after_msync': 'ok 24576'}
+15:05:45 tool> munmap => ok
+15:05:45 tool> close => ok
+15:05:45 tool> quit => EOF
+15:05:45 tool> open <tmp>/ntfsmac-case-r47g59ks/mnt/shrink.bin rw => ok fd=3
+15:05:45 tool> map 65536 rw => ok
+15:05:45 tool> mput 0 <tmp>/ntfsmac-case-r47g59ks/tool-in.bin => ok 65536
+15:05:45 tool> msync sync => ok
+15:05:45 tool> ftruncate 16384 => ok
+15:05:45 tool> mtouch 32773 => sigbus
+15:05:45 tool> mtouch 5 => ok 84
+15:05:45 tool> mput 49152 <tmp>/ntfsmac-case-r47g59ks/tool-d1.bin => sigbus
+15:05:45 tool> ftruncate 65536 => ok
+15:05:45 tool> mget 16384 49152 <tmp>/ntfsmac-case-r47g59ks/tool-d2.bin => ok 49152
+15:05:45 NOTE shrink under a mapping: {'read_cut_page': 'sigbus', 'read_kept_page': 'ok 84', 'write_cut_page': 'sigbus', 'regrown_bytes_zero': True, 'regrown_via_read2_zero': True}
+15:05:45 tool> msync sync => ok
+15:05:45 tool> munmap => ok
+15:05:45 tool> close => ok
+15:05:45 tool> quit => EOF
+15:05:45 /sbin/umount <tmp>/ntfsmac-case-r47g59ks/mnt -> rc=0 
+15:05:45 $ <home>/ntfsmac/deps/bin/ntfsfix -n <tmp>/ntfsmac-case-r47g59ks/vol.img -> rc=0
+15:05:45 Mounting volume... OK
+Processing of $MFT and $MFTMirr completed successfully.
+Checking the alternate boot sector... OK
+NTFS volume version is 3.1.
+NTFS partition <tmp>/ntfsmac-case-r47g59ks/vol.img was processed successfully.
+15:05:46 mount table clear for <tmp>/ntfsmac-case-r47g59ks/mnt after 0.00 s, settled 1.0 s
+15:05:46 worker: <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,no_detach,debug,ro <tmp>/ntfsmac-case-r47g59ks/vol.img <tmp>/ntfsmac-case-r47g59ks/mnt
+15:05:50 mount: /dev/disk6s1 on <tmp>/ntfsmac-case-r47g59ks/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:05:53 /sbin/umount <tmp>/ntfsmac-case-r47g59ks/mnt -> rc=0 
+15:05:53 after remount: {'ext-1048589.bin': 'ok', 'ext-16484.bin': 'ok', 'ext-4096.bin': 'ok', 'ext-nosync.bin': 'ok', 'pastEOF.bin': 'ok', 'shrink.bin': 'ok'}
+15:05:53 end I-MMAP-05: pass

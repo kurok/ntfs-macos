@@ -1,0 +1,571 @@
+{
+ "notes": [],
+ "page_size": 16384,
+ "steps": [
+  {
+   "call_ms": 1.0,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [
+    "<OPEN n5 +-1ms"
+   ],
+   "opcodes": [
+    "OPEN"
+   ],
+   "ret": "ok 1048576",
+   "step": "s1-idle: mapped write 1 MiB",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 40036.8,
+   "device_syncs": 1,
+   "device_writes": 3,
+   "fuse": [
+    "<FSYNC n5 +25254ms",
+    "<FSYNC n5 +25276ms",
+    "<WRITE n5 1048576@0 +25277ms"
+   ],
+   "opcodes": [
+    "FSYNC",
+    "WRITE"
+   ],
+   "ret": null,
+   "step": "s1-idle: idle 40 s (mapping live, fd open)",
+   "write_bytes": 1048576,
+   "write_bytes_during": 1048576,
+   "write_requests": 1
+  },
+  {
+   "call_ms": 0.8,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [
+    "<OPEN n6 +-1ms"
+   ],
+   "opcodes": [
+    "OPEN"
+   ],
+   "ret": "ok 1048576",
+   "step": "s2-msync-async: mapped write 1 MiB",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 0.2,
+   "device_syncs": 0,
+   "device_writes": 3,
+   "fuse": [
+    ">WRITE n6 1048576@0 +1ms"
+   ],
+   "opcodes": [
+    "WRITE"
+   ],
+   "ret": "ok",
+   "step": "s2: msync(MS_ASYNC)",
+   "write_bytes": 1048576,
+   "write_bytes_during": 0,
+   "write_requests": 1
+  },
+  {
+   "call_ms": 1.0,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [
+    "<OPEN n7 +-0ms"
+   ],
+   "opcodes": [
+    "OPEN"
+   ],
+   "ret": "ok 1048576",
+   "step": "s3-msync-sync: mapped write 1 MiB",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 2.8,
+   "device_syncs": 0,
+   "device_writes": 3,
+   "fuse": [
+    "<WRITE n7 1048576@0 +2ms"
+   ],
+   "opcodes": [
+    "WRITE"
+   ],
+   "ret": "ok",
+   "step": "s3: msync(MS_SYNC)",
+   "write_bytes": 1048576,
+   "write_bytes_during": 1048576,
+   "write_requests": 1
+  },
+  {
+   "call_ms": 0.9,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [
+    "<OPEN n8 +-1ms"
+   ],
+   "opcodes": [
+    "OPEN"
+   ],
+   "ret": "ok 1048576",
+   "step": "s4-fsync: mapped write 1 MiB",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 17.8,
+   "device_syncs": 1,
+   "device_writes": 3,
+   "fuse": [
+    "<WRITE n8 1048576@0 +2ms",
+    "<FSYNC n8 +4ms",
+    "<FSYNC n7 +17ms",
+    "<FSYNC n6 +17ms",
+    "<FSYNC n5 +17ms"
+   ],
+   "opcodes": [
+    "FSYNC",
+    "WRITE"
+   ],
+   "ret": "ok",
+   "step": "s4: fsync(fd), mapping live",
+   "write_bytes": 1048576,
+   "write_bytes_during": 1048576,
+   "write_requests": 1
+  },
+  {
+   "call_ms": 1.7,
+   "device_syncs": 1,
+   "device_writes": 3,
+   "fuse": [
+    "<OPEN n9 +-1ms",
+    ">FSYNC n8 +1433ms",
+    ">FSYNC n6 +1434ms",
+    ">FSYNC n5 +1434ms",
+    ">FSYNC n7 +1434ms",
+    ">FSYNC n9 +1434ms",
+    ">FSYNC n6 +1434ms",
+    ">FSYNC n8 +1434ms",
+    ">FSYNC n5 +1434ms",
+    ">FSYNC n7 +1434ms",
+    ">WRITE n9 1048576@0 +1434ms",
+    ">FSYNC n6 +1434ms",
+    ">FSYNC n8 +1450ms",
+    ">FSYNC n5 +1450ms",
+    ">FSYNC n7 +1450ms",
+    ">FSYNC n6 +1450ms",
+    ">FSYNC n8 +1450ms",
+    ">FSYNC n5 +1450ms",
+    ">FSYNC n7 +1450ms",
+    ">FSYNC n9 +1450ms",
+    ">FSYNC n9 +1451ms",
+    ">FSYNC n9 +1451ms"
+   ],
+   "opcodes": [
+    "FSYNC",
+    "OPEN",
+    "WRITE"
+   ],
+   "ret": "ok 1048576",
+   "step": "s5-fullfsync: mapped write 1 MiB",
+   "write_bytes": 1048576,
+   "write_bytes_during": 0,
+   "write_requests": 1
+  },
+  {
+   "call_ms": 21.2,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [
+    "<FSYNC n8 +1ms",
+    "<FSYNC n5 +1ms",
+    "<FSYNC n9 +1ms",
+    "<FSYNC n6 +1ms",
+    "<FSYNC n7 +1ms"
+   ],
+   "opcodes": [
+    "FSYNC"
+   ],
+   "ret": "ok",
+   "step": "s5: fcntl(F_FULLFSYNC), mapping live",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 1.4,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [
+    "<OPEN n10 +-0ms"
+   ],
+   "opcodes": [
+    "OPEN"
+   ],
+   "ret": "ok 1048576",
+   "step": "s6-sync2: mapped write 1 MiB",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 14.0,
+   "device_syncs": 0,
+   "device_writes": 3,
+   "fuse": [
+    "<FSYNC n10 +1ms",
+    "<FSYNC n6 +1ms",
+    "<FSYNC n9 +1ms",
+    "<FSYNC n5 +1ms",
+    "<FSYNC n7 +1ms",
+    "<FSYNC n8 +1ms",
+    "<FSYNC n10 +1ms",
+    "<FSYNC n6 +1ms",
+    "<FSYNC n9 +1ms",
+    "<FSYNC n5 +1ms",
+    "<FSYNC n8 +1ms",
+    "<FSYNC n7 +1ms",
+    "<WRITE n10 1048576@0 +1ms"
+   ],
+   "opcodes": [
+    "FSYNC",
+    "WRITE"
+   ],
+   "ret": null,
+   "step": "s6: sync(2), mapping live, fd open",
+   "write_bytes": 1048576,
+   "write_bytes_during": 1048576,
+   "write_requests": 1
+  },
+  {
+   "call_ms": 0.7,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [
+    "<OPEN n11 +-0ms"
+   ],
+   "opcodes": [
+    "OPEN"
+   ],
+   "ret": "ok 1048576",
+   "step": "s7-munmap: mapped write 1 MiB",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 0.3,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [],
+   "opcodes": [],
+   "ret": "ok",
+   "step": "s7: munmap, fd open",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 5.1,
+   "device_syncs": 0,
+   "device_writes": 3,
+   "fuse": [
+    "<WRITE n11 1048576@0 +2ms",
+    "<RELEASE n11 +4ms"
+   ],
+   "opcodes": [
+    "RELEASE",
+    "WRITE"
+   ],
+   "ret": "ok",
+   "step": "s7: close",
+   "write_bytes": 1048576,
+   "write_bytes_during": 1048576,
+   "write_requests": 1
+  },
+  {
+   "call_ms": 0.7,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [
+    "<OPEN n12 +-0ms"
+   ],
+   "opcodes": [
+    "OPEN"
+   ],
+   "ret": "ok 1048576",
+   "step": "s8-munmap-close: mapped write 1 MiB",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 0.3,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [],
+   "opcodes": [],
+   "ret": "ok",
+   "step": "s8: munmap",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 1.9,
+   "device_syncs": 0,
+   "device_writes": 3,
+   "fuse": [
+    "<WRITE n12 1048576@0 +1ms",
+    "<RELEASE n12 +1ms"
+   ],
+   "opcodes": [
+    "RELEASE",
+    "WRITE"
+   ],
+   "ret": "ok",
+   "step": "s8: close",
+   "write_bytes": 1048576,
+   "write_bytes_during": 1048576,
+   "write_requests": 1
+  },
+  {
+   "call_ms": 40070.3,
+   "device_syncs": 1,
+   "device_writes": 0,
+   "fuse": [
+    "<FSYNC n10 +9505ms",
+    "<FSYNC n6 +9523ms",
+    "<FSYNC n8 +9523ms",
+    "<FSYNC n7 +9523ms",
+    "<FSYNC n9 +9523ms",
+    "<FSYNC n5 +9523ms",
+    "<FSYNC n10 +39433ms",
+    "<FSYNC n6 +39433ms",
+    "<FSYNC n5 +39433ms",
+    "<FSYNC n8 +39433ms",
+    "<FSYNC n7 +39433ms",
+    "<FSYNC n9 +39433ms"
+   ],
+   "opcodes": [
+    "FSYNC"
+   ],
+   "ret": null,
+   "step": "s8: idle 40 s after close",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 1.1,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [
+    "<OPEN n13 +-1ms"
+   ],
+   "opcodes": [
+    "OPEN"
+   ],
+   "ret": "ok 1048576",
+   "step": "s9-close-map-live: mapped write 1 MiB",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 1.4,
+   "device_syncs": 0,
+   "device_writes": 3,
+   "fuse": [
+    "<WRITE n13 1048576@0 +1ms"
+   ],
+   "opcodes": [
+    "WRITE"
+   ],
+   "ret": "ok",
+   "step": "s9: close(fd), mapping stays",
+   "write_bytes": 1048576,
+   "write_bytes_during": 1048576,
+   "write_requests": 1
+  },
+  {
+   "call_ms": 20032.4,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [],
+   "opcodes": [],
+   "ret": null,
+   "step": "s9: idle 20 s",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 1.2,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [
+    "<OPEN n14 +-1ms"
+   ],
+   "opcodes": [
+    "OPEN"
+   ],
+   "ret": "ok 1048576",
+   "step": "s10-read2: mapped write 1 MiB",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 1.8,
+   "device_syncs": 1,
+   "device_writes": 3,
+   "fuse": [
+    "<WRITE n14 1048576@0 +1ms",
+    ">FSYNC n9 +1862ms",
+    ">FSYNC n8 +1874ms",
+    ">FSYNC n10 +1874ms",
+    ">FSYNC n13 +1874ms",
+    ">FSYNC n7 +1874ms",
+    ">FSYNC n14 +1874ms",
+    ">FSYNC n5 +1874ms",
+    ">FSYNC n6 +1874ms"
+   ],
+   "opcodes": [
+    "FSYNC",
+    "WRITE"
+   ],
+   "ret": true,
+   "step": "s10: read(2) of the whole file, mapping live",
+   "write_bytes": 1048576,
+   "write_bytes_during": 1048576,
+   "write_requests": 1
+  },
+  {
+   "call_ms": 10.4,
+   "device_syncs": 0,
+   "device_writes": 0,
+   "fuse": [
+    "<FSYNC n10 +7ms",
+    "<FSYNC n8 +7ms",
+    "<FSYNC n13 +7ms",
+    "<FSYNC n5 +7ms",
+    "<FSYNC n6 +7ms",
+    "<FSYNC n14 +7ms",
+    "<FSYNC n9 +7ms",
+    "<FSYNC n7 +7ms",
+    "<FSYNC n10 +7ms",
+    "<FSYNC n8 +7ms",
+    "<FSYNC n9 +7ms",
+    "<FSYNC n5 +7ms",
+    "<FSYNC n13 +7ms",
+    "<FSYNC n6 +7ms",
+    "<FSYNC n7 +7ms",
+    "<FSYNC n14 +7ms",
+    "<FSYNC n10 +8ms",
+    "<FSYNC n8 +8ms",
+    "<FSYNC n9 +8ms",
+    "<FSYNC n5 +8ms",
+    "<FSYNC n6 +8ms",
+    "<FSYNC n13 +8ms",
+    "<FSYNC n7 +8ms",
+    "<FSYNC n14 +8ms",
+    "<FSYNC n10 +8ms",
+    "<FSYNC n8 +8ms",
+    "<FSYNC n9 +8ms",
+    "<FSYNC n6 +8ms",
+    "<FSYNC n13 +8ms",
+    "<FSYNC n5 +8ms",
+    "<FSYNC n7 +8ms",
+    "<FSYNC n14 +8ms",
+    "<FSYNC n8 +9ms",
+    "<FSYNC n9 +9ms",
+    "<FSYNC n6 +9ms",
+    "<FSYNC n10 +9ms",
+    "<FSYNC n13 +9ms",
+    "<FSYNC n7 +9ms",
+    "<FSYNC n14 +9ms",
+    "<FSYNC n5 +9ms",
+    "<FSYNC n8 +10ms",
+    "<FSYNC n9 +10ms",
+    "<FSYNC n10 +10ms",
+    "<FSYNC n6 +10ms",
+    "<FSYNC n13 +10ms",
+    "<FSYNC n7 +10ms",
+    "<FSYNC n14 +10ms",
+    "<FSYNC n5 +10ms"
+   ],
+   "opcodes": [
+    "FSYNC"
+   ],
+   "ret": "(1, \"umount(<tmp>/ntfsmac-case-lj69x57p/mnt): Resource busy -- try 'diskutil unmount'\")",
+   "step": "clean umount with live mappings of s1..s6, s9",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  },
+  {
+   "call_ms": 49.4,
+   "device_syncs": 1,
+   "device_writes": 0,
+   "fuse": [
+    "<FSYNC n8 +-20ms",
+    "<FSYNC n9 +-20ms",
+    "<FSYNC n10 +-20ms",
+    "<FSYNC n6 +-20ms",
+    "<FSYNC n13 +-20ms",
+    "<FSYNC n7 +-20ms",
+    "<FSYNC n14 +-20ms",
+    "<FSYNC n5 +-20ms",
+    "<RELEASE n5 +-12ms",
+    "<RELEASE n6 +-11ms",
+    "<RELEASE n7 +-10ms",
+    "<RELEASE n8 +-9ms",
+    "<RELEASE n9 +-9ms",
+    "<RELEASE n10 +-8ms",
+    "<RELEASE n13 +-6ms",
+    "<RELEASE n14 +-5ms",
+    "<DESTROY n1 +7ms"
+   ],
+   "opcodes": [
+    "DESTROY",
+    "FSYNC",
+    "RELEASE"
+   ],
+   "ret": "(0, '')",
+   "step": "umount again after the mappings are gone",
+   "write_bytes": 0,
+   "write_bytes_during": 0,
+   "write_requests": 0
+  }
+ ],
+ "umount_with_live_maps_still_mounted": true,
+ "verify": {
+  "files": {
+   "s1-idle.bin": "ok",
+   "s10-read2.bin": "ok",
+   "s2-msync-async.bin": "ok",
+   "s3-msync-sync.bin": "ok",
+   "s4-fsync.bin": "ok",
+   "s5-fullfsync.bin": "ok",
+   "s6-sync2.bin": "ok",
+   "s7-munmap.bin": "ok",
+   "s8-munmap-close.bin": "ok",
+   "s9-close-map-live.bin": "ok"
+  },
+  "fsck_rc": 0,
+  "fsck_tail": [
+   "Processing of $MFT and $MFTMirr completed successfully.",
+   "Checking the alternate boot sector... OK",
+   "NTFS volume version is 3.1.",
+   "NTFS partition <tmp>/ntfsmac-case-lj69x57p/vol.img was processed successfully."
+  ],
+  "mount": "ok",
+  "tag": "06"
+ }
+}

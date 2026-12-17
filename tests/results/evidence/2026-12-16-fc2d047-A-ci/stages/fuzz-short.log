@@ -1,0 +1,299 @@
+probe: exit 1
+  known findings only: F2,F7 (not a failure with --known-ok)
+    known F2  leak: leak ntfs_mapping_pairs_decompress < ntfs_mft_load < ntfs_volume_startup @runlist.c:820
+    known F7  leak: leak ntfs_inode_open < ntfs_device_mount < mount_view @inode.c:95
+  short-check: known: F2, F7
+  target: probe  seconds: 300  host: aarch64  clang: Debian clang version 19.1.7 (3+b1)
+  start: 2026-12-16T15:10:38Z
+  libntfs-3g: 2026.9.28
+  patches applied:
+    0003-inherited-device-descriptor.patch
+    0004-faultio-device-layer.patch
+    0006-session-channel.patch
+    0007-device-drive-flush.patch
+    0008-creation-time-conversion.patch
+    0009-xattr-names-exempt-windows-names.patch
+    0010-valid-descr-header-length.patch
+    0011-possible-symlink-header-length.patch
+    0012-retrievesecurityattr-bounds.patch
+    0013-inode-sync-reparse-tag-length.patch
+    0014-readdir-offsets.patch
+    0015-boot-sector-record-size-limit.patch
+    0016-index-root-block-size-limit.patch
+    0017-nfc-supplementary-names.patch
+  seeds: 495
+  run 1: exit 0 after 301 s (15:15:58Z)
+  stat::average_exec_per_sec:     725
+  stat::new_units_added:          4079
+  stat::slowest_unit_time_sec:    0
+  stat::peak_rss_mb:              249
+  executions in all runs: 218253
+  last progress line: #218253	DONE   cov: 3234 ft: 17661 corp: 3292/63Kb lim: 62 exec/s: 725 rss: 249Mb
+  artifacts (crash, oom, timeout, slow unit): 0
+  UBSan reports (distinct lines, with counts): 4
+          1 volume.c:273:44: runtime error: left shift of 23380015295496509 by 9 places cannot be represented in type 'LCN' (aka 'long')
+          1 runlist.c:897:26: runtime error: left shift of negative value -80
+          1 runlist.c:862:26: runtime error: left shift of negative value -22
+          1 bootsect.c:236:21: runtime error: left shift of 1152921504606846974 by 9 places cannot be represented in type 's64' (aka 'long')
+  corpus after the run: 3606 inputs
+  fuzz CPU seconds: 301
+  leak replay: inputs 3606, leaking 3, failed without a leak report 0
+  replay complete
+  leaks in the corpus replay: 4 (leaks.log.sym)
+    Direct leak of 4096 byte(s) in 1 object(s) allocated from:
+        #0 ___interceptor_malloc at ??:?
+        #1 ntfs_malloc at <tmp>/b-eng-fuzz/src/libntfs-3g/misc.c:57
+        #2 ntfs_mapping_pairs_decompress at <tmp>/b-eng-fuzz/src/libntfs-3g/runlist.c:820
+        #3 ntfs_mft_load at <tmp>/b-eng-fuzz/src/libntfs-3g/volume.c:365
+    Direct leak of 4096 byte(s) in 1 object(s) allocated from:
+        #0 ___interceptor_malloc at ??:?
+        #1 ntfs_malloc at <tmp>/b-eng-fuzz/src/libntfs-3g/misc.c:57
+        #2 ntfs_mapping_pairs_decompress at <tmp>/b-eng-fuzz/src/libntfs-3g/runlist.c:820
+        #3 ntfs_mft_load at <tmp>/b-eng-fuzz/src/libntfs-3g/volume.c:365
+    Direct leak of 136 byte(s) in 1 object(s) allocated from:
+        #0 ___interceptor_calloc at ??:?
+        #1 ntfs_calloc at <tmp>/b-eng-fuzz/src/libntfs-3g/misc.c:47
+        #2 ntfs_inode_open at <tmp>/b-eng-fuzz/src/libntfs-3g/inode.c:95
+        #3 ntfs_device_mount at <tmp>/b-eng-fuzz/src/libntfs-3g/volume.c:1240
+  coverage of the code under test (gcov, replay of the corpus above; lines executed of lines):
+    src/probe/devio.c	Lines executed:49.29% of 140
+    tests/fuzz/image/fuzz_probe.c	Lines executed:76.47% of 51
+    tests/fuzz/image/image.c	Lines executed:86.67% of 135
+    src/probe/json.c	Lines executed:94.05% of 84
+    src/common/label_cp.c	Lines executed:30.26% of 76
+    src/common/mftmirr.c	Lines executed:81.61% of 397
+    src/probe/names.c	Lines executed:83.99% of 381
+    src/probe/nfc.c	Lines executed:91.49% of 141
+    src/probe/probe.c	Lines executed:77.87% of 235
+    src/probe/state.c	Lines executed:74.19% of 31
+    src/common/state_rank.c	Lines executed:75.00% of 4
+    src/probe/text.c	Lines executed:85.71% of 56
+    acls.c	Lines executed:0.00% of 1071
+    attrib.c	Lines executed:13.89% of 3167
+    attrlist.c	Lines executed:0.00% of 138
+    bitmap.c	Lines executed:0.00% of 99
+    bootsect.c	Lines executed:80.00% of 115
+    cache.c	Lines executed:7.06% of 255
+    collate.c	Lines executed:0.00% of 91
+    compress.c	Lines executed:0.00% of 896
+    device.c	Lines executed:21.56% of 218
+    dir.c	Lines executed:27.11% of 1350
+    ea.c	Lines executed:0.00% of 191
+    index.c	Lines executed:7.48% of 1043
+    inode.c	Lines executed:13.26% of 739
+    lcnalloc.c	Lines executed:0.00% of 354
+    logfile.c	Lines executed:17.14% of 280
+    logging.c	Lines executed:10.19% of 157
+    mft.c	Lines executed:9.05% of 917
+    misc.c	Lines executed:44.44% of 18
+    mst.c	Lines executed:48.44% of 64
+    object_id.c	Lines executed:0.00% of 203
+    realpath.c	Lines executed:0.00% of 22
+    reparse.c	Lines executed:1.78% of 619
+    runlist.c	Lines executed:17.70% of 661
+    security.c	Lines executed:1.82% of 1703
+    unistr.c	Lines executed:29.63% of 594
+    unix_io.c	Lines executed:0.00% of 222
+    volume.c	Lines executed:41.14% of 914
+  end: 2026-12-16T15:16:22Z
+  RESULT: FINDING (artifacts/, libfuzzer-*.log)
+mountwalk: exit 1
+  known findings only: F2,F5,F7 (not a failure with --known-ok)
+    known F2  leak: leak ntfs_mapping_pairs_decompress < ntfs_mft_load < ntfs_volume_startup @runlist.c:820
+    known F5  leak: leak ntfs_attr_readall < ntfs_make_symlink @attrib.c:7027
+    known F7  leak: leak ntfs_inode_open < ntfs_device_mount @inode.c:95
+  short-check: known: F2, F5, F7
+  target: mountwalk  seconds: 300  host: aarch64  clang: Debian clang version 19.1.7 (3+b1)
+  start: 2026-12-16T15:10:38Z
+  libntfs-3g: 2026.9.28
+  patches applied:
+    0003-inherited-device-descriptor.patch
+    0004-faultio-device-layer.patch
+    0006-session-channel.patch
+    0007-device-drive-flush.patch
+    0008-creation-time-conversion.patch
+    0009-xattr-names-exempt-windows-names.patch
+    0010-valid-descr-header-length.patch
+    0011-possible-symlink-header-length.patch
+    0012-retrievesecurityattr-bounds.patch
+    0013-inode-sync-reparse-tag-length.patch
+    0014-readdir-offsets.patch
+    0015-boot-sector-record-size-limit.patch
+    0016-index-root-block-size-limit.patch
+    0017-nfc-supplementary-names.patch
+  seeds: 495
+  run 1: exit 0 after 301 s (15:15:57Z)
+  stat::average_exec_per_sec:     612
+  stat::new_units_added:          3458
+  stat::slowest_unit_time_sec:    0
+  stat::peak_rss_mb:              474
+  executions in all runs: 184251
+  last progress line: #184251	DONE   cov: 3571 ft: 19209 corp: 2786/52Kb lim: 52 exec/s: 612 rss: 474Mb
+  artifacts (crash, oom, timeout, slow unit): 0
+  UBSan reports (distinct lines, with counts): 12
+          1 volume.c:624:35: runtime error: signed integer overflow: 8391460049216894068 + 1048932506152111758 cannot be represented in type 'LCN' (aka 'long')
+          1 volume.c:273:44: runtime error: left shift of 72056498838044671 by 9 places cannot be represented in type 'LCN' (aka 'long')
+          1 runlist.c:897:26: runtime error: left shift of negative value -128
+          1 runlist.c:862:26: runtime error: left shift of negative value -1
+          1 reparse.c:848:9: runtime error: load of misaligned address 0x506000c8451d for type 'ntfschar' (aka 'unsigned short'), which requires 2 byte alignment
+          1 reparse.c:841:8: runtime error: load of misaligned address 0x506000c8451b for type 'ntfschar' (aka 'unsigned short'), which requires 2 byte alignment
+          1 reparse.c:347:13: runtime error: load of misaligned address 0x506000c8451b for type 'ntfschar' (aka 'unsigned short'), which requires 2 byte alignment
+          1 reparse.c:333:12: runtime error: load of misaligned address 0x506000c8451b for type 'ntfschar' (aka 'unsigned short'), which requires 2 byte alignment
+          1 reparse.c:327:11: runtime error: load of misaligned address 0x506000c8451b for type 'ntfschar' (aka 'unsigned short'), which requires 2 byte alignment
+          1 reparse.c:167:30: runtime error: load of misaligned address 0x506000c8451b for type 'ntfschar' (aka 'unsigned short'), which requires 2 byte alignment
+          1 reparse.c:156:14: runtime error: load of misaligned address 0x506000c8451b for type 'ntfschar' (aka 'unsigned short'), which requires 2 byte alignment
+          1 bootsect.c:236:21: runtime error: left shift of 1152921504606846974 by 9 places cannot be represented in type 's64' (aka 'long')
+  corpus after the run: 3123 inputs
+  fuzz CPU seconds: 301
+  leak replay: inputs 3123, leaking 8, failed without a leak report 0
+  replay complete
+  leaks in the corpus replay: 9 (leaks.log.sym)
+    Direct leak of 4096 byte(s) in 1 object(s) allocated from:
+        #0 ___interceptor_malloc at ??:?
+        #1 ntfs_malloc at <tmp>/b-eng-fuzz/src/libntfs-3g/misc.c:57
+        #2 ntfs_mapping_pairs_decompress at <tmp>/b-eng-fuzz/src/libntfs-3g/runlist.c:820
+        #3 ntfs_mft_load at <tmp>/b-eng-fuzz/src/libntfs-3g/volume.c:365
+    Direct leak of 4096 byte(s) in 1 object(s) allocated from:
+        #0 ___interceptor_malloc at ??:?
+        #1 ntfs_malloc at <tmp>/b-eng-fuzz/src/libntfs-3g/misc.c:57
+        #2 ntfs_mapping_pairs_decompress at <tmp>/b-eng-fuzz/src/libntfs-3g/runlist.c:820
+        #3 ntfs_mft_load at <tmp>/b-eng-fuzz/src/libntfs-3g/volume.c:365
+    Direct leak of 4096 byte(s) in 1 object(s) allocated from:
+        #0 ___interceptor_malloc at ??:?
+        #1 ntfs_malloc at <tmp>/b-eng-fuzz/src/libntfs-3g/misc.c:57
+        #2 ntfs_mapping_pairs_decompress at <tmp>/b-eng-fuzz/src/libntfs-3g/runlist.c:820
+        #3 ntfs_mft_load at <tmp>/b-eng-fuzz/src/libntfs-3g/volume.c:365
+    Direct leak of 4096 byte(s) in 1 object(s) allocated from:
+        #0 ___interceptor_malloc at ??:?
+        #1 ntfs_malloc at <tmp>/b-eng-fuzz/src/libntfs-3g/misc.c:57
+        #2 ntfs_mapping_pairs_decompress at <tmp>/b-eng-fuzz/src/libntfs-3g/runlist.c:820
+        #3 ntfs_mft_load at <tmp>/b-eng-fuzz/src/libntfs-3g/volume.c:365
+    Direct leak of 56 byte(s) in 1 object(s) allocated from:
+        #0 ___interceptor_malloc at ??:?
+        #1 ntfs_malloc at <tmp>/b-eng-fuzz/src/libntfs-3g/misc.c:57
+        #2 ntfs_attr_readall at <tmp>/b-eng-fuzz/src/libntfs-3g/attrib.c:7027
+        #3 ntfs_make_symlink at <tmp>/b-eng-fuzz/src/libntfs-3g/reparse.c:814
+    Direct leak of 136 byte(s) in 1 object(s) allocated from:
+        #0 ___interceptor_calloc at ??:?
+        #1 ntfs_calloc at <tmp>/b-eng-fuzz/src/libntfs-3g/misc.c:47
+        #2 ntfs_inode_open at <tmp>/b-eng-fuzz/src/libntfs-3g/inode.c:95
+        #3 ntfs_device_mount at <tmp>/b-eng-fuzz/src/libntfs-3g/volume.c:1240
+    Direct leak of 4096 byte(s) in 1 object(s) allocated from:
+        #0 ___interceptor_malloc at ??:?
+        #1 ntfs_malloc at <tmp>/b-eng-fuzz/src/libntfs-3g/misc.c:57
+        #2 ntfs_mapping_pairs_decompress at <tmp>/b-eng-fuzz/src/libntfs-3g/runlist.c:820
+        #3 ntfs_mft_load at <tmp>/b-eng-fuzz/src/libntfs-3g/volume.c:365
+    Direct leak of 4096 byte(s) in 1 object(s) allocated from:
+        #0 ___interceptor_malloc at ??:?
+        #1 ntfs_malloc at <tmp>/b-eng-fuzz/src/libntfs-3g/misc.c:57
+        #2 ntfs_mapping_pairs_decompress at <tmp>/b-eng-fuzz/src/libntfs-3g/runlist.c:820
+        #3 ntfs_mft_load at <tmp>/b-eng-fuzz/src/libntfs-3g/volume.c:365
+  coverage of the code under test (gcov, replay of the corpus above; lines executed of lines):
+    tests/fuzz/image/fuzz_mountwalk.c	Lines executed:80.86% of 256
+    tests/fuzz/image/image.c	Lines executed:86.67% of 135
+    acls.c	Lines executed:1.59% of 1071
+    attrib.c	Lines executed:15.09% of 3167
+    attrlist.c	Lines executed:0.00% of 138
+    bitmap.c	Lines executed:0.00% of 99
+    bootsect.c	Lines executed:93.91% of 115
+    cache.c	Lines executed:7.06% of 255
+    collate.c	Lines executed:17.58% of 91
+    compress.c	Lines executed:20.42% of 896
+    device.c	Lines executed:22.48% of 218
+    dir.c	Lines executed:31.41% of 1350
+    ea.c	Lines executed:6.28% of 191
+    efs.c	Lines executed:0.00% of 170
+    index.c	Lines executed:21.28% of 1043
+    inode.c	Lines executed:16.24% of 739
+    lcnalloc.c	Lines executed:0.00% of 354
+    logfile.c	Lines executed:0.00% of 280
+    logging.c	Lines executed:10.19% of 157
+    mft.c	Lines executed:9.05% of 917
+    misc.c	Lines executed:44.44% of 18
+    mst.c	Lines executed:48.44% of 64
+    object_id.c	Lines executed:3.45% of 203
+    realpath.c	Lines executed:0.00% of 22
+    reparse.c	Lines executed:24.39% of 619
+    runlist.c	Lines executed:18.15% of 661
+    security.c	Lines executed:6.69% of 1703
+    unistr.c	Lines executed:48.65% of 594
+    unix_io.c	Lines executed:0.00% of 222
+    volume.c	Lines executed:40.37% of 914
+    xattrs.c	Lines executed:32.18% of 174
+  end: 2026-12-16T15:16:31Z
+  RESULT: FINDING (artifacts/, libfuzzer-*.log)
+run.sh: results in <repo>/build/fuzz/ci/20261216T151038Z/image (exit 0)
+verdict: exit 0
+  target: verdict  seconds: 300  host: aarch64  clang: Debian clang version 19.1.7 (3+b1)
+  start: 2026-12-16T15:16:32Z
+  seeds: 62
+  libFuzzer exit: 0
+  stat::number_of_executed_units: 22966963
+  stat::average_exec_per_sec:     76302
+  stat::new_units_added:          18528
+  stat::slowest_unit_time_sec:    0
+  stat::peak_rss_mb:              482
+  last progress line: #22966963	DONE   cov: 585 ft: 6484 corp: 1990/3487Kb lim: 70000 exec/s: 76302 rss: 482Mb
+  artifacts (crash, oom, timeout, slow unit): 0
+  corpus after the run: 2159 inputs
+  coverage of the code under test (gcov, replay of the corpus above):
+  File '/work/src/sanitize/display.c'
+  Lines executed:84.09% of 44
+  File '/work/src/sanitize/label.c'
+  Lines executed:93.10% of 58
+  File '/work/src/common/label_cp.c'
+  Lines executed:76.32% of 76
+  File '/work/src/sanitize/verdict.c'
+  Lines executed:95.65% of 483
+  end: 2026-12-16T15:21:34Z
+  RESULT: no finding in 300 s
+label: exit 0
+  target: label  seconds: 300  host: aarch64  clang: Debian clang version 19.1.7 (3+b1)
+  start: 2026-12-16T15:16:32Z
+  seeds: 33
+  libFuzzer exit: 0
+  stat::number_of_executed_units: 3040032
+  stat::average_exec_per_sec:     10099
+  stat::new_units_added:          4439
+  stat::slowest_unit_time_sec:    0
+  stat::peak_rss_mb:              545
+  last progress line: #3040032	DONE   cov: 369 ft: 4948 corp: 1036/46Kb lim: 1100 exec/s: 10099 rss: 545Mb
+  artifacts (crash, oom, timeout, slow unit): 0
+  corpus after the run: 1032 inputs
+  coverage of the code under test (gcov, replay of the corpus above):
+  File '/work/src/sanitize/display.c'
+  Lines executed:0.00% of 44
+  File '/work/src/sanitize/label.c'
+  Lines executed:94.83% of 58
+  File '/work/src/common/label_cp.c'
+  Lines executed:97.37% of 76
+  File '/work/src/sanitize/verdict.c'
+  Lines executed:0.00% of 483
+  end: 2026-12-16T15:21:34Z
+  RESULT: no finding in 300 s
+display: exit 0
+  target: display  seconds: 300  host: aarch64  clang: Debian clang version 19.1.7 (3+b1)
+  start: 2026-12-16T15:16:32Z
+  seeds: 17
+  libFuzzer exit: 0
+  stat::number_of_executed_units: 4049586
+  stat::average_exec_per_sec:     13453
+  stat::new_units_added:          8376
+  stat::slowest_unit_time_sec:    0
+  stat::peak_rss_mb:              486
+  last progress line: #4049586	DONE   cov: 176 ft: 3549 corp: 895/111Kb lim: 1100 exec/s: 13453 rss: 486Mb
+  artifacts (crash, oom, timeout, slow unit): 0
+  corpus after the run: 900 inputs
+  coverage of the code under test (gcov, replay of the corpus above):
+  File '/work/src/sanitize/display.c'
+  Lines executed:97.73% of 44
+  File '/work/src/sanitize/label.c'
+  Lines executed:0.00% of 58
+  File '/work/src/common/label_cp.c'
+  Lines executed:63.16% of 76
+  File '/work/src/sanitize/verdict.c'
+  Lines executed:0.00% of 483
+  end: 2026-12-16T15:21:34Z
+  RESULT: no finding in 300 s
+run.sh: results in <repo>/build/fuzz/ci/20261216T151038Z/sanitize (exit 0)
+NOTE: known findings seen: F2, F5, F7; left out: image run --skip-security (F1/F3, covered by the replays); fuzz output in build/fuzz/ci/20261216T151038Z

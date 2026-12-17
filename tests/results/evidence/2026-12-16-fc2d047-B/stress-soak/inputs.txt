@@ -1,0 +1,6 @@
+deps_tar=none
+fixtures_dir=<tmp>//soak.oaAPK2/fixtures
+fixtures_key=e4b01884e8b55504f12ddc141a24e269e4b8f4a745e0dc0f0c439258429ca8e6
+fixtures_dirty=0
+fixture.clean-256m-4k.img=6f9054c25c220575d61881ccaff5e93d0cd64857b9b48b4ecac0c69b178be6b0 (268435456 bytes)
+fixtures_manifest_sha256=95170daabc8152a522d9d3d18b3928686f7bba198906f3da63abd0521ad6c81e

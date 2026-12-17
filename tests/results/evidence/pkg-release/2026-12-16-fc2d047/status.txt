@@ -1,0 +1,38 @@
+16 14:26:19 commit fc2d0474b5c6cf9fadb9489c84df770419c903ec, tree: 0 changes
+16 14:26:19 start full
+16 15:56:09 end   full: exit 0
+16 15:56:09 start soak
+16 16:01:09 start kill
+16 16:26:39 end   kill: exit 0
+16 16:26:39 start disconnect
+16 16:51:45 end   disconnect: exit 0
+16 16:51:45 start leaks
+16 16:54:58 end   leaks: exit 0
+16 16:54:58 start fx
+16 16:54:59 end   fx: exit 0
+16 16:54:59 start pkg-build
+16 17:06:00 end   pkg-build: exit 0
+16 17:06:00 package dist/0.2.0-dev.20261216.gfc2d0474b5c6/
+16 17:06:00 start pkg-01-02
+16 17:07:39 end   pkg-01-02: exit 0
+16 17:07:39 start pkg-03-04-08-09
+16 17:10:27 end   pkg-03-04-08-09: exit 0
+16 17:10:27 start pkg-05
+16 17:11:58 end   pkg-05: exit 0
+16 17:11:58 start pkg-06-userlocal
+16 17:12:55 end   pkg-06-userlocal: exit 0
+16 17:12:55 start pkg-06-oldrel
+16 17:13:50 end   pkg-06-oldrel: exit 0
+16 17:13:50 start repro
+16 17:15:56 end   repro: exit 0
+16 17:15:56 start finder
+16 17:17:42 end   finder: exit 0
+16 21:58:06 end   soak: exit 0
+16 21:58:06 soak finished
+16 21:58:06 start parallel
+16 22:30:47 end   parallel: exit 0
+16 22:30:47 start fuzz
+17 00:07:23 end   fuzz: exit 0
+17 00:07:23 tree after: fc2d047, 0 changes
+17 00:07:25 guests left: 0
+17 00:07:25 chain done

@@ -1,0 +1,6 @@
+deps_tar=none
+fixtures_dir=<tmp>//par.RqqHM5/fixtures
+fixtures_key=e4b01884e8b55504f12ddc141a24e269e4b8f4a745e0dc0f0c439258429ca8e6
+fixtures_dirty=0
+fixture.clean-256m-4k.img=aa651f9da71ed2f0334e24b8e8b074389c5afabb93f398bd94263709d2232e75 (268435456 bytes)
+fixtures_manifest_sha256=5d269a45bc94e957a034aa536265b13c85971b3873cbed7c8e6a5f887d6cac9a

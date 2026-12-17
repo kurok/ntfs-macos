@@ -1,0 +1,95 @@
+-- The C compiler identification is GNU 14.2.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Platform: Linux (portable parts only)
+-- Performing Test NTFSMAC_HAVE_STACK_PROTECTOR_STRONG
+-- Performing Test NTFSMAC_HAVE_STACK_PROTECTOR_STRONG - Success
+-- Performing Test NTFSMAC_HAVE_AUTO_VAR_INIT
+-- Performing Test NTFSMAC_HAVE_AUTO_VAR_INIT - Success
+-- Sanitizers: address,undefined
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- probe.nfc: no Python with Unicode 17.0.0 found: PARTIAL comparison (set NTFSMAC_PYTHON_UNICODE)
+-- Configuring done (0.3s)
+-- Generating done (0.1s)
+-- Build files have been written to: <tmp>/bld-asan-fio
+[0/2] Re-checking globbed directories...
+[1/12] Building C object src/volmark/CMakeFiles/volmark_test.dir/main_test.c.o
+[2/12] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_core.dir/cli.c.o
+[3/12] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_pure.dir/args.c.o
+[4/12] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_core.dir/vdev.c.o
+[5/12] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_core.dir/syncmirror.c.o
+[6/12] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_core.dir/volmark.c.o
+[7/12] Linking C static library src/volmark/libntfsmac_volmark_pure.a
+[8/12] Building C object src/common/CMakeFiles/ntfsmac_mftmirr.dir/mftmirr.c.o
+[9/12] Linking C static library src/common/libntfsmac_mftmirr.a
+[10/12] Linking C static library src/volmark/libntfsmac_volmark_core.a
+[11/12] Linking C executable src/volmark/volmark_test
+-- The C compiler identification is GNU 14.2.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Platform: Linux (portable parts only)
+-- Performing Test NTFSMAC_HAVE_STACK_PROTECTOR_STRONG
+-- Performing Test NTFSMAC_HAVE_STACK_PROTECTOR_STRONG - Success
+-- Performing Test NTFSMAC_HAVE_AUTO_VAR_INIT
+-- Performing Test NTFSMAC_HAVE_AUTO_VAR_INIT - Success
+-- Sanitizers: address,undefined
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- probe.nfc: no Python with Unicode 17.0.0 found: PARTIAL comparison (set NTFSMAC_PYTHON_UNICODE)
+-- Configuring done (0.2s)
+-- Generating done (0.1s)
+-- Build files have been written to: <tmp>/bld-asan
+[0/2] Re-checking globbed directories...
+[1/32] Building C object src/common/CMakeFiles/ntfsmac_state_rank.dir/state_rank.c.o
+[2/32] Building C object src/probe/CMakeFiles/ntfsmac_nfc.dir/nfc_utf8.c.o
+[3/32] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_pure.dir/args.c.o
+[4/32] Building C object src/probe/CMakeFiles/ntfsmac_probe_pure.dir/state.c.o
+[5/32] Linking C static library src/common/libntfsmac_state_rank.a
+[6/32] Building C object src/probe/CMakeFiles/ntfsmac_nfc.dir/nfc.c.o
+[7/32] Building C object src/probe/CMakeFiles/ntfsmac-probe.dir/main.c.o
+[8/32] Linking C static library src/volmark/libntfsmac_volmark_pure.a
+[9/32] Linking C static library src/probe/libntfsmac_nfc.a
+[10/32] Building C object src/volmark/CMakeFiles/ntfsmac-volmark.dir/main.c.o
+[11/32] Building C object src/probe/CMakeFiles/ntfsmac_probe_pure.dir/text.c.o
+[12/32] Building C object tests/unit/volmark/CMakeFiles/test_volmark_args.dir/test_args.c.o
+[13/32] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_core.dir/cli.c.o
+[14/32] Building C object src/volmark/CMakeFiles/volmark_test.dir/main_test.c.o
+[15/32] Building C object src/probe/CMakeFiles/ntfsmac_probe_pure.dir/json.c.o
+[16/32] Building C object src/common/CMakeFiles/ntfsmac_mftmirr.dir/mftmirr.c.o
+[17/32] Building C object src/probe/CMakeFiles/ntfsmac_probe_core.dir/devio.c.o
+[18/32] Linking C executable tests/unit/volmark/test_volmark_args
+[19/32] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_core.dir/vdev.c.o
+[20/32] Building C object src/probe/CMakeFiles/ntfsmac_probe_core.dir/cli.c.o
+[21/32] Linking C static library src/common/libntfsmac_mftmirr.a
+[22/32] Linking C static library src/probe/libntfsmac_probe_pure.a
+[23/32] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_core.dir/syncmirror.c.o
+[24/32] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_core.dir/volmark.c.o
+[25/32] Building C object src/probe/CMakeFiles/ntfsmac_probe_core.dir/probe.c.o
+[26/32] Building C object src/probe/CMakeFiles/ntfsmac_probe_core.dir/names.c.o
+[27/32] Linking C static library src/volmark/libntfsmac_volmark_core.a
+[28/32] Linking C static library src/probe/libntfsmac_probe_core.a
+[29/32] Linking C executable src/volmark/ntfsmac-volmark
+[30/32] Linking C executable src/volmark/volmark_test
+[31/32] Linking C executable src/probe/ntfsmac-probe
+Internal ctest changing into directory: <tmp>/bld-asan
+Test project <tmp>/bld-asan
+    Start 115: volmark.args
+1/3 Test #115: volmark.args .....................   Passed    0.01 sec
+    Start 116: volmark.run
+2/3 Test #116: volmark.run ......................   Passed   37.30 sec
+    Start 117: volmark.syncmirror
+3/3 Test #117: volmark.syncmirror ...............   Passed   10.79 sec
+
+100% tests passed, 0 tests failed out of 3
+
+Total Test time (real) =  48.10 sec
+ASan/UBSan: no report

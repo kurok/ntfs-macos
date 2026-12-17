@@ -1,6 +1,6 @@
 # Next actions
 
-State on 2026-12-13: M5 gate passed except criterion 5.6. The results are at fd6a0de
+State on 2026-12-17: M5 gate passed except criterion 5.6. The results are at fd6a0de
 (full local CI run at ac5cf2b, host, A and B, plus the criterion runs S-SOAK-01, S-PAR-01, S-LEAK-01,
 S-KILL-01..05, S-DISC-01..05 with `--full`, and the fuzz campaign F-CAMPAIGN-01, 8.00 CPU-hours, all signatures
 known). Criterion 5.6 (the performance report) is recorded as blocked on macFUSE 5.5.0 (owner decision 2026-12-11):
@@ -10,8 +10,9 @@ Milestone 6 passed its gate on 2026-11-27 at 811c186 (`docs/audits/M6.md` sectio
 Milestone 7 (release readiness) started on 2026-12-13: the release audit T-M7-01 at f60507a (`docs/audits/M7.md`) found
 11 findings. M7-F01, the one "data corruption" finding (the probe's name walk could skip a directory), is fixed in
 PR #108 and re-verified, so criterion 7.2 is met. M7-F02 to M7-F11 are fixed too (PRs #109 to
-#113), and so are the three findings of the delta audit of 2026-12-15 (M7-D01 to M7-D03, section 6a). T-M7-03 is in
-progress: `docs/RELEASE_READINESS.md` is written; the release check goes into section 7 of the audit.
+#113), and so are the three findings of the delta audit of 2026-12-15 (M7-D01 to M7-D03, section 6a). T-M7-03 is done:
+the release check passed on the release commit `fc2d047` on 2026-12-17 (section 7 of the audit), so criteria 7.1 to 7.4
+are met. The label stays "VM-verified only, not production-ready" (`docs/RELEASE_READINESS.md`).
 
 ## Human actions needed (details: docs/IMPLEMENTATION_PLAN.md section 5)
 
@@ -43,8 +44,8 @@ Decisions that are open. None of them stops the M7 work in the list below.
 
 1. Milestone 7 (`docs/AGENT_TASKS.md` section M7, criteria 7.1 to 7.4 in `docs/IMPLEMENTATION_PLAN.md`):
    - **T-M7-02:** done (2026-12-15): M7-F01 to M7-F11 fixed in PRs #108 to #113, M7-F01 re-verified by role E.
-   - **T-M7-03:** after T-M7-02, the full suite on the release commit and `docs/RELEASE_READINESS.md` (criteria 7.3,
-     7.4).
+   - **T-M7-03:** done (2026-12-17): `docs/RELEASE_READINESS.md` and the release check at `fc2d047`
+     (`docs/audits/M7.md` section 7). No agent task of M7 is open; what remains is listed under "Blocked on the owner".
 2. M5 follow-up, blocked: criterion 5.6 is recorded as blocked on macFUSE 5.5.0 (owner decision 2026-12-11). Criterion
    run 1 on 58f6687 lost a repetition to a stall of about 52 minutes; criterion run 2 on c4bc6d2 stalled for 3152 s in
    repetition 1, then in repetition 2 a 1 GiB write ran at 0.1 MiB/s for 2.8 hours and the next remount did not recover

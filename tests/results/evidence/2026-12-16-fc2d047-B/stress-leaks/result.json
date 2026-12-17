@@ -1,0 +1,44 @@
+{
+ "schema": "ntfsmac-test-result/1",
+ "git_sha": "fc2d0474b5c6cf9fadb9489c84df770419c903ec",
+ "dirty_tree": false,
+ "env": "B",
+ "host_os": "macOS 27.2.1",
+ "guest_os": "macOS 27.2 arm64",
+ "macfuse_version": "5.5.0",
+ "ntfs3g_version": "2026.9.28",
+ "started": "2026-12-16T15:41:02Z",
+ "finished": "2026-12-16T15:42:11Z",
+ "cases": [
+  {
+   "id": "S-LEAK-01-SHORT",
+   "status": "pass",
+   "duration_s": 19.0,
+   "evidence": [
+    "summary.txt",
+    "classification.json",
+    "patched-map.json",
+    "meta.txt",
+    "leaks-control.txt",
+    "workload.log",
+    "worker.log",
+    "provenance.txt",
+    "leaks-worker-scan1.txt",
+    "leaks-worker-scan2.txt",
+    "leaks-worker-scan3.txt",
+    "inputs.txt"
+   ],
+   "note": "shortened run, not criterion 5.4 (the case id has the suffix -SHORT; 50 iterations are required): 3 scan(s) of the worker after 3 workload iteration(s); project leaks: 0; engine and platform leaks: engine: ROOT LEAK: <malloc in fuse_new_common> (x1); parameters: 3 workload iteration(s), criterion 50; inputs: deps tar none (NTFS-3G built in the guest from this checkout); fixtures key e4b01884e8b5 manifest sha256 f4f3b48f7efa"
+  },
+  {
+   "id": "S-LEAK-01-CONTROL-SHORT",
+   "status": "pass",
+   "duration_s": 0.0,
+   "evidence": [
+    "leaks-control.txt",
+    "inputs.txt"
+   ],
+   "note": "leaks found 1 root(s) allocated in ctl_leak_site; classified with no rule: 0 project (expected 0); line rule 'leakctl.c:24 is patched': 1 R1 hit(s) with a parsed frame leakctl.c:19..29 (expected >= 1); function rule 'ctl_leak_site is patched': 1 R2 hit(s) (expected >= 1); inputs: deps tar none (NTFS-3G built in the guest from this checkout); fixtures key e4b01884e8b5 manifest sha256 f4f3b48f7efa"
+  }
+ ]
+}

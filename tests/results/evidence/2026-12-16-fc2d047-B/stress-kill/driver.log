@@ -1,0 +1,2056 @@
+tart.sh: cloned ntfsmac-golden -> ntfsmac-kill-99390
+tart.sh: started ntfsmac-kill-99390 (pid 379, log <home>/.cache/ntfsmac-vm/ntfsmac-kill-99390.log); waiting for guest (exec)
+tart.sh: ntfsmac-kill-99390 up at  after 18s
+
+dmn_vm: building NTFS-3G in the guest
+build-ntfs3g: unpacking ntfs-3g_ntfsprogs-2026.9.28.tgz into <home>/ntfsmac/build/src
+build-ntfs3g: copied for patch 0017: src/probe/nfc.c src/probe/nfc.h src/probe/nfc_data.h src/probe/nfc_utf8.c src/probe/nfc_utf8.h src/probe/posix.h
+build-ntfs3g: applying 0003-inherited-device-descriptor.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-macos patch 0003: accept an inherited descriptor "/dev/fd/N" as the device (macOS only)
+|
+|Rationale (T-M2-05, U5, docs/spikes/M2-fdpass.md): the daemon (root) opens the NTFS device and
+|starts ntfs-3g as the console user with that descriptor inherited, named /dev/fd/N. The user has
+|no permission on /dev/diskN (root:operator 0640). Unpatched NTFS-3G 2026.9.28 fails three ways
+|on macOS 27:
+|  1. realpath() of /dev/fd/N for a regular file returns "/dev/fd/<file name>" (e.g.
+|     /dev/fd/img0.img), which does not exist: "Failed to access '/dev/fd/img0.img'".
+|  2. main() refuses a block device for a non-root user with the external FUSE library
+|     (unpriv_fuseblk_msg, exit 19), before opening anything.
+|  3. unix_io.c open()s the name again; on macOS open("/dev/fd/N") by an unprivileged process
+|     fails with EACCES when the process has no permission on the underlying file, even though it
+|     holds N ("Error opening '/dev/fd/3': Permission denied").
+|Hunks:
+|  - include/ntfs-3g/device.h, libntfs-3g/unix_io.c: new exported ntfs_device_inherited_fd()
+|    returns N only for the exact name "/dev/fd/N" (decimal, no leading zero, N >= 3) when N is
+|    open in this process. unix_io open then uses fstat(N) instead of stat(name) and
+|    F_DUPFD_CLOEXEC of N instead of open(name), and marks N close-on-exec (N stays open: a retry
+|    duplicates it again, and closing any descriptor of the file would drop the POSIX lock).
+|    The access mode is never widened: a write-only N is refused, and a read/write request on an
+|    N that is not O_RDWR fails with EBADF. Not EROFS: ntfs_device_mount() (volume.c) retries
+|    read-only on any EROFS, which would silently turn a read/write request into a read-only
+|    mount. O_EXCL is not added (meaningless for a duplicate). The advisory lock is still taken
+|    on the duplicate; it gives no lasting exclusivity (ntfs-3g calls daemon() after ntfs_open(),
+|    and POSIX locks do not survive the fork). Exclusivity of the device comes from the caller
+|    (ntfs-macos daemon: ADR-020 binding and the Disk Arbitration dissenter).
+|  - src/ntfs-3g_common.c: keep the name "/dev/fd/N" as given instead of realpath().
+|  - src/ntfs-3g.c: skip the non-root block device refusal only when the device is such an
+|    inherited descriptor and fstat() of it is a block device. Any block device given by path is
+|    still refused for a non-root user.
+|Scope: the unix_io change is library-wide on macOS: every libntfs-3g user (ntfs-3g, ntfsfix,
+|mkntfs and the other ntfsprogs, ntfs-3g.probe, ntfsmac-probe, ntfsmac-volmark) accepts
+|"/dev/fd/N" this way, and the library exports one new symbol. lowntfs-3g gets the realpath
+|change through ntfs-3g_common.c but keeps its own block device refusal (lowntfs-3g.c, main),
+|so it still refuses inherited block devices; it is not patched and must not be shipped.
+|Safety: every change applies only to a descriptor the process already holds open; a descriptor
+|gives access the holder already has, so nothing here grants access to a device the process
+|could not already read or write through N. Paths other than "/dev/fd/N" behave as upstream.
+|All hunks are under __APPLE__; the Linux build (Environment A, internal FUSE) is unchanged.
+|Upstream status: not submitted (macOS packaging specific).
+|Test: I-SMOKE-02, tests/integration/smoke/fd_pass.sh (Environment B guest).
+|
+|diff -ruN a/include/ntfs-3g/device.h b/include/ntfs-3g/device.h
+|--- a/include/ntfs-3g/device.h	2026-09-18 13:47:54.000000000 +0100
+|+++ b/include/ntfs-3g/device.h	2026-11-14 12:14:54.699237570 +0000
+--------------------------
+Patching file 'include/ntfs-3g/device.h' using Plan A...
+Hunk #1 succeeded at 141.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|diff -ruN a/libntfs-3g/unix_io.c b/libntfs-3g/unix_io.c
+|--- a/libntfs-3g/unix_io.c	2026-09-18 13:47:54.000000000 +0100
+|+++ b/libntfs-3g/unix_io.c	2026-11-14 12:32:29.642759889 +0000
+--------------------------
+Patching file 'libntfs-3g/unix_io.c' using Plan A...
+Hunk #1 succeeded at 66.
+Hunk #2 succeeded at 153.
+Hunk #3 succeeded at 183.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|diff -ruN a/src/ntfs-3g.c b/src/ntfs-3g.c
+|--- a/src/ntfs-3g.c	2026-09-18 13:47:54.000000000 +0100
+|+++ b/src/ntfs-3g.c	2026-11-14 12:32:29.643798220 +0000
+--------------------------
+Patching file 'src/ntfs-3g.c' using Plan A...
+Hunk #1 succeeded at 4020.
+Hunk #2 succeeded at 4460.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|diff -ruN a/src/ntfs-3g_common.c b/src/ntfs-3g_common.c
+|--- a/src/ntfs-3g_common.c	2026-09-18 13:47:54.000000000 +0100
+|+++ b/src/ntfs-3g_common.c	2026-11-14 12:14:54.699683444 +0000
+--------------------------
+Patching file 'src/ntfs-3g_common.c' using Plan A...
+Hunk #1 succeeded at 678.
+done
+build-ntfs3g: applying 0004-faultio-device-layer.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-macos patch 0004: test-only fault-injection device layer (`./configure --enable-faultio`)
+|
+|Rationale (T-M3-14, S-CRASH-*, U-VMK-07, TEST_STRATEGY.md sections 6 and 7): the crash-consistency
+|sweep and the volmark crash table need to stop the device after write N, tear write N, fail it with
+|EIO, or slow it down, on a real ntfs-3g mount. NTFS-3G has no such hook, so this patch adds one
+|under the device layer.
+|Hunks:
+|  - include/ntfs-3g/faultio.h (new): everything lives here. Without ENABLE_FAULTIO it defines three
+|    macros (FAULTIO_WRITE, FAULTIO_PWRITE, FAULTIO_FSYNC) that expand to exactly the upstream
+|    write(), pwrite() and ntfs_fsync() calls. With ENABLE_FAULTIO it defines static functions in
+|    unix_io.c and an environment-driven plan (the plan grammar, the NTFSMAC_FAULT_STATE counter
+|    file and the optional NTFSMAC_FAULT_KILL=1 self-kill at the first dropped write are described at
+|    the top of the header): count, cut:N, eio:N, dead:N, short:N:K, skip:N, delay:MS. NTFSMAC_FAULT_TRACE logs
+|    offset, length and magic of every write. STATE and TRACE are opened with O_NOFOLLOW and every
+|    NTFSMAC_FAULT_* variable is ignored in a setuid or setgid process; plan numbers that overflow
+|    are rejected; the kept bytes of a torn write are written in a loop.
+|    NTFSMAC_FAULT_PLAN unset means no behaviour change even in a faultio build.
+|  - libntfs-3g/unix_io.c: five single-line edits, no line added or removed: one blank line becomes
+|    the #include, and the write(), pwrite() and the two ntfs_fsync() call sites use the macros.
+|    Because no line moves, the release object file of unix_io.c is byte-identical in .text and
+|    .rodata to the one built without this patch (checked by tests/stress/crashsweep/build.sh, which
+|    also runs nm over the release libntfs-3g.a, ntfs-3g and ntfsfix).
+|  - configure.ac, configure, config.h.in: the option --enable-faultio (default no) defines
+|    ENABLE_FAULTIO. The tarball ships a generated configure, so configure and config.h.in are
+|    edited by hand with the text autoconf produces for the neighbouring --enable-debug option.
+|    Regenerating configure with autoreconf gives the same result from configure.ac.
+|Scope: device layer only; nothing touches allocation, runlists, MFT or index code. The layer sits
+|below ntfs_pwrite(), so every library user (ntfs-3g, ntfsfix, mkntfs, the probe) is affected the same
+|way and only in a faultio build.
+|Safety: release builds must never pass --enable-faultio. The layer drops or fails writes on purpose;
+|the build script's default configure line does not contain the option, and build.sh in
+|tests/stress/crashsweep proves with nm that the release artefacts carry no trace of it.
+|Upstream status: not submitted (test infrastructure specific to ntfs-macos).
+|Test: S-CRASH-* (tests/stress/crashsweep), U-VMK-07 (T-M3-12).
+|
+|diff -ruN a/config.h.in b/config.h.in
+|--- a/config.h.in	2026-09-29 05:23:14.000000000 +0100
+|+++ b/config.h.in	2026-11-14 15:30:59.998894924 +0000
+--------------------------
+Patching file config.h.in using Plan A...
+Hunk #1 succeeded at 13.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|diff -ruN a/configure b/configure
+|--- a/configure	2026-09-29 05:23:13.000000000 +0100
+|+++ b/configure	2026-11-14 15:30:59.996882255 +0000
+--------------------------
+Patching file configure using Plan A...
+Hunk #1 succeeded at 834.
+Hunk #2 succeeded at 1523.
+Hunk #3 succeeded at 4102.
+Hunk #4 succeeded at 18858.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|diff -ruN a/configure.ac b/configure.ac
+|--- a/configure.ac	2026-09-29 05:22:03.000000000 +0100
+|+++ b/configure.ac	2026-11-14 15:30:59.995186086 +0000
+--------------------------
+Patching file configure.ac using Plan A...
+Hunk #1 succeeded at 47.
+Hunk #2 succeeded at 595.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|diff -ruN a/include/ntfs-3g/faultio.h b/include/ntfs-3g/faultio.h
+|--- a/include/ntfs-3g/faultio.h	1970-01-01 01:00:00.000000000 +0100
+|+++ b/include/ntfs-3g/faultio.h	2026-11-14 16:00:04.796798153 +0000
+--------------------------
+(Creating file 'include/ntfs-3g/faultio.h'...)
+Patching file 'include/ntfs-3g/faultio.h' using Plan A...
+Empty context always matches.
+Hunk #1 succeeded at 1.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|diff -ruN a/libntfs-3g/unix_io.c b/libntfs-3g/unix_io.c
+|--- a/libntfs-3g/unix_io.c	2026-11-14 15:30:01.263547551 +0000
+|+++ b/libntfs-3g/unix_io.c	2026-11-14 15:30:50.543603118 +0000
+--------------------------
+Patching file 'libntfs-3g/unix_io.c' using Plan A...
+Hunk #1 succeeded at 65.
+Hunk #2 succeeded at 297.
+Hunk #3 succeeded at 368.
+Hunk #4 succeeded at 407.
+Hunk #5 succeeded at 423.
+done
+build-ntfs3g: applying 0006-session-channel.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-macos patch 0006: session channel on NTFSMAC_ERRFD (S, E, W, U records)
+|
+|Rationale (T-M3-18, ADR-018, ARCHITECTURE.md section 7): the daemon must learn of a device write
+|error independently of FSKit, and must see positive proof that a session ended cleanly. Stock
+|ntfs-3g exits 0 after every return from fuse_loop() and only logs a failed ntfs_umount(), so neither
+|its exit status nor silence is evidence. This patch writes fixed-format ASCII records, one write()
+|each, at most 32 bytes with the newline, to the descriptor named by the environment variable
+|NTFSMAC_ERRFD:
+|  S rw|ro          src/ntfs-3g.c main(), right after mount_fuse() succeeded and ctx->mounted = TRUE;
+|                   "ro" when NVolReadOnly(ctx->vol) (the engine's own read-only fallback included).
+|                   At most once.
+|  E <op> <errno>   libntfs-3g/unix_io.c: a device write that failed or was short (op pwrite, write),
+|                   a failed device sync (sync), a failed sync or close() in the device close (close);
+|                   src/ntfs-3g.c ntfs_close(): ntfs_umount() returned non-zero (umount).
+|  W flush <errno>  libntfs-3g/unix_io.c ntfs_fsync(): the drive flush failed and only fsync() was done.
+|                   In this patch: the fcntl(F_FULLFSYNC) fallback (an image file on macOS, errno of the
+|                   failed fcntl). Patch 0007 adds the same record for a failed DKIOCSYNCHRONIZE on a
+|                   device node. A report only: the return value of ntfs_fsync() does not change.
+|  U <n>            src/ntfs-3g.c ntfs_close(), only when ntfs_umount() returned 0 and S was written; n is
+|                   the number of E records this process tried to write (written or not).
+|Record text is a literal in unix_io.c plus decimal integers; nothing comes from the disk.
+|An E record means "a device call failed or returned a short count". ntfs_pwrite() in libntfs-3g/device.c
+|loops until the whole buffer is written, so a single short write that the engine then completes still
+|writes an E record and makes the session unclean (M3 audit F-08). Nothing is lost in that case; the next
+|attach is read-only and the user is told to run chkdsk. This fails closed and is kept on purpose: the
+|channel cannot tell a short write that is completed from one that is not.
+|Hunks:
+|  - libntfs-3g/unix_io.c: the channel (init, write, four exported functions ntfsmac_errfd_session,
+|    _error, _warn, _unmounted), declared in include/ntfs-3g/device.h. The E records come from four
+|    wrapper operations (ntfsmac_unix_io_close, _write, _pwrite, _sync) that call the upstream
+|    functions and are put in ntfs_device_unix_io_ops; the upstream functions and the lines patch 0004
+|    changes (the write, pwrite and ntfs_fsync call sites) are not edited, so this patch applies with
+|    and without 0004 and the Linux object file of a release build equals the series-without-0004
+|    reference (tests/stress/crashsweep/build.sh). Read-only devices write no E record. W is written
+|    from ntfs_fsync(), inside the __APPLE__ branch.
+|  - src/ntfs-3g.c: S after mount_fuse(), U or "E umount" in ntfs_close() (a few lines).
+|Channel rules (ARCHITECTURE.md section 7, "Bounds and descriptor hygiene"):
+|  - The variable is read when the device layer first needs it (ntfs_device_unix_io_open(), before
+|    mount_fuse()). Only a decimal descriptor 3..100000 that is a pipe or a socket and is writable is
+|    accepted; a device, a regular file or anything else is ignored, so a record can never reach a
+|    disk. Ignored or unset: no output, no change in behaviour.
+|  - FD_CLOEXEC is set and the descriptor is made O_NONBLOCK; the variable is removed from the environment
+|    once the descriptor is accepted, so children do not see it. A full pipe drops the record and the
+|    process never blocks. A reader that went away gives EPIPE and must not kill the worker: on macOS
+|    F_SETNOSIGPIPE is set, and when that works SIGPIPE is not raised at all; otherwise SIGPIPE is blocked
+|    around the write and a SIGPIPE that the write raised is consumed (sigtimedwait with a zero timeout on
+|    Linux, so it cannot block). EINTR is retried a few times, nothing else is retried.
+|  - At most 30 E and 30 W records are written (with S and U below the daemon's 64); more are counted
+|    for U only. errno is preserved by every function.
+|  - Faultio builds only (ENABLE_FAULTIO, patch 0004): if NTFSMAC_FAULT_ERRFD_CMD is set, the channel
+|    flags are printed to stderr and that command is run through system(), for I-ERR-07. The code and
+|    strings are not compiled into a release build.
+|Scope: device layer and two places in the FUSE front end; nothing touches allocation, runlists, MFT or
+|index code. Used by every program linked with libntfs-3g (ntfsfix, mkntfs, the probe, volmark), but they
+|write a record only when the variable names a pipe or socket. Series order: after 0003 and 0004, before
+|0007, 0008 and 0009 (re-based onto it by T-M3-18; 0007 gains the W call for DKIOCSYNCHRONIZE).
+|Upstream status: not submitted (specific to the ntfs-macos daemon protocol).
+|Test: I-ERR-01..07 (tests/integration/errfd/i_err.py); I-DMN-24 and T-M4-13 for the daemon side.
+|
+|diff -ruN a/include/ntfs-3g/device.h b/include/ntfs-3g/device.h
+|--- a/include/ntfs-3g/device.h	2026-11-15 09:24:13.323019914 +0000
+|+++ b/include/ntfs-3g/device.h	2026-11-15 09:27:54.969492261 +0000
+--------------------------
+Patching file 'include/ntfs-3g/device.h' using Plan A...
+Hunk #1 succeeded at 145.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|diff -ruN a/libntfs-3g/unix_io.c b/libntfs-3g/unix_io.c
+|--- a/libntfs-3g/unix_io.c	2026-11-15 09:24:13.336542208 +0000
+|+++ b/libntfs-3g/unix_io.c	2026-11-15 09:58:05.332035661 +0000
+--------------------------
+Patching file 'libntfs-3g/unix_io.c' using Plan A...
+Hunk #1 succeeded at 56.
+Hunk #2 succeeded at 107.
+Hunk #3 succeeded at 330.
+Hunk #4 succeeded at 364.
+Hunk #5 succeeded at 671.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|diff -ruN a/src/ntfs-3g.c b/src/ntfs-3g.c
+|--- a/src/ntfs-3g.c	2026-11-15 09:24:13.324908659 +0000
+|+++ b/src/ntfs-3g.c	2026-11-15 09:27:54.969727511 +0000
+--------------------------
+Patching file 'src/ntfs-3g.c' using Plan A...
+Hunk #1 succeeded at 3931.
+Hunk #2 succeeded at 4590.
+done
+build-ntfs3g: applying 0007-device-drive-flush.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-macos patch 0007: flush a device node with fsync then DKIOCSYNCHRONIZE (macOS only)
+|
+|Rationale (T-M3-21, ADR-022, ADR-014, docs/spikes/M3-sync.md): on macOS upstream ntfs_fsync() calls
+|fcntl(fd, F_FULLFSYNC) and, if that returns non-zero for any reason, silently falls back to
+|fsync(fd). Measured on macOS 27.2 (T-M3-10): F_FULLFSYNC fails with ENOTTY on every block and
+|character device node tried (/dev/diskN and /dev/rdiskN of a disk image, and of a VirtIO disk), so
+|on a device node the fallback is the normal path, fsync() on a device node does not ask the drive
+|to flush its write cache, and nothing reports it. ioctl(DKIOCSYNCHRONIZE) returned 0 on the same
+|nodes. ntfs-macos mounts device nodes, so without this patch no sync point of the worker (an
+|application's fsync, the unmount) flushes the drive cache.
+|Hunks (libntfs-3g/unix_io.c only):
+|  - on __APPLE__, #include <sys/disk.h> (DKIOCSYNCHRONIZE, dk_synchronize_t), before ntfs_fsync().
+|  - ntfs_fsync(), on __APPLE__ only: the descriptor type decides. fstat() says block or character
+|    device: fsync(fd), then ioctl(fd, DKIOCSYNCHRONIZE, &{offset 0, length 0, options 0}), which
+|    flushes the whole device; the function returns fsync()'s result. A failed ioctl is logged with
+|    ntfs_log_perror() and does not change the result (a drive that cannot be flushed must not turn
+|    a session that wrote its data into a failed one; it is reported as a "W flush <errno>" record
+|    on the session channel, patch 0006, with the errno of the ioctl taken right after the call).
+|    errno is fsync()'s when fsync() failed. Regular file (disk image, tests), or
+|    fstat() fails: the upstream code is unchanged, F_FULLFSYNC then the fsync() fallback.
+|Series order: 0006 (session channel) is applied before this patch, so the include and the
+|hunks sit after 0006's code; the only addition made when 0007 was re-based onto 0006 (T-M3-18) is
+|the ntfsmac_errfd_warn("flush", ferr) call (ferr: errno taken right after the ioctl) next to the ntfs_log_perror() line of the failed ioctl.
+|Callers are unchanged: ntfs_device_unix_io_sync(), ntfs_device_unix_io_close() and, through
+|__ntfs_volume_release(), every read/write unmount reach the new code, and ntfs_device_sync() still
+|skips a device that is not dirty.
+|Scope: device layer, one function, __APPLE__ only. The Linux and other-OS build is the upstream
+|code (the new lines are inside #if defined(__APPLE__) || defined(__DARWIN__)); only line numbers
+|after the hunk move. Nothing touches allocation, runlists, MFT or index code. The patch applies
+|with and without patch 0004 (the faultio macros are on other lines).
+|Upstream status: not submitted. Sending is a human decision. Report text (for the ntfs-3g
+|project, https://github.com/tuxera/ntfs-3g/issues):
+|  Title: macOS: ntfs_fsync() never flushes the drive cache of a device node
+|  Body:  On macOS libntfs-3g/unix_io.c ntfs_fsync() calls fcntl(fd, F_FULLFSYNC) and falls back to
+|         fsync(fd) if that fails. F_FULLFSYNC is a file system operation: on a block or character
+|         device node (/dev/diskN, /dev/rdiskN) it fails with ENOTTY on macOS 27.2 (checked on a disk
+|         image attached with hdiutil and on a VirtIO disk). The fallback then runs at every sync
+|         point and the failure is silent, so ntfs-3g mounted from a device node never asks the
+|         drive to flush its write cache, at unmount or on fsync. On such a node the device-level
+|         call is ioctl(fd, DKIOCSYNCHRONIZE, &dk_synchronize_t) from <sys/disk.h>; it returned 0 on
+|         the same nodes. Proposed change: when fstat() says S_ISBLK or S_ISCHR, call fsync() then
+|         ioctl(DKIOCSYNCHRONIZE) with a zeroed dk_synchronize_t (whole device); keep F_FULLFSYNC
+|         for regular files. Return fsync()'s result and log a failed flush. Not tested on a
+|         physical drive. Patch attached (this file's diff).
+|Test: I-SYNC-01, I-SYNC-02 (tests/integration/sync/i_sync.py with syncspy.c): on a buffered
+|device node every sync point that reaches a dirty device, and the unmount, shows fsync then
+|DKIOCSYNCHRONIZE returning 0 and no F_FULLFSYNC; an image file still shows one F_FULLFSYNC.
+|Real drives: Environment C (H-USB-*), where the effect of the flush on a drive cache is checked.
+|The character-device branch (/dev/rdiskN) is covered only by the T-M3-10 spike (ioctl returns 0):
+|the raw node does not mount, so I-SYNC has no sync point on it.
+|
+|diff -ruN a/libntfs-3g/unix_io.c b/libntfs-3g/unix_io.c
+|--- a/libntfs-3g/unix_io.c	2026-11-15 09:58:05.332035661 +0000
+|+++ b/libntfs-3g/unix_io.c	2026-11-15 09:58:12.297495175 +0000
+--------------------------
+Patching file 'libntfs-3g/unix_io.c' using Plan A...
+Hunk #1 succeeded at 308.
+Hunk #2 succeeded at 327.
+done
+build-ntfs3g: applying 0008-creation-time-conversion.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-3g (ntfs-macos) patch 0008: convert creation and change times in the macFUSE glue (macOS only)
+|
+|Rationale (T-M3-22, ADR-024, docs/spikes/M3-metadata.md): the macFUSE backend calls the FUSE
+|operation setcrtime right after every create. The macOS-only functions in src/ntfs-3g.c store or
+|read tv_sec as if it were an NTFS FILETIME, with no conversion:
+|  - ntfs_macfuse_setcrtime:   ni->creation_time = cpu_to_sle64(tv->tv_sec)
+|  - ntfs_macfuse_setchgtime:  ni->last_mft_change_time = cpu_to_sle64(tv->tv_sec)
+|  - ntfs_macfuse_getxtimes:   crtime->tv_sec = sle64_to_cpu(ni->creation_time), nanoseconds 0
+|A file made at Unix second S gets the creation FILETIME S, which is 1601-01-01 00:02:59 for a time
+|in late 2026 (S = 1794692339 gives 179 s). The nanoseconds are dropped. Windows shows that as "Date
+|created" for every file and directory made through macFUSE, and for .fseventsd in each root.
+|$FILE_NAME creation time is not affected. On the read side the creation time is a huge FILETIME
+|read as seconds.
+|Hunks (src/ntfs-3g.c, three single-line changes inside the existing macOS block):
+|  - ntfs_macfuse_getxtimes:  *crtime = ntfs2timespec(ni->creation_time)
+|  - ntfs_macfuse_setcrtime:  ni->creation_time = timespec2ntfs(*tv)
+|  - ntfs_macfuse_setchgtime: ni->last_mft_change_time = timespec2ntfs(*tv)
+|  The helpers are the ones the rest of the file uses (ntfstime.h is already included). Nanoseconds
+|  are kept, to 100 ns (the NTFS resolution).
+|Scope: FUSE glue only, no change to libntfs-3g, allocation, runlists, MFT or index code. The three
+|functions and the .getxtimes/.setcrtime/.setchgtime table entries sit under
+|"#if defined(__APPLE__) || defined(__DARWIN__)", so the Linux build (Environment A, internal FUSE)
+|compiles the same text as upstream. src/lowntfs-3g.c has the same three functions, but there they
+|are under "#if 0 && (defined(__APPLE__) ...) /* Unfinished. */", so they are never compiled;
+|lowntfs-3g is not patched (and is not shipped, see patch 0003).
+|Not changed: ntfs_macfuse_setchgtime calls ntfs_fuse_update_times(ni, 0), which returns without
+|marking the inode dirty, so the value it sets reaches the disk only if something else dirties the
+|inode. The backend was not seen calling setchgtime (T-M3-06). ntfs_macfuse_setcrtime marks the
+|inode dirty and moves the change time to now (NTFS_UPDATE_CTIME).
+|macOS still shows no creation time: the backend does not call getxtimes, so st_birthtime stays
+|1970-01-01 (limitation N17, ADR-024). system.ntfs_times reads the true value.
+|Upstream status: not submitted. Report text, to be sent by a human:
+|  Title: macFUSE getxtimes/setcrtime/setchgtime treat tv_sec as a raw FILETIME
+|  Body:  In src/ntfs-3g.c (macOS block), ntfs_macfuse_setcrtime and ntfs_macfuse_setchgtime store
+|  tv->tv_sec with cpu_to_sle64() and ntfs_macfuse_getxtimes returns sle64_to_cpu(creation_time) as
+|  tv_sec. NTFS times are 100 ns ticks since 1601, so every file created through macFUSE (which calls
+|  setcrtime after create) gets a creation time in $STANDARD_INFORMATION of about 1601-01-01 00:03,
+|  the nanoseconds are lost, and getxtimes returns a meaningless value. Fix: use timespec2ntfs(*tv)
+|  and ntfs2timespec(ni->creation_time), as the rest of the file does. Seen with NTFS-3G 2026.9.28
+|  and macFUSE 5.5.0 on macOS 27. lowntfs-3g.c has the same code under "#if 0".
+|  Separately, setchgtime calls ntfs_fuse_update_times(ni, 0), which does not mark the inode dirty,
+|  so the set value is not written unless something else dirties the inode.
+|Test: I-META-01 and I-META-04 (tests/integration/metadata/i_meta.py, Environments A and B): the
+|$STANDARD_INFORMATION creation time of new files and directories is the create time, and
+|setattrlist(ATTR_CMN_CRTIME) stores the value set, to 100 ns.
+|
+|diff -ruN a/src/ntfs-3g.c b/src/ntfs-3g.c
+|--- a/src/ntfs-3g.c	2026-11-15 09:27:54.969727511 +0000
+|+++ b/src/ntfs-3g.c	2026-11-15 09:58:12.370846496 +0000
+--------------------------
+Patching file 'src/ntfs-3g.c' using Plan A...
+Hunk #1 succeeded at 601.
+Hunk #2 succeeded at 623.
+Hunk #3 succeeded at 665.
+done
+build-ntfs3g: applying 0009-xattr-names-exempt-windows-names.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-3g (ntfs-macos) patch 0009: xattr names are exempt from windows_names (macOS only)
+|
+|Rationale (T-M3-23, ADR-025, docs/spikes/M3-xattr.md finding 8): with windows_names,
+|ntfs_fuse_setxattr in src/ntfs-3g.c calls ntfs_forbidden_chars() on the stream name that
+|streams_interface=openxattr maps the xattr name to. The check refuses : / \ * ? " < > |, control
+|characters and a trailing dot or space, with EINVAL. macOS uses ':' in the names of Finder tags
+|(com.apple.metadata:_kMDItemUserTags), Finder comments (com.apple.metadata:kMDItemFinderComment) and
+|com.apple.metadata:com_apple_backup_excludeItem. With the check, setting a tag fails and copying a file that
+|carries such an xattr onto the volume fails (ditto creates no file, cp -p leaves the file without the
+|xattr, copyfile(COPYFILE_ALL) leaves an empty file).
+|Product choice (owner decision 2026-11-15): windows_names stays on for file and directory names and is
+|not applied to xattr names. The check protects names that Windows cannot open by path. An xattr name is
+|never typed by a Windows user and never becomes a path on macOS, so the check gives no protection here.
+|Hunks (src/ntfs-3g.c, two: ntfs_fuse_setxattr and ntfs_fuse_removexattr):
+|  - Under "#if defined(__APPLE__) || defined(__DARWIN__)" the ntfs_forbidden_chars() test is not made.
+|  - One guard stays: an empty stream name (lename_len == 0, for example the name "user." or an empty
+|    open-namespace name) is refused with EINVAL. ntfs_forbidden_chars() refused it by its "len == 0" rule,
+|    and without the guard the call would address the unnamed data stream, that is the file content.
+|  - The error path for lename_len == -1 (name conversion failure) is unchanged.
+|  - ntfs_fuse_removexattr gets the same empty-name guard (M3 audit F-07): upstream passes lename_len == 0 to
+|    ntfs_attr_remove(ni, AT_DATA, lename, lename_len), which would remove the unnamed data stream, that is
+|    the file content. The call cannot reach it today (the macOS VFS refuses an empty xattr name with EINVAL
+|    before any file system sees it), so this is defence in depth, in the same style as the setxattr guard.
+|  - The #else branches are the upstream text, so the Linux build (Environment A, internal FUSE) compiles the
+|    same code as before.
+|Not changed: file and directory names (the ntfs_forbidden_names() calls in ntfs_fuse_create and
+|ntfs_fuse_link, and in libntfs-3g) keep the windows_names check (I-NAME-04). ntfs_fuse_removexattr and
+|ntfs_fuse_getxattr do not check the name for forbidden characters (T-M3-08: an existing ':' stream is read and
+|removed under windows_names), so they need no change for that; removexattr gets only the empty-name guard above. The stream-name length stays limited by the library
+|(NTFS_MAX_NAME_LEN, 255 UTF-16 units; macOS refuses names above 127 bytes before they reach the worker).
+|Scope: FUSE glue only, no change to libntfs-3g, allocation, runlists, MFT or index code. src/lowntfs-3g.c
+|is not patched and is not shipped (patch 0003).
+|Open question (U23, Environment C check H-USB-11): whether Windows and chkdsk keep a stream whose name
+|contains ':' on a volume written this way. Windows cannot address such a stream by path. Fallback if
+|chkdsk drops or flags it: revert this patch and document that Finder tags, comments and backup exclusion
+|are not stored and that copying a file that carries them fails.
+|Note: on macOS the exemption covers the stream name under both streams_interface=xattr and
+|openxattr (the product uses openxattr). getxattr has no empty-name guard (it only
+|reads; that is upstream code and an empty name cannot reach it from the kernel).
+|Upstream status: product choice, not to be reported upstream (ADR-025).
+|Test: I-XATTR-05 (':' and other Windows-invalid xattr names stored and read back under windows_names;
+|file and directory names with the same characters still refused), I-XATTR-06 (ditto, cp -p, cp -c and
+|copyfile(COPYFILE_ALL) of a file with Finder tags and comment keep every xattr), I-XATTR-09 (Linux lists
+|and reads the ':' stream). Cases in tests/integration/xattr/, Environment B; I-XATTR-09 runs with
+|run-env-b.sh --orchestrate. I-NAME-04 still refuses the same file and directory names.
+|
+|--- a/src/ntfs-3g.c	2026-11-16 09:42:19.434998311 +0000
+|+++ b/src/ntfs-3g.c	2026-11-16 09:42:28.347813684 +0000
+--------------------------
+Patching file 'src/ntfs-3g.c' using Plan A...
+Hunk #1 succeeded at 3602.
+Hunk #2 succeeded at 3854.
+done
+build-ntfs3g: applying 0010-valid-descr-header-length.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-3g (ntfs-macos) patch 0010: ntfs_valid_descr() checks the length before it reads the header
+|
+|Rationale (T-M3-25, ADR-026, finding F3, GHSA-g3h3-7rhv-rrmq, tests/fuzz/TRIAGE.md): in NTFS-3G 2026.9.28,
+|libntfs-3g/acls.c ntfs_valid_descr(securattr, attrsz) reads phead->dacl, phead->sacl, phead->owner and
+|phead->group (lines 682 to 685) before it compares attrsz with sizeof(SECURITY_DESCRIPTOR_RELATIVE)
+|(line 695). The comment before the check says the size test comes before the pointers are used; that is
+|true for the derived pointers but not for the four header fields. getsecurityattr() (security.c:1892 to
+|1894) passes it the result of ntfs_attr_readall() for $SECURITY_DESCRIPTOR, which can be shorter than the
+|header or empty (a one-byte attribute makes ASan report a heap-buffer-overflow read of 4 bytes; valgrind on
+|the unmodified library shows "Invalid read of size 4" at acls.c:682). The function is reached from every
+|permission check (-o permissions) and from getxattr system.ntfs_acl.
+|Change (libntfs-3g/acls.c, one hunk): return FALSE at the top of ntfs_valid_descr() when
+|attrsz < sizeof(SECURITY_DESCRIPTOR_RELATIVE), before any header field is read. The existing "attrsz >=
+|sizeof(SECURITY_DESCRIPTOR_RELATIVE)" term in the long condition stays (now always true there).
+|Scope: library-wide and cross-platform (no __APPLE__ guard). It only adds a rejection of a malformed
+|on-disk descriptor; a descriptor of at least the header size takes the same path as before. The callers
+|already treat FALSE as "invalid descriptor" and log the error.
+|Upstream status: reported privately 2026-11-16 as GHSA-g3h3-7rhv-rrmq; carried until a fixed NTFS-3G release
+|is pinned, then removed (ADR-026).
+|Test: ctest fuzz.findings.F3 replays tests/fuzz/image/findings/F3-valid-descr-heap-overflow.bin through
+|fuzz_replay_mountwalk (security reads on), registered only for an ASan build. Verified in Environment A: on
+|the unpatched library it fails (heap-buffer-overflow at acls.c:682) with clang -O0 and -O1, gcc -O0, and
+|gcc -O1 with -fsanitize=address,undefined; it does NOT fail unpatched with gcc -O1 and -fsanitize=address
+|alone (the compiler removes the header loads, which are used only after the length test), so there it
+|only shows that the patched library does not crash. It passes with the patch in every one of those builds.
+|The standalone image replayed under valgrind (repro_secdesc): "Invalid read of size 4" at acls.c:682
+|unpatched, none patched.
+|
+|--- a/libntfs-3g/acls.c
+|+++ b/libntfs-3g/acls.c
+--------------------------
+Patching file 'libntfs-3g/acls.c' using Plan A...
+Hunk #1 succeeded at 672.
+done
+build-ntfs3g: applying 0011-possible-symlink-header-length.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-3g (ntfs-macos) patch 0011: ntfs_possible_symlink() checks the attribute length before it reads the tag
+|
+|Rationale (T-M3-25, ADR-026, finding F4, GHSA-vp2x-xjmj-x4x2, tests/fuzz/TRIAGE.md): in NTFS-3G 2026.9.28,
+|libntfs-3g/reparse.c ntfs_possible_symlink() guards with "reparse_attr && attr_size" (line 927) and then
+|reads reparse_attr->reparse_tag (line 928), 4 bytes at offset 0. A $REPARSE_POINT attribute of 1 to 3
+|bytes makes the read run past the allocation of ntfs_attr_readall() (line 925). The function is called by
+|ntfs_dir_entry_type() (dir.c:923), from ntfs_filldir() during ntfs_readdir(), for every directory entry
+|whose file has the reparse flag, so a plain "ls" of a crafted volume reaches it. With ASan the ntfs-3g
+|daemon exits with status 1 during that listing; valgrind shows a use of uninitialised memory at
+|reparse.c:928.
+|Change (libntfs-3g/reparse.c, one hunk): the tag is read only when
+|attr_size >= (s64)sizeof(REPARSE_POINT), the same header test valid_reparse_data() makes (the structure
+|is packed and reparse_data[] has size zero, so this equals offsetof(REPARSE_POINT, reparse_data); sizeof
+|is used because reparse.c does not otherwise include stddef.h). The buffer is now freed whenever it was
+|allocated: before, an attribute with attr_size == 0 returned a non-NULL buffer that was never freed (a
+|leak of the empty allocation); with the restructured test free() sits after the size test.
+|Checked in reparse.c, same pattern (reads reparse_tag or the header of data read from disk without a size
+|test): none found beyond this function.
+|  - ntfs_make_symlink() (line 814 to 817): reads only after valid_reparse_data(), which tests
+|    size >= sizeof(REPARSE_POINT) first. Safe.
+|  - ntfs_get_reparse_point() (line 1445): returns the buffer only after valid_reparse_data(). Safe; its
+|    callers (wsl_getattr() and ntfs_reparse_check_wsl() in src/ntfs-3g.c, ntfs-3g_common.c) get a
+|    validated buffer.
+|  - ntfs_reparse_check_wsl() (line 447): reads the tag of the buffer it is given; every caller passes
+|    the result of ntfs_get_reparse_point(). Safe.
+|  - ntfs_get_ntfs_reparse_data() (line 1174): copies attr_size bytes to the caller and reads no field.
+|    Safe.
+|  - remove_reparse_index() (line 1000): ntfs_attr_pread(na, 0, 4, ...) and a "size == 4" test before the
+|    tag is used. Safe.
+|  - set_reparse_data() (line 1100): value comes from ntfs_set_ntfs_reparse_data(), which calls
+|    valid_reparse_data() first (line 1213). Safe.
+|  - ntfsprogs/ntfsinfo.c (line 2167) reads a reparse attribute for printing; it is a command line tool,
+|    not built or shipped by ntfs-macos, and is not patched.
+|Scope: library-wide and cross-platform (no __APPLE__ guard). It only adds a rejection of a malformed
+|on-disk attribute (a reparse attribute shorter than its 8-byte header is never a symlink).
+|Upstream status: reported privately 2026-11-16 as GHSA-vp2x-xjmj-x4x2; carried until a fixed NTFS-3G release
+|is pinned, then removed (ADR-026).
+|A reader of the same tag outside reparse.c, ntfs_inode_sync_file_name() in inode.c, is fixed by patch 0013.
+|Test: ctest fuzz.findings.F4 replays tests/fuzz/image/findings/F4-possible-symlink-heap-overflow.bin through
+|fuzz_replay_mountwalk (directory reads on), registered only for an ASan build. Verified in Environment A: it
+|fails on the unpatched library (heap-buffer-overflow at reparse.c) and passes with the patch, in clang and
+|gcc builds at -O0 and -O1, with and without UBSan. Standalone image: mount and "ls -laR" under valgrind
+|(ntfs-3g): conditional jump on uninitialised memory at reparse.c:928 unpatched, none patched.
+|
+|--- a/libntfs-3g/reparse.c
+|+++ b/libntfs-3g/reparse.c
+--------------------------
+Patching file 'libntfs-3g/reparse.c' using Plan A...
+Hunk #1 succeeded at 924.
+done
+build-ntfs3g: applying 0012-retrievesecurityattr-bounds.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-3g (ntfs-macos) patch 0012: security descriptor lengths from $SII and $SDH are bounded before they allocate
+|
+|Rationale (T-M3-25, ADR-026, finding F1, GHSA-r4cv-86xq-37qj, tests/fuzz/TRIAGE.md): in NTFS-3G 2026.9.28,
+|libntfs-3g/security.c retrievesecurityattr() (lines 1823 to 1832) takes datasize from the $SII index entry
+|(a 32-bit on-disk value), computes size = datasize - sizeof(SECURITY_DESCRIPTOR_HEADER) and calls
+|ntfs_malloc(size) before it knows that $SDS holds that many bytes. With datasize < 20 the size_t
+|subtraction wraps (valgrind: "Argument 'size' of function malloc has a fishy (possibly negative) value:
+|-19"); with a large datasize the request is up to 4 GiB (libFuzzer: malloc(4294967147)), freed when the
+|following read fails. It is reached through getsecurityattr() (security.c:1885) from every permission check
+|and from getxattr system.ntfs_acl. Resource use, not a memory fault.
+|Change (libntfs-3g/security.c):
+|  - New static helper sds_record_within(ni, offs, length): opens the $SDS data attribute of $Secure
+|    (ntfs_attr_open with STREAM_SDS) and returns TRUE only when offs <= data_size and
+|    length <= data_size - offs (unsigned arithmetic, no overflow), and the record does not cross a block
+|    of $SDS: (offs & (ALIGN_SDS_BLOCK - 1)) + length <= ALIGN_SDS_BLOCK (256 KiB). The block rule is there
+|    because data_size is itself on-disk data: a crafted huge data_size with a small initialized_size would
+|    still allow an allocation of up to 4 GiB. entersecurityattr() never writes a record across a block
+|    (security.c lines 771 to 781) and Windows uses the same layout. Failure to open the stream or a
+|    negative size is "reject". Placed before setsecurityattr() so that both users see it.
+|  - retrievesecurityattr(): datasize is read once; the allocation happens only when
+|    datasize >= sizeof(SECURITY_DESCRIPTOR_HEADER) and the whole record (offset of the header and datasize,
+|    that is offs + size in the terms of the old code) lies within $SDS. Otherwise securattr stays NULL and
+|    the existing error path runs unchanged (log "Failed to retrieve a security descriptor", errno EIO).
+|  - setsecurityattr() (write path, line 879 to 892): see the sibling check below.
+|Sibling uses of datasize in security.c, checked:
+|  - entersecurityattr() (lines 707 and 734, pristine numbers): size = le32_to_cpu(psii->datasize) is
+|    a 32-bit value used only to compute the next free offset in $SDS (offs += gap + size); nothing is
+|    allocated or read from it. Not changed.
+|  - setsecurityattr() (line 879): size = datasize - header was an unguarded size_t subtraction followed by
+|    ntfs_malloc(size) for a record whose $SDH hash matches (read-write mounts only, to compare a new
+|    descriptor with the stored one). Same defect: fixed. The subtraction is made only when datasize is
+|    larger than the header (size is 0 otherwise, which the existing "size > 0" test already skips). A
+|    matching-hash record is compared only when its size equals attrsz (the caller's buffer holds attrsz
+|    bytes, so memcmp(oldattr, attr, size) over-read it when the on-disk size was larger) and it passes
+|    sds_record_within(); any other record is treated like a hash collision (the next entry is tried,
+|    nothing is allocated or compared).
+|Scope: library-wide and cross-platform (no __APPLE__ guard). Only adds rejections of malformed on-disk
+|data; a well-formed record lies within $SDS (the data is written to $SDS before the indexes) and takes the
+|same path as before. One extra ntfs_attr_open of $SDS happens per descriptor read from disk (a cache miss
+|in the security cache) and per matching-hash record on the write path.
+|Upstream status: reported privately 2026-11-16 as GHSA-r4cv-86xq-37qj; carried until a fixed NTFS-3G release
+|is pinned, then removed (ADR-026).
+|Test: ctest fuzz.findings.F1 replays tests/fuzz/image/findings/F1-getsecurityattr-alloc.bin through
+|fuzz_replay_mountwalk (security reads on, ASan allocation limit set in the test), registered only for an ASan
+|build. Verified in Environment A: on the unpatched library it fails (allocation-size-too-big, request
+|0xffffffffffffffed, the wrapped size) and passes with the patch, in clang and gcc builds at -O0 and -O1, with
+|and without UBSan. The image holds the datasize < header case; the large-datasize case and the block rule
+|have no reproducer image and rest on the logic above. Standalone image under valgrind (repro_secdesc): "fishy"
+|malloc of -19 unpatched, none patched. The write-path changes (setsecurityattr) are exercised by the
+|I-* cases that create files and set permissions in Environment A (48 pass with the patched build); no case
+|makes a hash match with a differing size.
+|
+|--- a/libntfs-3g/security.c
+|+++ b/libntfs-3g/security.c
+--------------------------
+Patching file 'libntfs-3g/security.c' using Plan A...
+Hunk #1 succeeded at 808.
+Hunk #2 succeeded at 864.
+Hunk #3 succeeded at 911.
+Hunk #4 succeeded at 926.
+Hunk #5 succeeded at 1859.
+Hunk #6 succeeded at 1874.
+done
+build-ntfs3g: applying 0013-inode-sync-reparse-tag-length.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-3g (ntfs-macos) patch 0013: ntfs_inode_sync_file_name() reads the reparse tag only from a complete resident value and otherwise keeps the tag in the index
+|
+|Rationale (T-M3-25, ADR-026, finding F6, found in the review of patches 0010 to 0012, tests/fuzz/TRIAGE.md;
+|amended by T-M7-45, issue #54, finding F10): in NTFS-3G 2026.9.28, libntfs-3g/inode.c
+|ntfs_inode_sync_file_name() (lines 815 to 822) looks up the $REPARSE_POINT attribute of an inode whose
+|standard information has FILE_ATTR_REPARSE_POINT and reads rpp->reparse_tag at
+|ctx->attr + le16_to_cpu(ctx->attr->value_offset) (4 bytes), with no test that the attribute is resident and
+|none of its length. ntfs_attr_inconsistent() has no AT_REPARSE_POINT case, and its value_offset test is
+|skipped when value_length is 0, so two kinds of attribute reach this read:
+|  - a non-resident $REPARSE_POINT. This is valid data, not only crafted data: the attribute may be
+|    non-resident (ntfs_attr_can_be_non_resident() has no case against it), its value may be up to 16 KiB,
+|    reparse.c update_reparse_data() itself writes it with ntfs_attr_truncate() and ntfs_attr_pwrite(), and a
+|    symbolic link or junction with a long target does not fit in a 1024-byte MFT record. The
+|    "value_offset" field overlaps the non-resident header (it is not a value offset); on a valid
+|    attribute it is 0 and the 4 bytes read are the attribute type, so upstream stores 0xC0 as the tag
+|    (F10, functional); on a crafted one the read is at an arbitrary offset of up to 64 KiB from the
+|    attribute, past the end of the MFT record buffer (F6);
+|  - a resident one with value_length 0 to 3: the read takes bytes that are not part of the value (F6).
+|The function runs from ntfs_inode_sync() (line 977) when the inode has the file-name-dirty flag, so only on
+|read-write mounts (a time update, a rename, setting system.ntfs_reparse_data). The value read is stored as
+|reparse_point_tag (line 895) into the index entries of the file's names in their directories.
+|Change (libntfs-3g/inode.c, two hunks, one local flag keep_tag), three cases:
+|  - no FILE_ATTR_REPARSE_POINT, or the attribute lookup fails: tag 0 is stored, as before ("clear the
+|    reparse tag in the index");
+|  - resident and le32_to_cpu(ctx->attr->value_length) >= sizeof(REPARSE_POINT): the tag is read and stored,
+|    the same path as before;
+|  - non-resident, or resident and shorter than the header: the tag is not read, keep_tag is set and
+|    fnx->reparse_point_tag is not assigned, so every index entry keeps the tag it has.
+|No new read and no ntfs_attr_open() in the sync path: the change only rejects a read.
+|Residual: when reparse data that is non-resident from the start is set through the product on a file that
+|had none, the index entry keeps its earlier value 0; when non-resident data with another tag replaces
+|resident data, the entry keeps the earlier tag. Reading the tag of a non-resident value in the sync path is
+|left to upstream (F10).
+|Scope: library-wide and cross-platform (no __APPLE__ guard). A complete resident reparse attribute takes the
+|same path as before; the read-only behaviour does not change.
+|Upstream status: not yet reported; draft report of F6 in build/upstream-reports/05-security-inode-sync-reparse.md,
+|F10 not drafted (docs/UPSTREAM_REPORTS.md); carried per ADR-026.
+|Test: I-META-08 (tests/integration/metadata/i_meta.py, Environment A, a build of the series, read/write mount
+|with norecover): reparse data with a private tag made non-resident on a file keeps the tag in the parent's
+|$I30 index entry (it was 0 with the first form of this patch), and removing the data clears it. The crafted
+|cases are reached by no replay (the harness mounts read-only); found by reading the code.
+|
+|--- a/libntfs-3g/inode.c
+|+++ b/libntfs-3g/inode.c
+--------------------------
+Patching file 'libntfs-3g/inode.c' using Plan A...
+Hunk #1 succeeded at 802.
+Hunk #2 succeeded at 906.
+done
+build-ntfs3g: applying 0014-readdir-offsets.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-3g (ntfs-macos) patch 0014: per-handle readdir snapshot with offsets in the FUSE glue (all platforms)
+|
+|Rationale (S-PAR-01 EINVAL from os.listdir, investigation 2026-11-22, ADR-027): upstream
+|ntfs_fuse_readdir in src/ntfs-3g.c ignores the offset, lists the whole directory from position 0
+|and passes offset 0 to the filler for every entry. libfuse's high-level API then keeps the whole
+|listing in a buffer per directory handle and answers each FUSE_READDIR with contents + off, clipped
+|only to the buffer length, so a reply can end inside a fuse_dirent; a READDIR with offset 0 refills
+|that buffer. The Linux kernel and the macFUSE kext ignore a cut trailing record. The macFUSE 5.5.0
+|FSKit module does not:
+|  - it asks for 10240 bytes per FUSE_READDIR and fails the whole enumeration with EINVAL when the
+|    reply ends in a record cut after its 24-byte header. getdirentries64 with a buffer of 16 KiB or
+|    more, ls (fts_read: Invalid argument) and getattrlistbulk (Finder) fail on every directory whose
+|    listing is longer than 10240 bytes and whose cut falls inside a name (116 names of 58 bytes fail,
+|    115 pass);
+|  - it reuses one FUSE directory handle for several enumerations, so the offset-0 READDIR of one
+|    reader refills the buffer under another reader whose cookie (a byte offset into the old buffer)
+|    then points into a record: intermittent EINVAL and EIO with two or more readers and a writer in
+|    the same directory, and twice a crash of the module (Swift assertion in
+|    Request.BodySegment.managed(copy:) under Volume.enumerateDirectory), which unmounts the volume.
+|A minimal libfuse2 file system with the same offset-ignoring readdir shows all of this and one that
+|passes offsets shows none of it, so the trigger is the readdir mode, not NTFS (report to macFUSE
+|drafted, docs/UPSTREAM_REPORTS.md). The macFUSE kernel (kext) backend was not available and is not
+|covered.
+|Design: each open directory handle keeps a snapshot of its listing, and READDIR passes offsets.
+|  - opendir allocates an empty snapshot and stores it in fi->fh; releasedir frees it. Upstream
+|    registers opendir and releasedir only for the permission-checking builds
+|    (!KERNELPERMS | (POSIXACLS & !KERNELACLS)); 0014 registers them always. In those builds the
+|    upstream opendir runs first (access checks; a reparse plugin's opendir may set fi->fh), and a
+|    handle whose fi->fh a plugin set gets no snapshot and is released by the upstream release path.
+|    Snapshots are kept in a list so that releasedir and readdir only ever take an fi->fh that 0014
+|    allocated (ntfs-3g runs fuse_loop, one thread).
+|  - The first READDIR of a handle, and every READDIR at offset 0 (rewinddir), reads the whole
+|    directory once with ntfs_readdir() from position 0, through the same ntfs_fuse_filler as before
+|    (same entries, same filters: root self reference, metadata and hidden files under
+|    show_sys_files/hide_hid_files, DOS names, named-stream names; hide_dot_files and windows_names
+|    act only at create and rename), into the snapshot: name, inode number, mode and the entry's
+|    ntfs_readdir() position.
+|  - READDIR is then served from the snapshot. The offset of an entry is its position + 1: "." 1,
+|    ".." 2, then INDEX_ROOT entries (byte offset of the entry, at least 16) and INDEX_ALLOCATION
+|    entries (MFT record size + block offset + entry offset), so offsets increase along the snapshot
+|    and are never 0, which libfuse reserves for the offset-less mode. A READDIR at offset k serves
+|    from the first entry whose offset is above k (binary search) until the filler refuses one
+|    (buffer full); libfuse has not stored that entry, and the next READDIR comes with the offset of
+|    the last entry it took, so the refused one comes again: no loss, no duplicate.
+|  - A handle that only one listing uses reads an unchanged snapshot, so unlink during the
+|    iteration (readdir; unlink; ...; rmdir, as git and busybox rm -r do) removes every entry: the
+|    index compaction of ntfs_ie_delete does not move the rest (tested: Linux, and macOS without a
+|    concurrent lister). Entries made after the snapshot are not seen by that handle until it rewinds
+|    (POSIX leaves them unspecified).
+|  - Not guaranteed on the FSKit backend while another process lists the same directory: the module
+|    serves all enumerations of a directory from one FUSE handle and continues an enumeration from
+|    the handle's own position, not from the caller's cookie (a FUSE trace shows no READDIR carrying
+|    the first enumeration's offsets once the second has started). A readdir + unlink loop over 1000
+|    files with an ls -f or getattrlistbulk loop running beside it left 26 to 52 files in
+|    every run (unpatched: about 460, from EINVAL and the shared buffer). Keeping the snapshots of
+|    earlier listings per handle (tagging offsets with a generation) was tried and changed nothing,
+|    because those offsets never come back; this is a macFUSE defect (docs/UPSTREAM_REPORTS.md).
+|  - When a READDIR with a nonzero offset reaches a handle without a valid snapshot, a new snapshot is
+|    taken and served from the first entry whose position is above the offset; entries of the same
+|    index block can then be listed twice or not at all if the directory changed in between. Such a
+|    continuation reads the whole directory again, so a listing continued on k new handles costs k
+|    full reads (n entries each).
+|  - Memory: the two arrays of a snapshot (entries and names) grow by doubling and are each limited
+|    to 1 GiB (NTFS_FUSE_SNAP_MAX), so one open directory handle holds at most 2 GiB (about ten million
+|    entries); a mount holds one snapshot per open directory handle. Beyond the limit, or when
+|    realloc fails, READDIR answers ENOMEM. Upstream kept the same listing in libfuse's buffer,
+|    without a limit. The snapshot keeps its capacity until releasedir.
+|  - The reparse-point plugin path keeps the upstream mode (start at 0, offset 0 for every entry, the
+|    plugin sees the fi->fh it saw before), and a handle without a snapshot (no opendir) uses the
+|    upstream mode too.
+|Hunks:
+|  - src/ntfs-3g.c: the snapshot types, ntfs_fuse_snap_find/_add/_serve, ntfs_fuse_filler fills the
+|    snapshot when there is one, ntfs_fuse_readdir as above, ntfs_fuse_opendir_snap and
+|    ntfs_fuse_releasedir_snap, the two table entries, <stdint.h>.
+|  - libfuse-lite/fuse.c (Linux internal FUSE only; macOS uses macFUSE's libfuse): readdir_fill set
+|    dh->filled before the fill, and only an entry with a nonzero offset cleared it, so after the
+|    empty READDIR at the end of a listing every later READDIR at a nonzero offset on that handle
+|    got 0 bytes without asking the file system (seekdir to a telldir cookie after the end). An empty
+|    fill now leaves the handle unfilled. macFUSE's libfuse has the same code; see Test.
+|Not changed: libntfs-3g. Every listing starts at position 0, so ntfs_readdir()'s resume path is not
+|used; its bitmap bug when resuming inside the index allocation (it tests bit 0 of the bitmap byte
+|instead of bit bmp_pos & 7, for every block until the next 4 KiB chunk of the bitmap) stays
+|upstream and is recorded in docs/UPSTREAM_REPORTS.md. src/lowntfs-3g.c is not patched and not
+|shipped (patch 0003).
+|Cost: one ntfs_readdir() per snapshot (per listing, as before) and one binary search per READDIR;
+|one inode lookup per snapshot instead of per READDIR; a walk of the open directory handles of the
+|mount per READDIR to recognise fi->fh.
+|Upstream status: to report upstream as a suggestion (offset-based readdir helps every FUSE client
+|that does not tolerate a cut record) together with the fuse-lite fix; texts to be drafted; sending
+|is a human decision. The FSKit module defects are reported to macFUSE separately (draft).
+|Test: tests/integration/readdir (I-RDIR-01..05, Environment B; the regression check for macFUSE and
+|NTFS-3G updates) and S-PAR-01 (pass: 115887 operations, 0 errors, 0 mismatches). Checked on 2026-11-22, patched against unpatched:
+|  - Environment B: 149 unchanged directories (100 to 10000 entries, names of 8 to 120 bytes), 1937
+|    checks by os.listdir, ls -f, getdirentries64 (2 to 128 KiB) and getattrlistbulk (1 to 64 KiB):
+|    all complete in the same order (unpatched: 392 listings fail with EINVAL); readdir + unlink +
+|    rmdir on 100, 1000 and 10000 entries alone: empty; seekdir after the end; two descriptors
+|    handing off (2 and 16 KiB); growth from INDEX_ROOT only during a listing; the root directory;
+|    21 concurrent reader and writer cases: 0 EINVAL, 0 EIO, no module crash, no unchanged entry
+|    lost or repeated (unpatched: up to 4203 EINVAL per case, two crashes);
+|  - Environment B, readdir + unlink with a concurrent ls -f or getattrlistbulk loop: files left in
+|    every run (1000 entries: 36 of 36 runs, 26 to 52 left where logged; 10000: 17 of 17, 112 to 397;
+|    the unlink failures are ENOENT, names delivered twice;
+|    unpatched about 460 of 1000), with or without per-handle generations (above);
+|  - Environment A (Linux, fuse-lite): the same listings, unlink loop, seekdir after the end (lists
+|    nothing without the fuse-lite hunk), handoff, growth, root, 600 files with DOS names, 8 writers
+|    and 4 readers: all correct, as with pristine NTFS-3G; probe tests pass.
+|
+|--- a/libfuse-lite/fuse.c	2026-11-22 09:27:01.545972771 +0000
+|+++ b/libfuse-lite/fuse.c	2026-11-22 09:27:01.548139436 +0000
+--------------------------
+Patching file 'libfuse-lite/fuse.c' using Plan A...
+Hunk #1 succeeded at 2196.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|--- a/src/ntfs-3g.c	2026-11-22 09:27:01.541192901 +0000
+|+++ b/src/ntfs-3g.c	2026-11-22 09:27:01.543491857 +0000
+--------------------------
+Patching file 'src/ntfs-3g.c' using Plan A...
+Hunk #1 succeeded at 111.
+Hunk #2 succeeded at 163.
+Hunk #3 succeeded at 1294.
+Hunk #4 succeeded at 1489.
+Hunk #5 succeeded at 1558.
+Hunk #6 succeeded at 1586.
+Hunk #7 succeeded at 4133.
+Hunk #8 succeeded at 4227.
+done
+build-ntfs3g: applying 0015-boot-sector-record-size-limit.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-3g (ntfs-macos) patch 0015: the boot sector parse refuses an MFT record size or INDX record size above 4096 bytes
+|
+|Rationale (M5 fuzz campaign of 2026-11-23, finding F8, signature N-37cd62, tests/fuzz/TRIAGE.md): in NTFS-3G
+|2026.9.28, libntfs-3g/bootsect.c ntfs_boot_sector_is_ntfs() accepts a clusters_per_mft_record byte of 1 to
+|0x40 (a number of clusters) and of 0xe1 to 0xf7 (negative: the record size is 2^-c bytes, so 2^9 to 2^31),
+|and the same for clusters_per_index_record (lines 131 to 155). ntfs_boot_sector_parse() then sets
+|vol->mft_record_size = 1 << -c, or c << vol->cluster_size_bits, and checks only that the result is a power
+|of two (lines 274 to 282); the INDX size gets no check at all (lines 287 to 292). Both are on-disk values:
+|  - ntfs_mft_load() (volume.c:265) calls ntfs_malloc(vol->mft_record_size) at the first step of every mount,
+|    before anything else about the volume is validated. A crafted boot sector with c = 0xe2 (-30) asks for
+|    1 GiB (libFuzzer: out-of-memory, malloc(1073741824), reproducer of F8); other values ask for up to 2 GiB.
+|    The same size is used for the allocations of the $MFTMirr check (volume.c:961 and 962) and the record
+|    buffers of mft.c (lines 184, 361, 485); vol->indx_record_size is used when a new index root is created
+|    (dir.c:1587 to 1594).
+|  - c = 0xe1 (-31) overflows: 1 << 31 is not representable in int (undefined behaviour), the result in a
+|    u32 field is 0x80000000. A positive c shifted by a large cluster_size_bits can wrap in int as well.
+|Resource use (an allocation of up to 2 GiB per mount of an untrusted volume); not a memory fault.
+|Real volumes: Windows writes 1024 byte MFT records (4096 byte on 4Kn media) and 4096 byte INDX records, and
+|mkntfs does the same. The Linux ntfs3 driver uses the same limit: fs/ntfs3/ntfs_fs.h defines
+|MAXIMUM_BYTES_PER_MFT and MAXIMUM_BYTES_PER_INDEX as 4096, and ntfs_init_from_boot() in super.c refuses a
+|larger record ("Unsupported bytes per MFT record").
+|Change (libntfs-3g/bootsect.c, one hunk group):
+|  - New macro NTFS_MACOS_MAX_RECORD_SIZE (4096) in front of ntfs_boot_sector_parse().
+|  - ntfs_boot_sector_parse(): for both the MFT record and the INDX record the size is computed in a local
+|    u64 (c < -12, or a positive c with cluster_size_bits above 12, gives the maximum u64 value, so no shift is by
+|    more than 12 or by an undefined count, and none overflows; a positive c is shifted as u64), and the function logs an error and returns -1 (errno EINVAL, as for the other
+|    rejections) when the size is above 4096, before anything is stored in the volume structure. The stored
+|    sizes are the same as before for a size of 4096 or less. The power of two check of the MFT record size
+|    and the other existing checks (including those of ntfs_boot_sector_is_ntfs()) are unchanged. No lower
+|    bound is added.
+|  - ntfs_boot_sector_is_ntfs() is not changed. A mount of a volume with a size above the limit fails in
+|    ntfs_boot_sector_parse(), called by ntfs_volume_startup() (volume.c:582) right after the is_ntfs check,
+|    before ntfs_mft_load().
+|Other callers of ntfs_boot_sector_parse() are in ntfsprogs (ntfsfix.c lines 1254 and 1513, ntfsresize.c,
+|ntfsck.c). The build configures --enable-ntfsprogs (scripts/build-ntfs3g.sh) and the package ships ntfsfix and
+|mkntfs, so the shipped ntfsfix also refuses such a volume (it fails with the same error message).
+|Scope: library-wide and cross-platform (no __APPLE__ guard). It only adds a rejection; every volume with
+|record sizes of 4096 bytes or less takes the same path as before. A volume with a record size above 4096 is
+|no longer mounted; none is known to exist (see the note on real volumes above).
+|Upstream status: not yet reported; draft in docs/UPSTREAM_REPORTS.md (F8); carried per ADR-026 until a fixed
+|release is pinned, then removed.
+|Test: ctest fuzz.findings.F8 replays tests/fuzz/image/findings/F8-mft-record-size-alloc.bin through
+|fuzz_replay_mountwalk, registered only for an ASan build of the patched library (tests/fuzz/image/
+|CMakeLists.txt); the allocation limit set in the test (512 MB) is meant to make the 1 GiB request fail on the unpatched
+|library (allocation-size-too-big); that run was not made when this patch was written. The campaign
+|classifies the signature as F8 in tests/fuzz/campaign/known.tsv: seen
+|on an engine that carries 0015 it is a REGRESSION.
+|
+|--- a/libntfs-3g/bootsect.c
+|+++ b/libntfs-3g/bootsect.c
+--------------------------
+Patching file 'libntfs-3g/bootsect.c' using Plan A...
+Hunk #1 succeeded at 180.
+Hunk #2 succeeded at 200.
+Hunk #3 succeeded at 278.
+Hunk #4 succeeded at 306.
+done
+build-ntfs3g: applying 0016-index-root-block-size-limit.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-3g (ntfs-macos) patch 0016: INDEX_ROOT.index_block_size must be a power of two from 512 to 4096 bytes; a larger or odd value is rejected with EIO
+|
+|Rationale (follow-up of F8, tests/fuzz/TRIAGE.md, finding F9): in NTFS-3G 2026.9.28 the on-disk field
+|INDEX_ROOT.index_block_size (layout.h, offset 8 of the $INDEX_ROOT value) is checked only for "at least 512"
+|and "a power of two", and not at all in some places. Every directory or index operation then allocates, reads
+|or writes blocks of that size, so a crafted directory makes one allocation of up to 2 GiB per open of the
+|directory (a power of two up to 2^31; 2^31 is also a negative int in some uses). Users of the field in the
+|library (all of libntfs-3g; the ntfsprogs tools other than ntfsfix and mkntfs are not shipped):
+|  - attrib.c:3547 ntfs_attr_inconsistent(): the consistency check of an INDEX_ROOT at the MFT record read
+|    (mft.c:289); minimum and power of two, no maximum. It runs once per MFT record read; the users below
+|    read the value again from the attribute and check as well.
+|  - dir.c:289 ntfs_inode_lookup_by_name() and dir.c:1196 ntfs_readdir() (each does ntfs_malloc(index_block_size),
+|    at dir.c:380 and dir.c:1283): minimum and power of two, no maximum. ntfs_readdir() also uses the size as a
+|    shift (ffs()) and a mask.
+|  - index.c:829 ntfs_index_lookup(): icx->block_size, which sizes every ntfs_malloc() of an index block of
+|    the index context (index.c:874, 1555, 1838, 1892, 2127), the block read (index.c:91, 732) and ntfs_ib_alloc();
+|    only a minimum is checked.
+|  - index.c:1138 ntfs_ir_to_ib(): ntfs_ib_alloc(ib_vcn, ib_size) of the on-disk size when an index root is moved
+|    to a new index block; no check.
+|  - dir.c:1587 sets a new index root from vol->indx_record_size; it is not a read and needs no change (a
+|    volume that passes 0015 has at most 4096 there).
+|Resource use (an allocation of up to 2 GiB per directory open of an untrusted volume), not a memory fault.
+|Real volumes: Windows and mkntfs write index blocks of 4096 bytes (the INDX record size of the boot sector is
+|the same; ntfs-3g mkntfs writes index_block_size = indx_record_size for every index it creates). The Linux
+|ntfs3 driver bounds the INDX record size at MAXIMUM_BYTES_PER_INDEX (4096).
+|Change (one hunk each in include/ntfs-3g/layout.h, include/ntfs-3g/index.h, libntfs-3g/attrib.c, dir.c, index.c):
+|  - New macro NTFS_MACOS_MAX_INDEX_BLOCK_SIZE (4096) in layout.h, the same value as NTFS_MACOS_MAX_RECORD_SIZE of 0015.
+|  - New function ntfs_index_block_size_valid(block_size) in index.c (declared in index.h): true when the size is
+|    at least NTFS_BLOCK_SIZE (512), at most 4096 and a power of two. It does not compare the size with the INDX
+|    record size of the boot sector: upstream never needs the two to be equal, and a mismatch on the root
+|    directory would fail the whole mount (ntfs_device_mount() calls ntfs_open_secure(), which looks up the
+|    root). The test is done in u32 without shift or arithmetic, so nothing overflows.
+|  - ntfs_index_lookup(), ntfs_inode_lookup_by_name() and ntfs_readdir(): the existing minimum and power of two
+|    test is replaced (dir.c, in as many lines as before, so that no later line of dir.c moves: the UBSan
+|    location dir.c:399 of known.tsv row U stays) or followed (index.c) by the function; an invalid value logs an
+|    error with ntfs_log_error() and fails with EIO before any allocation (dir.c goes to the existing EIO exit;
+|    index.c sets err = EIO). Callers that map a failed lookup to another errno keep doing so:
+|    ntfs_pathname_to_inode() reports ENOENT after ntfs_inode_lookup_by_name() fails, as it does for the
+|    existing "Corrupt directory" exits of dir.c.
+|  - ntfs_ir_to_ib(): same check; invalid: error log, EIO, NULL.
+|  - ntfs_attr_inconsistent(): an index_block_size above 4096 is "Corrupt index root", EIO, at the MFT record
+|    read. This is the check that a normal read reaches first: an INDEX_ROOT with a bad size fails to load with
+|    EIO, so the dir.c and index.c checks are defence in depth that is not reached once a record has passed
+|    this one (they read the same value from the same record). It is the only check that rejects 0 to 511 and
+|    non powers of two for every attribute; the three-way test there is unchanged. F9 on the patched engine
+|    therefore exercises this MFT record rejection. A bad root of the root directory, $Secure and the like
+|    fails the mount (as a corrupt root index record already did); a bad root of another directory makes that
+|    directory unreadable. There is no rule tied to the boot sector INDX record size, so a volume whose roots
+|    differ from it still mounts as before. No lower bound beyond the existing 512 is added.
+|Scope: library-wide and cross-platform (no __APPLE__ guard). It only adds rejections; every volume whose
+|index_block_size is a power of two from 512 to 4096 takes the same path as before. A volume with a larger
+|value is no longer readable through that index; none is known to exist.
+|Upstream status: not yet reported; draft in docs/UPSTREAM_REPORTS.md (F9); carried per ADR-026 until a fixed
+|release is pinned, then removed.
+|Test: ctest fuzz.findings.F9 replays tests/fuzz/image/findings/F9-index-root-block-size-alloc.bin through
+|fuzz_replay_mountwalk, registered only for an ASan build of the patched library (tests/fuzz/image/
+|CMakeLists.txt); the replay sets index_block_size of the root directory to 1 GiB and the allocation limit
+|set in the test (512 MB) makes the 1 GiB request in dir.c fail on the unpatched library
+|(allocation-size-too-big). The campaign classifies the signature as F9 in tests/fuzz/campaign/known.tsv:
+|seen on an engine that carries 0016 it is a REGRESSION.
+|
+|--- a/include/ntfs-3g/index.h
+|+++ b/include/ntfs-3g/index.h
+--------------------------
+Patching file 'include/ntfs-3g/index.h' using Plan A...
+Hunk #1 succeeded at 139.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|--- a/include/ntfs-3g/layout.h
+|+++ b/include/ntfs-3g/layout.h
+--------------------------
+Patching file 'include/ntfs-3g/layout.h' using Plan A...
+Hunk #1 succeeded at 2121.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|--- a/libntfs-3g/attrib.c
+|+++ b/libntfs-3g/attrib.c
+--------------------------
+Patching file 'libntfs-3g/attrib.c' using Plan A...
+Hunk #1 succeeded at 3547.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|--- a/libntfs-3g/dir.c
+|+++ b/libntfs-3g/dir.c
+--------------------------
+Patching file 'libntfs-3g/dir.c' using Plan A...
+Hunk #1 succeeded at 287.
+Hunk #2 succeeded at 1194.
+Hmm...  The next patch looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|--- a/libntfs-3g/index.c
+|+++ b/libntfs-3g/index.c
+--------------------------
+Patching file 'libntfs-3g/index.c' using Plan A...
+Hunk #1 succeeded at 458.
+Hunk #2 succeeded at 852.
+Hunk #3 succeeded at 1163.
+done
+build-ntfs3g: applying 0017-nfc-supplementary-names.patch
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|ntfs-3g (ntfs-macos) patch 0017: NFC of names with a supplementary code point without CFStringNormalize
+|
+|Rationale (T-M7-58, issue #72; ADR-023 amendment item 4(b)): on macOS, libntfs-3g/unistr.c
+|ntfs_utf8_to_utf16() converts every name it receives (lookup, create, unlink, rename) to NFC with
+|ntfs_macosx_normalize_utf8(), which calls CFStringNormalize (nfconv). On macOS 27, CFStringNormalize
+|composes a code point at or above U+10000 that is followed by a combining mark as if the code point were
+|only its low 16 bits (measured on the host and in a macOS 27.2 guest):
+|  NFC of U+10044 U+0323          gives U+1E0C          (Unicode: unchanged)
+|  NFC of U+10041 U+0300          gives U+00C0          (Unicode: unchanged)
+|  NFC of U+20049 U+0301          gives U+00CD          (Unicode: unchanged)
+|  NFC of U+10044 U+0323 U+0301   gives U+1E0C U+0301   (Unicode: unchanged)
+|  NFC of U+10044 U+0301 U+0323   gives U+1E0C U+0301   (Unicode: U+10044 U+0323 U+0301)
+|  NFC of U+10044 U+0300 U+0301   gives the input       (Unicode: the same)
+|Real compositions are right (Chakma U+11131 U+11127 -> U+1112E, Kaithi U+11099 U+110BA -> U+1109A,
+|Grantha U+11347 U+1133E -> U+1134B), and so are the singletons (U+1D15E -> U+1D157 U+1D165,
+|U+2F800 -> U+4E3D) and the NFD direction (the listing). I-NAME-10 (Environment B, before this patch):
+|with /data/<U+10044 U+0323>.txt and /data/<U+1E0C>.txt on a volume written elsewhere, both listed names
+|opened the U+1E0C file, the first file could not be reached, and an unlink of its listed name removed
+|the U+1E0C file.
+|Change (libntfs-3g/unistr.c, two hunks, under __APPLE__ and ENABLE_NFCONV only):
+|  - After the includes, unistr.c includes ntfsmac/nfc.c and ntfsmac/nfc_utf8.c with
+|    NTFSMAC_NFC_LINKAGE defined as static: the project's normaliser (src/probe/nfc.c, Unicode 17.0.0
+|    tables of src/probe/nfc_data.h, the tables of the probe's check 5a) and its UTF-8 wrapper
+|    (src/probe/nfc_utf8.c). scripts/build-ntfs3g.sh copies these files (and nfc.h, nfc_data.h,
+|    nfc_utf8.h, posix.h) into libntfs-3g/ntfsmac/ of the unpacked tree before the series is applied,
+|    and its build stamp and --print-key hash them. No Makefile.am or configure change, so autotools are
+|    not run again. Static linkage keeps the names out of libntfs-3g's symbols (ntfsmac-probe links both
+|    libntfs-3g and nfc.c).
+|  - ntfs_utf8_to_utf16(): a name with a byte 0xF0 or above (a 4-byte UTF-8 sequence) is normalised by
+|    ntfsmac_nfc_utf8() instead of ntfs_macosx_normalize_utf8(). The result is Unicode NFC by the pinned
+|    tables; a code point those tables do not assign (newer than 17.0.0, a noncharacter, Todhri, Kirat Rai
+|    U+16D68..U+16D6A) is kept as it is, as CFStringNormalize keeps it. ntfsmac_nfc_utf8() applies no
+|    name length limit of its own (a name in NFD can have more than 255 UTF-16 units and fit after NFC,
+|    e.g. e U+0301 written 130 times, an emoji and ".txt": 266 units in, 136 out; and ntfs_utf8_to_utf16()
+|    also converts symbolic link targets); NTFS-3G checks the length after the conversion, as before. If
+|    ntfsmac_nfc_utf8() cannot normalise the input (not valid UTF-8, or longer than its hard cap of 4096
+|    bytes, NTFSMAC_NFC_UTF8_MAX_BYTES, which bounds the work) it returns it unchanged; there is no
+|    fallback to CFStringNormalize, which would compose it wrongly (CFStringNormalize also refuses
+|    invalid UTF-8, so such a name was used unchanged before as well). On an allocation failure it returns
+|    -1 and the existing error path uses the name unchanged.
+|  - Names without a 4-byte sequence, ntfs_macosx_normalize_utf8() and the NFD direction (listings,
+|    ntfs_utf16_to_utf8()) are unchanged.
+|Not changed: a file created on the Mac under such a name by a build without this patch was stored under
+|the wrongly composed name (U+1E0C for U+10044 U+0323) and stays reachable by that name only.
+|Scope: macOS nfconv build only (the Linux build and a macOS build with --disable-nfconv compile
+|none of it). Name conversion only; no on-disk structure, allocation, run list, MFT or index code.
+|Upstream status: not yet reported; draft report in docs/UPSTREAM_REPORTS.md (NTFS-3G, with a note on
+|the CoreFoundation defect for Apple Feedback); sending is a human decision. Upstream would rather avoid
+|CFStringNormalize for these names in its own way; this patch is carried until then.
+|Test: ctest probe.nfc_utf8 (the wrapper: the measured table above, BMP names, empty, invalid UTF-8,
+|NFD names over 255 units that fit after NFC, the 4096-byte cap, unassigned and the Todhri and Kirat Rai
+|code points) and probe.nfc_utf8_python (the wrapper
+|against Python's NFC of Unicode 17.0.0 for every assigned supplementary code point with marks, every
+|decomposition with one, and random sequences); I-NAME-10 (Environment B: both names reach their own
+|file, the probe calls the volume clean, unlink of the listed supplementary name removes that file only,
+|a file created as U+10041 U+0300 is stored with those bytes); U-PROBE-NAMES-06 (the probe calls this
+|volume clean). ctest ci.ntfs3g_inputs (quick CI) applies the series to the pinned tarball
+|after the copy and checks that the copied files are hashed and sent to the guests.
+|
+|--- a/libntfs-3g/unistr.c
+|+++ b/libntfs-3g/unistr.c
+--------------------------
+Patching file 'libntfs-3g/unistr.c' using Plan A...
+Hunk #1 succeeded at 59.
+Hunk #2 succeeded at 832.
+done
+build-ntfs3g: configure: PKG_CONFIG_PATH=/usr/local/lib/pkgconfig <home>/ntfsmac/build/src/configure --prefix=<home>/ntfsmac/deps --exec-prefix=<home>/ntfsmac/deps --with-fuse=external --enable-static --disable-shared --enable-ntfsprogs --disable-ldconfig --disable-mount-helper --disable-plugins
+checking build system type... aarch64-apple-darwin27.2.0
+checking host system type... aarch64-apple-darwin27.2.0
+checking target system type... aarch64-apple-darwin27.2.0
+checking for a BSD-compatible install... /usr/bin/install -c
+checking whether sleep supports fractional seconds... yes
+checking filesystem timestamp resolution... 2
+checking whether build environment is sane... yes
+checking for a race-free mkdir -p... mkdir -p
+checking for gawk... no
+checking for mawk... no
+checking for nawk... no
+checking for awk... awk
+checking whether make sets $(MAKE)... yes
+checking whether make supports nested variables... yes
+checking xargs -n works... yes
+checking whether UID '501' is supported by ustar format... yes
+checking whether GID '20' is supported by ustar format... yes
+checking how to create a ustar tar archive... plaintar
+checking whether to enable maintainer-specific portions of Makefiles... no
+checking whether make supports the include directive... yes (GNU style)
+checking for gcc... gcc
+checking whether the C compiler works... yes
+checking for C compiler default output file name... a.out
+checking for suffix of executables... 
+checking whether we are cross compiling... no
+checking for suffix of object files... o
+checking whether the compiler supports GNU C... yes
+checking whether gcc accepts -g... yes
+checking for gcc option to enable C23 features... -std=gnu23
+checking whether gcc -std=gnu23 understands -c and -o together... yes
+checking dependency style of gcc -std=gnu23... gcc3
+checking for stdio.h... yes
+checking for stdlib.h... yes
+checking for string.h... yes
+checking for inttypes.h... yes
+checking for stdint.h... yes
+checking for strings.h... yes
+checking for sys/stat.h... yes
+checking for sys/types.h... yes
+checking for unistd.h... yes
+checking for wchar.h... yes
+checking for minix/config.h... no
+checking for utime.h... yes
+checking whether it is safe to define __EXTENSIONS__... yes
+checking whether _XOPEN_SOURCE should be defined... no
+checking whether the compiler supports GNU C... (cached) yes
+checking whether gcc -std=gnu23 accepts -g... (cached) yes
+checking for gcc -std=gnu23 option to enable C23 features... (cached) -std=gnu23
+checking whether gcc -std=gnu23 -std=gnu23 understands -c and -o together... (cached) yes
+checking dependency style of gcc -std=gnu23 -std=gnu23... (cached) gcc3
+checking whether ln -s works... yes
+checking how to print strings... printf
+checking for a sed that does not truncate output... /usr/bin/sed
+checking for grep that handles long lines and -e... /usr/bin/grep
+checking for egrep... /usr/bin/grep -E
+checking for fgrep... /usr/bin/grep -F
+checking for ld used by gcc -std=gnu23 -std=gnu23... /Library/Developer/CommandLineTools/usr/bin/ld
+checking if the linker (/Library/Developer/CommandLineTools/usr/bin/ld) is GNU ld... no
+checking for BSD- or MS-compatible name lister (nm)... /usr/bin/nm -B
+checking the name lister (/usr/bin/nm -B) interface... BSD nm
+checking the maximum length of command line arguments... 786432
+checking how to convert aarch64-apple-darwin27.2.0 file names to aarch64-apple-darwin27.2.0 format... func_convert_file_noop
+checking how to convert aarch64-apple-darwin27.2.0 file names to toolchain format... func_convert_file_noop
+checking for /Library/Developer/CommandLineTools/usr/bin/ld option to reload object files... -r
+checking for file... file
+checking for objdump... objdump
+checking how to recognize dependent libraries... pass_all
+checking for dlltool... no
+checking how to associate runtime and link libraries... printf %s\n
+checking for ranlib... ranlib
+checking for ar... ar
+checking for archiver @FILE support... no
+checking for strip... strip
+checking command to parse /usr/bin/nm -B output from gcc -std=gnu23 -std=gnu23 object... ok
+checking for sysroot... no
+checking for a working dd... /bin/dd
+checking how to truncate binary pipes... /bin/dd bs=4096 count=1
+checking for mt... no
+checking if : is a manifest tool... no
+checking for dsymutil... dsymutil
+checking for nmedit... nmedit
+checking for lipo... lipo
+checking for otool... otool
+checking for otool64... no
+checking for -single_module linker flag... ld: warning: -single_module is obsolete
+no
+checking for -no_fixup_chains linker flag... yes
+checking for -exported_symbols_list linker flag... yes
+checking for -force_load linker flag... yes
+checking for dlfcn.h... yes
+checking which variant of shared library versioning to provide... (default) aix
+checking for objdir... .libs
+checking if gcc -std=gnu23 -std=gnu23 supports -fno-rtti -fno-exceptions... yes
+checking for gcc -std=gnu23 -std=gnu23 option to produce PIC... -fno-common -DPIC
+checking if gcc -std=gnu23 -std=gnu23 PIC flag -fno-common -DPIC works... yes
+checking if gcc -std=gnu23 -std=gnu23 static flag -static works... no
+checking if gcc -std=gnu23 -std=gnu23 supports -c -o file.o... yes
+checking if gcc -std=gnu23 -std=gnu23 supports -c -o file.o... (cached) yes
+checking whether the gcc -std=gnu23 -std=gnu23 linker (/Library/Developer/CommandLineTools/usr/bin/ld) supports shared libraries... yes
+checking dynamic linker characteristics... darwin27.2.0 dyld
+checking how to hardcode library paths into programs... immediate
+checking whether stripping libraries is possible... yes
+checking if libtool supports shared libraries... yes
+checking whether to build shared libraries... no
+checking whether to build static libraries... yes
+checking for pkg-config... /opt/homebrew/bin/pkg-config
+checking pkg-config is at least version 0.9.0... yes
+checking for mv... /bin/mv
+checking for rm... /bin/rm
+checking for sed... (cached) /usr/bin/sed
+checking for ldconfig... true
+checking Windows OS... no
+checking for fuse >= 2.6.0... yes
+checking for uuid/uuid.h... yes
+checking for uuid_generate... yes
+checking for hd.h... no
+configure: WARNING: ntfsprogs Windows compliant geometry code requires the hd library.
+checking for egrep... (cached) /usr/bin/grep -E
+checking for sys/mkdev.h... no
+checking for sys/sysmacros.h... no
+checking for ctype.h... yes
+checking for fcntl.h... yes
+checking for libgen.h... yes
+checking for libintl.h... no
+checking for limits.h... yes
+checking for locale.h... yes
+checking for mntent.h... no
+checking for stddef.h... yes
+checking for stdint.h... (cached) yes
+checking for stdlib.h... (cached) yes
+checking for stdio.h... (cached) yes
+checking for stdarg.h... yes
+checking for string.h... (cached) yes
+checking for strings.h... (cached) yes
+checking for errno.h... yes
+checking for time.h... yes
+checking for unistd.h... (cached) yes
+checking for utime.h... (cached) yes
+checking for wchar.h... (cached) yes
+checking for getopt.h... yes
+checking for features.h... no
+checking for regex.h... yes
+checking for endian.h... no
+checking for byteswap.h... no
+checking for sys/byteorder.h... no
+checking for sys/disk.h... yes
+checking for sys/endian.h... yes
+checking for sys/param.h... yes
+checking for sys/ioctl.h... yes
+checking for sys/mount.h... yes
+checking for sys/stat.h... (cached) yes
+checking for sys/types.h... (cached) yes
+checking for sys/vfs.h... no
+checking for sys/statvfs.h... yes
+checking for linux/major.h... no
+checking for linux/fd.h... no
+checking for linux/fs.h... no
+checking for inttypes.h... (cached) yes
+checking for linux/hdreg.h... no
+checking for machine/endian.h... yes
+checking for windows.h... no
+checking for syslog.h... yes
+checking for pwd.h... yes
+checking for malloc.h... no
+checking for _Bool... yes
+checking for stdbool.h that conforms to C99 or later... yes
+checking whether byte ordering is bigendian... no
+checking for an ANSI C-conforming const... yes
+checking for inline... inline
+checking for off_t... yes
+checking for size_t... yes
+checking for struct stat.st_blocks... yes
+checking for struct stat.st_rdev... yes
+checking for struct stat.st_atim... no
+checking for struct stat.st_atimespec... yes
+checking for struct stat.st_atimensec... no
+checking for CoreFoundation/CoreFoundation.h... yes
+checking for gcc -std=gnu23 -std=gnu23 options to detect undeclared functions... none needed
+checking for gcc -std=gnu23 -std=gnu23 options to ignore future-version functions... -Werror=unguarded-availability-new
+checking whether optreset is declared... yes
+checking for library containing getmntent... no
+checking whether mbrtowc and mbstate_t are properly declared... yes
+checking for working memcmp... yes
+checking whether lstat correctly handles trailing slash... yes
+checking whether stat accepts an empty string... no
+checking for strftime... yes
+checking whether utime accepts a null argument... yes
+checking for vprintf... yes
+checking for atexit... yes
+checking for basename... yes
+checking for daemon... yes
+checking for dup2... yes
+checking for fdatasync... yes
+checking for ffs... yes
+checking for getopt_long... yes
+checking for hasmntopt... no
+checking for mbsinit... yes
+checking for memmove... yes
+checking for memset... yes
+checking for realpath... yes
+checking for regcomp... yes
+checking for setlocale... yes
+checking for setxattr... yes
+checking for strcasecmp... yes
+checking for strchr... yes
+checking for strdup... yes
+checking for strerror... yes
+checking for strnlen... yes
+checking for strsep... yes
+checking for strtol... yes
+checking for strtoul... yes
+checking for sysconf... yes
+checking for utime... yes
+checking for utimensat... yes
+checking for gettimeofday... yes
+checking for clock_gettime... yes
+checking for fork... yes
+checking for memcpy... yes
+checking for random... yes
+checking for snprintf... yes
+checking for gcc -std=gnu23 -std=gnu23 option to support large files... none needed
+checking that generated files are newer than configure... done
+configure: creating ./config.status
+config.status: creating Makefile
+config.status: creating include/Makefile
+config.status: creating include/fuse-lite/Makefile
+config.status: creating include/ntfs-3g/Makefile
+config.status: creating libfuse-lite/Makefile
+config.status: creating libntfs-3g/Makefile
+config.status: creating libntfs-3g/libntfs-3g.pc
+config.status: creating libntfs-3g/libntfs-3g.script.so
+config.status: creating ntfsprogs/Makefile
+config.status: creating ntfsprogs/mkntfs.8
+config.status: creating ntfsprogs/ntfscat.8
+config.status: creating ntfsprogs/ntfsclone.8
+config.status: creating ntfsprogs/ntfscluster.8
+config.status: creating ntfsprogs/ntfscmp.8
+config.status: creating ntfsprogs/ntfscp.8
+config.status: creating ntfsprogs/ntfsfix.8
+config.status: creating ntfsprogs/ntfsinfo.8
+config.status: creating ntfsprogs/ntfslabel.8
+config.status: creating ntfsprogs/ntfsls.8
+config.status: creating ntfsprogs/ntfsprogs.8
+config.status: creating ntfsprogs/ntfsresize.8
+config.status: creating ntfsprogs/ntfsundelete.8
+config.status: creating ntfsprogs/ntfsdecrypt.8
+config.status: creating ntfsprogs/ntfswipe.8
+config.status: creating ntfsprogs/ntfstruncate.8
+config.status: creating ntfsprogs/ntfsfallocate.8
+config.status: creating ntfsprogs/ntfsrecover.8
+config.status: creating ntfsprogs/ntfsusermap.8
+config.status: creating ntfsprogs/ntfssecaudit.8
+config.status: creating src/Makefile
+config.status: creating src/ntfs-3g.8
+config.status: creating src/ntfs-3g.probe.8
+config.status: creating config.h
+config.status: executing depfiles commands
+config.status: executing libtool commands
+rm: libtoolT: No such file or directory
+****************************************************************************
+* WARNING  WARNING  WARNING  WARNING  WARNING  WARNING  WARNING  WARNING   *
+* The FUSE user space binaries were NOT installed with root directory      *
+* executable prefix. This means that automounting NTFS volumes during boot *
+* could fail. This can be fixed the below way by reinstalling FUSE using   *
+* the right 'configure' option during FUSE compilation:                    *
+* 	./configure --exec-prefix=/                                        *
+* 	make && sudo make install                                          *
+* WARNING  WARNING  WARNING  WARNING  WARNING  WARNING  WARNING  WARNING   *
+****************************************************************************
+You can type now 'make' to build ntfs-3g.
+build-ntfs3g: make -j4
+/Library/Developer/CommandLineTools/usr/bin/make  all-recursive
+Making all in include
+Making all in ntfs-3g
+make[3]: Nothing to be done for `all'.
+Making all in fuse-lite
+make[3]: Nothing to be done for `all'.
+make[3]: Nothing to be done for `all-am'.
+Making all in libfuse-lite
+make[2]: Nothing to be done for `all'.
+Making all in libntfs-3g
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-acls.lo -MD -MP -MF .deps/libntfs_3g_la-acls.Tpo -c -o libntfs_3g_la-acls.lo `test -f 'acls.c' || echo './'`acls.c
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-attrib.lo -MD -MP -MF .deps/libntfs_3g_la-attrib.Tpo -c -o libntfs_3g_la-attrib.lo `test -f 'attrib.c' || echo './'`attrib.c
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-attrlist.lo -MD -MP -MF .deps/libntfs_3g_la-attrlist.Tpo -c -o libntfs_3g_la-attrlist.lo `test -f 'attrlist.c' || echo './'`attrlist.c
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-bitmap.lo -MD -MP -MF .deps/libntfs_3g_la-bitmap.Tpo -c -o libntfs_3g_la-bitmap.lo `test -f 'bitmap.c' || echo './'`bitmap.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-attrib.lo -MD -MP -MF .deps/libntfs_3g_la-attrib.Tpo -c attrib.c -o libntfs_3g_la-attrib.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-bitmap.lo -MD -MP -MF .deps/libntfs_3g_la-bitmap.Tpo -c bitmap.c -o libntfs_3g_la-bitmap.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-acls.lo -MD -MP -MF .deps/libntfs_3g_la-acls.Tpo -c acls.c -o libntfs_3g_la-acls.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-attrlist.lo -MD -MP -MF .deps/libntfs_3g_la-attrlist.Tpo -c attrlist.c -o libntfs_3g_la-attrlist.o
+attrib.c:1557:8: warning: variable 'n' set but not used [-Wunused-but-set-variable]
+ 1557 |                         int n;
+      |                             ^
+attrib.c:1628:9: warning: variable 'n' set but not used [-Wunused-but-set-variable]
+ 1628 |                                 int n;
+      |                                     ^
+mv -f .deps/libntfs_3g_la-attrlist.Tpo .deps/libntfs_3g_la-attrlist.Plo
+mv -f .deps/libntfs_3g_la-bitmap.Tpo .deps/libntfs_3g_la-bitmap.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-bootsect.lo -MD -MP -MF .deps/libntfs_3g_la-bootsect.Tpo -c -o libntfs_3g_la-bootsect.lo `test -f 'bootsect.c' || echo './'`bootsect.c
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-cache.lo -MD -MP -MF .deps/libntfs_3g_la-cache.Tpo -c -o libntfs_3g_la-cache.lo `test -f 'cache.c' || echo './'`cache.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-cache.lo -MD -MP -MF .deps/libntfs_3g_la-cache.Tpo -c cache.c -o libntfs_3g_la-cache.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-bootsect.lo -MD -MP -MF .deps/libntfs_3g_la-bootsect.Tpo -c bootsect.c -o libntfs_3g_la-bootsect.o
+mv -f .deps/libntfs_3g_la-acls.Tpo .deps/libntfs_3g_la-acls.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-collate.lo -MD -MP -MF .deps/libntfs_3g_la-collate.Tpo -c -o libntfs_3g_la-collate.lo `test -f 'collate.c' || echo './'`collate.c
+mv -f .deps/libntfs_3g_la-bootsect.Tpo .deps/libntfs_3g_la-bootsect.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-compat.lo -MD -MP -MF .deps/libntfs_3g_la-compat.Tpo -c -o libntfs_3g_la-compat.lo `test -f 'compat.c' || echo './'`compat.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-collate.lo -MD -MP -MF .deps/libntfs_3g_la-collate.Tpo -c collate.c -o libntfs_3g_la-collate.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-compat.lo -MD -MP -MF .deps/libntfs_3g_la-compat.Tpo -c compat.c -o libntfs_3g_la-compat.o
+mv -f .deps/libntfs_3g_la-cache.Tpo .deps/libntfs_3g_la-cache.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-compress.lo -MD -MP -MF .deps/libntfs_3g_la-compress.Tpo -c -o libntfs_3g_la-compress.lo `test -f 'compress.c' || echo './'`compress.c
+collate.c:230:16: warning: taking address of packed member 'file_name' of class or structure 'FILE_NAME_ATTR' may result in an unaligned pointer value [-Waddress-of-packed-member]
+  230 |                         (ntfschar*)&file_name_attr1->file_name,
+      |                                     ^~~~~~~~~~~~~~~~~~~~~~~~~~
+collate.c:232:16: warning: taking address of packed member 'file_name' of class or structure 'FILE_NAME_ATTR' may result in an unaligned pointer value [-Waddress-of-packed-member]
+  232 |                         (ntfschar*)&file_name_attr2->file_name,
+      |                                     ^~~~~~~~~~~~~~~~~~~~~~~~~~
+mv -f .deps/libntfs_3g_la-compat.Tpo .deps/libntfs_3g_la-compat.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-debug.lo -MD -MP -MF .deps/libntfs_3g_la-debug.Tpo -c -o libntfs_3g_la-debug.lo `test -f 'debug.c' || echo './'`debug.c
+2 warnings generated.
+mv -f .deps/libntfs_3g_la-collate.Tpo .deps/libntfs_3g_la-collate.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-device.lo -MD -MP -MF .deps/libntfs_3g_la-device.Tpo -c -o libntfs_3g_la-device.lo `test -f 'device.c' || echo './'`device.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-compress.lo -MD -MP -MF .deps/libntfs_3g_la-compress.Tpo -c compress.c -o libntfs_3g_la-compress.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-debug.lo -MD -MP -MF .deps/libntfs_3g_la-debug.Tpo -c debug.c -o libntfs_3g_la-debug.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-device.lo -MD -MP -MF .deps/libntfs_3g_la-device.Tpo -c device.c -o libntfs_3g_la-device.o
+mv -f .deps/libntfs_3g_la-debug.Tpo .deps/libntfs_3g_la-debug.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-dir.lo -MD -MP -MF .deps/libntfs_3g_la-dir.Tpo -c -o libntfs_3g_la-dir.lo `test -f 'dir.c' || echo './'`dir.c
+mv -f .deps/libntfs_3g_la-device.Tpo .deps/libntfs_3g_la-device.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-ea.lo -MD -MP -MF .deps/libntfs_3g_la-ea.Tpo -c -o libntfs_3g_la-ea.lo `test -f 'ea.c' || echo './'`ea.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-dir.lo -MD -MP -MF .deps/libntfs_3g_la-dir.Tpo -c dir.c -o libntfs_3g_la-dir.o
+2 warnings generated.
+mv -f .deps/libntfs_3g_la-attrib.Tpo .deps/libntfs_3g_la-attrib.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-efs.lo -MD -MP -MF .deps/libntfs_3g_la-efs.Tpo -c -o libntfs_3g_la-efs.lo `test -f 'efs.c' || echo './'`efs.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-ea.lo -MD -MP -MF .deps/libntfs_3g_la-ea.Tpo -c ea.c -o libntfs_3g_la-ea.o
+dir.c:334:17: warning: taking address of packed member 'file_name' of class or structure 'FILE_NAME_ATTR' may result in an unaligned pointer value [-Waddress-of-packed-member]
+  334 |                                 (ntfschar*)&ie->key.file_name.file_name,
+      |                                             ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+dir.c:455:17: warning: taking address of packed member 'file_name' of class or structure 'FILE_NAME_ATTR' may result in an unaligned pointer value [-Waddress-of-packed-member]
+  455 |                                 (ntfschar*)&ie->key.file_name.file_name,
+      |                                             ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+mv -f .deps/libntfs_3g_la-compress.Tpo .deps/libntfs_3g_la-compress.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-index.lo -MD -MP -MF .deps/libntfs_3g_la-index.Tpo -c -o libntfs_3g_la-index.lo `test -f 'index.c' || echo './'`index.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-efs.lo -MD -MP -MF .deps/libntfs_3g_la-efs.Tpo -c efs.c -o libntfs_3g_la-efs.o
+ea.c:90:20: warning: variable 'dummy' is uninitialized when passed as a const pointer argument here [-Wuninitialized-const-pointer]
+   90 |                                         AT_UNNAMED,0,&dummy,(s64)size);
+      |                                                       ^~~~~
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-index.lo -MD -MP -MF .deps/libntfs_3g_la-index.Tpo -c index.c -o libntfs_3g_la-index.o
+1 warning generated.
+mv -f .deps/libntfs_3g_la-ea.Tpo .deps/libntfs_3g_la-ea.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-inode.lo -MD -MP -MF .deps/libntfs_3g_la-inode.Tpo -c -o libntfs_3g_la-inode.lo `test -f 'inode.c' || echo './'`inode.c
+mv -f .deps/libntfs_3g_la-efs.Tpo .deps/libntfs_3g_la-efs.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-ioctl.lo -MD -MP -MF .deps/libntfs_3g_la-ioctl.Tpo -c -o libntfs_3g_la-ioctl.lo `test -f 'ioctl.c' || echo './'`ioctl.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-inode.lo -MD -MP -MF .deps/libntfs_3g_la-inode.Tpo -c inode.c -o libntfs_3g_la-inode.o
+2 warnings generated.
+mv -f .deps/libntfs_3g_la-dir.Tpo .deps/libntfs_3g_la-dir.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-lcnalloc.lo -MD -MP -MF .deps/libntfs_3g_la-lcnalloc.Tpo -c -o libntfs_3g_la-lcnalloc.lo `test -f 'lcnalloc.c' || echo './'`lcnalloc.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-ioctl.lo -MD -MP -MF .deps/libntfs_3g_la-ioctl.Tpo -c ioctl.c -o libntfs_3g_la-ioctl.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-lcnalloc.lo -MD -MP -MF .deps/libntfs_3g_la-lcnalloc.Tpo -c lcnalloc.c -o libntfs_3g_la-lcnalloc.o
+ioctl.c:412:2: warning: Trimming not supported : FITRIM or BLKDISCARD not defined [-W#warnings]
+  412 | #warning Trimming not supported : FITRIM or BLKDISCARD not defined
+      |  ^
+1 warning generated.
+mv -f .deps/libntfs_3g_la-ioctl.Tpo .deps/libntfs_3g_la-ioctl.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-logfile.lo -MD -MP -MF .deps/libntfs_3g_la-logfile.Tpo -c -o libntfs_3g_la-logfile.lo `test -f 'logfile.c' || echo './'`logfile.c
+mv -f .deps/libntfs_3g_la-index.Tpo .deps/libntfs_3g_la-index.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-logging.lo -MD -MP -MF .deps/libntfs_3g_la-logging.Tpo -c -o libntfs_3g_la-logging.lo `test -f 'logging.c' || echo './'`logging.c
+mv -f .deps/libntfs_3g_la-inode.Tpo .deps/libntfs_3g_la-inode.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-mft.lo -MD -MP -MF .deps/libntfs_3g_la-mft.Tpo -c -o libntfs_3g_la-mft.lo `test -f 'mft.c' || echo './'`mft.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-logfile.lo -MD -MP -MF .deps/libntfs_3g_la-logfile.Tpo -c logfile.c -o libntfs_3g_la-logfile.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-logging.lo -MD -MP -MF .deps/libntfs_3g_la-logging.Tpo -c logging.c -o libntfs_3g_la-logging.o
+mv -f .deps/libntfs_3g_la-lcnalloc.Tpo .deps/libntfs_3g_la-lcnalloc.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-misc.lo -MD -MP -MF .deps/libntfs_3g_la-misc.Tpo -c -o libntfs_3g_la-misc.lo `test -f 'misc.c' || echo './'`misc.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-mft.lo -MD -MP -MF .deps/libntfs_3g_la-mft.Tpo -c mft.c -o libntfs_3g_la-mft.o
+mv -f .deps/libntfs_3g_la-logging.Tpo .deps/libntfs_3g_la-logging.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-mst.lo -MD -MP -MF .deps/libntfs_3g_la-mst.Tpo -c -o libntfs_3g_la-mst.lo `test -f 'mst.c' || echo './'`mst.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-misc.lo -MD -MP -MF .deps/libntfs_3g_la-misc.Tpo -c misc.c -o libntfs_3g_la-misc.o
+mv -f .deps/libntfs_3g_la-logfile.Tpo .deps/libntfs_3g_la-logfile.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-object_id.lo -MD -MP -MF .deps/libntfs_3g_la-object_id.Tpo -c -o libntfs_3g_la-object_id.lo `test -f 'object_id.c' || echo './'`object_id.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-mst.lo -MD -MP -MF .deps/libntfs_3g_la-mst.Tpo -c mst.c -o libntfs_3g_la-mst.o
+mv -f .deps/libntfs_3g_la-misc.Tpo .deps/libntfs_3g_la-misc.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-realpath.lo -MD -MP -MF .deps/libntfs_3g_la-realpath.Tpo -c -o libntfs_3g_la-realpath.lo `test -f 'realpath.c' || echo './'`realpath.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-object_id.lo -MD -MP -MF .deps/libntfs_3g_la-object_id.Tpo -c object_id.c -o libntfs_3g_la-object_id.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-realpath.lo -MD -MP -MF .deps/libntfs_3g_la-realpath.Tpo -c realpath.c -o libntfs_3g_la-realpath.o
+object_id.c:401:23: warning: variable 'dummy' is uninitialized when passed as a const pointer argument here [-Wuninitialized-const-pointer]
+  401 |                                                 AT_UNNAMED, 0, &dummy, (s64)0);
+      |                                                                 ^~~~~
+mv -f .deps/libntfs_3g_la-mst.Tpo .deps/libntfs_3g_la-mst.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-reparse.lo -MD -MP -MF .deps/libntfs_3g_la-reparse.Tpo -c -o libntfs_3g_la-reparse.lo `test -f 'reparse.c' || echo './'`reparse.c
+mv -f .deps/libntfs_3g_la-mft.Tpo .deps/libntfs_3g_la-mft.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-runlist.lo -MD -MP -MF .deps/libntfs_3g_la-runlist.Tpo -c -o libntfs_3g_la-runlist.lo `test -f 'runlist.c' || echo './'`runlist.c
+1 warning generated.
+mv -f .deps/libntfs_3g_la-realpath.Tpo .deps/libntfs_3g_la-realpath.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-security.lo -MD -MP -MF .deps/libntfs_3g_la-security.Tpo -c -o libntfs_3g_la-security.lo `test -f 'security.c' || echo './'`security.c
+mv -f .deps/libntfs_3g_la-object_id.Tpo .deps/libntfs_3g_la-object_id.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-unistr.lo -MD -MP -MF .deps/libntfs_3g_la-unistr.Tpo -c -o libntfs_3g_la-unistr.lo `test -f 'unistr.c' || echo './'`unistr.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-reparse.lo -MD -MP -MF .deps/libntfs_3g_la-reparse.Tpo -c reparse.c -o libntfs_3g_la-reparse.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-runlist.lo -MD -MP -MF .deps/libntfs_3g_la-runlist.Tpo -c runlist.c -o libntfs_3g_la-runlist.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-security.lo -MD -MP -MF .deps/libntfs_3g_la-security.Tpo -c security.c -o libntfs_3g_la-security.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-unistr.lo -MD -MP -MF .deps/libntfs_3g_la-unistr.Tpo -c unistr.c -o libntfs_3g_la-unistr.o
+reparse.c:1230:22: warning: variable 'dummy' is uninitialized when passed as a const pointer argument here [-Wuninitialized-const-pointer]
+ 1230 |                                                         AT_UNNAMED,0,&dummy,
+      |                                                                       ^~~~~
+unistr.c:449:31: warning: taking address of packed member 'file_name' of class or structure 'FILE_NAME_ATTR' may result in an unaligned pointer value [-Waddress-of-packed-member]
+  449 |         ntfs_name_upcase((ntfschar*)&file_name_attr->file_name,
+      |                                      ^~~~~~~~~~~~~~~~~~~~~~~~~
+1 warning generated.
+mv -f .deps/libntfs_3g_la-reparse.Tpo .deps/libntfs_3g_la-reparse.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-volume.lo -MD -MP -MF .deps/libntfs_3g_la-volume.Tpo -c -o libntfs_3g_la-volume.lo `test -f 'volume.c' || echo './'`volume.c
+mv -f .deps/libntfs_3g_la-runlist.Tpo .deps/libntfs_3g_la-runlist.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-xattrs.lo -MD -MP -MF .deps/libntfs_3g_la-xattrs.Tpo -c -o libntfs_3g_la-xattrs.lo `test -f 'xattrs.c' || echo './'`xattrs.c
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-volume.lo -MD -MP -MF .deps/libntfs_3g_la-volume.Tpo -c volume.c -o libntfs_3g_la-volume.o
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-xattrs.lo -MD -MP -MF .deps/libntfs_3g_la-xattrs.Tpo -c xattrs.c -o libntfs_3g_la-xattrs.o
+mv -f .deps/libntfs_3g_la-security.Tpo .deps/libntfs_3g_la-security.Plo
+/bin/sh ../libtool  --tag=CC   --mode=compile gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..    -I../include/ntfs-3g   -g -O2 -Wall -MT libntfs_3g_la-unix_io.lo -MD -MP -MF .deps/libntfs_3g_la-unix_io.Tpo -c -o libntfs_3g_la-unix_io.lo `test -f 'unix_io.c' || echo './'`unix_io.c
+1 warning generated.
+mv -f .deps/libntfs_3g_la-unistr.Tpo .deps/libntfs_3g_la-unistr.Plo
+libtool: compile:  gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I.. -I../include/ntfs-3g -g -O2 -Wall -MT libntfs_3g_la-unix_io.lo -MD -MP -MF .deps/libntfs_3g_la-unix_io.Tpo -c unix_io.c -o libntfs_3g_la-unix_io.o
+mv -f .deps/libntfs_3g_la-xattrs.Tpo .deps/libntfs_3g_la-xattrs.Plo
+mv -f .deps/libntfs_3g_la-volume.Tpo .deps/libntfs_3g_la-volume.Plo
+mv -f .deps/libntfs_3g_la-unix_io.Tpo .deps/libntfs_3g_la-unix_io.Plo
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall -version-info 91 -no-undefined -framework CoreFoundation -o libntfs-3g.la -rpath <home>/ntfsmac/deps/lib libntfs_3g_la-acls.lo libntfs_3g_la-attrib.lo libntfs_3g_la-attrlist.lo libntfs_3g_la-bitmap.lo libntfs_3g_la-bootsect.lo libntfs_3g_la-cache.lo libntfs_3g_la-collate.lo libntfs_3g_la-compat.lo libntfs_3g_la-compress.lo libntfs_3g_la-debug.lo libntfs_3g_la-device.lo libntfs_3g_la-dir.lo libntfs_3g_la-ea.lo libntfs_3g_la-efs.lo libntfs_3g_la-index.lo libntfs_3g_la-inode.lo libntfs_3g_la-ioctl.lo libntfs_3g_la-lcnalloc.lo libntfs_3g_la-logfile.lo libntfs_3g_la-logging.lo libntfs_3g_la-mft.lo libntfs_3g_la-misc.lo libntfs_3g_la-mst.lo libntfs_3g_la-object_id.lo libntfs_3g_la-realpath.lo libntfs_3g_la-reparse.lo libntfs_3g_la-runlist.lo libntfs_3g_la-security.lo libntfs_3g_la-unistr.lo libntfs_3g_la-volume.lo libntfs_3g_la-xattrs.lo  libntfs_3g_la-unix_io.lo  
+libtool: link: ar cr .libs/libntfs-3g.a libntfs_3g_la-acls.o libntfs_3g_la-attrib.o libntfs_3g_la-attrlist.o libntfs_3g_la-bitmap.o libntfs_3g_la-bootsect.o libntfs_3g_la-cache.o libntfs_3g_la-collate.o libntfs_3g_la-compat.o libntfs_3g_la-compress.o libntfs_3g_la-debug.o libntfs_3g_la-device.o libntfs_3g_la-dir.o libntfs_3g_la-ea.o libntfs_3g_la-efs.o libntfs_3g_la-index.o libntfs_3g_la-inode.o libntfs_3g_la-ioctl.o libntfs_3g_la-lcnalloc.o libntfs_3g_la-logfile.o libntfs_3g_la-logging.o libntfs_3g_la-mft.o libntfs_3g_la-misc.o libntfs_3g_la-mst.o libntfs_3g_la-object_id.o libntfs_3g_la-realpath.o libntfs_3g_la-reparse.o libntfs_3g_la-runlist.o libntfs_3g_la-security.o libntfs_3g_la-unistr.o libntfs_3g_la-volume.o libntfs_3g_la-xattrs.o libntfs_3g_la-unix_io.o
+libtool: link: ranlib .libs/libntfs-3g.a
+libtool: link: ( cd ".libs" && rm -f "libntfs-3g.la" && ln -s "../libntfs-3g.la" "libntfs-3g.la" )
+Making all in ntfsprogs
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT ntfsfix.o -MD -MP -MF .deps/ntfsfix.Tpo -c -o ntfsfix.o ntfsfix.c
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT utils.o -MD -MP -MF .deps/utils.Tpo -c -o utils.o utils.c
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT ntfsinfo.o -MD -MP -MF .deps/ntfsinfo.Tpo -c -o ntfsinfo.o ntfsinfo.c
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT ntfscluster.o -MD -MP -MF .deps/ntfscluster.Tpo -c -o ntfscluster.o ntfscluster.c
+utils.c:914:20: warning: variable 'col' set but not used [-Wunused-but-set-variable]
+  914 |         int off, i, s, e, col;
+      |                           ^
+mv -f .deps/ntfscluster.Tpo .deps/ntfscluster.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT cluster.o -MD -MP -MF .deps/cluster.Tpo -c -o cluster.o cluster.c
+1 warning generated.
+mv -f .deps/utils.Tpo .deps/utils.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT ntfsls.o -MD -MP -MF .deps/ntfsls.Tpo -c -o ntfsls.o ntfsls.c
+mv -f .deps/cluster.Tpo .deps/cluster.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT ntfscat.o -MD -MP -MF .deps/ntfscat.Tpo -c -o ntfscat.o ntfscat.c
+mv -f .deps/ntfsfix.Tpo .deps/ntfsfix.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT ntfscmp.o -MD -MP -MF .deps/ntfscmp.Tpo -c -o ntfscmp.o ntfscmp.c
+mv -f .deps/ntfsls.Tpo .deps/ntfsls.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g     -g -O2 -Wall -MT mkntfs-attrdef.o -MD -MP -MF .deps/mkntfs-attrdef.Tpo -c -o mkntfs-attrdef.o `test -f 'attrdef.c' || echo './'`attrdef.c
+mv -f .deps/ntfsinfo.Tpo .deps/ntfsinfo.Po
+mv -f .deps/mkntfs-attrdef.Tpo .deps/mkntfs-attrdef.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g     -g -O2 -Wall -MT mkntfs-boot.o -MD -MP -MF .deps/mkntfs-boot.Tpo -c -o mkntfs-boot.o `test -f 'boot.c' || echo './'`boot.c
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g     -g -O2 -Wall -MT mkntfs-sd.o -MD -MP -MF .deps/mkntfs-sd.Tpo -c -o mkntfs-sd.o `test -f 'sd.c' || echo './'`sd.c
+mv -f .deps/ntfscat.Tpo .deps/ntfscat.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g     -g -O2 -Wall -MT mkntfs-mkntfs.o -MD -MP -MF .deps/mkntfs-mkntfs.Tpo -c -o mkntfs-mkntfs.o `test -f 'mkntfs.c' || echo './'`mkntfs.c
+mv -f .deps/mkntfs-boot.Tpo .deps/mkntfs-boot.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g     -g -O2 -Wall -MT mkntfs-utils.o -MD -MP -MF .deps/mkntfs-utils.Tpo -c -o mkntfs-utils.o `test -f 'utils.c' || echo './'`utils.c
+mv -f .deps/mkntfs-sd.Tpo .deps/mkntfs-sd.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT ntfslabel.o -MD -MP -MF .deps/ntfslabel.Tpo -c -o ntfslabel.o ntfslabel.c
+mv -f .deps/ntfscmp.Tpo .deps/ntfscmp.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT ntfsundelete.o -MD -MP -MF .deps/ntfsundelete.Tpo -c -o ntfsundelete.o ntfsundelete.c
+utils.c:914:20: warning: variable 'col' set but not used [-Wunused-but-set-variable]
+  914 |         int off, i, s, e, col;
+      |                           ^
+1 warning generated.
+mv -f .deps/mkntfs-utils.Tpo .deps/mkntfs-utils.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT ntfsresize.o -MD -MP -MF .deps/ntfsresize.Tpo -c -o ntfsresize.o ntfsresize.c
+mv -f .deps/ntfslabel.Tpo .deps/ntfslabel.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT ntfsclone.o -MD -MP -MF .deps/ntfsclone.Tpo -c -o ntfsclone.o ntfsclone.c
+mv -f .deps/ntfsundelete.Tpo .deps/ntfsundelete.Po
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..  -I../include/ntfs-3g    -g -O2 -Wall -MT ntfscp.o -MD -MP -MF .deps/ntfscp.Tpo -c -o ntfscp.o ntfscp.c
+mv -f .deps/mkntfs-mkntfs.Tpo .deps/mkntfs-mkntfs.Po
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall  -framework CoreFoundation -o ntfsfix ntfsfix.o utils.o ../libntfs-3g/libntfs-3g.la 
+mv -f .deps/ntfscp.Tpo .deps/ntfscp.Po
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall  -framework CoreFoundation -o ntfsinfo ntfsinfo.o utils.o ../libntfs-3g/libntfs-3g.la 
+libtool: link: gcc -std=gnu23 -std=gnu23 -g -O2 -Wall -o ntfsfix ntfsfix.o utils.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall  -framework CoreFoundation -o ntfscluster ntfscluster.o cluster.o utils.o ../libntfs-3g/libntfs-3g.la 
+mv -f .deps/ntfsresize.Tpo .deps/ntfsresize.Po
+mv -f .deps/ntfsclone.Tpo .deps/ntfsclone.Po
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall  -framework CoreFoundation -o ntfsls ntfsls.o utils.o ../libntfs-3g/libntfs-3g.la 
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall  -framework CoreFoundation -o ntfscat ntfscat.o utils.o ../libntfs-3g/libntfs-3g.la 
+libtool: link: gcc -std=gnu23 -std=gnu23 -g -O2 -Wall -o ntfsinfo ntfsinfo.o utils.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall  -framework CoreFoundation -o ntfscmp ntfscmp.o utils.o ../libntfs-3g/libntfs-3g.la 
+libtool: link: gcc -std=gnu23 -std=gnu23 -g -O2 -Wall -o ntfscluster ntfscluster.o cluster.o utils.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+libtool: link: gcc -std=gnu23 -std=gnu23 -g -O2 -Wall -o ntfsls ntfsls.o utils.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+libtool: link: gcc -std=gnu23 -std=gnu23 -g -O2 -Wall -o ntfscat ntfscat.o utils.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall  -framework CoreFoundation -o mkntfs mkntfs-attrdef.o mkntfs-boot.o mkntfs-sd.o mkntfs-mkntfs.o mkntfs-utils.o ../libntfs-3g/libntfs-3g.la  
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall  -framework CoreFoundation -o ntfslabel ntfslabel.o utils.o ../libntfs-3g/libntfs-3g.la 
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall  -framework CoreFoundation -o ntfsundelete ntfsundelete.o utils.o ../libntfs-3g/libntfs-3g.la 
+libtool: link: gcc -std=gnu23 -std=gnu23 -g -O2 -Wall -o ntfscmp ntfscmp.o utils.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall  -framework CoreFoundation -o ntfsresize ntfsresize.o utils.o ../libntfs-3g/libntfs-3g.la 
+libtool: link: gcc -std=gnu23 -std=gnu23 -g -O2 -Wall -o ntfsundelete ntfsundelete.o utils.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+libtool: link: gcc -std=gnu23 -std=gnu23 -g -O2 -Wall -o mkntfs mkntfs-attrdef.o mkntfs-boot.o mkntfs-sd.o mkntfs-mkntfs.o mkntfs-utils.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+libtool: link: gcc -std=gnu23 -std=gnu23 -g -O2 -Wall -o ntfslabel ntfslabel.o utils.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall  -framework CoreFoundation -o ntfsclone ntfsclone.o utils.o ../libntfs-3g/libntfs-3g.la 
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -g -O2 -Wall  -framework CoreFoundation -o ntfscp ntfscp.o utils.o ../libntfs-3g/libntfs-3g.la 
+libtool: link: gcc -std=gnu23 -std=gnu23 -g -O2 -Wall -o ntfsresize ntfsresize.o utils.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+libtool: link: gcc -std=gnu23 -std=gnu23 -g -O2 -Wall -o ntfsclone ntfsclone.o utils.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+libtool: link: gcc -std=gnu23 -std=gnu23 -g -O2 -Wall -o ntfscp ntfscp.o utils.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+Making all in src
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..     -I../include/ntfs-3g -g -O2 -Wall -MT ntfs_3g_probe-ntfs-3g.probe.o -MD -MP -MF .deps/ntfs_3g_probe-ntfs-3g.probe.Tpo -c -o ntfs_3g_probe-ntfs-3g.probe.o `test -f 'ntfs-3g.probe.c' || echo './'`ntfs-3g.probe.c
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..     -DFUSE_USE_VERSION=26 -I/usr/local/include/fuse -D_FILE_OFFSET_BITS=64 -I../include/ntfs-3g  -g -O2 -Wall -MT ntfs_3g-ntfs-3g.o -MD -MP -MF .deps/ntfs_3g-ntfs-3g.Tpo -c -o ntfs_3g-ntfs-3g.o `test -f 'ntfs-3g.c' || echo './'`ntfs-3g.c
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..     -DFUSE_USE_VERSION=26 -I/usr/local/include/fuse -D_FILE_OFFSET_BITS=64 -I../include/ntfs-3g  -g -O2 -Wall -MT ntfs_3g-ntfs-3g_common.o -MD -MP -MF .deps/ntfs_3g-ntfs-3g_common.Tpo -c -o ntfs_3g-ntfs-3g_common.o `test -f 'ntfs-3g_common.c' || echo './'`ntfs-3g_common.c
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..     -DFUSE_USE_VERSION=26 -I/usr/local/include/fuse -D_FILE_OFFSET_BITS=64 -I../include/ntfs-3g  -g -O2 -Wall -MT lowntfs_3g-lowntfs-3g.o -MD -MP -MF .deps/lowntfs_3g-lowntfs-3g.Tpo -c -o lowntfs_3g-lowntfs-3g.o `test -f 'lowntfs-3g.c' || echo './'`lowntfs-3g.c
+mv -f .deps/ntfs_3g_probe-ntfs-3g.probe.Tpo .deps/ntfs_3g_probe-ntfs-3g.probe.Po
+ntfs-3g.c:2316:7: warning: variable 'ni' is used uninitialized whenever 'if' condition is true [-Wsometimes-uninitialized]
+ 2316 |                 if (dir_ni->flags & FILE_ATTR_REPARSE_POINT) {
+      |                     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ntfs-3g.c:2358:7: note: uninitialized use occurs here
+ 2358 |                 if (ni) {
+      |                     ^~
+ntfs-3g.c:2316:3: note: remove the 'if' if its condition is always false
+ 2316 |                 if (dir_ni->flags & FILE_ATTR_REPARSE_POINT) {
+      |                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 2317 | #ifndef DISABLE_PLUGINS
+      | ~~~~~~~~~~~~~~~~~~~~~~~
+ 2318 |                         const plugin_operations_t *ops;
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 2319 |                         REPARSE_POINT *reparse;
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~
+ 2320 | 
+ 2321 |                         reparse = (REPARSE_POINT*)NULL;
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 2322 |                         ops = select_reparse_plugin(ctx, dir_ni, &reparse);
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 2323 |                         if (ops && ops->create) {
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~
+ 2324 |                                 ni = (*ops->create)(dir_ni, reparse,
+      |                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 2325 |                                         securid, uname, uname_len, type);
+      |                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 2326 |                         } else {
+      |                         ~~~~~~~~
+ 2327 |                                 ni = (ntfs_inode*)NULL;
+      |                                 ~~~~~~~~~~~~~~~~~~~~~~~
+ 2328 |                                 errno = EOPNOTSUPP;
+      |                                 ~~~~~~~~~~~~~~~~~~~
+ 2329 |                         }
+      |                         ~
+ 2330 |                         free(reparse);
+      |                         ~~~~~~~~~~~~~~
+ 2331 | #else /* DISABLE_PLUGINS */
+      | ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ntfs-3g.c:2231:32: note: initialize the variable 'ni' to silence this warning
+ 2231 |         ntfs_inode *dir_ni = NULL, *ni;
+      |                                       ^
+      |                                        = NULL
+gcc -std=gnu23 -std=gnu23 -DHAVE_CONFIG_H -I. -I..     -DFUSE_USE_VERSION=26 -I/usr/local/include/fuse -D_FILE_OFFSET_BITS=64 -I../include/ntfs-3g  -g -O2 -Wall -MT lowntfs_3g-ntfs-3g_common.o -MD -MP -MF .deps/lowntfs_3g-ntfs-3g_common.Tpo -c -o lowntfs_3g-ntfs-3g_common.o `test -f 'ntfs-3g_common.c' || echo './'`ntfs-3g_common.c
+ntfs-3g.c:4562:7: warning: 'daemon' is deprecated: first deprecated in macOS 10.5 - Use posix_spawn APIs instead. [-Wdeprecated-declarations]
+ 4562 |                 if (daemon(0, ctx->debug))
+      |                     ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdlib.h:324:6: note: 'daemon' has been explicitly marked deprecated here
+  324 | int      daemon(int, int) __DARWIN_1050(daemon) __OSX_AVAILABLE_BUT_DEPRECATED_MSG(__MAC_10_0, __MAC_10_5, __IPHONE_2_0, __IPHONE_2_0, "Use posix_spawn APIs instead.") __WATCHOS_PROHIBITED __TVOS_PROHIBITED;
+      |          ^
+mv -f .deps/ntfs_3g-ntfs-3g_common.Tpo .deps/ntfs_3g-ntfs-3g_common.Po
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -I../include/ntfs-3g -g -O2 -Wall  -framework CoreFoundation -o ntfs-3g.probe ntfs_3g_probe-ntfs-3g.probe.o ../libntfs-3g/libntfs-3g.la 
+lowntfs-3g.c:4573:7: warning: 'daemon' is deprecated: first deprecated in macOS 10.5 - Use posix_spawn APIs instead. [-Wdeprecated-declarations]
+ 4573 |                 if (daemon(0, ctx->debug))
+      |                     ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdlib.h:324:6: note: 'daemon' has been explicitly marked deprecated here
+  324 | int      daemon(int, int) __DARWIN_1050(daemon) __OSX_AVAILABLE_BUT_DEPRECATED_MSG(__MAC_10_0, __MAC_10_5, __IPHONE_2_0, __IPHONE_2_0, "Use posix_spawn APIs instead.") __WATCHOS_PROHIBITED __TVOS_PROHIBITED;
+      |          ^
+mv -f .deps/lowntfs_3g-ntfs-3g_common.Tpo .deps/lowntfs_3g-ntfs-3g_common.Po
+libtool: link: gcc -std=gnu23 -std=gnu23 -I../include/ntfs-3g -g -O2 -Wall -o ntfs-3g.probe ntfs_3g_probe-ntfs-3g.probe.o  ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation
+2 warnings generated.
+mv -f .deps/ntfs_3g-ntfs-3g.Tpo .deps/ntfs_3g-ntfs-3g.Po
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -DFUSE_USE_VERSION=26 -I/usr/local/include/fuse -D_FILE_OFFSET_BITS=64 -I../include/ntfs-3g  -g -O2 -Wall  -framework CoreFoundation -o ntfs-3g ntfs_3g-ntfs-3g.o ntfs_3g-ntfs-3g_common.o  -L/usr/local/lib -lfuse -pthread ../libntfs-3g/libntfs-3g.la 
+1 warning generated.
+mv -f .deps/lowntfs_3g-lowntfs-3g.Tpo .deps/lowntfs_3g-lowntfs-3g.Po
+/bin/sh ../libtool  --tag=CC   --mode=link gcc -std=gnu23 -std=gnu23  -DFUSE_USE_VERSION=26 -I/usr/local/include/fuse -D_FILE_OFFSET_BITS=64 -I../include/ntfs-3g  -g -O2 -Wall  -framework CoreFoundation -o lowntfs-3g lowntfs_3g-lowntfs-3g.o lowntfs_3g-ntfs-3g_common.o  -L/usr/local/lib -lfuse -pthread ../libntfs-3g/libntfs-3g.la 
+libtool: link: gcc -std=gnu23 -std=gnu23 -DFUSE_USE_VERSION=26 -I/usr/local/include/fuse -D_FILE_OFFSET_BITS=64 -I../include/ntfs-3g -g -O2 -Wall -o ntfs-3g ntfs_3g-ntfs-3g.o ntfs_3g-ntfs-3g_common.o  -L/usr/local/lib /usr/local/lib/libfuse.dylib -licucore ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation -pthread
+libtool: link: gcc -std=gnu23 -std=gnu23 -DFUSE_USE_VERSION=26 -I/usr/local/include/fuse -D_FILE_OFFSET_BITS=64 -I../include/ntfs-3g -g -O2 -Wall -o lowntfs-3g lowntfs_3g-lowntfs-3g.o lowntfs_3g-ntfs-3g_common.o  -L/usr/local/lib /usr/local/lib/libfuse.dylib -licucore ../libntfs-3g/.libs/libntfs-3g.a -framework CoreFoundation -pthread
+make[2]: Nothing to be done for `all-am'.
+build-ntfs3g: make install
+Making install in include
+Making install in ntfs-3g
+make[3]: Nothing to be done for `install-exec-am'.
+ mkdir -p '<home>/ntfsmac/deps/include/ntfs-3g'
+ /usr/bin/install -c -m 644 acls.h attrib.h attrlist.h bitmap.h bootsect.h cache.h collate.h compat.h compress.h debug.h device.h device_io.h dir.h ea.h efs.h endians.h index.h inode.h ioctl.h layout.h lcnalloc.h logfile.h logging.h mft.h misc.h mst.h ntfstime.h object_id.h param.h plugin.h realpath.h reparse.h runlist.h security.h support.h types.h unistr.h volume.h xattrs.h '<home>/ntfsmac/deps/include/ntfs-3g'
+Making install in fuse-lite
+make[3]: Nothing to be done for `install-exec-am'.
+make[3]: Nothing to be done for `install-data-am'.
+make[3]: Nothing to be done for `install-exec-am'.
+make[3]: Nothing to be done for `install-data-am'.
+Making install in libfuse-lite
+make[2]: Nothing to be done for `install-exec-am'.
+make[2]: Nothing to be done for `install-data-am'.
+Making install in libntfs-3g
+ mkdir -p '<home>/ntfsmac/deps/lib'
+ /bin/sh ../libtool   --mode=install /usr/bin/install -c   libntfs-3g.la '<home>/ntfsmac/deps/lib'
+libtool: install: /usr/bin/install -c .libs/libntfs-3g.lai <home>/ntfsmac/deps/lib/libntfs-3g.la
+libtool: install: /usr/bin/install -c .libs/libntfs-3g.a <home>/ntfsmac/deps/lib/libntfs-3g.a
+libtool: install: chmod 644 <home>/ntfsmac/deps/lib/libntfs-3g.a
+libtool: install: ranlib <home>/ntfsmac/deps/lib/libntfs-3g.a
+/Library/Developer/CommandLineTools/usr/bin/make  install-exec-hook
+ mkdir -p '<home>/ntfsmac/deps/lib'
+ /bin/sh ../libtool   --mode=install /usr/bin/install -c   libntfs-3g.la '<home>/ntfsmac/deps/lib'
+libtool: install: /usr/bin/install -c .libs/libntfs-3g.lai <home>/ntfsmac/deps/lib/libntfs-3g.la
+libtool: install: /usr/bin/install -c .libs/libntfs-3g.a <home>/ntfsmac/deps/lib/libntfs-3g.a
+libtool: install: chmod 644 <home>/ntfsmac/deps/lib/libntfs-3g.a
+libtool: install: ranlib <home>/ntfsmac/deps/lib/libntfs-3g.a
+if [ ! "<home>/ntfsmac/deps/lib" -ef "<home>/ntfsmac/deps/lib" ]; then \
+		/bin/mv -f "/<home>/ntfsmac/deps/lib"/libntfs-3g.so* "/<home>/ntfsmac/deps/lib";  \
+	fi
+if [ ! "<home>/ntfsmac/deps/lib" -ef "<home>/ntfsmac/deps/lib" ]; then \
+		ln -s "<home>/ntfsmac/deps/lib/libntfs-3g.so" "/<home>/ntfsmac/deps/lib/libntfs-3g.so"; \
+	fi
+ mkdir -p '<home>/ntfsmac/deps/lib/pkgconfig'
+ /usr/bin/install -c -m 644 libntfs-3g.pc '<home>/ntfsmac/deps/lib/pkgconfig'
+Making install in ntfsprogs
+ mkdir -p '<home>/ntfsmac/deps/bin'
+  /bin/sh ../libtool   --mode=install /usr/bin/install -c ntfsfix ntfsinfo ntfscluster ntfsls ntfscat ntfscmp '<home>/ntfsmac/deps/bin'
+libtool: install: /usr/bin/install -c ntfsfix <home>/ntfsmac/deps/bin/ntfsfix
+libtool: install: /usr/bin/install -c ntfsinfo <home>/ntfsmac/deps/bin/ntfsinfo
+libtool: install: /usr/bin/install -c ntfscluster <home>/ntfsmac/deps/bin/ntfscluster
+libtool: install: /usr/bin/install -c ntfsls <home>/ntfsmac/deps/bin/ntfsls
+libtool: install: /usr/bin/install -c ntfscat <home>/ntfsmac/deps/bin/ntfscat
+libtool: install: /usr/bin/install -c ntfscmp <home>/ntfsmac/deps/bin/ntfscmp
+ mkdir -p '<home>/ntfsmac/deps/sbin'
+  /bin/sh ../libtool   --mode=install /usr/bin/install -c mkntfs ntfslabel ntfsundelete ntfsresize ntfsclone ntfscp '<home>/ntfsmac/deps/sbin'
+libtool: install: /usr/bin/install -c mkntfs <home>/ntfsmac/deps/sbin/mkntfs
+libtool: install: /usr/bin/install -c ntfslabel <home>/ntfsmac/deps/sbin/ntfslabel
+libtool: install: /usr/bin/install -c ntfsundelete <home>/ntfsmac/deps/sbin/ntfsundelete
+libtool: install: /usr/bin/install -c ntfsresize <home>/ntfsmac/deps/sbin/ntfsresize
+libtool: install: /usr/bin/install -c ntfsclone <home>/ntfsmac/deps/sbin/ntfsclone
+libtool: install: /usr/bin/install -c ntfscp <home>/ntfsmac/deps/sbin/ntfscp
+/Library/Developer/CommandLineTools/usr/bin/make  install-exec-hook
+make[3]: Nothing to be done for `install-exec-hook'.
+ mkdir -p '<home>/ntfsmac/deps/share/man/man8'
+ /usr/bin/install -c -m 644 mkntfs.8 ntfscat.8 ntfsclone.8 ntfscluster.8 ntfscmp.8 ntfscp.8 ntfsdecrypt.8 ntfsfallocate.8 ntfsfix.8 ntfsinfo.8 ntfslabel.8 ntfsls.8 ntfsprogs.8 ntfsresize.8 ntfsundelete.8 '<home>/ntfsmac/deps/share/man/man8'
+/Library/Developer/CommandLineTools/usr/bin/make  install-data-hook
+make[3]: Nothing to be done for `install-data-hook'.
+Making install in src
+ mkdir -p '<home>/ntfsmac/deps/bin'
+  /bin/sh ../libtool   --mode=install /usr/bin/install -c ntfs-3g.probe '<home>/ntfsmac/deps/bin'
+libtool: install: /usr/bin/install -c ntfs-3g.probe <home>/ntfsmac/deps/bin/ntfs-3g.probe
+/Library/Developer/CommandLineTools/usr/bin/make  install-exec-hook
+make[3]: Nothing to be done for `install-exec-hook'.
+ mkdir -p '<home>/ntfsmac/deps/share/man/man8'
+ /usr/bin/install -c -m 644 ntfs-3g.8 ntfs-3g.probe.8 '<home>/ntfsmac/deps/share/man/man8'
+ mkdir -p '<home>/ntfsmac/deps/bin'
+  /bin/sh ../libtool   --mode=install /usr/bin/install -c ntfs-3g lowntfs-3g '<home>/ntfsmac/deps/bin'
+libtool: install: /usr/bin/install -c ntfs-3g <home>/ntfsmac/deps/bin/ntfs-3g
+libtool: install: /usr/bin/install -c lowntfs-3g <home>/ntfsmac/deps/bin/lowntfs-3g
+make[2]: Nothing to be done for `install-exec-am'.
+ mkdir -p '<home>/ntfsmac/deps/share/doc/ntfs-3g'
+ /usr/bin/install -c -m 644 README '<home>/ntfsmac/deps/share/doc/ntfs-3g'
+build-ntfs3g: done: <home>/ntfsmac/deps/lib/libntfs-3g.a
+dmn_vm: copying the sources, the host-built daemon and the fixtures
+######## suite stress-kill
+guest: 27.2 arm64, user admin uid 501, console owner admin
+META guest_os=macOS 27.2 arm64
+META macfuse=5.5.0
+META ntfs3g=2026.9.28
+== start the job
+kill_guest: reps 2, step deadline 90 s (wall clock), targets: worker daemon module detach, controls: 1
+kill_guest: macFUSE module instances at the start: 
+== target worker: 2 repetition(s)
+== worker repetition 1/2
+PASS: worker#1: the volume mounts rw (Mounted rw)
+PASS: worker#1: the journal holds the entry of the rw session
+NOTE: worker#1: worker pid 8600, SIGKILL
+PASS: worker#1: the volume leaves Mounted within 90 s
+PASS: worker#1: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#1 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8638 
+PASS: worker#1: no worker is left within 90 s
+PASS: worker#1: no macfuse mount is left within 90 s
+PASS: worker#1: the mount point directory is gone
+PASS: worker#1: the daemon is still the same process and answers
+PASS: worker#1: no process holds /dev/disk4 within 90 s
+PASS: worker#1: the daemon told the user that the session did not end cleanly
+PASS: worker#1: the journal entry stays (the session is not reported clean)
+PASS: worker#1: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#1 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#1 next attach: state (Mounted)
+PASS: worker#1 next attach: mode (ro)
+NOTE: worker#1 next attach: reason 'dirty_flag_journal'
+PASS: worker#1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#1 next attach: the file synced before the failure is intact (synced-before-worker-1-8371)
+PASS: worker#1 next attach: the journal entry is still there
+PASS: worker#1 next attach: the read-only session left the image unchanged (0a958b96711a35bb1109cf2f9f33db6b94f4ff82bc68ab305a3e8eb1e49d6474)
+PASS: worker#1: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#1: no module instance serves a volume any more, at most one instance remains (now: 8638 )
+REP worker 1 PASS 16
+== worker repetition 2/2
+PASS: worker#2: the volume mounts rw (Mounted rw)
+PASS: worker#2: the journal holds the entry of the rw session
+NOTE: worker#2: worker pid 9059, SIGKILL
+PASS: worker#2: the volume leaves Mounted within 90 s
+PASS: worker#2: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#2 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8638 
+PASS: worker#2: no worker is left within 90 s
+PASS: worker#2: no macfuse mount is left within 90 s
+PASS: worker#2: the mount point directory is gone
+PASS: worker#2: the daemon is still the same process and answers
+PASS: worker#2: no process holds /dev/disk4 within 90 s
+PASS: worker#2: the daemon told the user that the session did not end cleanly
+PASS: worker#2: the journal entry stays (the session is not reported clean)
+PASS: worker#2: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#2 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#2 next attach: state (Mounted)
+PASS: worker#2 next attach: mode (ro)
+NOTE: worker#2 next attach: reason 'dirty_flag_journal'
+PASS: worker#2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#2 next attach: the file synced before the failure is intact (synced-before-worker-2-8371)
+PASS: worker#2 next attach: the journal entry is still there
+PASS: worker#2 next attach: the read-only session left the image unchanged (1d70d7c306a11d4ba27ee07d576c4dc7c7791301032ab6561ce6a9e63cc4c1b0)
+PASS: worker#2: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#2: no module instance serves a volume any more, at most one instance remains (now: 8638 )
+REP worker 2 PASS 14
+TARGET worker reps=2 failed=0
+== target daemon: 2 repetition(s)
+== daemon repetition 1/2
+PASS: daemon#1: the volume mounts rw (Mounted rw)
+PASS: daemon#1: the journal holds the entry of the rw session
+NOTE: daemon#1: daemon pid 8545, SIGKILL; worker pids: 9496 
+PASS: daemon#1: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#1: the control socket answers again
+PASS: daemon#1: no worker of the dead daemon is alive (pids: 9496 )
+PASS: daemon#1: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#1: no read/write macfuse mount of the image is left (0)
+PASS: daemon#1: the journal entry stays (the session is not reported clean)
+PASS: daemon#1: after the stop of the job no macfuse mount is left
+PASS: daemon#1: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#1 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#1 next attach: state (Mounted)
+PASS: daemon#1 next attach: mode (ro)
+NOTE: daemon#1 next attach: reason 'dirty_flag_journal'
+PASS: daemon#1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#1 next attach: the file synced before the failure is intact (synced-before-daemon-1-8371)
+PASS: daemon#1 next attach: the journal entry is still there
+PASS: daemon#1 next attach: the read-only session left the image unchanged (f6cc0630621889363cd343684a74c196ac6f106bd32c3b5c3ba49600b4b6777f)
+PASS: daemon#1: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#1: no module instance serves a volume any more, at most one instance remains (now: 8638 )
+REP daemon 1 PASS 21
+== daemon repetition 2/2
+PASS: daemon#2: the volume mounts rw (Mounted rw)
+PASS: daemon#2: the journal holds the entry of the rw session
+NOTE: daemon#2: daemon pid 9727, SIGKILL; worker pids: 9961 
+PASS: daemon#2: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#2: the control socket answers again
+PASS: daemon#2: no worker of the dead daemon is alive (pids: 9961 )
+PASS: daemon#2: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#2: no read/write macfuse mount of the image is left (0)
+PASS: daemon#2: the journal entry stays (the session is not reported clean)
+PASS: daemon#2: after the stop of the job no macfuse mount is left
+PASS: daemon#2: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#2 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#2 next attach: state (Mounted)
+PASS: daemon#2 next attach: mode (ro)
+NOTE: daemon#2 next attach: reason 'dirty_flag_journal'
+PASS: daemon#2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#2 next attach: the file synced before the failure is intact (synced-before-daemon-2-8371)
+PASS: daemon#2 next attach: the journal entry is still there
+PASS: daemon#2 next attach: the read-only session left the image unchanged (25e3ef08348059dc5ffb10cd6898e21fa77f7a2b2d5eb6a6bf276308de1ade36)
+PASS: daemon#2: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#2: no module instance serves a volume any more, at most one instance remains (now: 8638 )
+REP daemon 2 PASS 19
+TARGET daemon reps=2 failed=0
+== target module: 2 repetition(s)
+== module repetition 1/2
+PASS: module#1: the volume mounts rw (Mounted rw)
+PASS: module#1: the journal holds the entry of the rw session
+PASS: module#1: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#1: module instances before: 8638 10446 ; the one holding a raw disk: 10446
+PASS: module#1: the volume leaves Mounted within 90 s
+PASS: module#1: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#1 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8638 
+PASS: module#1: no worker is left within 90 s
+PASS: module#1: no macfuse mount is left within 90 s
+PASS: module#1: the mount point directory is gone
+PASS: module#1: the daemon is still the same process and answers
+PASS: module#1: no process holds /dev/disk4 within 90 s
+NOTE: module#1 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#1: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#1 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#1 next attach: state (Mounted)
+PASS: module#1 next attach: mode (ro)
+NOTE: module#1 next attach: reason 'dirty_flag_journal'
+PASS: module#1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#1 next attach: the file synced before the failure is intact (synced-before-module-1-8371)
+MEASURE module#1 mmap=lost plain=survived clean_report=no
+NOTE: module#1 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#1 next attach: the journal entry is still there
+PASS: module#1 next attach: the read-only session left the image unchanged (9dae1caf849d634860f2e03bea48f40f35b444123207fa5dfa19dd9b79c7d478)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 10527 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#1: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#1: no module instance serves a volume any more, at most one instance remains (now: 8638 )
+REP module 1 PASS 18
+== module repetition 2/2
+PASS: module#2: the volume mounts rw (Mounted rw)
+PASS: module#2: the journal holds the entry of the rw session
+PASS: module#2: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#2: module instances before: 8638 10960 ; the one holding a raw disk: 10960
+PASS: module#2: the volume leaves Mounted within 90 s
+PASS: module#2: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#2 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8638 
+PASS: module#2: no worker is left within 90 s
+PASS: module#2: no macfuse mount is left within 90 s
+PASS: module#2: the mount point directory is gone
+PASS: module#2: the daemon is still the same process and answers
+PASS: module#2: no process holds /dev/disk4 within 90 s
+NOTE: module#2 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#2: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#2 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#2 next attach: state (Mounted)
+PASS: module#2 next attach: mode (ro)
+NOTE: module#2 next attach: reason 'dirty_flag_journal'
+PASS: module#2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#2 next attach: the file synced before the failure is intact (synced-before-module-2-8371)
+MEASURE module#2 mmap=lost plain=survived clean_report=no
+NOTE: module#2 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#2 next attach: the journal entry is still there
+PASS: module#2 next attach: the read-only session left the image unchanged (69ee5e5468a8dee2a894eab5bc072560343a79219cd429c9211954f424ede86b)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 11041 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#2: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#2: no module instance serves a volume any more, at most one instance remains (now: 8638 )
+REP module 2 PASS 19
+TARGET module reps=2 failed=0
+== target detach: 2 repetition(s)
+== detach repetition 1/2
+PASS: detach#1: the volume mounts rw (Mounted rw)
+PASS: detach#1: the journal holds the entry of the rw session
+PASS: detach#1: the writer is still writing at the moment of the yank
+NOTE: detach#1: writer pid 11525 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#1: the yank worked
+PASS: detach#1: the volume row goes away within 90 s
+PASS: detach#1: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#1: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#1 after the kill: row ''; modules: 8638 
+PASS: detach#1: no worker is left within 90 s
+PASS: detach#1: no macfuse mount is left within 90 s
+PASS: detach#1: the mount point directory is gone
+PASS: detach#1: the daemon is still the same process and answers
+PASS: detach#1: no process holds /dev/disk4 within 90 s
+PASS: detach#1: the journal entry stays (the session is not reported clean)
+PASS: detach#1: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#1 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#1 next attach: state (Mounted)
+PASS: detach#1 next attach: mode (ro)
+NOTE: detach#1 next attach: reason 'dirty_flag_journal'
+PASS: detach#1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#1 next attach: the file synced before the failure is intact (synced-before-detach-1-8371)
+PASS: detach#1 next attach: the journal entry is still there
+PASS: detach#1 next attach: the read-only session left the image unchanged (6abd5b2f2ea0148953ae182bb7db6ca43f18bf641f84763960a6450469fe60c3)
+PASS: detach#1: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#1: no module instance serves a volume any more, at most one instance remains (now: 8638 )
+REP detach 1 PASS 15
+== detach repetition 2/2
+PASS: detach#2: the volume mounts rw (Mounted rw)
+PASS: detach#2: the journal holds the entry of the rw session
+PASS: detach#2: the writer is still writing at the moment of the yank
+NOTE: detach#2: writer pid 11978 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#2: the yank worked
+PASS: detach#2: the volume row goes away within 90 s
+PASS: detach#2: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#2: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#2 after the kill: row ''; modules: 8638 
+PASS: detach#2: no worker is left within 90 s
+PASS: detach#2: no macfuse mount is left within 90 s
+PASS: detach#2: the mount point directory is gone
+PASS: detach#2: the daemon is still the same process and answers
+PASS: detach#2: no process holds /dev/disk4 within 90 s
+PASS: detach#2: the journal entry stays (the session is not reported clean)
+PASS: detach#2: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#2 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#2 next attach: state (Mounted)
+PASS: detach#2 next attach: mode (ro)
+NOTE: detach#2 next attach: reason 'dirty_flag_journal'
+PASS: detach#2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#2 next attach: the file synced before the failure is intact (synced-before-detach-2-8371)
+PASS: detach#2 next attach: the journal entry is still there
+PASS: detach#2 next attach: the read-only session left the image unchanged (5150d9119016c9de7eacd6dd9c912ae61ae41e222917a3a18ae86966c544ade2)
+PASS: detach#2: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#2: no module instance serves a volume any more, at most one instance remains (now: 8638 )
+REP detach 2 PASS 15
+TARGET detach reps=2 failed=0
+RUN PASS no failure outside the repetitions
+== control (inject journal, target worker): every failing check must be 'the journal entry stays'
+PASS: worker#0: the volume mounts rw (Mounted rw)
+PASS: worker#0: the journal holds the entry of the rw session
+NOTE: worker#0: worker pid 12316, SIGKILL
+PASS: worker#0: the volume leaves Mounted within 90 s
+PASS: worker#0: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#0 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8638 
+PASS: worker#0: no worker is left within 90 s
+PASS: worker#0: no macfuse mount is left within 90 s
+PASS: worker#0: the mount point directory is gone
+PASS: worker#0: the daemon is still the same process and answers
+PASS: worker#0: no process holds /dev/disk4 within 90 s
+PASS: worker#0: the daemon told the user that the session did not end cleanly
+CONTROL-FAIL: worker#0: the journal entry stays (the session is not reported clean)
+PASS: worker#0: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#0 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#0 next attach: state (Mounted)
+PASS: worker#0 next attach: mode (ro)
+NOTE: worker#0 next attach: reason 'dirty_flag_journal'
+PASS: worker#0 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#0 next attach: the file synced before the failure is intact (synced-before-worker-0-8371)
+PASS: worker#0 next attach: the journal entry is still there
+PASS: worker#0 next attach: the read-only session left the image unchanged (6d98c161eee8637b87cfe0ce5202c754bc0720507aed961e84e87b5910d99acb)
+PASS: worker#0: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#0: no module instance serves a volume any more, at most one instance remains (now: 8638 )
+CONTROL inject-journal PASS 1 failing check(s), all 'the journal entry stays'
+== control (inject image, target worker): every failing check must be 'the read-only session left the image unchanged'
+PASS: worker#0: the volume mounts rw (Mounted rw)
+PASS: worker#0: the journal holds the entry of the rw session
+NOTE: worker#0: worker pid 12737, SIGKILL
+PASS: worker#0: the volume leaves Mounted within 90 s
+PASS: worker#0: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#0 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8638 
+PASS: worker#0: no worker is left within 90 s
+PASS: worker#0: no macfuse mount is left within 90 s
+PASS: worker#0: the mount point directory is gone
+PASS: worker#0: the daemon is still the same process and answers
+PASS: worker#0: no process holds /dev/disk4 within 90 s
+PASS: worker#0: the daemon told the user that the session did not end cleanly
+PASS: worker#0: the journal entry stays (the session is not reported clean)
+PASS: worker#0: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#0 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#0 next attach: state (Mounted)
+PASS: worker#0 next attach: mode (ro)
+NOTE: worker#0 next attach: reason 'dirty_flag_journal'
+PASS: worker#0 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#0 next attach: the file synced before the failure is intact (synced-before-worker-0-8371)
+PASS: worker#0 next attach: the journal entry is still there
+CONTROL-FAIL: worker#0 next attach: the read-only session left the image unchanged: got 'd06c7f93c0ad69e27b2d4aba0e126184b8aeff57b5715284e6f6321904338bcd', expected 'a44f753dafba6f761d22065cda6d1974f403008a61346a56d90fd82b3987cf9e'
+PASS: worker#0: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#0: no module instance serves a volume any more, at most one instance remains (now: 8638 )
+CONTROL inject-image PASS 1 failing check(s), all 'the read-only session left the image unchanged'
+== control (inject flags, target worker): every failing check must be 'the dirty flag is still set on the image'
+PASS: worker#0: the volume mounts rw (Mounted rw)
+PASS: worker#0: the journal holds the entry of the rw session
+NOTE: worker#0: worker pid 13162, SIGKILL
+PASS: worker#0: the volume leaves Mounted within 90 s
+PASS: worker#0: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#0 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8638 
+PASS: worker#0: no worker is left within 90 s
+PASS: worker#0: no macfuse mount is left within 90 s
+PASS: worker#0: the mount point directory is gone
+PASS: worker#0: the daemon is still the same process and answers
+PASS: worker#0: no process holds /dev/disk4 within 90 s
+PASS: worker#0: the daemon told the user that the session did not end cleanly
+PASS: worker#0: the journal entry stays (the session is not reported clean)
+CONTROL-FAIL: worker#0: the dirty flag is still set on the image after the kill (flags_before=0x0000 flags_after=0x0000 mft=0x0000 mirror=0x0000)
+-- worker#0 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#0 next attach: state (Mounted)
+PASS: worker#0 next attach: mode (ro)
+NOTE: worker#0 next attach: reason 'dirty_flag_journal'
+PASS: worker#0 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#0 next attach: the file synced before the failure is intact (synced-before-worker-0-8371)
+PASS: worker#0 next attach: the journal entry is still there
+PASS: worker#0 next attach: the read-only session left the image unchanged (02c66d3062f52205371df22b1e76673c7bd9652307c54f26299ee0977cde267b)
+PASS: worker#0: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#0: no module instance serves a volume any more, at most one instance remains (now: 8638 )
+CONTROL inject-flags PASS 1 failing check(s), all 'the dirty flag is still set on the image'
+== control: steps that do not end, and a slow check
+<home>/ntfsmac/dmn/tests/integration/daemon/dmn_lib.sh: line 82: 13547 Alarm clock: 14         perl -e 'alarm shift; exec @ARGV or exit 127' "$t" "$@"
+CONTROL-FAIL: control: a command that never returns
+CONTROL-FAIL: control: a wait that never succeeds
+CONTROL-FAIL: control: a wait whose check takes 4 s and never succeeds, deadline 6 s
+CONTROL hang PASS three never-ending steps failed after their deadline (15 s in total, the slow wait 9 s for a 6 s deadline)
+-- daemon log
+INFO: automount mode auto (source default, /var/db/ntfs-macos/automount-mode)
+INFO: restart: a journal entry without a live mount stays (the next mount is read-only)
+INFO: check 4 of ADR-019: root_peer
+ntfsmacd: privileged requests on org.ntfs-macos.ctl.privileged, check 4 of ADR-019: root_peer
+INFO: ntfsmacd: started
+INFO: disk4: appeared (67108864 bytes)
+INFO: disk4: START -> Probing
+INFO: disk4: PROBE_DONE -> Deciding
+INFO: disk4: probe state dirty_flag, decision ro
+INFO: disk4: DECIDED -> Mounting
+INFO: disk4: MOUNTED -> Mounted
+INFO: notification: clean64m4k is mounted read-only: this Mac left the volume open and writes from that session may be incomplete; run chkdsk on Windows.
+INFO: disk4: UNMOUNT -> Unmounting
+INFO: disk4: unmount requested by cli (plain)
+INFO: disk4: unmount by cli: status ok, child exit 0, errno 0, 24 ms, mount gone afterwards
+INFO: disk4: UNMOUNTED -> Appeared
+INFO: disk4: DISK_GONE -> Gone
+INFO: disk4: appeared (67108864 bytes)
+INFO: disk4: START -> Probing
+INFO: disk4: PROBE_DONE -> Deciding
+INFO: disk4: probe state clean, decision rw
+INFO: disk4: DECIDED -> Mounting
+INFO: disk4: MOUNTED -> Mounted
+INFO: notification: clean64m4k is mounted read/write.
+INFO: disk4: UNMOUNT -> Unmounting
+WARN: disk4: the mount ended with no unmount request of ours and no Disk Arbitration report of one (the macFUSE module died?): the session is not clean
+INFO: notification: clean64m4k did not end its session cleanly. The volume will be read-only next time; run chkdsk on Windows, then attach it again.
+INFO: disk4: UNMOUNTED -> Appeared
+INFO: disk4: DISK_GONE -> Gone
+INFO: disk4: appeared (67108864 bytes)
+INFO: disk4: START -> Probing
+INFO: disk4: PROBE_DONE -> Deciding
+INFO: disk4: probe state dirty_flag, decision ro
+INFO: disk4: DECIDED -> Mounting
+INFO: disk4: MOUNTED -> Mounted
+INFO: notification: clean64m4k is mounted read-only: this Mac left the volume open and writes from that session may be incomplete; run chkdsk on Windows.
+INFO: disk4: UNMOUNT -> Unmounting
+INFO: disk4: unmount requested by cli (plain)
+INFO: disk4: unmount by cli: status ok, child exit 0, errno 0, 24 ms, mount gone afterwards
+INFO: disk4: UNMOUNTED -> Appeared
+INFO: disk4: DISK_GONE -> Gone
+INFO: disk4: appeared (67108864 bytes)
+INFO: disk4: START -> Probing
+INFO: disk4: PROBE_DONE -> Deciding
+INFO: disk4: probe state clean, decision rw
+INFO: disk4: DECIDED -> Mounting
+INFO: disk4: MOUNTED -> Mounted
+INFO: notification: clean64m4k is mounted read/write.
+INFO: disk4: UNMOUNT -> Unmounting
+WARN: disk4: the mount ended with no unmount request of ours and no Disk Arbitration report of one (the macFUSE module died?): the session is not clean
+INFO: notification: clean64m4k did not end its session cleanly. The volume will be read-only next time; run chkdsk on Windows, then attach it again.
+INFO: disk4: UNMOUNTED -> Appeared
+INFO: disk4: DISK_GONE -> Gone
+INFO: disk4: appeared (67108864 bytes)
+INFO: disk4: START -> Probing
+INFO: disk4: PROBE_DONE -> Deciding
+INFO: disk4: probe state dirty_flag, decision ro
+INFO: disk4: DECIDED -> Mounting
+INFO: disk4: MOUNTED -> Mounted
+INFO: notification: clean64m4k is mounted read-only: this Mac left the volume open and writes from that session may be incomplete; run chkdsk on Windows.
+NOTE: worker start retries after a macFUSE refusal (exit 21) in this run: 0
+result: 0 check(s) failed
+######## suite stress-kill: exit 0
+tart.sh: stopped ntfsmac-kill-99390
+tart.sh: deleted ntfsmac-kill-99390

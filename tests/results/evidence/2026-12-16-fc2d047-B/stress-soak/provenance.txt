@@ -1,0 +1,6 @@
+git_sha=fc2d0474b5c6cf9fadb9489c84df770419c903ec
+dirty=false
+deps_key=a1bc84fc81939a4df9f4db36738f859c3918871e99be240bc7098fe74625041e
+fixtures_key=e4b01884e8b55504f12ddc141a24e269e4b8f4a745e0dc0f0c439258429ca8e6
+fixtures_dirty=0
+binaries=ntfsmacd and ntfsmac rebuilt with cmake --build at the recorded commit before the run

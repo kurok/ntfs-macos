@@ -1,0 +1,6 @@
+deps_tar=none
+fixtures_dir=<tmp>//par.YNPpmZ/fixtures
+fixtures_key=e4b01884e8b55504f12ddc141a24e269e4b8f4a745e0dc0f0c439258429ca8e6
+fixtures_dirty=0
+fixture.clean-256m-4k.img=c34b04d6fde0e1679cd9adf52c9257f805c6233c2339f093f3b519bb23fa73fb (268435456 bytes)
+fixtures_manifest_sha256=ff830f4ae0d6951c7930308668bdca3258ea32a9804c394bcaa6e512ba660b11

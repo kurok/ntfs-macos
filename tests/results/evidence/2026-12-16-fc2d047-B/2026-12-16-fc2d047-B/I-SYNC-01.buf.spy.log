@@ -1,0 +1,13 @@
+1797434237.379673 open pid=30144 fd=3 path=/dev/null
+1797434237.380539 open pid=30144 fd=6 path=/dev/null
+1797434237.383997 open pid=30144 fd=6 path=/dev/null
+1797434240.486654 fsync pid=30144 fd=3 path=/dev/disk6 rc=0 errno=0 us=631 writes=62 bytes=162810
+1797434240.490876 dksync pid=30144 fd=3 path=/dev/disk6 rc=0 errno=0 us=4204 writes=0 bytes=0
+1797434243.811692 fsync pid=30144 fd=3 path=/dev/disk6 rc=0 errno=0 us=592 writes=18 bytes=45057
+1797434243.816167 dksync pid=30144 fd=3 path=/dev/disk6 rc=0 errno=0 us=4454 writes=0 bytes=0
+1797434246.464553 fsync pid=30144 fd=3 path=/dev/disk6 rc=0 errno=0 us=468 writes=6 bytes=20480
+1797434246.469408 dksync pid=30144 fd=3 path=/dev/disk6 rc=0 errno=0 us=4824 writes=0 bytes=0
+1797434249.040362 fsync pid=30144 fd=3 path=/dev/disk6 rc=0 errno=0 us=704 writes=6 bytes=24576
+1797434249.055250 dksync pid=30144 fd=3 path=/dev/disk6 rc=0 errno=0 us=14854 writes=0 bytes=0
+1797434253.066818 fsync pid=30144 fd=3 path=/dev/disk6 rc=0 errno=0 us=1639 writes=6 bytes=28672
+1797434253.072219 dksync pid=30144 fd=3 path=/dev/disk6 rc=0 errno=0 us=5350 writes=0 bytes=0

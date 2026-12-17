@@ -1,0 +1,60 @@
+INFO: journal: entry 2C3FFF8A22B1DFF9-000000000007FFFF removed by path 1 (clean-session), tombstone 2C3FFF8A22B1DFF9-20261216T155504Z
+INFO: notification: clean256m4k ejected, all data written.
+INFO: disk6: UNMOUNTED -> Appeared
+INFO: disk6: DISK_GONE -> Gone
+INFO: disk6: appeared (268435456 bytes)
+INFO: disk6: START -> Probing
+INFO: disk6: PROBE_DONE -> Deciding
+INFO: disk6: probe state clean, decision rw
+INFO: disk6: DECIDED -> Mounting
+INFO: disk6: MOUNTED -> Mounted
+INFO: notification: clean256m4k is mounted read/write.
+INFO: disk6: UNMOUNT -> Unmounting
+INFO: disk6: unmount requested by cli (plain)
+INFO: disk6: unmount by cli: status ok, child exit 0, errno 0, 1381 ms, mount gone afterwards
+INFO: journal: entry 2C3FFF8A22B1DFF9-000000000007FFFF removed by path 1 (clean-session), tombstone 2C3FFF8A22B1DFF9-20261216T155516Z
+INFO: notification: clean256m4k ejected, all data written.
+INFO: disk6: UNMOUNTED -> Appeared
+INFO: disk6: DISK_GONE -> Gone
+INFO: disk6: appeared (268435456 bytes)
+INFO: disk6: START -> Probing
+INFO: disk6: PROBE_DONE -> Deciding
+INFO: disk6: probe state clean, decision rw
+INFO: disk6: DECIDED -> Mounting
+INFO: disk6: MOUNTED -> Mounted
+INFO: notification: clean256m4k is mounted read/write.
+INFO: disk6: UNMOUNT -> Unmounting
+INFO: disk6: unmount requested by cli (plain)
+INFO: disk6: unmount by cli: status ok, child exit 0, errno 0, 147 ms, mount gone afterwards
+INFO: journal: entry 2C3FFF8A22B1DFF9-000000000007FFFF removed by path 1 (clean-session), tombstone 2C3FFF8A22B1DFF9-20261216T155535Z
+INFO: notification: clean256m4k ejected, all data written.
+INFO: disk6: UNMOUNTED -> Appeared
+INFO: disk6: DISK_GONE -> Gone
+INFO: disk6: appeared (268435456 bytes)
+INFO: disk6: START -> Probing
+INFO: disk6: PROBE_DONE -> Deciding
+INFO: disk6: probe state clean, decision rw
+INFO: disk6: DECIDED -> Mounting
+INFO: disk6: MOUNTED -> Mounted
+INFO: notification: clean256m4k is mounted read/write.
+INFO: disk6: UNMOUNT -> Unmounting
+INFO: disk6: unmount requested by cli (plain)
+INFO: disk6: unmount by cli: status ok, child exit 0, errno 0, 156 ms, mount gone afterwards
+INFO: journal: entry 2C3FFF8A22B1DFF9-000000000007FFFF removed by path 1 (clean-session), tombstone 2C3FFF8A22B1DFF9-20261216T155542Z
+INFO: notification: clean256m4k ejected, all data written.
+INFO: disk6: UNMOUNTED -> Appeared
+INFO: disk6: DISK_GONE -> Gone
+INFO: disk6: appeared (268435456 bytes)
+INFO: disk6: START -> Probing
+INFO: disk6: PROBE_DONE -> Deciding
+INFO: disk6: probe state clean, decision rw
+INFO: disk6: DECIDED -> Mounting
+INFO: disk6: MOUNTED -> Mounted
+INFO: notification: clean256m4k is mounted read/write.
+INFO: disk6: UNMOUNT -> Unmounting
+INFO: disk6: unmount requested by cli (plain)
+INFO: disk6: unmount by cli: status ok, child exit 0, errno 0, 118 ms, mount gone afterwards
+INFO: journal: entry 2C3FFF8A22B1DFF9-000000000007FFFF removed by path 1 (clean-session), tombstone 2C3FFF8A22B1DFF9-20261216T155557Z
+INFO: notification: clean256m4k ejected, all data written.
+INFO: disk6: UNMOUNTED -> Appeared
+INFO: disk6: DISK_GONE -> Gone

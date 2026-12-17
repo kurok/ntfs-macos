@@ -1,0 +1,42 @@
+dmn_all: output in <tmp>//ntfsmac-test-all.anNpCN/b/artifacts/daemon
+dmn_all: jobs, longest first: dmn shared(spawn,spawn-sbx,errwatch,journal,mirror) sandbox attach xpc
+dmn_all: === dmn: sh <repo>/tests/integration/daemon/dmn_vm.sh --fixtures <tmp>//ntfsmac-test-all.anNpCN/fixtures  --out <tmp>//ntfsmac-test-all.anNpCN/b/artifacts/daemon/dmn.txt classes kill unmount labels priv slow u15 finder
+dmn        exit 0  PASS 722  FAIL 0
+dmn_all: dmn took 2218 s
+dmn_all: shared guest ntfsmac-share1-82827: clone and boot
+dmn_all: === spawn: sh <repo>/tests/integration/daemon/spawn_vm.sh --out <tmp>//ntfsmac-test-all.anNpCN/b/artifacts/daemon/spawn.txt --guest ntfsmac-share1-82827
+spawn      exit 0  PASS 39  FAIL 0
+dmn_all: spawn took 113 s in the shared guest ntfsmac-share1-82827
+dmn_all: macFUSE services of ntfsmac-share1-82827 after its first driver (second baseline): 8463 /Library/Filesystems/macfuse.fs/Contents/Resources/macfuse.app/Contents/Extensions/io.macfuse.app.fsmodule.macfuse-local.appex/Contents/MacOS/io.macfuse.app.fsmodule.macfuse-local ok;8438 /Library/PrivilegedHelperTools/io.macfuse.app.launchservice.daemon ok;
+dmn_all: === spawn-sbx: sh <repo>/tests/integration/daemon/spawn_vm.sh --sandbox --out <tmp>//ntfsmac-test-all.anNpCN/b/artifacts/daemon/spawn-sbx.txt --guest ntfsmac-share1-82827
+spawn-sbx  exit 0  PASS 31  FAIL 0
+dmn_all: spawn-sbx took 74 s in the shared guest ntfsmac-share1-82827
+dmn_all: === errwatch: sh <repo>/tests/integration/daemon/errwatch_vm.sh --out <tmp>//ntfsmac-test-all.anNpCN/b/artifacts/daemon/errwatch.txt --guest ntfsmac-share1-82827
+errwatch   exit 0  PASS 32  FAIL 0
+dmn_all: errwatch took 26 s in the shared guest ntfsmac-share1-82827
+dmn_all: === journal: sh <repo>/tests/integration/daemon/journal_vm.sh --out <tmp>//ntfsmac-test-all.anNpCN/b/artifacts/daemon/journal.txt --guest ntfsmac-share1-82827
+journal    exit 0  PASS 121  FAIL 0
+dmn_all: journal took 24 s in the shared guest ntfsmac-share1-82827
+dmn_all: === mirror: sh <repo>/tests/integration/daemon/dmn_mirror_vm.sh --out <tmp>//ntfsmac-test-all.anNpCN/b/artifacts/daemon/mirror.txt --guest ntfsmac-share1-82827
+mirror     exit 0  PASS 49  FAIL 0
+dmn_all: mirror took 36 s in the shared guest ntfsmac-share1-82827
+dmn_all: === sandbox: sh <repo>/tests/integration/daemon/sandbox_vm.sh --out <tmp>//ntfsmac-test-all.anNpCN/b/artifacts/daemon/sandbox.txt
+sandbox    exit 0  PASS 148  FAIL 0
+dmn_all: sandbox took 86 s
+dmn_all: === attach: sh <repo>/tests/integration/daemon/attach_vm.sh --fixtures <tmp>//ntfsmac-test-all.anNpCN/fixtures  --out <tmp>//ntfsmac-test-all.anNpCN/b/artifacts/daemon/attach.txt
+attach     exit 0  PASS 62  FAIL 0
+dmn_all: attach took 129 s
+dmn_all: === xpc: sh <repo>/tests/integration/daemon/xpc_vm.sh --out <tmp>//ntfsmac-test-all.anNpCN/b/artifacts/daemon/xpc.txt
+xpc        exit 0  PASS 15  FAIL 0
+dmn_all: xpc took 40 s
+dmn_all: wall time 2779 s
+dmn_all: summary, in driver order (<tmp>//ntfsmac-test-all.anNpCN/b/artifacts/daemon/summary.txt):
+spawn      exit 0  PASS 39  FAIL 0
+spawn-sbx  exit 0  PASS 31  FAIL 0
+sandbox    exit 0  PASS 148  FAIL 0
+errwatch   exit 0  PASS 32  FAIL 0
+journal    exit 0  PASS 121  FAIL 0
+xpc        exit 0  PASS 15  FAIL 0
+mirror     exit 0  PASS 49  FAIL 0
+attach     exit 0  PASS 62  FAIL 0
+dmn        exit 0  PASS 722  FAIL 0

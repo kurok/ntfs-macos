@@ -1,0 +1,22 @@
+unit: mountwalk-s1  target: mountwalk  seconds: 2880  host: aarch64  clang: Debian clang version 19.1.7 (3+b1)
+start: 2026-12-16T22:30:47Z
+engine-patches: series
+libntfs-3g: 2026.9.28
+patches applied: 0003-inherited-device-descriptor.patch 0004-faultio-device-layer.patch 0006-session-channel.patch 0007-device-drive-flush.patch 0008-creation-time-conversion.patch 0009-xattr-names-exempt-windows-names.patch 0010-valid-descr-header-length.patch 0011-possible-symlink-header-length.patch 0012-retrievesecurityattr-bounds.patch 0013-inode-sync-reparse-tag-length.patch 0014-readdir-offsets.patch 0015-boot-sector-record-size-limit.patch 0016-index-root-block-size-limit.patch 0017-nfc-supplementary-names.patch 
+seeds: 502
+run 1: exit 0 after 2881 s wall, 2881 s charged (23:19:06Z)
+executions in all runs: 1432468
+stat::average_exec_per_sec:     497
+stat::new_units_added:          9537
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              1193
+last progress line: #1432468	DONE   cov: 4766 ft: 27663 corp: 5120/118Kb lim: 1350 exec/s: 497 rss: 1193Mb
+fuzz CPU seconds: 2881
+fuzz wall seconds: 2881
+corpus after the run: 5512 inputs
+UBSan locations in the engine (distinct, with counts): 20
+distinct leaks in the corpus replay: 1
+artifacts: 0  distinct signatures: 1
+  mountwalk-s1-L01	leak ntfs_mapping_pairs_decompress < ntfs_mft_load < ntfs_volume_startup @runlist.c:820	leak	engine
+end: 2026-12-16T23:19:07Z
+RESULT: FINDING (1 distinct, see findings.tsv)

@@ -1,0 +1,9 @@
+deps-release   ok        9s
+deps-asan      ok       10s
+fixtures-unsafe ok        3s
+fixtures-names ok        3s
+fixtures-mirror ok       22s
+fixtures-clean ok        3s
+fixtures-vmk   ok        9s
+release        ok      305s
+asan           ok      334s

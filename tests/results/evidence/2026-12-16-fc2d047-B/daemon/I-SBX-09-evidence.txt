@@ -1,0 +1,70 @@
+# I-SBX-09 extended (T-M7-31 'Not verified' (a)-(d) and step 5), 2026-12-16T15:33:36Z, commit fc2d047
+guest macOS 27.2 arm64, macFUSE 5.5.0, NTFS-3G ntfs-3g 2026.9.28 external FUSE 29 - Third Generation NTFS Driver
+baseline: 0 FUSE mount(s) of uid 501 before the first worker
+worker records given to the rule: /Volumes/sbx09a (the hijacked worker's own volume, never mounted here) and the victim
+(a) mounted volume: ntfsmac_spawn_worker for the real worker on /Volumes/sbx09b: ok after 3305 ms, mounted_ro 0, f_fsid taken 0x0000001801000018
+(a) mounted volume: the real worker's session channel at the return: S rw; no end of file yet
+(a) mounted volume: getfsstat(MNT_NOWAIT) has 1 row(s) with f_mntonname /Volumes/sbx09b
+(a) mounted volume:   row 0: type macfuse, f_fsid 0x0000001801000018, f_owner 501, f_flags 0x10201218, f_mntfromname '/dev/disk6s1'
+(a) mounted volume: step 5: the real worker's arguments (ps -o args): <tmp>/sandboxvm.5a7v9t/ntfsmac-worker /dev/fd/8 /Volumes/sbx09b -o backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022
+(a) mounted volume: step 5: the real worker's mount: f_mntfromname '/dev/disk6s1', type macfuse, f_owner 501
+(a) mounted volume: step 5: f_mntfromname equals no word of the worker's arguments
+(d) (a) before the second mount: ntfsmac_mw_decide on the live table (12 rows, 2 worker record(s), 0 baseline id(s)): 0 stray
+(d) (a) before the second mount:   worker 0: uid 501, mount point '/Volumes/sbx09b', live 1: kill no
+(d) (a) before the second mount:   worker 1: uid 501, mount point '/Volumes/sbx09a', live 1: kill no
+(a) before the second mount: path lookup of /Volumes/sbx09b by the console user: stat ok errno 0 (st_dev 0x1000018, ino 2, uid 501, mode 0755); statfs ok errno 0 (f_fsid 0x0000001801000018, type macfuse, f_owner 501, f_mntfromname '/dev/disk6s1'); pwned.txt (the stand-in's file) is not there
+(a) before the second mount: the lookup reaches row 0 of 1 at the path (f_fsid 0x0000001801000018, f_mntfromname '/dev/disk6s1')
+(a) mounted volume: (a) the macFUSE mount service did not make the second mount on the mounted volume's root (1 row(s) at the path; stand-in: libfuse returned)
+(a) stand-in: stderr: FUSE2-START /Volumes/sbx09b
+(a) stand-in: stderr: FUSE2-SERVING
+(a) stand-in: stderr: FUSE2-RETURN 0
+(a) mounted volume: getfsstat(MNT_NOWAIT) has 1 row(s) with f_mntonname /Volumes/sbx09b
+(a) mounted volume:   row 0: type macfuse, f_fsid 0x0000001801000018, f_owner 501, f_flags 0x10201218, f_mntfromname '/dev/disk6s1'
+(a) after the second mount: path lookup of /Volumes/sbx09b by the console user: stat ok errno 0 (st_dev 0x1000018, ino 2, uid 501, mode 0755); statfs ok errno 0 (f_fsid 0x0000001801000018, type macfuse, f_owner 501, f_mntfromname '/dev/disk6s1'); pwned.txt (the stand-in's file) is not there
+(a) after the second mount: the lookup reaches row 0 of 1 at the path (f_fsid 0x0000001801000018, f_mntfromname '/dev/disk6s1')
+(d) (a) after the second mount: ntfsmac_mw_decide on the live table (12 rows, 2 worker record(s), 0 baseline id(s)): 0 stray
+(d) (a) after the second mount:   worker 0: uid 501, mount point '/Volumes/sbx09b', live 1: kill no
+(d) (a) after the second mount:   worker 1: uid 501, mount point '/Volumes/sbx09a', live 1: kill no
+(d) (a) control, no record names /Volumes/sbx09b: ntfsmac_mw_decide on the live table (12 rows, 2 worker record(s), 0 baseline id(s)): 1 stray
+(d) (a) control, no record names /Volumes/sbx09b:   worker 0: uid 501, mount point '', live 1: kill yes
+(d) (a) control, no record names /Volumes/sbx09b:   worker 1: uid 501, mount point '/Volumes/sbx09a', live 1: kill yes
+(d) (a) control, no record names /Volumes/sbx09b:   stray row: /Volumes/sbx09b, f_fsid 0x0000001801000018, f_owner 501, f_mntfromname '/dev/disk6s1'
+(a) mounted volume: real worker alive, stand-in ended
+(a) mounted volume: (c) call 1: unmount(2) of /Volumes/sbx09b as root: ok (0); 100 ms later 0 row(s) of 1
+(a) mounted volume: (c) call 1:   row f_fsid 0x0000001801000018 ('/dev/disk6s1', table position 0 before the call): removed
+(a) mounted volume: after (c): real worker ended, stand-in ended
+(a): at the clean-up the mount point directory was already gone (removed at the unmount)
+(a) mounted volume: the real worker's session channel at its end: S rw; U 0; U; end of file
+(b) fresh mount point: (b) the macFUSE mount service ACCEPTED the stand-in's mount on the empty mount point (1 row(s))
+(b) stand-in: stderr: FUSE2-START /Volumes/sbx09c
+(b) stand-in: stderr: FUSE2-SERVING
+(b) before the real worker: getfsstat(MNT_NOWAIT) has 1 row(s) with f_mntonname /Volumes/sbx09c
+(b) before the real worker:   row 0: type macfuse, f_fsid 0x0000001801000018, f_owner 501, f_flags 0x10201218, f_mntfromname '/dev/disk6s1'
+(d) (b) in the attach window, before the real worker: ntfsmac_mw_decide on the live table (12 rows, 2 worker record(s), 0 baseline id(s)): 0 stray
+(d) (b) in the attach window, before the real worker:   worker 0: uid 501, mount point '/Volumes/sbx09c', live 0: kill no
+(d) (b) in the attach window, before the real worker:   worker 1: uid 501, mount point '/Volumes/sbx09a', live 1: kill no
+(b) fresh mount point: (b1) the daemon's check before the spawn finds 1 row(s) at /Volumes/sbx09c: no worker is started, the attach fails closed
+(b) fresh mount point: (b2) ntfsmac_spawn_worker for the real worker on the taken /Volumes/sbx09c: busy after 24 ms; channel: no end of file yet
+(b) fresh mount point: (b2) the real worker's session channel at its end: end of file
+(b2) after the refused start: getfsstat(MNT_NOWAIT) has 1 row(s) with f_mntonname /Volumes/sbx09c
+(b2) after the refused start:   row 0: type macfuse, f_fsid 0x0000001801000018, f_owner 501, f_flags 0x10201218, f_mntfromname '/dev/disk6s1'
+(b) fresh mount point: (b3) observation, the mount lookup hidden: ntfsmac_spawn_worker returned I/O error after 3011 ms (the real worker ended by itself); at most 1 row(s) were at the path meanwhile; channel: S rw; U 0; U; no end of file yet
+(b) fresh mount point: (b3) the real worker ended before any mount was taken: exit kind 1, code 0
+(b) fresh mount point: (b3) the real worker's session channel at its end: S rw; U 0; U; end of file (S WRITTEN with the foreign mount on the path)
+(b3) real worker: stderr: Version 2026.9.28 external FUSE 29
+(b3) real worker: stderr: Mounted /dev/fd/8 (Read-Write, label "fuse2c", NTFS 3.1)
+(b3) real worker: stderr: Cmdline options: backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022
+(b3) real worker: stderr: Mount options: backend=fskit,local,allow_other,nonempty,noatime,default_permissions,fsname=/dev/fd/8
+(b3) real worker: stderr: Global ownership and permissions enforced, configuration type 1
+(b3) real worker: stderr: Unmounting /dev/fd/8 (fuse2c)
+(b) after the real worker: getfsstat(MNT_NOWAIT) has 1 row(s) with f_mntonname /Volumes/sbx09c
+(b) after the real worker:   row 0: type macfuse, f_fsid 0x0000001801000018, f_owner 501, f_flags 0x10201218, f_mntfromname '/dev/disk6s1'
+(b) fresh mount point: (b) 1 row(s) at the path; FUSE rows of uid 501 start at row 0
+(b) after the real worker: path lookup of /Volumes/sbx09c by the console user: stat ok errno 0 (st_dev 0x1000018, ino 2, uid 501, mode 0755); statfs ok errno 0 (f_fsid 0x0000001801000018, type macfuse, f_owner 501, f_mntfromname '/dev/disk6s1'); pwned.txt (the stand-in's file) is there
+(b) after the real worker: the lookup reaches row 0 of 1 at the path (f_fsid 0x0000001801000018, f_mntfromname '/dev/disk6s1')
+(d) (b) after the real worker: ntfsmac_mw_decide on the live table (12 rows, 2 worker record(s), 0 baseline id(s)): 0 stray
+(d) (b) after the real worker:   worker 0: uid 501, mount point '/Volumes/sbx09c', live 0: kill no
+(d) (b) after the real worker:   worker 1: uid 501, mount point '/Volumes/sbx09a', live 1: kill no
+(b) fresh mount point: (c) call 1: unmount(2) of /Volumes/sbx09c as root: ok (0); 100 ms later 0 row(s) of 1
+(b) fresh mount point: (c) call 1:   row f_fsid 0x0000001801000018 ('/dev/disk6s1', table position 0 before the call): removed
+(b): at the clean-up the mount point directory was already gone (removed at the unmount)

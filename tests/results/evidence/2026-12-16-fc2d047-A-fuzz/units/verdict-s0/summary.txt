@@ -1,0 +1,18 @@
+unit: verdict-s0  target: verdict  seconds: 2880  host: aarch64  clang: Debian clang version 19.1.7 (3+b1)
+start: 2026-12-16T23:19:08Z
+engine-patches: series
+seeds: 62
+run 1: exit 0 after 2881 s wall, 2881 s charged (00:07:10Z)
+executions in all runs: 242315832
+stat::average_exec_per_sec:     84108
+stat::new_units_added:          29802
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              594
+last progress line: #242315832	DONE   cov: 587 ft: 6950 corp: 2273/3133Kb lim: 70000 exec/s: 84108 rss: 594Mb
+fuzz CPU seconds: 2881
+fuzz wall seconds: 2881
+corpus after the run: 2490 inputs
+UBSan locations in the engine (distinct, with counts): 0
+artifacts: 0  distinct signatures: 0
+end: 2026-12-17T00:07:10Z
+RESULT: no finding in 2880 s

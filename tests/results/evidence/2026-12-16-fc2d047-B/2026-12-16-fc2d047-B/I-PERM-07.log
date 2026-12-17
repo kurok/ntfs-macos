@@ -1,0 +1,67 @@
+15:14:57 start I-PERM-07 (env B)
+15:14:57 created throwaway account ntfsmacperm uid 561 (no password, used through sudo -u only)
+15:14:57 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-jd_f76mc/vol.img -> rc=0
+15:14:57 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:14:57 stderr: <tmp>/ntfsmac-case-jd_f76mc/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-jd_f76mc/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-jd_f76mc/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-jd_f76mc/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-jd_f76mc/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:14:57 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,noatime,windows_names,streams_interface=openxattr,fmask=0133,dmask=0022 <tmp>/ntfsmac-case-jd_f76mc/vol.img <tmp>/ntfsmac-perm07-8406/mnt -> rc=0
+15:15:00 mount: /dev/disk6s1 on <tmp>/ntfsmac-perm07-8406/mnt (macfuse, local, nodev, nosuid, noowners, noatime, fskit, mounted by admin)
+15:15:00 console user view (chmod 0 on locked.txt is a no-op on this mount, the real mode-000 file is in pass 2): plain 501:20:0644, locked 501:20:0644, adir 501:20:0755
+15:15:00 root view of plain.txt: 501:20
+15:15:00 other account: stat             rc=0 561:561:-rw-r--r--
+15:15:00 other account: list             rc=0 total 268 | drwxr-xr-x  1 561  561       0 Dec 16 15:15 adir | -rw-r--r--  1 561  561  133184 Dec 16 15:15 bin-true | -rw-r--r--  1 561  561
+15:15:00 other account: read             rc=0 plain
+15:15:00 other account: read locked      rc=0 locked
+15:15:00 other account: append           rc=0 
+15:15:00 other account: append locked    rc=0 
+15:15:00 other account: create           rc=0 
+15:15:00 other account: mkdir            rc=0 
+15:15:00 other account: mkdir in dir     rc=0 
+15:15:00 other account: rename           rc=0 
+15:15:00 other account: delete           rc=0 
+15:15:00 other account: exec             rc=0 
+15:15:01 other account sees owner of an admin-made file as 561:561
+15:15:01 other account chmod 600 plain.txt: rc=0  (recorded)
+15:15:01 $ sync -> rc=0
+15:15:01 $ /sbin/umount <tmp>/ntfsmac-perm07-8406/mnt -> rc=0
+15:15:01 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,ro,noatime,windows_names,streams_interface=openxattr,fmask=0133,dmask=0022 <tmp>/ntfsmac-case-jd_f76mc/vol.img <tmp>/ntfsmac-perm07-8406/mnt -> rc=0
+15:15:04 mount: /dev/disk6s1 on <tmp>/ntfsmac-perm07-8406/mnt (macfuse, local, nodev, nosuid, read-only, noowners, noatime, fskit, mounted by admin)
+15:15:04 after remount: ['adir', 'bin-true', 'by-other.txt', 'locked.txt', 'other-dir', 'plain.txt', 'renamed.txt']
+15:15:04 read-only mount, other account create: rc=1 /bin/sh: <tmp>/ntfsmac-perm07-8406/mnt/ro-try.txt: Read-only file system
+15:15:04 $ sync -> rc=0
+15:15:04 $ /sbin/umount <tmp>/ntfsmac-perm07-8406/mnt -> rc=0
+15:15:04 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-jd_f76mc/vol.img -> rc=0
+15:15:04 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:15:04 stderr: <tmp>/ntfsmac-case-jd_f76mc/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-jd_f76mc/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-jd_f76mc/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-jd_f76mc/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-jd_f76mc/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:15:04 $ <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,permissions <tmp>/ntfsmac-case-jd_f76mc/vol.img <tmp>/ntfsmac-perm07-8406/mnt -> rc=0
+15:15:04 stderr: Using default user mapping
+15:15:07 mount: /dev/disk6s1 on <tmp>/ntfsmac-perm07-8406/mnt (macfuse, local, nodev, nosuid, noowners, noatime, fskit, mounted by admin)
+15:15:07 permissions mount, console view: mine 501:20:0600 locked 501:20:0000 private 501:20:0700
+15:15:07 permissions mount, other account: read 0600            rc=0 mine 
+15:15:07 permissions mount, other account: write 0600           rc=0  
+15:15:07 permissions mount, other account: read mode-000        rc=0 locked 
+15:15:07 permissions mount, other account: append mode-000      rc=0  
+15:15:07 permissions mount, other account: list 0700 dir        rc=0 in.txt 
+15:15:07 permissions mount, other account: delete in 0700 dir   rc=0  
+15:15:07 permissions mount, other account: create in 0700 dir   rc=0  
+15:15:07 $ sync -> rc=0
+15:15:07 $ /sbin/umount <tmp>/ntfsmac-perm07-8406/mnt -> rc=0
+15:15:07 deleted account ntfsmacperm: rc 0
+15:15:08 end I-PERM-07: pass

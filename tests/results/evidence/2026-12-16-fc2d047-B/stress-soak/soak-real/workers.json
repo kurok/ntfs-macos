@@ -1,0 +1,50 @@
+[
+ {
+  "id": 0,
+  "ok": true,
+  "ops": {
+   "setup": 1,
+   "delete": 24084,
+   "mmap": 11386,
+   "randwrite": 23143,
+   "truncate": 16654,
+   "create": 23139,
+   "dirrename": 3791,
+   "mkdir": 7649,
+   "rename": 15366,
+   "readdir": 5752,
+   "rmdir": 5766,
+   "seqwrite": 19080,
+   "readback": 7699,
+   "verify": 1205
+  },
+  "ops_total": 164715,
+  "lat_max_by_op": {
+   "setup": 0.0016,
+   "delete": 0.1704,
+   "mmap": 0.5441,
+   "randwrite": 0.1532,
+   "truncate": 0.2466,
+   "create": 0.1593,
+   "dirrename": 0.1081,
+   "mkdir": 0.0868,
+   "rename": 0.2236,
+   "readdir": 0.1293,
+   "rmdir": 0.1692,
+   "seqwrite": 0.2455,
+   "readback": 0.0905,
+   "verify": 0.0869
+  },
+  "lat_max_s": 0.5441,
+  "slow": [],
+  "mismatches": [],
+  "errors": [],
+  "verifies": 5,
+  "bytes_written": 2484549984,
+  "bytes_verified": 3357204687,
+  "files": 189,
+  "dirs": 39,
+  "shared_files": 0,
+  "seconds": 600.273
+ }
+]

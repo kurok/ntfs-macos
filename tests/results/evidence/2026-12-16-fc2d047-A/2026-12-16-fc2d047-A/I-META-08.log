@@ -1,0 +1,44 @@
+15:01:24 start I-META-08 (env A)
+15:01:24 build: sh /work/scripts/build-ntfs3g.sh --fuse internal --jobs 16 --prefix <tmp>/meta-series-zfqh8o1v/prefix --build-dir <tmp>/meta-series-zfqh8o1v/build
+15:01:31 build rc=0, tail:
+make[2]: Nothing to be done for 'install-exec-am'.
+ /usr/bin/mkdir -p '<tmp>/meta-series-zfqh8o1v/prefix/share/doc/ntfs-3g'
+ /usr/bin/install -c -m 644 README '<tmp>/meta-series-zfqh8o1v/prefix/share/doc/ntfs-3g'
+make[2]: Leaving directory '<tmp>/meta-series-zfqh8o1v/build/src'
+make[1]: Leaving directory '<tmp>/meta-series-zfqh8o1v/build/src'
+build-ntfs3g: done: <tmp>/meta-series-zfqh8o1v/prefix/lib/libntfs-3g.a
+15:01:31 $ mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-z5z2sexj/vol.img -> rc=0
+15:01:31 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:01:31 stderr: <tmp>/ntfsmac-case-z5z2sexj/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-z5z2sexj/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-z5z2sexj/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-z5z2sexj/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-z5z2sexj/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:01:31 $ <tmp>/meta-series-zfqh8o1v/prefix/bin/ntfs-3g <tmp>/ntfsmac-case-z5z2sexj/vol.img <tmp>/ntfsmac-case-z5z2sexj/mnt -o rw,big_writes,norecover -> rc=0
+15:01:31 $ mkdir <tmp>/ntfsmac-case-z5z2sexj/mnt/d8 && : > <tmp>/ntfsmac-case-z5z2sexj/mnt/d8/f -> rc=0
+15:01:31 step 1: set system.ntfs_reparse_data (40 bytes, tag 0x00abc013): ok
+15:01:31 $ sync -> rc=0
+15:01:31 $ umount <tmp>/ntfsmac-case-z5z2sexj/mnt -> rc=0
+15:01:31 step 1: $REPARSE_POINT of f ['resident']; index entry of f in d8: file_attributes 0x420, reparse tag 0x00abc013
+15:01:31 $ <tmp>/meta-series-zfqh8o1v/prefix/bin/ntfs-3g <tmp>/ntfsmac-case-z5z2sexj/vol.img <tmp>/ntfsmac-case-z5z2sexj/mnt -o rw,big_writes,norecover -> rc=0
+15:01:31 step 2: f shown as a symbolic link: True; lsetxattr system.ntfs_reparse_data (2024 bytes): ok
+15:01:31 $ sync -> rc=0
+15:01:31 $ umount <tmp>/ntfsmac-case-z5z2sexj/mnt -> rc=0
+15:01:31 step 2: $REPARSE_POINT of f ['non-resident']; index entry of f in d8: file_attributes 0x420, reparse tag 0x00abc013
+15:01:31 $ <tmp>/meta-series-zfqh8o1v/prefix/bin/ntfs-3g <tmp>/ntfsmac-case-z5z2sexj/vol.img <tmp>/ntfsmac-case-z5z2sexj/mnt -o rw,big_writes,norecover -> rc=0
+15:01:31 step 3: lremovexattr system.ntfs_reparse_data: ok
+15:01:31 $ sync -> rc=0
+15:01:31 $ umount <tmp>/ntfsmac-case-z5z2sexj/mnt -> rc=0
+15:01:31 step 3: $REPARSE_POINT of f absent; index entry of f in d8: file_attributes 0x20, reparse tag 0x00000000
+15:01:31 $ ntfsfix -n <tmp>/ntfsmac-case-z5z2sexj/vol.img -> rc=0
+15:01:31 Mounting volume... OK
+Processing of $MFT and $MFTMirr completed successfully.
+Checking the alternate boot sector... OK
+NTFS volume version is 3.1.
+NTFS partition <tmp>/ntfsmac-case-z5z2sexj/vol.img was processed successfully.
+15:01:31 end I-META-08: pass

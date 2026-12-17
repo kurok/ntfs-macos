@@ -1,0 +1,80 @@
+{
+  "schema": "ntfsmac-test-result/1",
+  "git_sha": "fc2d0474b5c6cf9fadb9489c84df770419c903ec",
+  "dirty_tree": false,
+  "env": "host",
+  "host_os": "macOS 27.2.1 (26B131) arm64",
+  "guest_os": null,
+  "macfuse_version": null,
+  "ntfs3g_version": null,
+  "started": "2026-12-16T14:26:20Z",
+  "finished": "2026-12-16T14:44:20Z",
+  "cases": [
+    {
+      "id": "STAGE-HOST-BUILD-RELEASE",
+      "status": "pass",
+      "duration_s": 1.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-host/stages/build-release.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "STAGE-HOST-UNIT-RELEASE",
+      "status": "pass",
+      "duration_s": 544.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-host/stages/unit-release.log"
+      ],
+      "note": "100% tests passed out of 125"
+    },
+    {
+      "id": "STAGE-HOST-PRODUCT-BUILD",
+      "status": "pass",
+      "duration_s": 0.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-host/stages/product-build.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "STAGE-HOST-BUILD-ASAN",
+      "status": "pass",
+      "duration_s": 1.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-host/stages/build-asan.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "STAGE-HOST-UNIT-ASAN",
+      "status": "pass",
+      "duration_s": 534.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-host/stages/unit-asan.log"
+      ],
+      "note": "100% tests passed out of 125"
+    },
+    {
+      "id": "STAGE-HOST-HARNESS",
+      "status": "skip",
+      "duration_s": 0.0,
+      "evidence": [],
+      "note": "they drive the VM and the container: they run in --env B"
+    },
+    {
+      "id": "STAGE-HOST-STRESS",
+      "status": "skip",
+      "duration_s": 0.0,
+      "evidence": [],
+      "note": "none registered"
+    },
+    {
+      "id": "STAGE-HOST-MODE",
+      "status": "pass",
+      "duration_s": 0.0,
+      "evidence": [],
+      "note": "full"
+    }
+  ]
+}

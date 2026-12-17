@@ -1,0 +1,120 @@
+shellcheck -x -S error
+clang-tidy: using /opt/homebrew/opt/llvm/bin/clang-tidy (searched: PATH, /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin)
+clang-tidy (clang-diagnostic-*, clang-analyzer-*; files of the compile database under src/)
+[1/69] Processing file <repo>/src/cli/authz.c.
+[2/69] Processing file <repo>/src/cli/cli.c.
+[3/69] Processing file <repo>/src/cli/client.c.
+[4/69] Processing file <repo>/src/cli/cmd_journal.c.
+[5/69] Processing file <repo>/src/cli/cmd_repair.c.
+[6/69] Processing file <repo>/src/cli/json.c.
+[7/69] Processing file <repo>/src/cli/main.c.
+[8/69] Processing file <repo>/src/cli/priv.c.
+[9/69] Processing file <repo>/src/cli/reasons.c.
+[10/69] Processing file <repo>/src/cli/render.c.
+[11/69] Processing file <repo>/src/cli/req.c.
+[12/69] Processing file <repo>/src/cli/xpc_client.c.
+[13/69] Processing file <repo>/src/common/label_cp.c.
+[14/69] Processing file <repo>/src/common/log.c.
+[15/69] Processing file <repo>/src/common/mftmirr.c.
+[16/69] Processing file <repo>/src/common/state_rank.c.
+[17/69] Processing file <repo>/src/common/test_log.c.
+[18/69] Processing file <repo>/src/daemon/claim.c.
+[19/69] Processing file <repo>/src/daemon/config.c.
+[20/69] Processing file <repo>/src/daemon/conflict.c.
+[21/69] Processing file <repo>/src/daemon/ctl.c.
+[22/69] Processing file <repo>/src/daemon/ctl_journal.c.
+[23/69] Processing file <repo>/src/daemon/ctl_parse.c.
+[24/69] Processing file <repo>/src/daemon/ctl_peer.c.
+[25/69] Processing file <repo>/src/daemon/ctl_repair_mirror.c.
+[26/69] Processing file <repo>/src/daemon/ctl_sys.c.
+[27/69] Processing file <repo>/src/daemon/ctl_xpc.c.
+[28/69] Processing file <repo>/src/daemon/da.c.
+2 warnings generated.
+[29/69] Processing file <repo>/src/daemon/da_filter.c.
+7 warnings generated.
+[30/69] Processing file <repo>/src/daemon/da_guard.c.
+7 warnings generated.
+[31/69] Processing file <repo>/src/daemon/doctor.c.
+7 warnings generated.
+[32/69] Processing file <repo>/src/daemon/errwatch.c.
+7 warnings generated.
+[33/69] Processing file <repo>/src/daemon/errwatch_io.c.
+7 warnings generated.
+[34/69] Processing file <repo>/src/daemon/instance.c.
+7 warnings generated.
+[35/69] Processing file <repo>/src/daemon/main.c.
+7 warnings generated.
+[36/69] Processing file <repo>/src/daemon/mountpoint.c.
+7 warnings generated.
+[37/69] Processing file <repo>/src/daemon/mountwatch.c.
+7 warnings generated.
+[38/69] Processing file <repo>/src/daemon/notify.c.
+7 warnings generated.
+[39/69] Processing file <repo>/src/daemon/preflight.c.
+7 warnings generated.
+[40/69] Processing file <repo>/src/daemon/qbounded.c.
+7 warnings generated.
+[41/69] Processing file <repo>/src/daemon/reconcile.c.
+7 warnings generated.
+[42/69] Processing file <repo>/src/daemon/report.c.
+7 warnings generated.
+[43/69] Processing file <repo>/src/daemon/session.c.
+7 warnings generated.
+[44/69] Processing file <repo>/src/daemon/shutdown.c.
+7 warnings generated.
+[45/69] Processing file <repo>/src/daemon/spawn.c.
+7 warnings generated.
+[46/69] Processing file <repo>/src/daemon/spawn_holder.c.
+7 warnings generated.
+[47/69] Processing file <repo>/src/daemon/status.c.
+7 warnings generated.
+[48/69] Processing file <repo>/src/daemon/stop_order.c.
+7 warnings generated.
+[49/69] Processing file <repo>/src/daemon/unmount.c.
+7 warnings generated.
+[50/69] Processing file <repo>/src/daemon/unmount_ev.c.
+8 warnings generated.
+[51/69] Processing file <repo>/src/daemon/unreaped.c.
+8 warnings generated.
+[52/69] Processing file <repo>/src/daemon/usermap.c.
+8 warnings generated.
+[53/69] Processing file <repo>/src/daemon/usermap_file.c.
+8 warnings generated.
+[54/69] Processing file <repo>/src/daemon/volrec.c.
+8 warnings generated.
+[55/69] Processing file <repo>/src/daemon/volume.c.
+8 warnings generated.
+[56/69] (1/2) Processing file <repo>/src/journal/journal.c.
+8 warnings generated.
+[56/69] (2/2) Processing file <repo>/src/journal/journal.c.
+8 warnings generated.
+[57/69] Processing file <repo>/src/options/argv_check.c.
+8 warnings generated.
+[58/69] Processing file <repo>/src/options/options.c.
+8 warnings generated.
+[59/69] Processing file <repo>/src/policy/policy.c.
+8 warnings generated.
+[60/69] Processing file <repo>/src/probe/json.c.
+8 warnings generated.
+[61/69] Processing file <repo>/src/probe/nfc.c.
+8 warnings generated.
+[62/69] Processing file <repo>/src/probe/nfc_utf8.c.
+8 warnings generated.
+[63/69] Processing file <repo>/src/probe/state.c.
+8 warnings generated.
+[64/69] Processing file <repo>/src/probe/text.c.
+8 warnings generated.
+[65/69] Processing file <repo>/src/sanitize/display.c.
+8 warnings generated.
+[66/69] Processing file <repo>/src/sanitize/label.c.
+8 warnings generated.
+[67/69] Processing file <repo>/src/sanitize/leaf.c.
+8 warnings generated.
+[68/69] Processing file <repo>/src/sanitize/verdict.c.
+8 warnings generated.
+[69/69] Processing file <repo>/src/volmark/args.c.
+8 warnings generated.
+Suppressed 13 warnings (8 in non-user code, 5 NOLINT).
+Use -header-filter=.* or leave it as default to display errors from all non-system headers. Use -system-headers to display errors from system headers as well.
+cppcheck
+NOTE: clang-tidy used: /opt/homebrew/opt/llvm/bin/clang-tidy (searched: PATH, /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin)

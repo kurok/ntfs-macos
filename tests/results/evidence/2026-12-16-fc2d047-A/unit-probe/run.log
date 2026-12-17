@@ -1,0 +1,39 @@
+
+== stage: deps-release ==
+deps-release: ok (9s)
+
+== stage: deps-asan ==
+deps-asan: ok (10s)
+
+== stage: fixtures-unsafe ==
+fixtures-unsafe: ok (3s)
+
+== stage: fixtures-names ==
+fixtures-names: ok (3s)
+
+== stage: fixtures-mirror ==
+fixtures-mirror: ok (22s)
+
+== stage: fixtures-clean ==
+fixtures-clean: ok (3s)
+
+== stage: fixtures-vmk ==
+fixtures-vmk: ok (9s)
+
+== stage: release ==
+release: ok (305s)
+
+== stage: asan ==
+asan: ok (334s)
+
+== summary ==
+deps-release   ok        9s
+deps-asan      ok       10s
+fixtures-unsafe ok        3s
+fixtures-names ok        3s
+fixtures-mirror ok       22s
+fixtures-clean ok        3s
+fixtures-vmk   ok        9s
+release        ok      305s
+asan           ok      334s
+probe tests: PASSED (left out: ASan stage runs without the journal.* tests; no 1,000,000-entry stage)

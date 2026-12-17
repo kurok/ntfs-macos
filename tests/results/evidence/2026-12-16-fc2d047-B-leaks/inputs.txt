@@ -1,0 +1,6 @@
+deps_tar=none
+fixtures_dir=<tmp>//leaks.7WNHOr/fixtures
+fixtures_key=e4b01884e8b55504f12ddc141a24e269e4b8f4a745e0dc0f0c439258429ca8e6
+fixtures_dirty=0
+fixture.clean-64m-4k.img=8a7d3825545bf43e721c1362902f974caf3a004cb834b78381e1034ea6c7f2e6 (67108864 bytes)
+fixtures_manifest_sha256=404c217c22b4857ecd529bffd3519bef4d0484423c404b6227a0b8b3095497eb

@@ -1,0 +1,1092 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="(empty)"
+	tests="125"
+	failures="0"
+	disabled="0"
+	skipped="7"
+	hostname=""
+	time="299"
+	timestamp="2026-12-16T14:46:38"
+	>
+	<testcase name="common.log" classname="common.log" time="0.000869459" status="run">
+		<properties/>
+		<system-out>INFO: stderr sink ok
+</system-out>
+	</testcase>
+	<testcase name="tools.treedump" classname="tools.treedump" time="0.01365" status="run">
+		<properties/>
+		<system-out>treedump: OK
+</system-out>
+	</testcase>
+	<testcase name="tools.logfile_mark_selftest" classname="tools.logfile_mark_selftest" time="0.00101413" status="run">
+		<properties/>
+		<system-out>selftest ok
+</system-out>
+	</testcase>
+	<testcase name="harness.unit" classname="harness.unit" time="54.3041" status="run">
+		<properties/>
+		<system-out>/work/tests/unit/harness/test_adopt.py:61: ResourceWarning: unclosed file &lt;_io.TextIOWrapper name='<tmp>/tmpan02lnho/results/2026-11-21-0123456-B-soak.json' mode='r' encoding='utf-8'&gt;
+  doc = json.load(open(path))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.../work/tests/unit/harness/test_adopt.py:71: ResourceWarning: unclosed file &lt;_io.TextIOWrapper name='<tmp>/tmpyexgem1y/results/2026-11-21-0123456-B-soak.json' mode='r' encoding='utf-8'&gt;
+  doc = json.load(open(self.adopt()))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/work/tests/unit/harness/test_adopt.py:78: ResourceWarning: unclosed file &lt;_io.TextIOWrapper name='<tmp>/tmpyexgem1y/results/evidence/2026-11-21-0123456-B-soak/plan.txt' mode='r' encoding='utf-8'&gt;
+  self.assertNotIn(REPO, open(os.path.join(self.out, ev[0])).read())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.../work/tests/unit/harness/test_adopt.py:94: ResourceWarning: unclosed file &lt;_io.TextIOWrapper n...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="ci.local" classname="ci.local" time="0.606805" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>PASS  unknown option exits 2
+PASS  no --quick selects full mode (--dry-run only prints the plan)
+PASS  --verify-result of a missing file exits 2 (read before HEAD is resolved)
+PASS  --verify-result of a missing file exits 2 in a copy with nogit
+PASS  --verify-result of a missing file exits 2 in a copy with dangling
+PASS  missing --preset value exits 2
+PASS  quick mode with passing stages exits 0 and runs all stages (fake cmake and ctest)
+PASS  quick mode: a failing configure stage exits 1
+PASS  quick mode: after a failing configure stage no later stage ran
+PASS  quick mode: a failing build stage exits 1
+PASS  quick mode: after a failing build stage no later stage ran
+PASS  quick mode: a failing product stage exits 1
+PASS  quick mode: after a failing product stage no later stage ran
+PASS  quick mode: a failing ctest stage exits 1
+PASS  quick mode: after a failing ctest stage no later stage ran
+PASS  quick mode: a failing bootstrap exits 1 and stops before cmake
+ALL PASSED (--usage: the build runs of the copies...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="ci.local_full" classname="ci.local_full" time="49.4467" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>PASS  --verify-result without a file exits 2
+PASS  --only with an unknown stage exits 2
+PASS  an empty --only selection exits 2
+PASS  --fuzz-seconds needs a number
+PASS  --commit without --verify-result exits 2
+PASS  --quick --dry-run exits 2
+PASS  --quick --only exits 2
+PASS  --quick --results-dir exits 2
+PASS  --quick --allow-dirty exits 2
+PASS  --quick --fuzz-seconds exits 2
+PASS  --quick --commit exits 2
+PASS  --preset without --quick exits 2
+PASS  --verify-result --dry-run exits 2
+PASS  --verify-result --only exits 2
+PASS  --verify-result --results-dir exits 2
+PASS  --verify-result --quick exits 2
+PASS  unreadable result file exits 2
+PASS  unresolvable --commit exits 2
+PASS  a clean result for HEAD is accepted
+PASS  rejects an invalid schema
+PASS  rejects a malformed git_sha through the schema check
+PASS  rejects a file that is not JSON
+PASS  rejects NaN in the JSON
+PASS  rejects a duplicate key in the JSON
+PASS  rejects a result without env
+PASS  rejects dirty_tree true
+PASS  rejects a failed case and n...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="ci.local_tools" classname="ci.local_tools" time="0.0569445" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>PASS  no clang-tidy: the stage fails
+PASS  clang-tidy found in the llvm directory is used and named
+PASS  clang-tidy on PATH wins over the llvm directory
+PASS  a failing clang-tidy fails the stage
+PASS  the output names the directories searched
+PASS  the not-installed message names the searched directories and the override
+PASS  full mode refuses CI_LOCAL_LLVM_DIRS
+ALL PASSED
+</system-out>
+	</testcase>
+	<testcase name="ci.vm_slots" classname="ci.vm_slots" time="1.94153" status="notrun">
+		<skipped message="SKIP_RETURN_CODE=77"/>
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>PASS  rs: a stale slot taken by two contenders at once: exactly one wins (40 rounds)
+PASS  cl: a stale slot taken by two contenders at once: exactly one wins (40 rounds)
+PASS  dm: a stale slot taken by two contenders at once: exactly one wins (40 rounds)
+PASS  rs: a live run that took the slot during the claim keeps it (same dir, same pid, no claim file left)
+PASS  rs: release does not remove a slot held by another pid
+PASS  rs: release removes the slot whose pid file holds its own pid
+PASS  rs: a claim file of a dead claimer (crash after the rename) is stale
+PASS  rs: a claim file of a live claimer is respected
+PASS  rs: a fresh empty pid file is not taken
+PASS  rs: an empty pid file older than a minute is stale
+PASS  rs: a claim file older than a minute is stale even when its claimer pid is alive
+PASS  rs: a live claimer anywhere among the claim files stops the takeover
+PASS  rs: a claim file that holds a live pid at the takeover is put back, then given back as the pid file
+PASS  rs: a live run's pid file survives a claim of the crashed claimer's file (one holder only)
+PASS  rs: a fresh empty slot is not taken
+PASS  rs: an empty slot older than a minute (crash between mkdir and the pid file) is taken
+PASS  cl: a live run that took the slot during the claim keeps it (same dir, same pid, no claim file left)
+PASS  cl: release does not remove a slot held by another pid
+PASS  cl: release removes the slot whose pid file holds its own pid
+PASS  cl: a claim file of a dead claimer (crash after the rename) is stale
+PASS  cl: a claim file of a live claimer is respected
+PASS  cl: a fresh empty pid file is not taken
+PASS  cl: an empty pid file older than a minute is stale
+PASS  cl: a claim file older than a minute is stale even when its claimer pid is alive
+PASS  cl: a live claimer anywhere among the claim files stops the takeover
+PASS  cl: a claim file that holds a live pid at the takeover is put back, then given back as the pid file
+PASS  cl: a live run's pid file survives a claim of the crashed claimer's file (one holder only)
+PASS  cl: a fresh empty slot is not taken
+PASS  cl: an empty slot older than a minute (crash between mkdir and the pid file) is taken
+PASS  dm: a live run that took the slot during the claim keeps it (same dir, same pid, no claim file left)
+PASS  dm: release does not remove a slot held by another pid
+PASS  dm: release removes the slot whose pid file holds its own pid
+PASS  dm: a claim file of a dead claimer (crash after the rename) is stale
+PASS  dm: a claim file of a live claimer is respected
+PASS  dm: a fresh empty pid file is not taken
+PASS  dm: an empty pid file older than a minute is stale
+PASS  dm: a claim file older than a minute is stale even when its claimer pid is alive
+PASS  dm: a live claimer anywhere among the claim files stops the takeover
+PASS  dm: a claim file that holds a live pid at the takeover is put back, then given back as the pid file
+PASS  dm: a live run's pid file survives a claim of the crashed claimer's file (one holder only)
+PASS  dm: a fresh empty slot is not taken
+PASS  dm: an empty slot older than a minute (crash between mkdir and the pid file) is taken
+SKIP: EPERM check (running as root: kill -0 1 succeeds)
+PASS  pid_gone 1 is false
+PASS  pid_gone of an exited pid is true
+PASS  default slot dir: the four scripts use the same expression and no TMPDIR
+PASS  default slot dir: two TMPDIR values give one directory
+PASS  default slot dir: the second contender finds the slot taken
+PASS  default slot dir: NTFSMAC_VM_SLOT_DIR wins
+PASS  default slot dir: a relative default is made absolute after it is set
+PASS  default slot dir: no HOME and no NTFSMAC_STATE is a usage error naming --slot-dir
+SKIP: tart.sh needs an Apple silicon Mac
+PASSED (tart part skipped)
+</system-out>
+	</testcase>
+	<testcase name="ci.dmn_all" classname="ci.dmn_all" time="71.2537" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>test_a_failing_driver_retires_the_shared_guest_and_fails_the_run (__main__.DmnAllTest.test_a_failing_driver_retires_the_shared_guest_and_fails_the_run) ... ok
+test_a_signal_deletes_every_guest_and_releases_the_slots (__main__.DmnAllTest.test_a_signal_deletes_every_guest_and_releases_the_slots) ... ok
+test_a_single_module_driver_gets_its_own_guest (__main__.DmnAllTest.test_a_single_module_driver_gets_its_own_guest) ... ok
+test_an_interrupt_keeps_the_lines_of_the_finished_drivers (__main__.DmnAllTest.test_an_interrupt_keeps_the_lines_of_the_finished_drivers) ... ok
+test_caller_holds_a_slot_lane_slot_dir (__main__.DmnAllTest.test_caller_holds_a_slot_lane_slot_dir) ... ok
+test_deps_tar_has_one_writer (__main__.DmnAllTest.test_deps_tar_has_one_writer) ... ok
+test_grouping_shared_guest_and_two_guests (__main__.DmnAllTest.test_grouping_shared_guest_and_two_guests) ... ok
+test_lanes_1_never_takes_a_second_slot (__main__.DmnAllTest.test_lanes_1_never_takes_a_second_slot) ... ok
+test_macfuse_services_get_a_second_basel...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="ci.run_inputs" classname="ci.run_inputs" time="3.5979" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>PASS  deps-key is 64 hex digits
+PASS  deps-key is stable
+PASS  the key does not depend on --prefix and --build-dir
+PASS  the key ignores the host CFLAGS and LDFLAGS (the guest builds run with them unset)
+PASS  --print-key exits before the tool-presence loop (the loop is gated)
+PASS  deps-seal appends the key
+PASS  a sealed tar passes deps-check
+PASS  a sealed tar passes with the current key and its layout given
+PASS  a sealed tar is refused for another key
+PASS  a tar of the dmn layout is refused for the pkg layout
+PASS  the refusal names the layouts
+PASS  a pkg tar passes for the pkg layout
+PASS  a pkg tar is refused for dmn (the default)
+PASS  a tar without a key is refused
+PASS  the refusal says that the key is missing
+PASS  a sealed tar is not sealed twice
+PASS  a tar with two key members is refused
+PASS  a tar made for a different key is refused
+PASS  the refusal is announced
+PASS  a tar with a malformed key is refused
+PASS  an unreadable tar (not a tar) is refused
+PASS  a missing tar is refused
+PASS  de...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="ci.stress_fixtures" classname="ci.stress_fixtures" time="0.0199475" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>check_stress_fixtures: 3 call(s), 0 problem(s)
+</system-out>
+	</testcase>
+	<testcase name="ci.gate_cases" classname="ci.gate_cases" time="0.0829345" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>gate_cases_check: 20 id(s), 0 bad
+</system-out>
+	</testcase>
+	<testcase name="ci.tests_registered" classname="ci.tests_registered" time="0.167973" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>check_tests_registered self-test: ok
+check_tests_registered: ok
+</system-out>
+	</testcase>
+	<testcase name="ci.fuzz_short" classname="ci.fuzz_short" time="1.05063" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>..................s.................
+----------------------------------------------------------------------
+Ran 36 tests in 1.007s
+
+OK (skipped=1)
+</system-out>
+	</testcase>
+	<testcase name="ci.guest_sources" classname="ci.guest_sources" time="0.12383" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>guest sources: 6 scripts, every header is copied and every sibling .c is compiled
+</system-out>
+	</testcase>
+	<testcase name="ci.ntfs3g_inputs" classname="ci.ntfs3g_inputs" time="0.28813" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>PASS  (a) the 6 files of ntfsmac_files exist
+PASS  (b) 12 tar lists of the NTFS-3G build inputs send the copied files and the series
+PASS  (c) --print-key (the series hash of the stamp) changes with src/probe/nfc_data.h
+PASS  (c) --no-patches neither needs nor hashes the copied files
+PASS  (c) without src/probe the patched build stops: build-ntfs3g: error: missing src/probe/nfc.c (copied into the NTFS-3G tree for patch 0017)
+PASS  (d) the 14 patches apply to ntfs-3g_ntfsprogs-2026.9.28.tgz; unistr.c includes ntfsmac/nfc.c, ntfsmac/nfc_utf8.c
+0 failure(s)
+</system-out>
+	</testcase>
+	<testcase name="ci.build_ntfs3g_guard" classname="ci.build_ntfs3g_guard" time="0.578979" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>PASS  --enable-faultio is refused for the prefix /work/build/deps
+PASS  --enable-faultio is refused for the prefix /work/build/deps/
+PASS  --enable-faultio is refused for the prefix /work/build/./deps
+PASS  --enable-faultio is refused for the prefix <tmp>/build-ntfs3g-guard.3XaSia/link
+PASS  --enable-faultio is refused for the prefix /work/BUILD/DEPS
+PASS  --enable-faultio is accepted for a prefix in a temporary directory
+PASS  the configure line of that run ends in --enable-faultio
+PASS  --enable-faultio is refused for the default build directory
+PASS  --enable-faultio is refused for the default build directory in upper case
+PASS  --no-patches is refused for the default build directory in upper case
+PASS  --no-patches without --prefix is refused
+PASS  --no-patches without --build-dir is refused
+PASS  --no-patches is refused for the prefix /work/build/deps
+PASS  --no-patches is refused for the prefix /work/build/deps/
+PASS  --no-patches is refused for the prefix /work/build/./deps
+PASS  --no-patches is refused...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="ci.patches_exact" classname="ci.patches_exact" time="0.132357" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>PASS  scripts/build-ntfs3g.sh has a patch -p1 line (1)
+PASS  scripts/build-ntfs3g.sh: every patch -p1 line passes -F0
+PASS  scripts/build-ntfs3g.sh: every patch -p1 line passes --verbose
+PASS  tests/stress/crashsweep/build.sh has a patch -p1 line (1)
+PASS  tests/stress/crashsweep/build.sh: every patch -p1 line passes -F0
+PASS  tests/stress/crashsweep/build.sh: every patch -p1 line passes --verbose
+PASS  tests/stress/leaks/classify.py has a patch -p1 line (1)
+PASS  tests/stress/leaks/classify.py: every patch -p1 line passes -F0
+PASS  tests/stress/leaks/classify.py: every patch -p1 line passes --verbose
+PASS  0003-inherited-device-descriptor.patch applies with -F0 (exit 0)
+PASS  0003-inherited-device-descriptor.patch: no hunk with fuzz or offset
+PASS  0004-faultio-device-layer.patch applies with -F0 (exit 0)
+PASS  0004-faultio-device-layer.patch: no hunk with fuzz or offset
+PASS  0006-session-channel.patch applies with -F0 (exit 0)
+PASS  0006-session-channel.patch: no hunk with fuzz or offset
+PASS  0007-device-...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="ci.guest_plan" classname="ci.guest_plan" time="0.228536" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>PASS  the plan is made for every VM script
+PASS  build.sh parses
+PASS  pack/spawn_vm exists
+PASS  pack/sandbox_vm exists
+PASS  pack/errwatch_vm exists
+PASS  pack/journal_vm exists
+PASS  pack/dmn_mirror_vm exists
+PASS  pack/xpc_vm exists
+PASS  the copy list of journal_vm is unpacked
+PASS  build.sh has all 23 cc lines
+PASS  the lines with $ntfs and $nlibs keep them
+PASS  the FUSE stand-in line keeps its pkg-config words
+PASS  pkg-config looks at the guest's deps
+PASS  a failing line is reported, the others still run
+guest plan: all passed
+</system-out>
+	</testcase>
+	<testcase name="stress.soak_mixlib" classname="stress.soak_mixlib" time="0.00148687" status="notrun">
+		<skipped message="SKIP_RETURN_CODE=77"/>
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>SKIP: mixlib runs in the macOS guest only (slot store atomicity is not given on this OS)
+</system-out>
+	</testcase>
+	<testcase name="stress.soak_result" classname="stress.soak_result" time="0.0614792" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>mix_result selftest: ok
+</system-out>
+	</testcase>
+	<testcase name="stress.kill_result" classname="stress.kill_result" time="0.014771" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>result.py selftest ok
+</system-out>
+	</testcase>
+	<testcase name="stress.disconnect_result" classname="stress.disconnect_result" time="0.0280987" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>disc_result selftest: ok
+</system-out>
+	</testcase>
+	<testcase name="stress.leaks_classify" classname="stress.leaks_classify" time="0.0239833" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>classify selftest: 33 checks passed
+</system-out>
+	</testcase>
+	<testcase name="perf.result" classname="perf.result" time="21.2366" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>result.py selftest ok
+</system-out>
+	</testcase>
+	<testcase name="perf.report" classname="perf.report" time="0.33484" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>report.py selftest ok
+</system-out>
+	</testcase>
+	<testcase name="harness.inputs" classname="harness.inputs" time="0.0130784" status="run">
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>inputs.py selftest ok
+</system-out>
+	</testcase>
+	<testcase name="contracts.headers" classname="contracts.headers" time="0.000686292" status="run">
+		<properties/>
+		<system-out>contracts headers: ok
+</system-out>
+	</testcase>
+	<testcase name="contracts.probe_schema" classname="contracts.probe_schema" time="0.0350898" status="run">
+		<properties/>
+		<system-out>test_all_flags_and_codes_at_the_caps (__main__.ProbeSchema.test_all_flags_and_codes_at_the_caps) ... ok
+test_array_caps_and_duplicates (__main__.ProbeSchema.test_array_caps_and_duplicates) ... ok
+test_bad_logfile_lsn (__main__.ProbeSchema.test_bad_logfile_lsn) ... ok
+test_bad_serial (__main__.ProbeSchema.test_bad_serial) ... ok
+test_clean_volume_validates (__main__.ProbeSchema.test_clean_volume_validates) ... ok
+test_cross_field_rules (__main__.ProbeSchema.test_cross_field_rules) ... ok
+test_doc_example_carries_the_nonnfc_keys (__main__.ProbeSchema.test_doc_example_carries_the_nonnfc_keys) ... ok
+test_doc_example_validates (__main__.ProbeSchema.test_doc_example_validates) ... ok
+test_duplicate_keys_rejected_by_loader (__main__.ProbeSchema.test_duplicate_keys_rejected_by_loader) ... ok
+test_enum_violations (__main__.ProbeSchema.test_enum_violations) ... ok
+test_enums_match_probe_h (__main__.ProbeSchema.test_enums_match_probe_h) ... ok
+test_integer_ranges (__main__.ProbeSchema.test_integer_ranges) ... ok
+test_m...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="daemon.da_filter" classname="daemon.da_filter" time="0.000700583" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.da_same_path" classname="daemon.da_same_path" time="0.000684667" status="notrun">
+		<skipped message="SKIP_RETURN_CODE=77"/>
+		<properties/>
+		<system-out>skipped: ntfsmac_da_same_path() is a byte comparison without CoreFoundation
+</system-out>
+	</testcase>
+	<testcase name="ctl.parse" classname="ctl.parse" time="0.00077" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="ctl.peer" classname="ctl.peer" time="0.000485291" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="ctl.handle" classname="ctl.handle" time="0.000502875" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="ctl.fuzz" classname="ctl.fuzz" time="0.195762" status="run">
+		<properties/>
+		<system-out>ctl_fuzz: 200000 inputs, 1181 parsed, 20616 denied, 93 reached journal_clear/repair
+</system-out>
+	</testcase>
+	<testcase name="ctl.socket" classname="ctl.socket" time="14.3128" status="run">
+		<properties/>
+		<system-out>ntfsmacd: /nonexistent-dir/x cannot be opened as a directory: No such file or directory
+ntfsmacd: <tmp>/ntfsmac-ctl-M6fH7g/d is not a directory owned by uid 0 that only its owner may write; not starting
+ntfsmacd: <tmp>/ntfsmac-ctl-M6fH7g/d is not a directory owned by uid 0 that only its owner may write; not starting
+ntfsmacd: <tmp>/ntfsmac-ctl-M6fH7g/d is not a directory owned by uid 1 that only its owner may write; not starting
+ntfsmacd: <tmp>/ntfsmac-ctl-M6fH7g/l cannot be opened as a directory: Not a directory
+ntfsmacd: <tmp>/ntfsmac-ctl-M6fH7g/c cannot be opened as a directory: Not a directory
+ntfsmacd: <tmp>/ntfsmac-ctl-M6fH7g/c/s or its directory was replaced while the socket was set up; not starting
+ntfsmacd: <tmp>/ntfsmac-ctl-M6fH7g/b/s or its directory was replaced while the socket was set up; not starting
+ntfsmacd: <tmp>/ntfsmac-ctl-M6fH7g/s was replaced (different inode or type) while it was examined; not starting, path left untouched
+ntfsmacd: <tmp>/ntfsmac-ctl-M6fH7g/s was replaced (different inode or typ...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="ctl.cli" classname="ctl.cli" time="2.02484" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="ctl.xpc" classname="ctl.xpc" time="0.000754083" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.statemachine_transitions" classname="daemon.statemachine_transitions" time="0.000487375" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.statemachine_invalid" classname="daemon.statemachine_invalid" time="0.000512542" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.statemachine_stubs" classname="daemon.statemachine_stubs" time="0.000536875" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.mountpoint" classname="daemon.mountpoint" time="0.139405" status="run">
+		<properties/>
+		<system-out>SKIP: mountpoint production entry refusal: runs only when not root
+</system-out>
+	</testcase>
+	<testcase name="daemon.unmount" classname="daemon.unmount" time="0.000675458" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.unmount_ev" classname="daemon.unmount_ev" time="0.000496792" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.unmount_verify" classname="daemon.unmount_verify" time="0.000604584" status="run">
+		<properties/>
+		<system-out>unmount_verify_test: ok
+</system-out>
+	</testcase>
+	<testcase name="daemon.errwatch" classname="daemon.errwatch" time="0.80101" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.session" classname="daemon.session" time="0.356655" status="run">
+		<properties/>
+		<system-out>INFO: journal: entry 1122334455667788-0000000000020000 removed by path 2 (external-check), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 2 (external-check), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 1 (clean-session), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 1 (clean-session), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 1 (clean-session), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 1 (clean-session), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 1 (clean-session), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 1 (clean-sess...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="daemon.privops" classname="daemon.privops" time="0.158776" status="run">
+		<properties/>
+		<system-out>INFO: journal: entry 1122334455667788-0000000000020000 removed by path 3 (journal-clear), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 3 (journal-clear), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 3 (journal-clear), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 3 (journal-clear), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 3 (journal-clear), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 3 (journal-clear), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788 removed by path 3 (journal-clear), tombstone 1122334455667788-20231114T221320Z
+INFO: journal: entry 1122334455667788-0000000000020000 removed by path 3 (journal-clear), tombstone 112...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="daemon.mountwatch" classname="daemon.mountwatch" time="1.41584" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.notify" classname="daemon.notify" time="0.00162142" status="run">
+		<properties/>
+		<system-out>INFO: notification: Disk is mounted read/write.
+INFO: notification: Disk ejected, all data written.
+</system-out>
+	</testcase>
+	<testcase name="daemon.startup" classname="daemon.startup" time="0.00116046" status="run">
+		<properties/>
+		<system-out>SKIP: startup exec_as refusal before exec: runs only when not root
+</system-out>
+	</testcase>
+	<testcase name="daemon.qbounded" classname="daemon.qbounded" time="0.000455334" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.volreuse" classname="daemon.volreuse" time="0.000422667" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.volrec" classname="daemon.volrec" time="0.000540833" status="run">
+		<properties/>
+		<system-out>volrec_test: OK
+</system-out>
+	</testcase>
+	<testcase name="daemon.claim" classname="daemon.claim" time="0.0209044" status="run">
+		<properties/>
+		<system-out>WARN: the list of unreaped children is full (64): pid 1 stays unreaped
+claim_test: OK
+</system-out>
+	</testcase>
+	<testcase name="daemon.preflight" classname="daemon.preflight" time="0.00343871" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.shutdown" classname="daemon.shutdown" time="0.00197167" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.report" classname="daemon.report" time="0.000744625" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.plist" classname="daemon.plist" time="0.00179667" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.config" classname="daemon.config" time="0.00359525" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.conflict" classname="daemon.conflict" time="0.00383654" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="daemon.doctor" classname="daemon.doctor" time="0.0254473" status="run">
+		<properties/>
+		<system-out>INFO: journal: entry 0000000000000033-0000000000000800 removed by path 3 (journal-clear), tombstone 0000000000000033-20231114T221500Z
+</system-out>
+	</testcase>
+	<testcase name="fetch.deps" classname="fetch.deps" time="0.00267396" status="notrun">
+		<skipped message="SKIP_RETURN_CODE=77"/>
+		<properties>
+			<property name="cmake_labels" value="ci"/>
+		</properties>
+		<system-out>SKIP: curl not installed (scripts/fetch-deps.sh needs it)
+</system-out>
+	</testcase>
+	<testcase name="journal.unit" classname="journal.unit" time="0.213277" status="run">
+		<properties/>
+		<system-out>journal.unit: 16 test groups passed
+</system-out>
+	</testcase>
+	<testcase name="journal.crash" classname="journal.crash" time="0.605913" status="run">
+		<properties/>
+		<system-out>journal.crash: create                                6 kill points, all consistent
+journal.crash: update marker pending-&gt;set            6 kill points, all consistent
+journal.crash: update marker pending-&gt;failed         6 kill points, all consistent
+journal.crash: update state open-&gt;write_error        6 kill points, all consistent
+journal.crash: update over stale temporary           6 kill points, all consistent
+journal.crash: remove (few tombstones)               6 kill points, all consistent
+journal.crash: remove (prunes the oldest of 32)      8 kill points, all consistent
+journal.crash: remove race, second remover gets NOT_FOUND
+journal.crash: a read-only open inside a write leaves it intact
+journal.crash: 44 kills in 7 scenarios
+</system-out>
+	</testcase>
+	<testcase name="policy.table" classname="policy.table" time="0.0204424" status="run">
+		<properties/>
+		<system-out>policy: all checks passed
+</system-out>
+	</testcase>
+	<testcase name="policy.options" classname="policy.options" time="0.00679554" status="run">
+		<properties/>
+		<system-out>options: all checks passed
+</system-out>
+	</testcase>
+	<testcase name="policy.mount_options_json" classname="policy.mount_options_json" time="0.044387" status="run">
+		<properties/>
+		<system-out>.......
+----------------------------------------------------------------------
+Ran 7 tests in 0.018s
+
+OK
+</system-out>
+	</testcase>
+	<testcase name="packaging.manifest" classname="packaging.manifest" time="0.0204108" status="run">
+		<properties/>
+		<system-out>PASS: manifest and tree agree
+</system-out>
+	</testcase>
+	<testcase name="packaging.manifest_mutants" classname="packaging.manifest_mutants" time="0.560352" status="run">
+		<properties/>
+		<system-out>PASS: the unaltered manifest passes
+PASS: mutant a profile of the tree is missing refused
+PASS: mutant the plist is missing refused
+PASS: mutant the worker is missing refused
+PASS: mutant the CLI is missing refused
+PASS: mutant the CLI link is missing refused
+PASS: mutant the CLI is a file in the shared bin directory refused
+PASS: mutant the documents in a user-writable directory refused
+PASS: mutant a link with a mode refused
+PASS: mutant the right is missing refused
+PASS: mutant the sandbox directory is missing refused
+PASS: mutant a program is not executable refused
+PASS: mutant a profile is group-writable refused
+PASS: mutant a profile is owned by a user refused
+PASS: mutant the mode is not octal refused
+PASS: mutant an unknown type refused
+PASS: mutant a path outside the project refused
+PASS: mutant a path in the shared bin directory refused
+PASS: mutant a dir that is shared refused
+PASS: mutant a dot-dot path refused
+PASS: mutant a relative path refused
+PASS: mutant a double slash refused
+PASS: mutant a...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="packaging.payload" classname="packaging.payload" time="0.81066" status="run">
+		<properties/>
+		<system-out>PASS: build-pkg.sh --plan has a source for every file of the manifest
+PASS: the payload plan is the manifest's dirs and files with their modes (24 entries)
+PASS: payload-check accepts the manifest's paths with their parents (pkgutil --payload-files form)
+PASS: payload-check accepts the same list in pkgutil --files form
+PASS: payload-check refuses a missing worker (missing from the package (file of the manifest): /usr/local/libexec/ntfs-macos/ntfsmac-worker)
+PASS: payload-check refuses a missing launchd plist (missing from the package (file of the manifest): /Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist)
+PASS: payload-check refuses an extra file in an owned directory (extra in the package (not in the manifest): /usr/local/libexec/ntfs-macos/extra)
+PASS: payload-check refuses an extra file in a shared directory (extra in the package (not in the manifest): /usr/local/bin/ntfs-3g)
+PASS: payload-check refuses a licence directory the manifest does not list (extra in the package (not in the manifest): /Librar...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="packaging.sign_and_notarize" classname="packaging.sign_and_notarize" time="0.440447" status="run">
+		<properties/>
+		<system-out>SKIP: the signed-input cases (sim-good-signed and the others): ssh-keygen not found
+SKIP: sim-full-run and sim-full-run-sign-output: the sed of the script's PATH does not take BSD sed -i '' (not macOS)
+sign_and_notarize_test: 82 passed, 0 failed
+</system-out>
+	</testcase>
+	<testcase name="packaging.source_release" classname="packaging.source_release" time="0.903321" status="run">
+		<properties/>
+		<system-out>source_release_test: 83 passed, 0 failed
+</system-out>
+	</testcase>
+	<testcase name="packaging.root_only" classname="packaging.root_only" time="0.039302" status="run">
+		<properties/>
+		<system-out>PASS: the root-only block is the same text in the four root-run scripts
+PASS: no other root-only function and no physical-path walk in the four scripts
+PASS: the lint refuses a copy changed by one character
+PASS: the lint refuses a copy without its end marker
+skipped: b and c (the functions on a real tree, the mutants) need macOS (BSD stat, ls -lde, chmod +a)
+PASS: preinstall refuses through root_only_chain before its first change
+PASS: uninstall.sh checks every dir, file and state path with root_only_chain and stops before its first change (line 700 &lt; 727)
+PASS: uninstall.sh: every file removal but the link's goes through may_remove (5 of 6)
+PASS: dev-install.sh refuses through root_only_chain before it builds
+PASS: preinstall checks the macFUSE library with lib_root_only between its [ -f ] test and 'macFUSE found' (lines 666 &lt; 669 &lt; 672)
+PASS: lib_root_only walks the directory of the library with root_only_chain first
+PASS: lib_root_only is the same text in preinstall and dev-install.sh
+PASS: dev-install.sh...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="packaging.postinstall_fail" classname="packaging.postinstall_fail" time="0.00150525" status="notrun">
+		<skipped message="SKIP_RETURN_CODE=77"/>
+		<properties/>
+		<system-out>SKIP: running as root on Linux (the copy of postinstall is never run as root)
+</system-out>
+	</testcase>
+	<testcase name="packaging.syntax_dev-install" classname="packaging.syntax_dev-install" time="0.0007995" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="packaging.syntax_uninstall" classname="packaging.syntax_uninstall" time="0.000729834" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="packaging.syntax_build-pkg" classname="packaging.syntax_build-pkg" time="0.000633375" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="packaging.syntax_payload-check" classname="packaging.syntax_payload-check" time="0.000474292" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="packaging.syntax_bom-check" classname="packaging.syntax_bom-check" time="0.000532667" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="packaging.syntax_sign-and-notarize" classname="packaging.syntax_sign-and-notarize" time="0.000617542" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="packaging.syntax_faultio-check" classname="packaging.syntax_faultio-check" time="0.000486334" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="packaging.syntax_make_source_release" classname="packaging.syntax_make_source_release" time="0.000582834" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="packaging.syntax_preinstall" classname="packaging.syntax_preinstall" time="0.000765584" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="packaging.syntax_postinstall" classname="packaging.syntax_postinstall" time="0.000590458" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="packaging.syntax_postinstall_fail_test" classname="packaging.syntax_postinstall_fail_test" time="0.000642125" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="packaging.repro_check" classname="packaging.repro_check" time="0.0006005" status="run">
+		<properties/>
+		<system-out>SKIP: pkgbuild not found
+</system-out>
+	</testcase>
+	<testcase name="packaging.syntax_repro-check" classname="packaging.syntax_repro-check" time="0.000757625" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="packaging.guest_login_check" classname="packaging.guest_login_check" time="0.0880288" status="run">
+		<properties/>
+		<system-out>PASS: only loopback listeners, no address: ok
+PASS: tart exec fails: error, not ok
+PASS: netstat fails in the guest: error, not ok
+PASS: no output and no status line: error, not ok
+PASS: netstat succeeds with no TCP socket at all (no header either): ok
+PASS: the guest agent does not answer: error
+PASS: sshd listens on *.22: fails
+PASS: a listener on another port (*.8080): fails
+PASS: a listener on a non-loopback address: fails
+PASS: --isolated, no default route: ok
+PASS: --isolated, only a utun default route: ok
+PASS: --isolated, a default route over en0: fails
+PASS: --isolated, tart exec of netstat -rn fails: error, not ok
+PASS: --isolated, netstat -rn fails in the guest: error, not ok
+PASS: --isolated, no output and no status line: error, not ok
+PASS: --isolated, netstat -rn without its header: error, not ok
+PASS: --close on the golden VM: refused
+PASS: --close on a golden-* VM: refused
+PASS: nothing was turned off in a golden VM
+PASS: --close on a clone, then nothing listens: ok
+PASS: --close turns sshd an...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="probe.pure" classname="probe.pure" time="0.0262068" status="run">
+		<properties/>
+		<system-out>worst case verdict: 53126 bytes (limit 65536)
+probe pure: all checks passed
+</system-out>
+	</testcase>
+	<testcase name="probe.nfc_utf8" classname="probe.nfc_utf8" time="0.000937084" status="run">
+		<properties/>
+		<system-out>probe.nfc_utf8: all cases pass (tables Unicode 17.0.0)
+</system-out>
+	</testcase>
+	<testcase name="probe.nfc" classname="probe.nfc" time="1.22213" status="run">
+		<properties/>
+		<system-out>NOTE: tables: Unicode 17.0.0; python 3.13.5: Unicode 15.1.0: PARTIAL comparison (only the STABLE blocks); the full one needs Python 3.15 (unicodedata 17.0.0), for example /opt/homebrew/bin/python3.15
+test_composition_pairs (__main__.Nfc.test_composition_pairs) ... ok
+test_every_code_point (__main__.Nfc.test_every_code_point) ... ok
+test_fixture_names (__main__.Nfc.test_fixture_names) ... /work/tests/unit/probe/test_nfc.py:228: ResourceWarning: unclosed file &lt;_io.TextIOWrapper name='<tmp>/ntfsmac-names/names-nfd.all' mode='r' encoding='utf-8'&gt;
+  for line in open(path, encoding="utf-8"):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/work/tests/unit/probe/test_nfc.py:228: ResourceWarning: unclosed file &lt;_io.TextIOWrapper name='<tmp>/ntfsmac-names/names-nfc.all' mode='r' encoding='utf-8'&gt;
+  for line in open(path, encoding="utf-8"):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_hangul (__main__.Nfc.test_hangul) ... ok
+test_longest_decomposition_and_l...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="probe.nfc_full_python" classname="probe.nfc_full_python" time="0.00549754" status="notrun">
+		<skipped message="SKIP_RETURN_CODE=77"/>
+		<properties/>
+		<system-out>SKIP: no Python with Unicode 17.0.0 (NTFSMAC_PYTHON_UNICODE, python3.15): probe.nfc compared the stable blocks only
+</system-out>
+	</testcase>
+	<testcase name="probe.nfc_utf8_python" classname="probe.nfc_utf8_python" time="0.0207876" status="notrun">
+		<skipped message="SKIP_RETURN_CODE=77"/>
+		<properties/>
+		<system-out>SKIP: this Python (3.13.5) has Unicode 15.1.0, the tables 17.0.0; the comparison needs Python 3.15 (unicodedata 17.0.0), for example /opt/homebrew/bin/python3.15
+</system-out>
+	</testcase>
+	<testcase name="probe.unicode_version" classname="probe.unicode_version" time="0.00985621" status="run">
+		<properties/>
+		<system-out>unicode version: nfc_data.h 17.0.0, label_cp_data.h 17.0.0, unicode_pin.py 17.0.0, ADR-023 17.0.0
+</system-out>
+	</testcase>
+	<testcase name="probe.mftmirr" classname="probe.mftmirr" time="0.0602031" status="run">
+		<properties/>
+		<system-out>test_m1_mirror_or_mft_not_where_the_boot_sector_says (__main__.Rule.test_m1_mirror_or_mft_not_where_the_boot_sector_says) ... ok
+test_m1_mirror_smaller_than_four_records (__main__.Rule.test_m1_mirror_smaller_than_four_records) ... ok
+test_m1_records_beyond_the_fourth_must_not_differ (__main__.Rule.test_m1_records_beyond_the_fourth_must_not_differ) ... ok
+test_m2_invalid_records (__main__.Rule.test_m2_invalid_records) ... ok
+test_m2_torn_records (__main__.Rule.test_m2_torn_records) ... ok
+test_m2_usa_header_invalid (__main__.Rule.test_m2_usa_header_invalid) ... ok
+test_m3_nothing_differs (__main__.Rule.test_m3_nothing_differs) ... ok
+test_m4_allocation_larger_by_a_part_of_a_cluster (__main__.Rule.test_m4_allocation_larger_by_a_part_of_a_cluster) ... ok
+test_m4_attribute_length_changed (__main__.Rule.test_m4_attribute_length_changed) ... ok
+test_m4_header_field_changed (__main__.Rule.test_m4_header_field_changed) ... ok
+test_m4_highest_vcn_wrong (__main__.Rule.test_m4_highest_vcn_wrong) ... ok
+test_m4_only_the_...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="probe.run" classname="probe.run" time="36.5868" status="run">
+		<properties/>
+		<system-out>fixtures: 79 images from <tmp>/ntfsmac-unsafe, <tmp>/ntfsmac-fixtures, <tmp>/ntfsmac-names, <tmp>/ntfsmac-mirror, <tmp>/ntfsmac-vmk
+test_accepts_bsd_name (__main__.Probe.test_accepts_bsd_name) ... ok
+test_bitlocker_flag (__main__.Probe.test_bitlocker_flag) ... ok
+test_budget_default_is_not_zero (__main__.Probe.test_budget_default_is_not_zero) ... ok
+test_clean_fixtures (__main__.Probe.test_clean_fixtures) ... ok
+test_descriptor_problems_exit_3 (__main__.Probe.test_descriptor_problems_exit_3) ... ok
+test_flag_bits (__main__.Probe.test_flag_bits) ... ok
+test_hibernation_dos_namespace (__main__.Probe.test_hibernation_dos_namespace) ... ok
+test_hibernation_variants (__main__.Probe.test_hibernation_variants) ... ok
+test_hibernation_win32_and_dos_names_are_one_record (__main__.Probe.test_hibernation_win32_and_dos_names_are_one_record) ... ok
+test_informational_flags (__main__.Probe.test_informational_flags) ... ok
+test_label_is_escaped_not_interpreted (__main__.Probe.test_label_is_escaped_not_interpreted) ... ok
+test_lo...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="daemon.reconcile" classname="daemon.reconcile" time="0.0228212" status="run">
+		<properties/>
+		<system-out>WARN: restart reconciliation: the journal has 3 entries, 1 were not listed (over the bound of one listing); reconciling the 2 that were. `ntfsmac doctor` names `journal-clear`
+WARN: reconcile: /Volumes/scan has the name of a journal entry but is not that session's mount (owner, id or source differ, or none was recorded): left mounted; the entry stays
+WARN: restart reconciliation: 1 journal entries could not be read; their volumes are not checked against the live mounts (`ntfsmac doctor` reports it)
+WARN: reconcile: /Volumes/LATE has the name of a journal entry but is not that session's mount (owner, id or source differ, or none was recorded): left mounted; the entry stays
+WARN: reconcile: /Volumes/LATE has the name of a journal entry but is not that session's mount (owner, id or source differ, or none was recorded): left mounted; the entry stays
+WARN: reconcile: /Volumes/LATE has the name of a journal entry but is not that session's mount (owner, id or source differ, or none was recorded): left mounted; the e...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="sanitize.label" classname="sanitize.label" time="0.140067" status="run">
+		<properties/>
+		<system-out>test_label: 159260 allowed code points, 2280 of them combining marks
+test_label: ok
+</system-out>
+	</testcase>
+	<testcase name="sanitize.display" classname="sanitize.display" time="0.217301" status="run">
+		<properties/>
+		<system-out>test_display: ok
+</system-out>
+	</testcase>
+	<testcase name="sanitize.verdict" classname="sanitize.verdict" time="0.00297671" status="run">
+		<properties/>
+		<system-out>test_verdict: ok
+</system-out>
+	</testcase>
+	<testcase name="sanitize.verdict_schema" classname="sanitize.verdict_schema" time="1.80302" status="run">
+		<properties/>
+		<system-out>test_corpus_forms (__main__.VerdictSchema.test_corpus_forms) ... ok
+test_corpus_size (__main__.VerdictSchema.test_corpus_size) ... ok
+test_example_of_section_3_1 (__main__.VerdictSchema.test_example_of_section_3_1) ... ok
+test_length_caps (__main__.VerdictSchema.test_length_caps) ... ok
+test_mutations (__main__.VerdictSchema.test_mutations) ... ok
+test_random_valid_documents (__main__.VerdictSchema.test_random_valid_documents)
+Valid documents in random spellings: always accepted, fields equal. ... ok
+test_truncations (__main__.VerdictSchema.test_truncations) ... ok
+test_valid_documents_with_one_mutation (__main__.VerdictSchema.test_valid_documents_with_one_mutation)
+One schema-level change to a valid document: accept iff the schema does. ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 1.764s
+
+OK
+</system-out>
+	</testcase>
+	<testcase name="daemon.spawn_holder" classname="daemon.spawn_holder" time="0.00130817" status="run">
+		<properties/>
+		<system-out>test_holder: ok
+</system-out>
+	</testcase>
+	<testcase name="daemon.usermap" classname="daemon.usermap" time="0.00166075" status="run">
+		<properties/>
+		<system-out>test_usermap: ok
+</system-out>
+	</testcase>
+	<testcase name="daemon.usermap_file" classname="daemon.usermap_file" time="0.00459163" status="run">
+		<properties/>
+		<system-out>test_usermap_file: ok
+</system-out>
+	</testcase>
+	<testcase name="daemon.spawn_flags_lint" classname="daemon.spawn_flags_lint" time="0.0335158" status="run">
+		<properties/>
+		<system-out>spawn_flags_lint: 3 call(s), each with POSIX_SPAWN_CLOEXEC_DEFAULT
+</system-out>
+	</testcase>
+	<testcase name="daemon.spawn_flags_lint_mutants" classname="daemon.spawn_flags_lint_mutants" time="0.176242" status="run">
+		<properties/>
+		<system-out>spawn_flags_lint_test: ok
+</system-out>
+	</testcase>
+	<testcase name="daemon.spawn" classname="daemon.spawn" time="22.788" status="run">
+		<properties/>
+		<system-out>WARN: device holder not killed (not the worker or its leftover): pid 99914, executable /usr/bin/sleep
+WARN: device holder not killed (not the worker or its leftover): pid 99914, executable /usr/bin/sleep
+WARN: device holder not killed (not the worker or its leftover): pid 99915, executable <tmp>/bld-rel/tests/unit/spawn/test_spawn
+WARN: usermapping= not used: /usr/local/etc/ntfs-macos/UserMapping: cannot be opened or read
+ERROR: /Volumes/TESTVOL: 1 mount(s) at the mount point, not one new FUSE mount of uid 0: the worker is stopped
+ERROR: /Volumes/TESTVOL: 1 mount(s) at the mount point, not one new FUSE mount of uid 0: the worker is stopped
+ERROR: /Volumes/TESTVOL: 2 mount(s) at the mount point, not one new FUSE mount of uid 0: the worker is stopped
+ERROR: /Volumes/TESTVOL: 1 mount(s) at the mount point, not one new FUSE mount of uid 0: the worker is stopped
+WARN: volmark died by signal 15 before the go byte
+WARN: volmark died by signal 15 before the go byte
+WARN: volmark died by signal 15 before the go byte
+WA...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="daemon.sandbox" classname="daemon.sandbox" time="0.191137" status="run">
+		<properties/>
+		<system-out>WARN: usermapping= not used: <tmp>/sandbox-test.4Wok2R/UserMapping: changed between the check and the use
+WARN: usermapping= not used: <tmp>/sandbox-test.4Wok2R/UserMapping line 1: Bad implicit SID pattern (last number must be 1000 to 2147483647)
+WARN: usermapping= not used: <tmp>/sandbox-test.4Wok2R/UserMapping: mode is not 0644
+WARN: usermapping= not used: <tmp>/sandbox-test.4Wok2R/UserMapping: cannot be opened or read
+test_sandbox: ok
+</system-out>
+	</testcase>
+	<testcase name="sandbox.profiles" classname="sandbox.profiles" time="0.0616189" status="run">
+		<properties/>
+		<system-out>sandbox_lint: ok
+</system-out>
+	</testcase>
+	<testcase name="sandbox.lint_mutants" classname="sandbox.lint_mutants" time="1.53431" status="run">
+		<properties/>
+		<system-out>sandbox_lint_test: ok (29 mutants caught)
+</system-out>
+	</testcase>
+	<testcase name="sandbox.seams_hidden" classname="sandbox.seams_hidden" time="0.0159575" status="run">
+		<properties/>
+		<system-out>/work/tests/unit/spawn/seam_leak.c: In function 'main':
+/work/tests/unit/spawn/seam_leak.c:14:10: error: 'ntfsmac_spawn_config' has no member named 'sandbox_dir'
+   14 |         c.sandbox_dir = NULL;
+      |          ^
+/work/tests/unit/spawn/seam_leak.c:15:10: error: 'ntfsmac_spawn_config' has no member named 'sandbox_exec_path'
+   15 |         c.sandbox_exec_path = "/bin/true";
+      |          ^
+/work/tests/unit/spawn/seam_leak.c:16:10: error: 'ntfsmac_spawn_config' has no member named 'sandbox_owner'
+   16 |         c.sandbox_owner = 1;
+      |          ^
+/work/tests/unit/spawn/seam_leak.c:17:10: error: 'ntfsmac_spawn_config' has no member named 'after_check_hook'
+   17 |         c.after_check_hook = NULL;
+      |          ^
+/work/tests/unit/spawn/seam_leak.c:18:10: error: 'ntfsmac_spawn_config' has no member named 'reap'
+   18 |         c.reap = NULL;
+      |          ^
+/work/tests/unit/spawn/seam_leak.c:19:10: error: 'ntfsmac_spawn_config' has no member named 'worker_delay_s'
+   19 |         c.worker_del...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="sandbox.seams_visible" classname="sandbox.seams_visible" time="0.0113783" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="tsan.statemachine" classname="tsan.statemachine" time="1.65188" status="run">
+		<properties/>
+		<system-out>tsan_statemachine: 12974 events accepted, 467026 refused, 24 volumes ended Gone
+</system-out>
+	</testcase>
+	<testcase name="tsan.ctl_journal" classname="tsan.ctl_journal" time="0.369415" status="run">
+		<properties/>
+		<system-out>tsan_ctl_journal: list 72, status 89, mount 83, unmount 66, doctor 75, journal_clear 80 (each shared form reached once)
+</system-out>
+	</testcase>
+	<testcase name="tsan.session" classname="tsan.session" time="0.59836" status="run">
+		<properties/>
+		<system-out>INFO: journal: entry AB00000000000000-0000000000001000 removed by path 1 (clean-session), tombstone AB00000000000000-20231114T221324Z
+INFO: journal: entry AB00000000000001-0000000000001000 removed by path 1 (clean-session), tombstone AB00000000000001-20231116T020004Z
+INFO: journal: entry AB00000000000003-0000000000001000 removed by path 1 (clean-session), tombstone AB00000000000003-20231118T093324Z
+INFO: journal: entry AB00000000000000-0000000000001000 removed by path 3 (journal-clear), tombstone AB00000000000000-20261216T145134Z
+INFO: journal: entry AB00000000000002-0000000000001000 removed by path 1 (clean-session), tombstone AB00000000000002-20231117T054644Z
+INFO: journal: entry AB00000000000001-0000000000001000 removed by path 3 (journal-clear), tombstone AB00000000000001-20261216T145134Z
+INFO: journal: entry AB00000000000003-0000000000001000 removed by path 3 (journal-clear), tombstone AB00000000000003-20261216T145134Z
+INFO: journal: entry AB00000000000000-0000000000001000 removed by path 1 (clean-sessio...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="volmark.args" classname="volmark.args" time="0.00121829" status="run">
+		<properties/>
+		<system-out>volmark.args: ok
+</system-out>
+	</testcase>
+	<testcase name="fuzz.sanitize_verdict_seeds" classname="fuzz.sanitize_verdict_seeds" time="0.00983967" status="run">
+		<properties/>
+		<system-out>fuzz_main: 62 inputs replayed
+</system-out>
+	</testcase>
+	<testcase name="fuzz.sanitize_label_seeds" classname="fuzz.sanitize_label_seeds" time="0.00829892" status="run">
+		<properties/>
+		<system-out>fuzz_main: 33 inputs replayed
+</system-out>
+	</testcase>
+	<testcase name="fuzz.sanitize_display_seeds" classname="fuzz.sanitize_display_seeds" time="0.00335767" status="run">
+		<properties/>
+		<system-out>fuzz_main: 17 inputs replayed
+</system-out>
+	</testcase>
+	<testcase name="fuzz.findings.M5-01" classname="fuzz.findings.M5-01" time="0.000863583" status="run">
+		<properties/>
+		<system-out>fuzz_main: 1 inputs replayed
+</system-out>
+	</testcase>
+	<testcase name="fuzz.probe_seeds" classname="fuzz.probe_seeds" time="0.4193" status="run">
+		<properties/>
+		<system-out>fuzz_main: 495 inputs replayed
+</system-out>
+	</testcase>
+	<testcase name="fuzz.mountwalk_seeds" classname="fuzz.mountwalk_seeds" time="0.156144" status="run">
+		<properties/>
+		<system-out>fuzz_main: 495 inputs replayed
+</system-out>
+	</testcase>
+	<testcase name="fuzz.ctl_seeds" classname="fuzz.ctl_seeds" time="0.0593163" status="run">
+		<properties/>
+		<system-out>fuzz_main: 450 inputs replayed
+</system-out>
+	</testcase>
+	<testcase name="fuzz.campaign_tools" classname="fuzz.campaign_tools" time="2.1263" status="run">
+		<properties/>
+		<system-out>/work/tests/fuzz/campaign/test_campaign.py:363: ResourceWarning: unclosed file &lt;_io.TextIOWrapper name='<tmp>/tmp0j9na8z5/result.json' mode='r' encoding='utf-8'&gt;
+  doc = json.load(open(os.path.join(t, "result.json")))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./work/tests/fuzz/campaign/test_campaign.py:363: ResourceWarning: unclosed file &lt;_io.TextIOWrapper name='<tmp>/tmp09cydycw/result.json' mode='r' encoding='utf-8'&gt;
+  doc = json.load(open(os.path.join(t, "result.json")))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./work/tests/fuzz/campaign/test_campaign.py:363: ResourceWarning: unclosed file &lt;_io.TextIOWrapper name='<tmp>/tmpjgtdxcvr/result.json' mode='r' encoding='utf-8'&gt;
+  doc = json.load(open(os.path.join(t, "result.json")))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/work/tests/fuzz/campaign/test_campaign.py:363: ResourceWarning: unclosed file &lt;_io.TextIOWrapper name='<tmp>/tmpyg7vu5ir/result.json' mode='r' enc...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+</testsuite>

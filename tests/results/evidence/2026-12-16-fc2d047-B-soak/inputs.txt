@@ -1,0 +1,6 @@
+deps_tar=none
+fixtures_dir=<tmp>//soak.q6rDgh/fixtures
+fixtures_key=e4b01884e8b55504f12ddc141a24e269e4b8f4a745e0dc0f0c439258429ca8e6
+fixtures_dirty=0
+fixture.clean-256m-4k.img=698635915467a50ca79cf8f97af5ae95f603db6bc2c18c05a1b6b7c1925b31ad (268435456 bytes)
+fixtures_manifest_sha256=2f5f3cf61be026ba12b861172d191788d6827712dcdc051f879e7b584567d86e

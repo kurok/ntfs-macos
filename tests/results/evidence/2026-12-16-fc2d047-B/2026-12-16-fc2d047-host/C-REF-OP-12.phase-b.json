@@ -1,0 +1,354 @@
+{
+ "builder_optstr": "backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022",
+ "dump": {
+  ".fseventsd": {
+   "attrib": "0x00000030",
+   "group": null,
+   "nlink": 1,
+   "t": "d",
+   "times": {
+    "atime": 134419082659888740,
+    "crtime": 134419082659855033,
+    "ctime": 134419082659917700,
+    "mtime": 134419082659917700
+   },
+   "xattrs": {}
+  },
+  ".fseventsd/fseventsd-uuid": {
+   "attrib": "0x00000020",
+   "blocks": 512,
+   "group": null,
+   "nlink": 1,
+   "sha": "2fae80bae771ee6ba3cd346c53a5d9d9da448349bc84d7ced055a293314351c7",
+   "size": 36,
+   "t": "f",
+   "times": {
+    "atime": 134419082659917650,
+    "crtime": 134419082659916328,
+    "ctime": 134419082659989200,
+    "mtime": 134419082659989200
+   },
+   "xattrs": {}
+  },
+  "cdir": {
+   "attrib": "0x00000830",
+   "group": null,
+   "nlink": 1,
+   "t": "d",
+   "times": {
+    "atime": 134419082661466940,
+    "crtime": 134419082661465082,
+    "ctime": 134419082663220430,
+    "mtime": 134419082663220430
+   },
+   "xattrs": {}
+  },
+  "cdir/after-delete": {
+   "attrib": "0x00000020",
+   "blocks": 303104,
+   "group": null,
+   "nlink": 1,
+   "sha": "e26ca8adb1fb2b5d469d96df7b03aff8f5342d46b9cf0544c45e7f3d68729dda",
+   "size": 300000,
+   "t": "f",
+   "times": {
+    "atime": 134419082663220380,
+    "crtime": 134419082663218842,
+    "ctime": 134419082663250480,
+    "mtime": 134419082663250480
+   },
+   "xattrs": {}
+  },
+  "cdir/big-text": {
+   "attrib": "0x00000020",
+   "blocks": 8388608,
+   "group": null,
+   "nlink": 1,
+   "sha": "2255c7a3e8464ca5077626f946e3e11f178fb0898407afafb242a922865e3947",
+   "size": 8388608,
+   "t": "f",
+   "times": {
+    "atime": 134419082662109480,
+    "crtime": 134419082662108055,
+    "ctime": 134419082663005390,
+    "mtime": 134419082663005390
+   },
+   "xattrs": {}
+  },
+  "cdir/empty": {
+   "attrib": "0x00000020",
+   "blocks": 0,
+   "group": null,
+   "nlink": 1,
+   "sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "size": 0,
+   "t": "f",
+   "times": {
+    "atime": 134419082662093020,
+    "crtime": 134419082662091760,
+    "ctime": 134419082662094020,
+    "mtime": 134419082662093020
+   },
+   "xattrs": {}
+  },
+  "cdir/small": {
+   "attrib": "0x00000020",
+   "blocks": 8192,
+   "group": null,
+   "nlink": 1,
+   "sha": "6433aadb4065e80687d598be192ac8e30d453935d80a590f3164008a9466e95c",
+   "size": 5100,
+   "t": "f",
+   "times": {
+    "atime": 134419082662055010,
+    "crtime": 134419082662053023,
+    "ctime": 134419082663180940,
+    "mtime": 134419082663180940
+   },
+   "xattrs": {}
+  },
+  "cdir/sub": {
+   "attrib": "0x00000030",
+   "group": null,
+   "nlink": 1,
+   "t": "d",
+   "times": {
+    "atime": 134419082663017130,
+    "crtime": 134419082663015716,
+    "ctime": 134419082663196560,
+    "mtime": 134419082663196560
+   },
+   "xattrs": {}
+  },
+  "cdir/sub/nested": {
+   "attrib": "0x00000020",
+   "blocks": 65536,
+   "group": null,
+   "nlink": 1,
+   "sha": "d471ee2c879adf654a987b29c69d31bef291398e8a7b8ad9869ba56d2c7ed005",
+   "size": 65536,
+   "t": "f",
+   "times": {
+    "atime": 134419082663025010,
+    "crtime": 134419082663023993,
+    "ctime": 134419082663034130,
+    "mtime": 134419082663034130
+   },
+   "xattrs": {}
+  },
+  "cdir/sub/one-moved": {
+   "attrib": "0x00000020",
+   "blocks": 512,
+   "group": null,
+   "nlink": 1,
+   "sha": "d10b36aa74a59bcf4a88185837f658afaf3646eff2bb16c3928d0e9335e945d2",
+   "size": 1,
+   "t": "f",
+   "times": {
+    "atime": 134419082662075810,
+    "crtime": 134419082662074528,
+    "ctime": 134419082663196750,
+    "mtime": 134419082662081930
+   },
+   "xattrs": {}
+  },
+  "cdir/text": {
+   "attrib": "0x00000220",
+   "blocks": 1052672,
+   "group": null,
+   "nlink": 1,
+   "sha": "925777fb60c043ececf8b5880dd89728ce6899cf32ba676b2a0672c03987ca51",
+   "size": 3145728,
+   "t": "f",
+   "times": {
+    "atime": 134419082661762680,
+    "crtime": 134419082661761186,
+    "ctime": 134419082663175540,
+    "mtime": 134419082663175540
+   },
+   "xattrs": {}
+  },
+  "plain": {
+   "attrib": "0x00000030",
+   "group": null,
+   "nlink": 1,
+   "t": "d",
+   "times": {
+    "atime": 134419082661478110,
+    "crtime": 134419082661476667,
+    "ctime": 134419082663043550,
+    "mtime": 134419082663043550
+   },
+   "xattrs": {}
+  },
+  "plain/text": {
+   "attrib": "0x00000020",
+   "blocks": 1052672,
+   "group": null,
+   "nlink": 1,
+   "sha": "514c73e5e281f44c72b8233c0964e95ebdcd9115a1e922f57a511d6dc02cb8c3",
+   "size": 1048676,
+   "t": "f",
+   "times": {
+    "atime": 134419082663043520,
+    "crtime": 134419082663042236,
+    "ctime": 134419082663274540,
+    "mtime": 134419082663274540
+   },
+   "xattrs": {}
+  }
+ },
+ "env": "B",
+ "image_sha256": "f389a4c7f6600ff4528c304827427937fd8d565a2ddf8174b282b1a056d54a77",
+ "image_sha256_in": "f389a4c7f6600ff4528c304827427937fd8d565a2ddf8174b282b1a056d54a77",
+ "image_size": 100663296,
+ "macfuse_version": "5.5.0",
+ "ntfs3g_version": "2026.9.28",
+ "ntfsfix": {
+  "out": "Mounting volume... OK\nProcessing of $MFT and $MFTMirr completed successfully.\nChecking the alternate boot sector... OK\nNTFS volume version is 3.1.\nNTFS partition <tmp>/refop12/vol.img was processed successfully.\n",
+  "rc": 0
+ },
+ "ntfsfix_after_replay": {
+  "out": "Mounting volume... OK\nProcessing of $MFT and $MFTMirr completed successfully.\nChecking the alternate boot sector... OK\nNTFS volume version is 3.1.\nNTFS partition <tmp>/ntfsmac-ref.BIzBD6/out/vol.img was processed successfully.\n",
+  "rc": 0
+ },
+ "oplog": [
+  {
+   "i": 0,
+   "op": "mkdir",
+   "path": "cdir",
+   "rc": "ok"
+  },
+  {
+   "i": 1,
+   "op": "mkdir",
+   "path": "plain",
+   "rc": "ok"
+  },
+  {
+   "i": 2,
+   "op": "chattr",
+   "path": "cdir",
+   "rc": "ok"
+  },
+  {
+   "i": 3,
+   "op": "text",
+   "path": "cdir/text",
+   "rc": "ok"
+  },
+  {
+   "i": 4,
+   "op": "create",
+   "path": "cdir/random",
+   "rc": "ok"
+  },
+  {
+   "i": 5,
+   "op": "create",
+   "path": "cdir/small",
+   "rc": "ok"
+  },
+  {
+   "i": 6,
+   "op": "create",
+   "path": "cdir/one",
+   "rc": "ok"
+  },
+  {
+   "i": 7,
+   "op": "create",
+   "path": "cdir/empty",
+   "rc": "ok"
+  },
+  {
+   "i": 8,
+   "op": "text",
+   "path": "cdir/big-text",
+   "rc": "ok"
+  },
+  {
+   "i": 9,
+   "op": "mkdir",
+   "path": "cdir/sub",
+   "rc": "ok"
+  },
+  {
+   "i": 10,
+   "op": "text",
+   "path": "cdir/sub/nested",
+   "rc": "ok"
+  },
+  {
+   "i": 11,
+   "op": "text",
+   "path": "plain/text",
+   "rc": "ok"
+  },
+  {
+   "i": 12,
+   "op": "write",
+   "path": "cdir/text",
+   "rc": "ok"
+  },
+  {
+   "i": 13,
+   "op": "append",
+   "path": "cdir/text",
+   "rc": "ok"
+  },
+  {
+   "i": 14,
+   "op": "truncate",
+   "path": "cdir/text",
+   "rc": "ok"
+  },
+  {
+   "i": 15,
+   "op": "truncate",
+   "path": "cdir/text",
+   "rc": "ok"
+  },
+  {
+   "i": 16,
+   "op": "write",
+   "path": "cdir/small",
+   "rc": "ok"
+  },
+  {
+   "i": 17,
+   "op": "rename",
+   "path": "cdir/sub/one-moved",
+   "rc": "ok"
+  },
+  {
+   "i": 18,
+   "op": "unlink",
+   "path": "cdir/random",
+   "rc": "ok"
+  },
+  {
+   "i": 19,
+   "op": "text",
+   "path": "cdir/after-delete",
+   "rc": "ok"
+  },
+  {
+   "i": 20,
+   "op": "chattr",
+   "path": "plain/text",
+   "rc": "ok"
+  },
+  {
+   "i": 21,
+   "op": "append",
+   "path": "plain/text",
+   "rc": "ok"
+  }
+ ],
+ "optstr": "backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022",
+ "os": "Debian GNU/Linux 13 (trixie) aarch64",
+ "t_end": 1797434666.3951318,
+ "t_start": 1797434663.133364,
+ "treedump": "d\t.fseventsd\nf\t.fseventsd/fseventsd-uuid\t36\t2fae80bae771ee6ba3cd346c53a5d9d9da448349bc84d7ced055a293314351c7\nd\tcdir\nf\tcdir/after-delete\t300000\te26ca8adb1fb2b5d469d96df7b03aff8f5342d46b9cf0544c45e7f3d68729dda\nf\tcdir/big-text\t8388608\t2255c7a3e8464ca5077626f946e3e11f178fb0898407afafb242a922865e3947\nf\tcdir/empty\t0\te3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nf\tcdir/small\t5100\t6433aadb4065e80687d598be192ac8e30d453935d80a590f3164008a9466e95c\nd\tcdir/sub\nf\tcdir/sub/nested\t65536\td471ee2c879adf654a987b29c69d31bef291398e8a7b8ad9869ba56d2c7ed005\nf\tcdir/sub/one-moved\t1\td10b36aa74a59bcf4a88185837f658afaf3646eff2bb16c3928d0e9335e945d2\nf\tcdir/text\t3145728\t925777fb60c043ececf8b5880dd89728ce6899cf32ba676b2a0672c03987ca51\nd\tplain\nf\tplain/text\t1048676\t514c73e5e281f44c72b8233c0964e95ebdcd9115a1e922f57a511d6dc02cb8c3\n"
+}

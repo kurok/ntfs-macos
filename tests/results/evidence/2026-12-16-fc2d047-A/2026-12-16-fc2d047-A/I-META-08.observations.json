@@ -1,0 +1,40 @@
+{
+ "link_shown": true,
+ "remove": "ok",
+ "set1": "ok",
+ "set2": "ok",
+ "step1": {
+  "entry": {
+   "file_attributes": 1056,
+   "mref": 65,
+   "name": "f",
+   "namespace": 0,
+   "reparse_tag": 11255827
+  },
+  "forms": [
+   true
+  ]
+ },
+ "step2": {
+  "entry": {
+   "file_attributes": 1056,
+   "mref": 65,
+   "name": "f",
+   "namespace": 0,
+   "reparse_tag": 11255827
+  },
+  "forms": [
+   false
+  ]
+ },
+ "step3": {
+  "entry": {
+   "file_attributes": 32,
+   "mref": 65,
+   "name": "f",
+   "namespace": 0,
+   "reparse_tag": 0
+  },
+  "forms": []
+ }
+}

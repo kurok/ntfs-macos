@@ -1,0 +1,546 @@
+-- The C compiler identification is GNU 14.2.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Platform: Linux (portable parts only)
+-- Performing Test NTFSMAC_HAVE_STACK_PROTECTOR_STRONG
+-- Performing Test NTFSMAC_HAVE_STACK_PROTECTOR_STRONG - Success
+-- Performing Test NTFSMAC_HAVE_AUTO_VAR_INIT
+-- Performing Test NTFSMAC_HAVE_AUTO_VAR_INIT - Success
+-- Sanitizers: address,undefined
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- probe.nfc: no Python with Unicode 17.0.0 found: PARTIAL comparison (set NTFSMAC_PYTHON_UNICODE)
+-- Configuring done (0.3s)
+-- Generating done (0.1s)
+-- Build files have been written to: <tmp>/bld-asan
+[0/2] Re-checking globbed directories...
+[1/252] Building C object src/common/CMakeFiles/ntfsmac_state_rank.dir/state_rank.c.o
+[2/252] Building C object src/probe/CMakeFiles/ntfsmac_probe_pure.dir/state.c.o
+[3/252] Building C object src/probe/CMakeFiles/ntfsmac_nfc.dir/nfc_utf8.c.o
+[4/252] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_pure.dir/args.c.o
+[5/252] Building C object src/common/CMakeFiles/ntfsmac_label_cp.dir/label_cp.c.o
+[6/252] Building C object src/probe/CMakeFiles/ntfsmac_nfc.dir/nfc.c.o
+[7/252] Building C object src/policy/CMakeFiles/ntfsmac_policy.dir/policy.c.o
+[8/252] Linking C static library src/common/libntfsmac_state_rank.a
+[9/252] Building C object src/common/CMakeFiles/ntfsmac_common.dir/log.c.o
+[10/252] Linking C static library src/common/libntfsmac_label_cp.a
+[11/252] Building C object src/sanitize/CMakeFiles/ntfsmac_sanitize.dir/label.c.o
+[12/252] Building C object src/sanitize/CMakeFiles/ntfsmac_sanitize.dir/leaf.c.o
+[13/252] Building C object src/options/CMakeFiles/ntfsmac_worker_options.dir/options.c.o
+[14/252] Building C object src/probe/CMakeFiles/ntfsmac_probe_pure.dir/text.c.o
+[15/252] Linking C static library src/probe/libntfsmac_nfc.a
+[16/252] Linking C static library src/policy/libntfsmac_policy.a
+[17/252] Building C object src/sanitize/CMakeFiles/ntfsmac_sanitize.dir/display.c.o
+[18/252] Linking C static library src/common/libntfsmac_common.a
+[19/252] Building C object src/options/CMakeFiles/ntfsmac_worker_options.dir/argv_check.c.o
+[20/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/claim.c.o
+[21/252] Building C object src/probe/CMakeFiles/ntfsmac_probe_pure.dir/json.c.o
+[22/252] Linking C static library src/options/libntfsmac_worker_options.a
+[23/252] Building C object src/common/CMakeFiles/ntfsmac_mftmirr.dir/mftmirr.c.o
+[24/252] Building C object src/sanitize/CMakeFiles/ntfsmac_sanitize.dir/verdict.c.o
+[25/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/config.c.o
+[26/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/conflict.c.o
+[27/252] Linking C static library src/sanitize/libntfsmac_sanitize.a
+[28/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/da.c.o
+[29/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/ctl_repair_mirror.c.o
+[30/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/da_filter.c.o
+[31/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/da_guard.c.o
+[32/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/ctl_peer.c.o
+[33/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/ctl_xpc.c.o
+[34/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/qbounded.c.o
+[35/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/errwatch.c.o
+[36/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/ctl_parse.c.o
+[37/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/errwatch_io.c.o
+[38/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/instance.c.o
+[39/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/ctl_journal.c.o
+[40/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/stop_order.c.o
+[41/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/ctl_sys.c.o
+[42/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/shutdown.c.o
+[43/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/spawn_holder.c.o
+[44/252] Building C object src/journal/CMakeFiles/ntfsmac_journal.dir/journal.c.o
+[45/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/preflight.c.o
+[46/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/status.c.o
+[47/252] Linking C static library src/journal/libntfsmac_journal.a
+[48/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/mountpoint.c.o
+[49/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/doctor.c.o
+[50/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/unmount_ev.c.o
+[51/252] Linking C static library src/common/libntfsmac_mftmirr.a
+[52/252] Building C object tests/unit/spawn/CMakeFiles/spawn_stub.dir/spawn_stub.c.o
+[53/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/reconcile.c.o
+[54/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/report.c.o
+[55/252] Linking C static library src/probe/libntfsmac_probe_pure.a
+[56/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/ctl.c.o
+[57/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/usermap_file.c.o
+[58/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/notify.c.o
+[59/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/volrec.c.o
+[60/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/unmount.c.o
+[61/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/mountwatch.c.o
+[62/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/volume.c.o
+[63/252] Linking C static library src/volmark/libntfsmac_volmark_pure.a
+[64/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/unreaped.c.o
+[65/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/usermap.c.o
+[66/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/session.c.o
+[67/252] Building C object src/probe/CMakeFiles/ntfsmac_probe_core.dir/devio.c.o
+[68/252] Building C object src/cli/CMakeFiles/ntfsmac_cli.dir/cmd_journal.c.o
+[69/252] Building C object src/probe/CMakeFiles/ntfsmac_probe_core.dir/probe.c.o
+[70/252] Building C object src/cli/CMakeFiles/ntfsmac_cli.dir/cmd_repair.c.o
+[71/252] Building C object src/cli/CMakeFiles/ntfsmac_cli.dir/cli.c.o
+[72/252] Linking C executable tests/unit/spawn/spawn_stub
+[73/252] Building C object src/cli/CMakeFiles/ntfsmac_cli.dir/authz.c.o
+[74/252] Building C object src/cli/CMakeFiles/ntfsmac_cli.dir/reasons.c.o
+[75/252] Building C object src/cli/CMakeFiles/ntfsmac_cli.dir/req.c.o
+[76/252] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_core.dir/vdev.c.o
+[77/252] Building C object src/cli/CMakeFiles/ntfsmac_cli.dir/json.c.o
+[78/252] Building C object src/common/CMakeFiles/test_log.dir/test_log.c.o
+[79/252] Building C object src/cli/CMakeFiles/ntfsmac_cli.dir/priv.c.o
+[80/252] Building C object src/probe/CMakeFiles/ntfsmac_probe_core.dir/names.c.o
+[81/252] Building C object src/probe/CMakeFiles/ntfsmac_probe_core.dir/cli.c.o
+[82/252] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_core.dir/cli.c.o
+[83/252] Building C object src/probe/CMakeFiles/ntfsmac-probe.dir/main.c.o
+[84/252] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_core.dir/syncmirror.c.o
+[85/252] Building C object src/cli/CMakeFiles/ntfsmac_cli.dir/xpc_client.c.o
+[86/252] Building C object src/cli/CMakeFiles/ntfsmac_cli.dir/client.c.o
+[87/252] Building C object src/cli/CMakeFiles/ntfsmac.dir/main.c.o
+[88/252] Building C object src/probe/CMakeFiles/probe_test.dir/main_test.c.o
+[89/252] Building C object tests/tools/CMakeFiles/setvolflags.dir/setvolflags.c.o
+[90/252] Building C object tests/tools/CMakeFiles/txf_make.dir/txf_make.c.o
+[91/252] Building C object src/volmark/CMakeFiles/ntfsmac_volmark_core.dir/volmark.c.o
+[92/252] Linking C static library src/probe/libntfsmac_probe_core.a
+[93/252] Building C object src/volmark/CMakeFiles/ntfsmac-volmark.dir/main.c.o
+[94/252] Building C object src/volmark/CMakeFiles/volmark_test.dir/main_test.c.o
+[95/252] Building C object tests/tools/CMakeFiles/treedump.dir/treedump.c.o
+[96/252] Building C object tests/unit/contracts/CMakeFiles/test_headers.dir/hdr_journal.c.o
+[97/252] Building C object tests/unit/contracts/CMakeFiles/test_headers.dir/hdr_probe.c.o
+[98/252] Building C object tests/unit/contracts/CMakeFiles/test_headers.dir/hdr_policy.c.o
+[99/252] Linking C static library src/volmark/libntfsmac_volmark_core.a
+[100/252] Building C object tests/unit/contracts/CMakeFiles/test_headers.dir/hdr_options.c.o
+[101/252] Building C object tests/unit/contracts/CMakeFiles/test_headers.dir/test_headers.c.o
+[102/252] Building C object src/cli/CMakeFiles/ntfsmac_cli.dir/render.c.o
+[103/252] Building C object tests/tools/CMakeFiles/logfile_mark.dir/logfile_mark.c.o
+[104/252] Building C object src/daemon/CMakeFiles/ntfsmac_daemon.dir/spawn.c.o
+[105/252] Building C object tests/unit/da/CMakeFiles/da_same_path.dir/da_same_path.c.o
+[106/252] Building C object src/journal/CMakeFiles/ntfsmac_journal_testhooks.dir/journal.c.o
+[107/252] Linking C static library src/daemon/libntfsmac_daemon.a
+[108/252] Linking C static library src/journal/libntfsmac_journal_testhooks.a
+[109/252] Building C object tests/unit/da/CMakeFiles/da_filter.dir/da_filter.c.o
+[110/252] Building C object tests/unit/daemon/CMakeFiles/statemachine_stubs.dir/statemachine_stubs.c.o
+[111/252] Linking C static library src/cli/libntfsmac_cli.a
+[112/252] Building C object tests/unit/daemon/CMakeFiles/statemachine_invalid.dir/statemachine_invalid.c.o
+[113/252] Building C object tests/unit/daemon/CMakeFiles/unmount_ev_test.dir/unmount_ev_test.c.o
+[114/252] Building C object tests/unit/ctl/CMakeFiles/ctl_parse.dir/ctl_parse.c.o
+[115/252] Building C object tests/unit/daemon/CMakeFiles/qbounded_test.dir/qbounded_test.c.o
+[116/252] Building C object tests/unit/daemon/CMakeFiles/unmount_verify_test.dir/unmount_verify_test.c.o
+[117/252] Building C object tests/unit/ctl/CMakeFiles/ctl_fuzz.dir/ctl_fuzz.c.o
+[118/252] Building C object tests/unit/ctl/CMakeFiles/ctl_xpc.dir/ctl_xpc.c.o
+[119/252] Building C object tests/unit/daemon/CMakeFiles/unmount_test.dir/unmount_test.c.o
+[120/252] Building C object tests/unit/daemon/CMakeFiles/volreuse_test.dir/volreuse_test.c.o
+[121/252] Building C object tests/unit/daemon/CMakeFiles/mountpoint_test.dir/mountpoint_test.c.o
+[122/252] Building C object tests/unit/ctl/CMakeFiles/ctl_handle.dir/ctl_handle.c.o
+[123/252] Building C object tests/unit/ctl/CMakeFiles/ctl_peer.dir/ctl_peer.c.o
+[124/252] Building C object tests/unit/daemon/CMakeFiles/volrec_test.dir/volrec_test.c.o
+[125/252] Building C object tests/unit/daemon/CMakeFiles/statemachine_transitions.dir/statemachine_transitions.c.o
+[126/252] Building C object tests/unit/daemon/CMakeFiles/startup_test.dir/startup_test.c.o
+[127/252] Building C object tests/unit/daemon/CMakeFiles/plist_test.dir/plist_test.c.o
+[128/252] Building C object tests/unit/daemon/CMakeFiles/shutdown_test.dir/shutdown_test.c.o
+[129/252] Building C object tests/unit/daemon/CMakeFiles/notify_test.dir/notify_test.c.o
+[130/252] Building C object tests/unit/daemon/CMakeFiles/errwatch_test.dir/errwatch_test.c.o
+[131/252] Building C object tests/unit/policy/CMakeFiles/argv_tool.dir/argv_tool.c.o
+[132/252] Building C object tests/unit/daemon/CMakeFiles/config_test.dir/config_test.c.o
+[133/252] Building C object tests/unit/daemon/CMakeFiles/report_test.dir/report_test.c.o
+[134/252] Building C object tests/unit/daemon/CMakeFiles/preflight_test.dir/preflight_test.c.o
+[135/252] Building C object tests/unit/probe/CMakeFiles/test_probe_pure.dir/test_pure.c.o
+[136/252] Building C object tests/unit/probe/CMakeFiles/test_nfc_utf8.dir/test_nfc_utf8.c.o
+[137/252] Building C object tests/unit/probe/CMakeFiles/nfc_tool.dir/nfc_tool.c.o
+[138/252] Building C object tests/unit/daemon/CMakeFiles/privops_test.dir/privops_test.c.o
+[139/252] Building C object tests/unit/journal/CMakeFiles/test_journal_crash.dir/test_journal_crash.c.o
+[140/252] Building C object tests/unit/daemon_conflict/CMakeFiles/test_daemon_conflict.dir/test_conflict.c.o
+[141/252] Building C object tests/unit/probe/CMakeFiles/mm_tool.dir/mm_tool.c.o
+[142/252] Building C object tests/unit/daemon/CMakeFiles/claim_test.dir/claim_test.c.o
+[143/252] Building C object tests/unit/daemon/CMakeFiles/mountwatch_test.dir/mountwatch_test.c.o
+[144/252] Building C object tests/unit/policy/CMakeFiles/test_policy.dir/test_policy.c.o
+[145/252] Building C object tests/unit/ctl/CMakeFiles/ctl_socket.dir/ctl_socket.c.o
+[146/252] Building C object tests/unit/policy/CMakeFiles/test_options.dir/test_options.c.o
+[147/252] Building C object tests/unit/ctl/CMakeFiles/ctl_cli.dir/ctl_cli.c.o
+[148/252] Building C object tests/unit/sanitize/CMakeFiles/test_display.dir/test_display.c.o
+[149/252] Building C object tests/unit/spawn/CMakeFiles/test_holder.dir/test_holder.c.o
+[150/252] Building C object tests/unit/spawn/CMakeFiles/test_usermap.dir/test_usermap.c.o
+[151/252] Building C object tests/unit/spawn/CMakeFiles/test_usermap_file.dir/test_usermap_file.c.o
+[152/252] Building C object tests/unit/daemon_conflict/CMakeFiles/test_daemon_doctor.dir/test_doctor.c.o
+[153/252] Building C object tests/unit/volmark/CMakeFiles/test_volmark_args.dir/test_args.c.o
+[154/252] Building C object tests/unit/daemon/CMakeFiles/session_test.dir/session_test.c.o
+[155/252] Building C object tests/unit/tsan/CMakeFiles/tsan_statemachine.dir/tsan_statemachine.c.o
+[156/252] Building C object tests/unit/sanitize/CMakeFiles/verdict_tool.dir/verdict_tool.c.o
+[157/252] Building C object tests/fuzz/sanitize/CMakeFiles/fuzz_replay_verdict.dir/fuzz_main.c.o
+[158/252] Building C object tests/fuzz/sanitize/CMakeFiles/fuzz_replay_label.dir/fuzz_main.c.o
+[159/252] Building C object tests/unit/journal/CMakeFiles/test_journal.dir/test_journal.c.o
+[160/252] Building C object tests/unit/spawn/CMakeFiles/test_sandbox.dir/test_sandbox.c.o
+[161/252] Building C object tests/fuzz/sanitize/CMakeFiles/fuzz_replay_display.dir/fuzz_main.c.o
+[162/252] Building C object tests/unit/sanitize/CMakeFiles/test_label.dir/test_label.c.o
+[163/252] Building C object tests/unit/tsan/CMakeFiles/tsan_ctl_journal.dir/tsan_ctl_journal.c.o
+[164/252] Building C object tests/fuzz/sanitize/CMakeFiles/fuzz_replay_verdict.dir/fuzz_verdict.c.o
+[165/252] Building C object tests/unit/reconcile/CMakeFiles/test_reconcile.dir/test_reconcile.c.o
+[166/252] Linking C executable src/common/test_log
+[167/252] Building C object tests/fuzz/sanitize/CMakeFiles/fuzz_replay_display.dir/fuzz_display.c.o
+[168/252] Building C object tests/fuzz/sanitize/CMakeFiles/fuzz_replay_label.dir/fuzz_label.c.o
+[169/252] Building C object tests/fuzz/image/CMakeFiles/fuzz_replay_mountwalk.dir/__/sanitize/fuzz_main.c.o
+[170/252] Building C object tests/unit/tsan/CMakeFiles/tsan_session.dir/tsan_session.c.o
+[171/252] Building C object tests/fuzz/image/CMakeFiles/fuzz_replay_probe.dir/__/sanitize/fuzz_main.c.o
+[172/252] Linking C executable tests/tools/treedump
+[173/252] Linking C executable src/probe/ntfsmac-probe
+[174/252] Building C object tests/fuzz/image/CMakeFiles/fuzz_replay_probe.dir/fuzz_probe.c.o
+[175/252] Linking C executable src/cli/ntfsmac
+[176/252] Linking C executable src/probe/probe_test
+[177/252] Building C object tests/fuzz/ctl/CMakeFiles/fuzz_replay_ctl.dir/__/sanitize/fuzz_main.c.o
+[178/252] Building C object tests/fuzz/image/CMakeFiles/fuzz_replay_mountwalk.dir/image.c.o
+[179/252] Linking C executable src/volmark/volmark_test
+[180/252] Linking C executable src/volmark/ntfsmac-volmark
+[181/252] Building C object tests/fuzz/image/CMakeFiles/fuzz_replay_probe.dir/image.c.o
+[182/252] Linking C executable tests/tools/setvolflags
+[183/252] Linking C executable tests/tools/txf_make
+[184/252] Building C object tests/unit/sanitize/CMakeFiles/test_verdict.dir/test_verdict.c.o
+[185/252] Linking C executable tests/unit/contracts/test_headers
+[186/252] Linking C executable tests/unit/da/da_same_path
+[187/252] Linking C executable tests/unit/da/da_filter
+[188/252] Linking C executable tests/unit/ctl/ctl_fuzz
+[189/252] Linking C executable tests/unit/ctl/ctl_parse
+[190/252] Linking C executable tests/unit/ctl/ctl_handle
+[191/252] Linking C executable tests/tools/logfile_mark
+[192/252] Building C object tests/fuzz/image/CMakeFiles/fuzz_replay_mountwalk.dir/fuzz_mountwalk.c.o
+[193/252] Linking C executable tests/unit/ctl/ctl_peer
+[194/252] Linking C executable tests/unit/ctl/ctl_xpc
+[195/252] Linking C executable tests/unit/ctl/ctl_cli
+[196/252] Linking C executable tests/unit/daemon/statemachine_transitions
+[197/252] Linking C executable tests/unit/ctl/ctl_socket
+[198/252] Linking C executable tests/unit/daemon/mountpoint_test
+[199/252] Linking C executable tests/unit/daemon/statemachine_invalid
+[200/252] Building C object tests/fuzz/ctl/CMakeFiles/fuzz_replay_ctl.dir/fuzz_ctl.c.o
+[201/252] Linking C executable tests/unit/daemon/statemachine_stubs
+[202/252] Linking C executable tests/unit/daemon/notify_test
+[203/252] Linking C executable tests/unit/daemon/unmount_ev_test
+[204/252] Linking C executable tests/unit/daemon/qbounded_test
+[205/252] Linking C executable tests/unit/daemon/errwatch_test
+[206/252] Building C object tests/unit/spawn/CMakeFiles/test_spawn.dir/test_spawn.c.o
+[207/252] Linking C executable tests/unit/daemon/volreuse_test
+[208/252] Linking C executable tests/unit/daemon/unmount_verify_test
+[209/252] Linking C executable tests/unit/daemon/privops_test
+[210/252] Linking C executable tests/unit/daemon/startup_test
+[211/252] Linking C executable tests/unit/daemon/unmount_test
+[212/252] Linking C executable tests/unit/daemon/session_test
+[213/252] Linking C executable tests/unit/daemon/shutdown_test
+[214/252] Linking C executable tests/unit/daemon/mountwatch_test
+[215/252] Linking C executable tests/unit/daemon/claim_test
+[216/252] Linking C executable tests/unit/daemon/plist_test
+[217/252] Linking C executable tests/unit/daemon/config_test
+[218/252] Linking C executable tests/unit/daemon/preflight_test
+[219/252] Linking C executable tests/unit/daemon_conflict/test_daemon_conflict
+[220/252] Linking C executable tests/unit/daemon/volrec_test
+[221/252] Linking C executable tests/unit/journal/test_journal
+[222/252] Linking C executable tests/unit/journal/test_journal_crash
+[223/252] Linking C executable tests/unit/policy/test_policy
+[224/252] Linking C executable tests/unit/daemon_conflict/test_daemon_doctor
+[225/252] Linking C executable tests/unit/probe/nfc_tool
+[226/252] Linking C executable tests/unit/daemon/report_test
+[227/252] Linking C executable tests/unit/probe/test_probe_pure
+[228/252] Linking C executable tests/unit/probe/test_nfc_utf8
+[229/252] Linking C executable tests/unit/probe/mm_tool
+[230/252] Linking C executable tests/unit/sanitize/test_label
+[231/252] Linking C executable tests/unit/sanitize/verdict_tool
+[232/252] Linking C executable tests/unit/policy/argv_tool
+[233/252] Linking C executable tests/unit/sanitize/test_verdict
+[234/252] Linking C executable tests/unit/policy/test_options
+[235/252] Linking C executable tests/unit/reconcile/test_reconcile
+[236/252] Linking C executable tests/unit/sanitize/test_display
+[237/252] Linking C executable tests/unit/spawn/test_usermap
+[238/252] Linking C executable tests/unit/spawn/test_holder
+[239/252] Linking C executable tests/unit/spawn/test_usermap_file
+[240/252] Linking C executable tests/unit/tsan/tsan_statemachine
+[241/252] Linking C executable tests/unit/spawn/test_spawn
+[242/252] Linking C executable tests/unit/volmark/test_volmark_args
+[243/252] Linking C executable tests/fuzz/sanitize/fuzz_replay_verdict
+[244/252] Linking C executable tests/fuzz/sanitize/fuzz_replay_label
+[245/252] Linking C executable tests/fuzz/sanitize/fuzz_replay_display
+[246/252] Linking C executable tests/unit/tsan/tsan_ctl_journal
+[247/252] Linking C executable tests/unit/spawn/test_sandbox
+[248/252] Linking C executable tests/fuzz/ctl/fuzz_replay_ctl
+[249/252] Linking C executable tests/fuzz/image/fuzz_replay_mountwalk
+[250/252] Linking C executable tests/fuzz/image/fuzz_replay_probe
+[251/252] Linking C executable tests/unit/tsan/tsan_session
+Internal ctest changing into directory: <tmp>/bld-asan
+Test project <tmp>/bld-asan
+        Start   1: common.log
+  1/128 Test   #1: common.log ...............................   Passed    0.00 sec
+        Start   2: tools.treedump
+  2/128 Test   #2: tools.treedump ...........................   Passed    0.04 sec
+        Start   3: tools.logfile_mark_selftest
+  3/128 Test   #3: tools.logfile_mark_selftest ..............   Passed    0.01 sec
+        Start   4: harness.unit
+  4/128 Test   #4: harness.unit .............................   Passed   53.22 sec
+        Start   5: ci.local
+  5/128 Test   #5: ci.local .................................   Passed    0.30 sec
+        Start   6: ci.local_full
+  6/128 Test   #6: ci.local_full ............................   Passed   43.59 sec
+        Start   7: ci.local_tools
+  7/128 Test   #7: ci.local_tools ...........................   Passed    0.04 sec
+        Start   8: ci.vm_slots
+  8/128 Test   #8: ci.vm_slots ..............................***Skipped   2.06 sec
+        Start   9: ci.dmn_all
+  9/128 Test   #9: ci.dmn_all ...............................   Passed   70.96 sec
+        Start  10: ci.run_inputs
+ 10/128 Test  #10: ci.run_inputs ............................   Passed    2.69 sec
+        Start  11: ci.stress_fixtures
+ 11/128 Test  #11: ci.stress_fixtures .......................   Passed    0.01 sec
+        Start  12: ci.gate_cases
+ 12/128 Test  #12: ci.gate_cases ............................   Passed    0.07 sec
+        Start  13: ci.tests_registered
+ 13/128 Test  #13: ci.tests_registered ......................   Passed    0.13 sec
+        Start  14: ci.fuzz_short
+ 14/128 Test  #14: ci.fuzz_short ............................   Passed    0.80 sec
+        Start  15: ci.guest_sources
+ 15/128 Test  #15: ci.guest_sources .........................   Passed    0.09 sec
+        Start  16: ci.ntfs3g_inputs
+ 16/128 Test  #16: ci.ntfs3g_inputs .........................   Passed    0.22 sec
+        Start  17: ci.build_ntfs3g_guard
+ 17/128 Test  #17: ci.build_ntfs3g_guard ....................   Passed    0.49 sec
+        Start  18: ci.patches_exact
+ 18/128 Test  #18: ci.patches_exact .........................   Passed    0.11 sec
+        Start  19: ci.guest_plan
+ 19/128 Test  #19: ci.guest_plan ............................   Passed    0.17 sec
+        Start  20: stress.soak_mixlib
+ 20/128 Test  #20: stress.soak_mixlib .......................***Skipped   0.00 sec
+        Start  21: stress.soak_result
+ 21/128 Test  #21: stress.soak_result .......................   Passed    0.05 sec
+        Start  22: stress.kill_result
+ 22/128 Test  #22: stress.kill_result .......................   Passed    0.01 sec
+        Start  23: stress.disconnect_result
+ 23/128 Test  #23: stress.disconnect_result .................   Passed    0.02 sec
+        Start  24: stress.leaks_classify
+ 24/128 Test  #24: stress.leaks_classify ....................   Passed    0.02 sec
+        Start  25: perf.result
+ 25/128 Test  #25: perf.result ..............................   Passed   20.11 sec
+        Start  26: perf.report
+ 26/128 Test  #26: perf.report ..............................   Passed    0.38 sec
+        Start  27: harness.inputs
+ 27/128 Test  #27: harness.inputs ...........................   Passed    0.01 sec
+        Start  28: contracts.headers
+ 28/128 Test  #28: contracts.headers ........................   Passed    0.01 sec
+        Start  29: contracts.probe_schema
+ 29/128 Test  #29: contracts.probe_schema ...................   Passed    0.04 sec
+        Start  30: daemon.da_filter
+ 30/128 Test  #30: daemon.da_filter .........................   Passed    0.00 sec
+        Start  31: daemon.da_same_path
+ 31/128 Test  #31: daemon.da_same_path ......................***Skipped   0.00 sec
+        Start  32: ctl.parse
+ 32/128 Test  #32: ctl.parse ................................   Passed    0.00 sec
+        Start  33: ctl.peer
+ 33/128 Test  #33: ctl.peer .................................   Passed    0.01 sec
+        Start  34: ctl.handle
+ 34/128 Test  #34: ctl.handle ...............................   Passed    0.00 sec
+        Start  35: ctl.fuzz
+ 35/128 Test  #35: ctl.fuzz .................................   Passed    1.19 sec
+        Start  36: ctl.socket
+ 36/128 Test  #36: ctl.socket ...............................   Passed   14.34 sec
+        Start  37: ctl.cli
+ 37/128 Test  #37: ctl.cli ..................................   Passed    2.08 sec
+        Start  38: ctl.xpc
+ 38/128 Test  #38: ctl.xpc ..................................   Passed    0.01 sec
+        Start  39: daemon.statemachine_transitions
+ 39/128 Test  #39: daemon.statemachine_transitions ..........   Passed    0.00 sec
+        Start  40: daemon.statemachine_invalid
+ 40/128 Test  #40: daemon.statemachine_invalid ..............   Passed    0.01 sec
+        Start  41: daemon.statemachine_stubs
+ 41/128 Test  #41: daemon.statemachine_stubs ................   Passed    0.01 sec
+        Start  42: daemon.mountpoint
+ 42/128 Test  #42: daemon.mountpoint ........................   Passed    0.14 sec
+        Start  43: daemon.unmount
+ 43/128 Test  #43: daemon.unmount ...........................   Passed    0.00 sec
+        Start  44: daemon.unmount_ev
+ 44/128 Test  #44: daemon.unmount_ev ........................   Passed    0.00 sec
+        Start  45: daemon.unmount_verify
+ 45/128 Test  #45: daemon.unmount_verify ....................   Passed    0.00 sec
+        Start  46: daemon.errwatch
+ 46/128 Test  #46: daemon.errwatch ..........................   Passed    0.81 sec
+        Start  47: daemon.session
+ 47/128 Test  #47: daemon.session ...........................   Passed    0.39 sec
+        Start  48: daemon.privops
+ 48/128 Test  #48: daemon.privops ...........................   Passed    0.17 sec
+        Start  49: daemon.mountwatch
+ 49/128 Test  #49: daemon.mountwatch ........................   Passed    1.40 sec
+        Start  50: daemon.notify
+ 50/128 Test  #50: daemon.notify ............................   Passed    0.01 sec
+        Start  51: daemon.startup
+ 51/128 Test  #51: daemon.startup ...........................   Passed    0.01 sec
+        Start  52: daemon.qbounded
+ 52/128 Test  #52: daemon.qbounded ..........................   Passed    0.00 sec
+        Start  53: daemon.volreuse
+ 53/128 Test  #53: daemon.volreuse ..........................   Passed    0.00 sec
+        Start  54: daemon.volrec
+ 54/128 Test  #54: daemon.volrec ............................   Passed    0.00 sec
+        Start  55: daemon.claim
+ 55/128 Test  #55: daemon.claim .............................   Passed    0.02 sec
+        Start  56: daemon.preflight
+ 56/128 Test  #56: daemon.preflight .........................   Passed    0.01 sec
+        Start  57: daemon.shutdown
+ 57/128 Test  #57: daemon.shutdown ..........................   Passed    0.00 sec
+        Start  58: daemon.report
+ 58/128 Test  #58: daemon.report ............................   Passed    0.01 sec
+        Start  59: daemon.plist
+ 59/128 Test  #59: daemon.plist .............................   Passed    0.00 sec
+        Start  60: daemon.config
+ 60/128 Test  #60: daemon.config ............................   Passed    0.00 sec
+        Start  61: daemon.conflict
+ 61/128 Test  #61: daemon.conflict ..........................   Passed    0.01 sec
+        Start  62: daemon.doctor
+ 62/128 Test  #62: daemon.doctor ............................   Passed    0.03 sec
+        Start  63: fetch.deps
+ 63/128 Test  #63: fetch.deps ...............................***Skipped   0.00 sec
+        Start  64: policy.table
+ 64/128 Test  #64: policy.table .............................   Passed    0.08 sec
+        Start  65: policy.options
+ 65/128 Test  #65: policy.options ...........................   Passed    0.05 sec
+        Start  66: policy.mount_options_json
+ 66/128 Test  #66: policy.mount_options_json ................   Passed    0.40 sec
+        Start  67: packaging.manifest
+ 67/128 Test  #67: packaging.manifest .......................   Passed    0.05 sec
+        Start  68: packaging.manifest_mutants
+ 68/128 Test  #68: packaging.manifest_mutants ...............   Passed    1.10 sec
+        Start  69: packaging.payload
+ 69/128 Test  #69: packaging.payload ........................   Passed    1.97 sec
+        Start  70: packaging.sign_and_notarize
+ 70/128 Test  #70: packaging.sign_and_notarize ..............   Passed    0.89 sec
+        Start  71: packaging.source_release
+ 71/128 Test  #71: packaging.source_release .................   Passed    1.73 sec
+        Start  72: packaging.root_only
+ 72/128 Test  #72: packaging.root_only ......................   Passed    0.10 sec
+        Start  73: packaging.postinstall_fail
+ 73/128 Test  #73: packaging.postinstall_fail ...............***Skipped   0.00 sec
+        Start  74: packaging.syntax_dev-install
+ 74/128 Test  #74: packaging.syntax_dev-install .............   Passed    0.00 sec
+        Start  75: packaging.syntax_uninstall
+ 75/128 Test  #75: packaging.syntax_uninstall ...............   Passed    0.00 sec
+        Start  76: packaging.syntax_build-pkg
+ 76/128 Test  #76: packaging.syntax_build-pkg ...............   Passed    0.00 sec
+        Start  77: packaging.syntax_payload-check
+ 77/128 Test  #77: packaging.syntax_payload-check ...........   Passed    0.00 sec
+        Start  78: packaging.syntax_bom-check
+ 78/128 Test  #78: packaging.syntax_bom-check ...............   Passed    0.00 sec
+        Start  79: packaging.syntax_sign-and-notarize
+ 79/128 Test  #79: packaging.syntax_sign-and-notarize .......   Passed    0.00 sec
+        Start  80: packaging.syntax_faultio-check
+ 80/128 Test  #80: packaging.syntax_faultio-check ...........   Passed    0.00 sec
+        Start  81: packaging.syntax_make_source_release
+ 81/128 Test  #81: packaging.syntax_make_source_release .....   Passed    0.00 sec
+        Start  82: packaging.syntax_preinstall
+ 82/128 Test  #82: packaging.syntax_preinstall ..............   Passed    0.00 sec
+        Start  83: packaging.syntax_postinstall
+ 83/128 Test  #83: packaging.syntax_postinstall .............   Passed    0.00 sec
+        Start  84: packaging.syntax_postinstall_fail_test
+ 84/128 Test  #84: packaging.syntax_postinstall_fail_test ...   Passed    0.00 sec
+        Start  85: packaging.repro_check
+ 85/128 Test  #85: packaging.repro_check ....................   Passed    0.00 sec
+        Start  86: packaging.syntax_repro-check
+ 86/128 Test  #86: packaging.syntax_repro-check .............   Passed    0.00 sec
+        Start  87: packaging.guest_login_check
+ 87/128 Test  #87: packaging.guest_login_check ..............   Passed    0.28 sec
+        Start  88: probe.pure
+ 88/128 Test  #88: probe.pure ...............................   Passed    0.09 sec
+        Start  89: probe.nfc_utf8
+ 89/128 Test  #89: probe.nfc_utf8 ...........................   Passed    0.01 sec
+        Start  90: probe.nfc
+ 90/128 Test  #90: probe.nfc ................................   Passed    2.18 sec
+        Start  91: probe.nfc_full_python
+ 91/128 Test  #91: probe.nfc_full_python ....................***Skipped   0.01 sec
+        Start  92: probe.nfc_utf8_python
+ 92/128 Test  #92: probe.nfc_utf8_python ....................***Skipped   0.04 sec
+        Start  93: probe.unicode_version
+ 93/128 Test  #93: probe.unicode_version ....................   Passed    0.02 sec
+        Start  94: probe.mftmirr
+ 94/128 Test  #94: probe.mftmirr ............................   Passed    0.66 sec
+        Start  95: probe.run
+ 95/128 Test  #95: probe.run ................................   Passed   65.77 sec
+        Start  96: daemon.reconcile
+ 96/128 Test  #96: daemon.reconcile .........................   Passed    0.03 sec
+        Start  97: sanitize.label
+ 97/128 Test  #97: sanitize.label ...........................   Passed    0.78 sec
+        Start  98: sanitize.display
+ 98/128 Test  #98: sanitize.display .........................   Passed    0.93 sec
+        Start  99: sanitize.verdict
+ 99/128 Test  #99: sanitize.verdict .........................   Passed    0.03 sec
+        Start 100: sanitize.verdict_schema
+100/128 Test #100: sanitize.verdict_schema ..................   Passed    3.23 sec
+        Start 101: daemon.spawn_holder
+101/128 Test #101: daemon.spawn_holder ......................   Passed    0.01 sec
+        Start 102: daemon.usermap
+102/128 Test #102: daemon.usermap ...........................   Passed    0.01 sec
+        Start 103: daemon.usermap_file
+103/128 Test #103: daemon.usermap_file ......................   Passed    0.01 sec
+        Start 104: daemon.spawn_flags_lint
+104/128 Test #104: daemon.spawn_flags_lint ..................   Passed    0.05 sec
+        Start 105: daemon.spawn_flags_lint_mutants
+105/128 Test #105: daemon.spawn_flags_lint_mutants ..........   Passed    0.23 sec
+        Start 106: daemon.spawn
+106/128 Test #106: daemon.spawn .............................   Passed   22.96 sec
+        Start 107: daemon.sandbox
+107/128 Test #107: daemon.sandbox ...........................   Passed    0.22 sec
+        Start 108: sandbox.profiles
+108/128 Test #108: sandbox.profiles .........................   Passed    0.06 sec
+        Start 109: sandbox.lint_mutants
+109/128 Test #109: sandbox.lint_mutants .....................   Passed    2.11 sec
+        Start 110: sandbox.seams_hidden
+110/128 Test #110: sandbox.seams_hidden .....................   Passed    0.02 sec
+        Start 111: sandbox.seams_visible
+111/128 Test #111: sandbox.seams_visible ....................   Passed    0.02 sec
+        Start 112: tsan.statemachine
+112/128 Test #112: tsan.statemachine ........................   Passed    1.32 sec
+        Start 113: tsan.ctl_journal
+113/128 Test #113: tsan.ctl_journal .........................   Passed    0.45 sec
+        Start 114: tsan.session
+114/128 Test #114: tsan.session .............................   Passed    0.65 sec
+        Start 115: volmark.args
+115/128 Test #115: volmark.args .............................   Passed    0.01 sec
+        Start 116: fuzz.sanitize_verdict_seeds
+116/128 Test #116: fuzz.sanitize_verdict_seeds ..............   Passed    0.04 sec
+        Start 117: fuzz.sanitize_label_seeds
+117/128 Test #117: fuzz.sanitize_label_seeds ................   Passed    0.03 sec
+        Start 118: fuzz.sanitize_display_seeds
+118/128 Test #118: fuzz.sanitize_display_seeds ..............   Passed    0.02 sec
+        Start 119: fuzz.findings.M5-01
+119/128 Test #119: fuzz.findings.M5-01 ......................   Passed    0.01 sec
+        Start 120: fuzz.probe_seeds
+120/128 Test #120: fuzz.probe_seeds .........................   Passed    0.99 sec
+        Start 121: fuzz.mountwalk_seeds
+121/128 Test #121: fuzz.mountwalk_seeds .....................   Passed    0.77 sec
+        Start 122: fuzz.findings.F1
+122/128 Test #122: fuzz.findings.F1 .........................   Passed    0.05 sec
+        Start 123: fuzz.findings.F3
+123/128 Test #123: fuzz.findings.F3 .........................   Passed    0.05 sec
+        Start 124: fuzz.findings.F4
+124/128 Test #124: fuzz.findings.F4 .........................   Passed    0.05 sec
+        Start 125: fuzz.findings.F8
+125/128 Test #125: fuzz.findings.F8 .........................   Passed    0.04 sec
+        Start 126: fuzz.findings.F9
+126/128 Test #126: fuzz.findings.F9 .........................   Passed    0.04 sec
+        Start 127: fuzz.ctl_seeds
+127/128 Test #127: fuzz.ctl_seeds ...........................   Passed    0.16 sec
+        Start 128: fuzz.campaign_tools
+128/128 Test #128: fuzz.campaign_tools ......................   Passed    2.82 sec
+
+100% tests passed, 0 tests failed out of 128
+
+Label Time Summary:
+ci    = 142.35 sec*proc (24 tests)
+
+Total Test time (real) = 329.96 sec
+
+The following tests did not run:
+	  8 - ci.vm_slots (Skipped)
+	 20 - stress.soak_mixlib (Skipped)
+	 31 - daemon.da_same_path (Skipped)
+	 63 - fetch.deps (Skipped)
+	 73 - packaging.postinstall_fail (Skipped)
+	 91 - probe.nfc_full_python (Skipped)
+	 92 - probe.nfc_utf8_python (Skipped)
+ASan/UBSan: no report

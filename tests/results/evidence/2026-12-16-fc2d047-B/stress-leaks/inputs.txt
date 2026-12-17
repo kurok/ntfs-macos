@@ -1,0 +1,6 @@
+deps_tar=none
+fixtures_dir=<tmp>//leaks.Rn7Dix/fixtures
+fixtures_key=e4b01884e8b55504f12ddc141a24e269e4b8f4a745e0dc0f0c439258429ca8e6
+fixtures_dirty=0
+fixture.clean-64m-4k.img=1b366e743a34b44228713415b3fecc31bdb7463239bb98bbccd22dadbc2a36ba (67108864 bytes)
+fixtures_manifest_sha256=f4f3b48f7efaeb5d56c13a7c094d084686b9d0dc555aed0436d805aadf88f0a1

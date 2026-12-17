@@ -1,0 +1,157 @@
+15:16:58 start I-SYNC-01 (env B)
+15:16:58 $ cc -Wall -Wextra -Werror -dynamiclib -arch arm64 -arch arm64e -o <tmp>/ntfsmac-case-w55sdh5z/syncspy.dylib <tmp>/ntfsmac-h.AvYutv/integration/sync/syncspy.c -> rc=0
+15:16:58 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L sync <tmp>/ntfsmac-case-w55sdh5z/file.img -> rc=0
+15:16:58 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:16:58 stderr: <tmp>/ntfsmac-case-w55sdh5z/file.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-w55sdh5z/file.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-w55sdh5z/file.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-w55sdh5z/file.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-w55sdh5z/file.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:16:58 worker: <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,no_detach,debug <tmp>/ntfsmac-case-w55sdh5z/file.img <tmp>/ntfsmac-case-w55sdh5z/mnt-file
+15:17:13 worker: <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,no_detach,ro <tmp>/ntfsmac-case-w55sdh5z/file.img <tmp>/ntfsmac-case-w55sdh5z/mnt-verify-file
+15:17:17 ntfsfix -n after file: rc=0
+15:17:17 file: data check by path: identical
+15:17:17 == device kind: file
+point                                      fuse_fsync  fuse_destroy  device_fullfsync  fullfsync_rc  fullfsync_errno  fullfsync_ms  dirty_writes_before  device_fsync  fsync_rc  device_dksync  dksync_rc  dksync_errno  dksync_ms  fsync_then_dksync  fallback_ran  app_ret  app_ms
+fsync after write                          1           0             1                 0             0                5.0           18                   0             None      0              None       None          None       False              False         None     5.7   
+fsync, nothing new written                 1           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         None     1.4   
+F_FULLFSYNC after write                    1           0             1                 0             0                5.11          6                    0             None      0              None       None          None       False              False         0        9.3   
+F_FULLFSYNC, nothing new written           1           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         0        1.0   
+sync(2), file open and dirty               1           0             1                 0             0                4.66          6                    0             None      0              None       None          None       False              False         None     11.4  
+sync(2), file open, nothing new            1           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         None     7.0   
+sync(2), written and closed, no file open  0           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         None     10.8  
+unmount (FUSE_DESTROY)                     0           1             1                 0             0                0.01          6                    0             None      0              None       None          None       False              False         0        19.7  
+
+15:17:17 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L sync <tmp>/ntfsmac-case-w55sdh5z/buf.img -> rc=0
+15:17:17 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:17:17 stderr: <tmp>/ntfsmac-case-w55sdh5z/buf.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-w55sdh5z/buf.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-w55sdh5z/buf.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-w55sdh5z/buf.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-w55sdh5z/buf.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:17:17 $ /usr/bin/hdiutil attach -nomount -imagekey diskimage-class=CRawDiskImage <tmp>/ntfsmac-case-w55sdh5z/buf.img -> rc=0
+15:17:17 /dev/disk6
+15:17:17 stderr: hdiutil: WARNING: 'hdiutil attach -nomount ...' is deprecated. Please use 'diskutil image attach --noMount ...' instead.
+15:17:17 attached buf.img as /dev/disk6, using /dev/disk6 (buffered)
+15:17:17 worker: <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,no_detach,debug /dev/fd/5 <tmp>/ntfsmac-case-w55sdh5z/mnt-buf
+15:17:33 worker: <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,no_detach,ro <tmp>/ntfsmac-case-w55sdh5z/buf.img <tmp>/ntfsmac-case-w55sdh5z/mnt-verify-buf
+15:17:36 ntfsfix -n after buf: rc=0
+15:17:36 buf: data check by path: identical
+15:17:36 == device kind: buffered
+point                                      fuse_fsync  fuse_destroy  device_fullfsync  fullfsync_rc  fullfsync_errno  fullfsync_ms  dirty_writes_before  device_fsync  fsync_rc  device_dksync  dksync_rc  dksync_errno  dksync_ms  fsync_then_dksync  fallback_ran  app_ret  app_ms
+fsync after write                          1           0             0                 None          None             None          18                   1             0         1              0          0             4.45       True               False         None     5.6   
+fsync, nothing new written                 1           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         None     0.8   
+F_FULLFSYNC after write                    1           0             0                 None          None             None          6                    1             0         1              0          0             4.82       True               False         0        9.8   
+F_FULLFSYNC, nothing new written           1           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         0        1.3   
+sync(2), file open and dirty               1           0             0                 None          None             None          6                    1             0         1              0          0             14.85      True               False         None     22.3  
+sync(2), file open, nothing new            1           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         None     8.6   
+sync(2), written and closed, no file open  0           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         None     7.1   
+unmount (FUSE_DESTROY)                     0           1             0                 None          None             None          6                    1             0         1              0          0             5.35       True               False         0        23.6  
+
+15:17:36 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L sync <tmp>/ntfsmac-case-w55sdh5z/raw.img -> rc=0
+15:17:36 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:17:36 stderr: <tmp>/ntfsmac-case-w55sdh5z/raw.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-w55sdh5z/raw.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-w55sdh5z/raw.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-w55sdh5z/raw.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-w55sdh5z/raw.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:17:36 $ /usr/bin/hdiutil attach -nomount -imagekey diskimage-class=CRawDiskImage <tmp>/ntfsmac-case-w55sdh5z/raw.img -> rc=0
+15:17:36 /dev/disk6
+15:17:36 stderr: hdiutil: WARNING: 'hdiutil attach -nomount ...' is deprecated. Please use 'diskutil image attach --noMount ...' instead.
+15:17:36 attached raw.img as /dev/disk6, using /dev/rdisk6 (raw)
+15:17:36 worker: <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,no_detach,debug /dev/fd/5 <tmp>/ntfsmac-case-w55sdh5z/mnt-raw
+15:17:37 raw: mount failed: no mount on <tmp>/ntfsmac-case-w55sdh5z/mnt-raw (worker exited rc=12); worker output tail:
+ntfs_attr_pread_i: ntfs_pread failed: Invalid argument
+Failed to calculate free MFT records: Invalid argument
+Failed to read NTFS $Bitmap: Invalid argument
+The device '/dev/fd/5' doesn't seem to have a valid NTFS.
+Maybe the wrong device is used? Or the whole disk instead of a
+partition (e.g. /dev/sda, not /dev/sda1)? Or the other way around?
+15:17:37 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L sync <tmp>/ntfsmac-case-w55sdh5z/injectdk.img -> rc=0
+15:17:37 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:17:37 stderr: <tmp>/ntfsmac-case-w55sdh5z/injectdk.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-w55sdh5z/injectdk.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-w55sdh5z/injectdk.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-w55sdh5z/injectdk.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-w55sdh5z/injectdk.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:17:37 $ /usr/bin/hdiutil attach -nomount -imagekey diskimage-class=CRawDiskImage <tmp>/ntfsmac-case-w55sdh5z/injectdk.img -> rc=0
+15:17:37 /dev/disk7
+15:17:37 stderr: hdiutil: WARNING: 'hdiutil attach -nomount ...' is deprecated. Please use 'diskutil image attach --noMount ...' instead.
+15:17:37 attached injectdk.img as /dev/disk7, using /dev/disk7 (buffered)
+15:17:37 worker: <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,no_detach,debug /dev/fd/24 <tmp>/ntfsmac-case-w55sdh5z/mnt-injectdk
+15:17:52 worker: <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,no_detach,ro <tmp>/ntfsmac-case-w55sdh5z/injectdk.img <tmp>/ntfsmac-case-w55sdh5z/mnt-verify-injectdk
+15:17:55 ntfsfix -n after injectdk: rc=0
+15:17:55 injectdk: data check by path: identical
+15:17:55 == buffered, DKIOCSYNCHRONIZE fails
+point                                      fuse_fsync  fuse_destroy  device_fullfsync  fullfsync_rc  fullfsync_errno  fullfsync_ms  dirty_writes_before  device_fsync  fsync_rc  device_dksync  dksync_rc  dksync_errno  dksync_ms  fsync_then_dksync  fallback_ran  app_ret  app_ms
+fsync after write                          1           0             0                 None          None             None          18                   1             0         1              -1         5             0.0        True               False         None     1.1   
+fsync, nothing new written                 1           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         None     0.7   
+F_FULLFSYNC after write                    1           0             0                 None          None             None          6                    1             0         1              -1         5             0.0        True               False         0        6.8   
+F_FULLFSYNC, nothing new written           1           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         0        0.7   
+sync(2), file open and dirty               1           0             0                 None          None             None          6                    1             0         1              -1         5             0.0        True               False         None     17.9  
+sync(2), file open, nothing new            1           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         None     13.6  
+sync(2), written and closed, no file open  0           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         None     9.2   
+unmount (FUSE_DESTROY)                     0           1             0                 None          None             None          6                    1             0         1              -1         5             0.0        True               False         0        12.6  
+
+15:17:55 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L sync <tmp>/ntfsmac-case-w55sdh5z/inject.img -> rc=0
+15:17:55 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:17:55 stderr: <tmp>/ntfsmac-case-w55sdh5z/inject.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-w55sdh5z/inject.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-w55sdh5z/inject.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-w55sdh5z/inject.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-w55sdh5z/inject.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:17:55 worker: <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,no_detach,debug <tmp>/ntfsmac-case-w55sdh5z/inject.img <tmp>/ntfsmac-case-w55sdh5z/mnt-inject
+15:18:10 worker: <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,no_detach,ro <tmp>/ntfsmac-case-w55sdh5z/inject.img <tmp>/ntfsmac-case-w55sdh5z/mnt-verify-inject
+15:18:14 ntfsfix -n after inject: rc=0
+15:18:14 inject: data check by path: identical
+15:18:14 == file, F_FULLFSYNC fails
+point                                      fuse_fsync  fuse_destroy  device_fullfsync  fullfsync_rc  fullfsync_errno  fullfsync_ms  dirty_writes_before  device_fsync  fsync_rc  device_dksync  dksync_rc  dksync_errno  dksync_ms  fsync_then_dksync  fallback_ran  app_ret  app_ms
+fsync after write                          1           0             1                 -1            25               0.0           18                   1             0         0              None       None          None       False              True          None     1.8   
+fsync, nothing new written                 1           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         None     1.4   
+F_FULLFSYNC after write                    1           0             1                 -1            25               0.0           6                    1             0         0              None       None          None       False              True          0        7.5   
+F_FULLFSYNC, nothing new written           1           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         0        1.2   
+sync(2), file open and dirty               1           0             1                 -1            25               0.0           6                    1             0         0              None       None          None       False              True          None     11.0  
+sync(2), file open, nothing new            1           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         None     12.0  
+sync(2), written and closed, no file open  0           0             0                 None          None             None          None                 0             None      0              None       None          None       False              False         None     46.8  
+unmount (FUSE_DESTROY)                     0           1             1                 -1            25               0.0           6                    1             0         0              None       None          None       False              True          0        14.8  
+
+15:18:14 $ <home>/ntfsmac/deps/sbin/mkntfs -F -Q -L sync <tmp>/ntfsmac-case-w55sdh5z/ro.img -> rc=0
+15:18:14 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:18:14 stderr: <tmp>/ntfsmac-case-w55sdh5z/ro.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-w55sdh5z/ro.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-w55sdh5z/ro.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-w55sdh5z/ro.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-w55sdh5z/ro.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:18:14 worker: <home>/ntfsmac/deps/bin/ntfs-3g -o backend=fskit,local,norecover,uid=501,gid=20,no_detach,debug,ro <tmp>/ntfsmac-case-w55sdh5z/ro.img <tmp>/ntfsmac-case-w55sdh5z/mnt-ro
+15:18:20 read-only unmount: {'point': 'unmount, read-only mount', 'app_ret': 0, 'app_ms': 15.0, 'fuse_fsync': 0, 'fuse_nodeids': [], 'fuse_destroy': 1, 'device_fullfsync': 0, 'fullfsync_rc': None, 'fullfsync_errno': None, 'fullfsync_ms': None, 'dirty_writes_before': None, 'dirty_bytes_before': None, 'device_fsync': 0, 'fsync_rc': None, 'device_dksync': 0, 'dksync_rc': None, 'dksync_errno': None, 'dksync_ms': None, 'fsync_then_dksync': False, 'fallback_ran': False, 'device_node': None}
+15:18:20 end I-SYNC-01: pass

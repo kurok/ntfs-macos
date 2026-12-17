@@ -1,0 +1,51 @@
+{
+  "schema": "ntfsmac-test-result/1",
+  "git_sha": "fc2d0474b5c6cf9fadb9489c84df770419c903ec",
+  "dirty_tree": false,
+  "env": "B",
+  "host_os": "macOS 27.2.1",
+  "guest_os": "macOS 27.2 arm64",
+  "macfuse_version": "5.5.0",
+  "ntfs3g_version": "2026.9.28",
+  "started": "2026-12-16T16:51:46Z",
+  "finished": "2026-12-16T16:54:50Z",
+  "cases": [
+    {
+      "id": "S-LEAK-01",
+      "status": "pass",
+      "duration_s": 134.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-B-leaks/summary.txt",
+        "evidence/2026-12-16-fc2d047-B-leaks/classification.json",
+        "evidence/2026-12-16-fc2d047-B-leaks/patched-map.json",
+        "evidence/2026-12-16-fc2d047-B-leaks/meta.txt",
+        "evidence/2026-12-16-fc2d047-B-leaks/leaks-control.txt",
+        "evidence/2026-12-16-fc2d047-B-leaks/workload.log",
+        "evidence/2026-12-16-fc2d047-B-leaks/worker.log",
+        "evidence/2026-12-16-fc2d047-B-leaks/provenance.txt",
+        "evidence/2026-12-16-fc2d047-B-leaks/leaks-worker-scan1.txt",
+        "evidence/2026-12-16-fc2d047-B-leaks/leaks-worker-scan2.txt",
+        "evidence/2026-12-16-fc2d047-B-leaks/leaks-worker-scan3.txt",
+        "evidence/2026-12-16-fc2d047-B-leaks/inputs.txt"
+      ],
+      "note": "3 scan(s) of the worker after 50 workload iteration(s); project leaks: 0; engine and platform leaks: engine: ROOT LEAK: <malloc in fuse_new_common> (x1); parameters: 50 workload iteration(s), criterion 50; inputs: deps tar none (NTFS-3G built in the guest from this checkout); fixtures key e4b01884e8b5 manifest sha256 404c217c22b4"
+    },
+    {
+      "id": "S-LEAK-01-CONTROL",
+      "status": "pass",
+      "duration_s": 0.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-B-leaks/leaks-control.txt",
+        "evidence/2026-12-16-fc2d047-B-leaks/inputs.txt"
+      ],
+      "note": "leaks found 1 root(s) allocated in ctl_leak_site; classified with no rule: 0 project (expected 0); line rule 'leakctl.c:24 is patched': 1 R1 hit(s) with a parsed frame leakctl.c:19..29 (expected >= 1); function rule 'ctl_leak_site is patched': 1 R2 hit(s) (expected >= 1); inputs: deps tar none (NTFS-3G built in the guest from this checkout); fixtures key e4b01884e8b5 manifest sha256 404c217c22b4"
+    },
+    {
+      "id": "STAGE-B-MODE",
+      "status": "pass",
+      "duration_s": 0.0,
+      "evidence": [],
+      "note": "criterion:leaks"
+    }
+  ]
+}

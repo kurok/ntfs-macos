@@ -1,0 +1,10 @@
+variant                      mounted   seq write 32 MiB MB/s  100 x 4 KiB files/s    fsync 4 KiB ms (med/max) unmount ms
+default (image file)         yes       671.1 (658.1/671.1/760.0) 419 (419/585/327)      5.3/14.2                 232.0
+sync option (image file)     yes       34.0 (30.7/36.4/34.0)  21 (16/21/21)          1.2/1.6                  245.0
+buffered node /dev/diskN     yes       117.8 (117.8/129.9/93.3) 473 (598/473/470)      3.7/46.2                 254.0
+sync option, buffered node   yes       29.0 (27.8/29.0/33.0)  16 (19/16/16)          1.2/46.9                 242.0
+raw node /dev/rdiskN         no        no mount on <tmp>/ntfsmac-case-tl4musl4/mnt-braw (worker exited rc=12); worker output tail:
+
+device syncs for 4 x 1 MiB write + fsync + close (image file):
+{"fuse_fsync_requests": 1, "mean_fullfsync_ms": 20.17, "opts": "(default)", "syncs_at_fsync_and_close": 1, "syncs_during_4_MiB_write": 0}
+{"fuse_fsync_requests": 1, "mean_fullfsync_ms": 2.93, "opts": "sync", "syncs_at_fsync_and_close": 0, "syncs_during_4_MiB_write": 30}

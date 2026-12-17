@@ -1,0 +1,32 @@
+{
+  "schema": "ntfsmac-test-result/1",
+  "git_sha": "fc2d0474b5c6cf9fadb9489c84df770419c903ec",
+  "dirty_tree": false,
+  "env": "A",
+  "host_os": "macOS 27.2.1 (26B131) arm64",
+  "guest_os": null,
+  "macfuse_version": null,
+  "ntfs3g_version": null,
+  "started": "2026-12-16T14:26:20Z",
+  "finished": "2026-12-16T15:56:09Z",
+  "cases": [
+    {
+      "id": "STAGE-A-LINUX-BUILD-TEST",
+      "status": "pass",
+      "duration_s": 513.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A-ci/stages/linux-build-test.log"
+      ],
+      "note": "skipped tests, counted from SKIP: lines (preset linux: 13 SKIP line(s); preset asan: 13 SKIP line(s)); fuzz.findings.F1/F3/F4/F8/F9 not run here (pristine NTFS-3G, run in A-unit asan)"
+    },
+    {
+      "id": "STAGE-A-FUZZ-SHORT",
+      "status": "pass",
+      "duration_s": 657.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A-ci/stages/fuzz-short.log"
+      ],
+      "note": "params: fuzz-seconds=300; known findings seen: F2, F5, F7; left out: image run --skip-security (F1/F3, covered by the replays); fuzz output in build/fuzz/ci/20261216T151038Z"
+    }
+  ]
+}

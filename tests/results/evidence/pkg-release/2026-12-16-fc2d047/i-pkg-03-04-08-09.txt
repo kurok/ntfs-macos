@@ -1,0 +1,517 @@
+tart.sh: cloned ntfsmac-golden -> ntfsmac-pkgrel-15439
+tart.sh: started ntfsmac-pkgrel-15439 (pid 15923, log ~/.cache/ntfsmac-vm/ntfsmac-pkgrel-15439.log); waiting for guest (exec)
+tart.sh: ntfsmac-pkgrel-15439 up at 192.168.64.7 after 24s
+192.168.64.7
+pkg_release_vm: copying ntfs-macos-0.2.0-dev.20261216.gfc2d0474b5c6.pkg and the reference files
+guest: 27.2 arm64, user admin uid 501, console owner admin
+package: ntfs-macos-0.2.0-dev.20261216.gfc2d0474b5c6.pkg (1532949 bytes); manifest 28 entries
+-- macFUSE: 5.5.0
+-- disks
+/dev/disk0 on /Volumes/clean64m4k (ntfs, local, nodev, nosuid, read-only, noowners, noatime, fskit)
+NOTE: before the install: 133 files below /usr/local, the launchd, file system, extension and support directories
+== I-PKG-03: install from the package
+quarantine attribute on the package: 0083;6b22c57a;Safari;4F51A6DD-4A82-4CE4-8098-6FABF8515B8C
+  Package "ntfs-macos-0.2.0-dev.20261216.gfc2d0474b5c6.pkg":
+     Status: no signature
+installer: Package name is ntfs-macos 0.2.0-dev.20261216.gfc2d0474b5c6
+installer: Installing at base path /
+installer: The install was successful.
+NOTE: QUARANTINE: sudo installer -pkg accepts the quarantined, unsigned package on macOS 27.2 (exit 0)
+PASS: installer -pkg of the quarantined package exits 0
+  ntfs-macos preinstall: macFUSE 5.5.0 found
+  ntfs-macos preinstall: preflight passed
+  ntfs-macos postinstall: authorization right org.ntfs-macos.journal-modify installed
+  ntfs-macos postinstall: recorded the requirement of /usr/local/libexec/ntfs-macos/ntfsmac: cdhash 7b8a473cbf57ed293c54e0b9cd8606d906bef26c
+  ntfs-macos postinstall: linked /usr/local/bin/ntfsmac -> /usr/local/libexec/ntfs-macos/ntfsmac
+  ntfs-macos postinstall: the daemon org.ntfs-macos.ntfsmacd is running (/var/run/ntfs-macos/ntfsmacd.sock)
+  ntfs-macos postinstall: done. Check the setup with: /usr/local/libexec/ntfs-macos/ntfsmac doctor (macFUSE's file system extension must be on in System Settings)
+PASS: the preflight passed (install log)
+NOTE: LIBFUSE: drwxr-xr-x  9 root  wheel  288 Nov 14 10:48 /usr/local/lib
+NOTE: LIBFUSE: -rwxr-xr-x  1 root  wheel  941232 Oct 16 18:59 /usr/local/lib/libfuse.2.dylib
+NOTE: LIBFUSE: a regular file, not a link
+PASS: the root-only check of macFUSE's library accepts the stock macFUSE install (T-M7-50; install log)
+PASS: postinstall recorded the CLI requirement and started the daemon (install log)
+package-id: org.ntfs-macos.pkg.v2
+version: 0.2.0
+volume: /
+location: 
+install-time: 1797440893
+-- the receipt, the manifest and the installed files
+PASS: pkgutil --files org.ntfs-macos.pkg.v2 matches the manifest (30 receipt paths)
+PASS: every dir and file of the manifest is installed with its owner, group and mode (24 paths)
+PASS: the installed set below the owned directories equals the manifest (nothing extra)
+drwxr-xr-x root wheel /Library/Application Support/ntfs-macos
+-rw-r--r-- root wheel /Library/Application Support/ntfs-macos/cli-requirement
+drwxr-xr-x root wheel /Library/Application Support/ntfs-macos/doc
+drwxr-xr-x root wheel /Library/Application Support/ntfs-macos/doc
+-rw-r--r-- root wheel /Library/Application Support/ntfs-macos/doc/BUILD-INFO
+-rw-r--r-- root wheel /Library/Application Support/ntfs-macos/doc/COPYING
+-rw-r--r-- root wheel /Library/Application Support/ntfs-macos/doc/README.md
+-rw-r--r-- root wheel /Library/Application Support/ntfs-macos/doc/Unicode-3.0.txt
+drwxr-xr-x root wheel /Library/Application Support/ntfs-macos/sandbox
+-rw-r--r-- root wheel /Library/Application Support/ntfs-macos/sandbox/probe.sb
+-rw-r--r-- root wheel /Library/Application Support/ntfs-macos/sandbox/volmark.sb
+-rw-r--r-- root wheel /Library/Application Support/ntfs-macos/sandbox/worker.sb
+-rw-r--r-- root wheel /Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist
+lrwxr-xr-x root wheel /usr/local/bin/ntfsmac -> /usr/local/libexec/ntfs-macos/ntfsmac
+drwxr-xr-x root wheel /usr/local/libexec/ntfs-macos
+-rw-r--r-- root wheel /usr/local/libexec/ntfs-macos/manifest.txt
+-rwxr-xr-x root wheel /usr/local/libexec/ntfs-macos/mkntfs
+-rwxr-xr-x root wheel /usr/local/libexec/ntfs-macos/ntfsfix
+-rwxr-xr-x root wheel /usr/local/libexec/ntfs-macos/ntfsinfo
+-rwxr-xr-x root wheel /usr/local/libexec/ntfs-macos/ntfslabel
+-rwxr-xr-x root wheel /usr/local/libexec/ntfs-macos/ntfsmac
+-rwxr-xr-x root wheel /usr/local/libexec/ntfs-macos/ntfsmac
+-rwxr-xr-x root wheel /usr/local/libexec/ntfs-macos/ntfsmac-probe
+-rwxr-xr-x root wheel /usr/local/libexec/ntfs-macos/ntfsmac-volmark
+-rwxr-xr-x root wheel /usr/local/libexec/ntfs-macos/ntfsmac-worker
+-rwxr-xr-x root wheel /usr/local/libexec/ntfs-macos/ntfsmacd
+-rwxr-xr-x root wheel /usr/local/libexec/ntfs-macos/uninstall.sh
+PASS: the installed manifest and uninstaller are the tree's
+PASS: the installed plist is the shipped one
+PASS: the installed daemon has none of the test-seam options
+PASS: BUILD-INFO says preset product
+PASS: postinstall made the link /usr/local/bin/ntfsmac -> /usr/local/libexec/ntfs-macos/ntfsmac (/usr/local/bin is root-only in the guest)
+PASS: the link works: ntfsmac by its name on PATH runs the installed CLI
+PASS: every directory that existed below /usr/local, /Library/LaunchDaemons and /Library/Application Support kept its owner and mode
+-- the CLI requirement (ADR-019 check 3), recorded by postinstall
+recorded: cdhash H"7b8a473cbf57ed293c54e0b9cd8606d906bef26c"
+PASS: cli-requirement is the cdhash of the installed CLI
+PASS: the installed CLI has the hardened runtime
+PASS: no temporary requirement file is left
+-- the authorization right (ADR-019)
+PASS: right org.ntfs-macos.journal-modify: class user, group admin, shared false, timeout 0
+-- the launchd job
+PASS: the job is loaded
+PASS: the control socket is there
+PASS: the privileged XPC service is registered
+PASS: the job runs the installed daemon
+-- every installed program runs (exit below 126: no dyld or signature failure)
+PASS: runs: ntfsmac-worker (exit 9)
+PASS: runs: ntfsmac-probe (exit 0)
+PASS: runs: ntfsmac-volmark (exit 2)
+PASS: runs: mkntfs (exit 0)
+PASS: runs: ntfsfix (exit 0)
+PASS: runs: ntfsinfo (exit 0)
+PASS: runs: ntfslabel (exit 0)
+-- ntfsmac doctor
+ok: macFUSE is installed.
+ok: macFUSE version 5.5.0 is supported.
+ok: The macFUSE file system extension is enabled.
+ok: Only root can replace the macFUSE library /usr/local/lib/libfuse.2.dylib that the NTFS worker loads.
+ok: No other NTFS driver is installed.
+ok: No session journal entries: no volume was left open by this Mac.
+ok: No unreadable journal entries.
+ok: 0 cleared journal entries are kept as tombstones.
+ok: No notification banner has been sent since the daemon started, so banner delivery is unknown.
+ok: No read/write volume was left mounted since the last daemon start.
+ok: The last daemon start read the session journal and the list of mounted volumes without an error.
+PASS: ntfsmac doctor exits 0 with no problem
+PASS: sudo ntfsmac journal-clear is answered by the daemon (the privileged door accepts the installed CLI)
+-- the fixture volume: attached and mounted by the daemon
+PASS: clean64m4k is Mounted rw by the daemon (macfuse, /Volumes/clean64m4k)
+BSD    LABEL       STATE    MOUNT  MOUNTPOINT           REASON
+disk0  clean64m4k  Mounted  rw     /Volumes/clean64m4k  -
+/dev/disk7s1 on /Volumes/clean64m4k (macfuse, local, nodev, nosuid, noowners, noatime, fskit, mounted by admin)
+  worker: /usr/local/libexec/ntfs-macos/ntfsmac-worker /dev/fd/15 /Volumes/clean64m4k -o backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022
+PASS: a worker serves the volume with norecover
+PASS: ...and with no recover and no remove_hiberfile option
+PASS: a file written on the volume reads back
+NOTE: ntfsmac list names the volume disk0; the kernel mount table names disk7s1
+/dev/disk0 (internal, physical):
+   #:                       TYPE NAME                    SIZE       IDENTIFIER
+   0:                            clean64m4k             *67.1 MB    disk0
+
+/dev/disk1 (internal, physical):
+   #:                       TYPE NAME                    SIZE       IDENTIFIER
+   0:      GUID_partition_scheme                        *50.0 GB    disk1
+   1:             Apple_APFS_ISC Container disk2         524.3 MB   disk1s1
+   2:                 Apple_APFS Container disk4         44.1 GB    disk1s2
+   3:        Apple_APFS_Recovery Container disk3         5.4 GB     disk1s3
+
+/dev/disk4 (synthesized):
+   #:                       TYPE NAME                    SIZE       IDENTIFIER
+   0:      APFS Container Scheme -                      +44.1 GB    disk4
+                                 Physical Store disk1s2
+   1:                APFS Volume Macintosh HD            13.8 GB    disk4s1
+   2:              APFS Snapshot com.apple.os.update-... 13.8 GB    disk4s1s1
+   3:                APFS Volume Preboot                 9.5 GB     disk4s2
+   4:                APFS Volume Recovery                1.5 GB     disk4s3
+   5:                APFS Volume Data                    12.0 GB    disk4s5
+   6:                APFS Volume VM                      20.5 KB    disk4s6
+
+/dev/disk7 (disk image):
+   #:                       TYPE NAME                    SIZE       IDENTIFIER
+   0:      GUID_partition_scheme                        +8.4 MB     disk7
+   1: E7B57692-6901-4734-AFFA-3ECD935F5C4E               8.3 MB     disk7s1
+
+volume:
+  bsd: disk0
+  label: clean64m4k
+  state: Mounted
+  mount: rw
+  mountpoint: /Volumes/clean64m4k
+  reason: 
+probe:
+  state: clean
+  serial: 0xA8D4029792CA7301
+  reason_codes: none
+  logfile: clean
+  hiberfile: absent
+  volume_flags: none
+  nonnfc_count: 0
+  nonnfc_paths: none
+ntfsmac unmount disk0 (exit 0): result: unmounting 
+PASS: ntfsmac unmount disk0: the volume is unmounted
+PASS: ...and the daemon has settled it (state Appeared)
+BSD    LABEL       STATE     MOUNT  MOUNTPOINT  REASON
+disk0  clean64m4k  Appeared  none   -           -
+ntfsmac mount disk0 (exit 0): result: started volume:   bsd: disk0   label: clean64m4k   state: Mounting   mount: none   mountpoint: /Volumes/clean64m4k   reason:  
+PASS: ntfsmac mount disk0: mounted rw again
+PASS: the file is still there
+PASS: the new worker has norecover too
+-- installing the package again: an upgrade of our own install, with the volume mounted
+installer: Package name is ntfs-macos 0.2.0-dev.20261216.gfc2d0474b5c6
+installer: Upgrading at base path /
+installer: The upgrade was successful.
+  ntfs-macos preinstall: macFUSE 5.5.0 found
+  ntfs-macos preinstall: installed version 0.2.0 (the receipt org.ntfs-macos.pkg.v2; the installed BUILD-INFO says 0.2.0); this package is 0.2.0
+  ntfs-macos preinstall: preflight passed (upgrading the package 0.2.0)
+  ntfs-macos preinstall: unmounted the idle NTFS volumes "/Volumes/clean64m4k"; the new daemon mounts them again
+  ntfs-macos preinstall: stopping the running daemon of the earlier install
+  ntfs-macos postinstall: authorization right org.ntfs-macos.journal-modify installed
+  ntfs-macos postinstall: recorded the requirement of /usr/local/libexec/ntfs-macos/ntfsmac: cdhash 7b8a473cbf57ed293c54e0b9cd8606d906bef26c
+  ntfs-macos postinstall: the link /usr/local/bin/ntfsmac -> /usr/local/libexec/ntfs-macos/ntfsmac is in place
+  ntfs-macos postinstall: the daemon org.ntfs-macos.ntfsmacd is running (/var/run/ntfs-macos/ntfsmacd.sock)
+  ntfs-macos postinstall: done. Check the setup with: /usr/local/libexec/ntfs-macos/ntfsmac doctor (macFUSE's file system extension must be on in System Settings)
+PASS: the second install exits 0
+PASS: the preflight saw the earlier package and stopped its daemon
+PASS: ...after it unmounted the idle volume itself (T-M7-26)
+PASS: the same installed state after the upgrade
+PASS: the receipt still matches the manifest
+PASS: the daemon is up again
+PASS: the requirement is still the installed CLI's
+PASS: the right is still ours
+PASS: clean64m4k is mounted rw again by the new daemon
+PASS: the file written before the upgrade is there
+== I-PKG-09: the read-only automount setting survives an upgrade (T-M7-22)
+-- 1. the argument in the installed plist, as the earlier documentation said
+PASS: the volume is mounted rw after I-PKG-03
+ntfsmac unmount disk0 (exit 0): result: unmounting 
+PASS: step 1: the volume is unmounted and settled (state Appeared)
+PASS: step 1: no open journal entry is left after the clean unmount
+PASS: step 1: there is no automount mode file yet
+PASS: step 1: the installed plist has --automount-mode=ro after the program path
+PASS: step 1: the job is unloaded
+PASS: step 1: the job is loaded again
+PASS: step 1: clean64m4k attaches read-only
+PASS: step 1: the daemon log names the mode ro from the argument
+PASS: step 1: no session journal entry for the read-only attach
+-- 2. an upgrade
+installer: Package name is ntfs-macos 0.2.0-dev.20261216.gfc2d0474b5c6
+installer: Upgrading at base path /
+installer: The upgrade was successful.
+  ntfs-macos preinstall: macFUSE 5.5.0 found
+  ntfs-macos preinstall: installed version 0.2.0 (the receipt org.ntfs-macos.pkg.v2; the installed BUILD-INFO says 0.2.0); this package is 0.2.0
+  ntfs-macos preinstall: preflight passed (upgrading the package 0.2.0)
+  ntfs-macos preinstall: kept the read-only automount setting of the earlier plist in /var/db/ntfs-macos/automount-mode
+  ntfs-macos preinstall: unmounted the idle NTFS volumes "/Volumes/clean64m4k"; the new daemon mounts them again
+  ntfs-macos preinstall: stopping the running daemon of the earlier install
+  ntfs-macos postinstall: authorization right org.ntfs-macos.journal-modify installed
+  ntfs-macos postinstall: recorded the requirement of /usr/local/libexec/ntfs-macos/ntfsmac: cdhash 7b8a473cbf57ed293c54e0b9cd8606d906bef26c
+  ntfs-macos postinstall: the link /usr/local/bin/ntfsmac -> /usr/local/libexec/ntfs-macos/ntfsmac is in place
+  ntfs-macos postinstall: the daemon org.ntfs-macos.ntfsmacd is running (/var/run/ntfs-macos/ntfsmacd.sock)
+  ntfs-macos postinstall: done. Check the setup with: /usr/local/libexec/ntfs-macos/ntfsmac doctor (macFUSE's file system extension must be on in System Settings)
+PASS: step2: the install exits 0
+PASS: step 2: preinstall kept the setting (install log)
+PASS: step 2: /var/db/ntfs-macos/automount-mode holds ro, a regular file of root with mode 0644
+PASS: step 2: the installed plist is the shipped one again
+PASS: step 2: the installed set is the manifest's
+PASS: step 2: clean64m4k attaches read-only after the upgrade
+  daemon: INFO: automount mode ro (source file, /var/db/ntfs-macos/automount-mode)
+PASS: step 2: the daemon log names the mode ro from the file
+PASS: step 2: no session journal entry for the read-only attach
+ntfsmac unmount disk0 (exit 0): result: unmounting 
+PASS: step 2: the volume is unmounted and settled (state Appeared)
+ntfsmac mount disk0 (exit 0): result: started volume:   bsd: disk0   label: clean64m4k   state: Mounting   mount: none   mountpoint: /Volumes/clean64m4k   reason:  
+PASS: step 2: ntfsmac mount mounts it rw (the probe found no dirty flag and no entry)
+PASS: step 2: the rw worker has norecover
+ntfsmac unmount disk0 (exit 0): result: unmounting 
+PASS: step 2 rw: the volume is unmounted and settled (state Appeared)
+PASS: step 2: no open journal entry is left after the clean unmount
+-- 3. a further upgrade keeps the file
+installer: Package name is ntfs-macos 0.2.0-dev.20261216.gfc2d0474b5c6
+installer: Upgrading at base path /
+installer: The upgrade was successful.
+  ntfs-macos preinstall: macFUSE 5.5.0 found
+  ntfs-macos preinstall: installed version 0.2.0 (the receipt org.ntfs-macos.pkg.v2; the installed BUILD-INFO says 0.2.0); this package is 0.2.0
+  ntfs-macos preinstall: preflight passed (upgrading the package 0.2.0)
+  ntfs-macos preinstall: stopping the running daemon of the earlier install
+  ntfs-macos postinstall: authorization right org.ntfs-macos.journal-modify installed
+  ntfs-macos postinstall: recorded the requirement of /usr/local/libexec/ntfs-macos/ntfsmac: cdhash 7b8a473cbf57ed293c54e0b9cd8606d906bef26c
+  ntfs-macos postinstall: the link /usr/local/bin/ntfsmac -> /usr/local/libexec/ntfs-macos/ntfsmac is in place
+  ntfs-macos postinstall: the daemon org.ntfs-macos.ntfsmacd is running (/var/run/ntfs-macos/ntfsmacd.sock)
+  ntfs-macos postinstall: done. Check the setup with: /usr/local/libexec/ntfs-macos/ntfsmac doctor (macFUSE's file system extension must be on in System Settings)
+PASS: step3: the install exits 0
+PASS: step 3: nothing is migrated again (install log)
+PASS: step 3: /var/db/ntfs-macos/automount-mode still holds ro, root, 0644
+PASS: step 3: clean64m4k still attaches read-only
+PASS: step 3: no session journal entry
+-- 4. without the file the default comes back
+PASS: step 4: clean64m4k attaches rw again (the default)
+PASS: step 4: the daemon log names the mode auto, the default
+PASS: step 4: the worker has norecover
+== I-PKG-08: an upgrade and an uninstall are refused while the volume is in use (T-M7-26)
+PASS: the volume is mounted rw before the writer starts
+PASS: the writer holds /Volumes/clean64m4k/hold open
+NOTE: daemon pid 2945, worker pid 2957
+  == /var/db/ntfs-macos/journal/A8D4029792CA7301-000000000001FFFF
+  ntfsmac-journal 2
+  serial A8D4029792CA7301
+  label 636c65616e36346d346b
+  total_sectors 131071
+  session_id 11217828071494162334
+  created 1797440948
+  updated 1797440951
+  logfile_lsn_at_start 0
+  marker set
+  state open
+  mount 501 0000001801000019 2f6465762f6469736b377331
+  end
+PASS: the read/write session has its journal entry
+-- the package install, with the volume in use
+installer: Package name is ntfs-macos 0.2.0-dev.20261216.gfc2d0474b5c6
+installer: Upgrading at base path /
+installer: The upgrade failed. (The Installer encountered an error that caused the installation to fail. Contact the software manufacturer for assistance. An error occurred while running scripts from the package “ntfs-macos-0.2.0-dev.20261216.gfc2d0474b5c6.pkg”.)
+  ntfs-macos preinstall: macFUSE 5.5.0 found
+  ntfs-macos preinstall: installed version 0.2.0 (the receipt org.ntfs-macos.pkg.v2; the installed BUILD-INFO says 0.2.0); this package is 0.2.0
+  ntfs-macos preinstall: preflight passed (upgrading the package 0.2.0)
+  ntfs-macos preinstall: unmount of "/Volumes/clean64m4k" failed (call 1 of 3): "umount?/Volumes/clean64m4k?: Resource busy -- try ?diskutil unmount?"
+  ntfs-macos preinstall: unmount of "/Volumes/clean64m4k" failed (call 2 of 3): "umount?/Volumes/clean64m4k?: Resource busy -- try ?diskutil unmount?"
+  ntfs-macos preinstall: unmount of "/Volumes/clean64m4k" failed (call 3 of 3): "umount?/Volumes/clean64m4k?: Resource busy -- try ?diskutil unmount?"
+  ntfs-macos preinstall: REFUSED: an NTFS volume is in use and cannot be unmounted: "/Volumes/clean64m4k". A program is using it; quit the program or wait for the copy to end, eject the volume in Finder, then run it again. No file was installed or removed and the daemon is still running.
+  ntfs-macos preinstall: REFUSED: an NTFS volume is in use and cannot be unmounted: "/Volumes/clean64m4k". A program is using it; quit the program or wait for the copy to end, eject the volume in Finder, then run it again. No file was installed or removed and the daemon is still running.
+PASS: the install is refused (exit 1)
+PASS: the install log has the refusal with the volume name
+PASS: ...and says that nothing changed
+PASS: ...and the daemon was not stopped
+PASS: after the refused install: the daemon pid is unchanged (2945)
+PASS: after the refused install: the worker pid is unchanged (2957)
+PASS: after the refused install: clean64m4k is still mounted rw
+PASS: after the refused install: the journal entry of the session is the same
+PASS: after the refused install: the installed set is unchanged
+PASS: after the refused install: the writer still holds its file
+-- the installed uninstall.sh, with the volume in use
+uninstall: would unmount the NTFS volumes "/Volumes/clean64m4k" (a volume in use stops the run)
+uninstall: would boot out system/org.ntfs-macos.ntfsmacd
+uninstall: would remove /var/run/ntfs-macos if it is empty (after a stale socket file in it)
+uninstall: would remove the authorization right org.ntfs-macos.journal-modify
+uninstall: would remove /Library/Application Support/ntfs-macos/cli-requirement (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /Library/Application Support/ntfs-macos/doc/BUILD-INFO (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /Library/Application Support/ntfs-macos/doc/COPYING (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /Library/Application Support/ntfs-macos/doc/README.md (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /Library/Application Support/ntfs-macos/doc/Unicode-3.0.txt (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /Library/Application Support/ntfs-macos/sandbox/probe.sb (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /Library/Application Support/ntfs-macos/sandbox/volmark.sb (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /Library/Application Support/ntfs-macos/sandbox/worker.sb (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /usr/local/libexec/ntfs-macos/manifest.txt (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /usr/local/libexec/ntfs-macos/mkntfs (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsfix (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsinfo (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfslabel (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsmac (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsmac-probe (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsmac-volmark (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsmac-worker (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsmacd (receipt org.ntfs-macos.pkg.v2)
+uninstall: would remove /usr/local/libexec/ntfs-macos/uninstall.sh (receipt org.ntfs-macos.pkg.v2)
+uninstall: would forget org.ntfs-macos.pkg.v2
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsmacd
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsmac-worker
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsmac-probe
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsmac-volmark
+uninstall: would remove /usr/local/libexec/ntfs-macos/mkntfs
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsfix
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsinfo
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfslabel
+uninstall: would remove /usr/local/libexec/ntfs-macos/uninstall.sh
+uninstall: would remove /usr/local/libexec/ntfs-macos/manifest.txt
+uninstall: would remove /usr/local/libexec/ntfs-macos/ntfsmac
+uninstall: would remove /Library/Application Support/ntfs-macos/cli-requirement
+uninstall: would remove /Library/Application Support/ntfs-macos/sandbox/probe.sb
+uninstall: would remove /Library/Application Support/ntfs-macos/sandbox/volmark.sb
+uninstall: would remove /Library/Application Support/ntfs-macos/sandbox/worker.sb
+uninstall: would remove /Library/Application Support/ntfs-macos/doc/COPYING
+uninstall: would remove /Library/Application Support/ntfs-macos/doc/Unicode-3.0.txt
+uninstall: would remove /Library/Application Support/ntfs-macos/doc/README.md
+uninstall: would remove /Library/Application Support/ntfs-macos/doc/BUILD-INFO
+uninstall: would remove /Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist
+uninstall: would remove the link /usr/local/bin/ntfsmac
+uninstall: would remove /Library/Application Support/ntfs-macos/sandbox if empty
+uninstall: would remove /Library/Application Support/ntfs-macos/doc if empty
+uninstall: would remove /Library/Application Support/ntfs-macos if empty
+uninstall: would remove /usr/local/libexec/ntfs-macos if empty
+uninstall: kept state /var/db/ntfs-macos (--purge-state removes it)
+uninstall: kept state /var/log/ntfsmacd.log (--purge-state removes it)
+uninstall: dry run: nothing was removed
+PASS: uninstall.sh --dry-run names the volume it would unmount
+uninstall: unmount of "/Volumes/clean64m4k" failed (call 1 of 3): "umount?/Volumes/clean64m4k?: Resource busy -- try ?diskutil unmount?"
+uninstall: unmount of "/Volumes/clean64m4k" failed (call 2 of 3): "umount?/Volumes/clean64m4k?: Resource busy -- try ?diskutil unmount?"
+uninstall: unmount of "/Volumes/clean64m4k" failed (call 3 of 3): "umount?/Volumes/clean64m4k?: Resource busy -- try ?diskutil unmount?"
+uninstall: an NTFS volume is in use and cannot be unmounted: "/Volumes/clean64m4k". A program is using it; quit the program or wait for the copy to end, eject the volume in Finder, then run it again. Nothing was removed and the daemon is still running.
+PASS: uninstall.sh exits 1
+PASS: uninstall.sh names the volume in use and says that nothing was removed
+PASS: the job is still loaded
+PASS: after the refused uninstall: the daemon pid is unchanged (2945)
+PASS: after the refused uninstall: the worker pid is unchanged (2957)
+PASS: after the refused uninstall: clean64m4k is still mounted rw
+PASS: after the refused uninstall: the journal entry of the session is the same
+PASS: after the refused uninstall: the installed set is unchanged
+PASS: after the refused uninstall: the writer still holds its file
+-- the writer ends; the install goes through
+installer: Package name is ntfs-macos 0.2.0-dev.20261216.gfc2d0474b5c6
+installer: Upgrading at base path /
+installer: The upgrade was successful.
+  ntfs-macos preinstall: macFUSE 5.5.0 found
+  ntfs-macos preinstall: installed version 0.2.0 (the receipt org.ntfs-macos.pkg.v2; the installed BUILD-INFO says 0.2.0); this package is 0.2.0
+  ntfs-macos preinstall: preflight passed (upgrading the package 0.2.0)
+  ntfs-macos preinstall: unmounted the idle NTFS volumes "/Volumes/clean64m4k"; the new daemon mounts them again
+  ntfs-macos preinstall: stopping the running daemon of the earlier install
+  ntfs-macos postinstall: authorization right org.ntfs-macos.journal-modify installed
+  ntfs-macos postinstall: recorded the requirement of /usr/local/libexec/ntfs-macos/ntfsmac: cdhash 7b8a473cbf57ed293c54e0b9cd8606d906bef26c
+  ntfs-macos postinstall: the link /usr/local/bin/ntfsmac -> /usr/local/libexec/ntfs-macos/ntfsmac is in place
+  ntfs-macos postinstall: the daemon org.ntfs-macos.ntfsmacd is running (/var/run/ntfs-macos/ntfsmacd.sock)
+  ntfs-macos postinstall: done. Check the setup with: /usr/local/libexec/ntfs-macos/ntfsmac doctor (macFUSE's file system extension must be on in System Settings)
+PASS: the install exits 0 once the volume is idle
+PASS: preinstall unmounted the idle volume itself before it stopped the daemon
+PASS: clean64m4k is mounted rw again by the new daemon
+PASS: the new daemon is another process
+PASS: the file written before is there
+ntfsmac unmount disk0 (exit 0): result: unmounting 
+PASS: ntfsmac unmount disk0: the volume is unmounted and settled (state Appeared)
+PASS: no open journal entry is left after the clean unmount
+ntfsmac mount disk0 (exit 0): result: mounted volume:   bsd: disk0   label: clean64m4k   state: Mounted   mount: rw   mountpoint: /Volumes/clean64m4k   reason:  
+PASS: mounted rw again for I-PKG-04
+-- T-M7-63: the same with a non-ASCII label (Café in NFC, then Q + U+0307)
+NOTE: nfc: label bytes 436166c3a9, mount point /Volumes/Café in messages as "/Volumes/Caf??"
+PASS: nfc: the volume is mounted rw at /Volumes/<label> (2f566f6c756d65732f436166c3a9)
+NOTE: nfc: ps under en_US.UTF-8: 2f566f6c756d65732f436166c3a9 
+NOTE: nfc: ps in the C locale: /Volumes/CafM-CM-) 
+NOTE: nfc: mount table: 2f566f6c756d65732f436166c3a9 
+PASS: nfc: the worker's mount point under LC_ALL=en_US.UTF-8 has the bytes of the mount table
+-- nfc: the package install with the volume idle
+installer: Package name is ntfs-macos 0.2.0-dev.20261216.gfc2d0474b5c6
+installer: Upgrading at base path /
+installer: The upgrade was successful.
+  ntfs-macos preinstall: macFUSE 5.5.0 found
+  ntfs-macos preinstall: installed version 0.2.0 (the receipt org.ntfs-macos.pkg.v2; the installed BUILD-INFO says 0.2.0); this package is 0.2.0
+  ntfs-macos preinstall: preflight passed (upgrading the package 0.2.0)
+  ntfs-macos preinstall: unmounted the idle NTFS volumes "/Volumes/Caf??"; the new daemon mounts them again
+  ntfs-macos preinstall: stopping the running daemon of the earlier install
+  ntfs-macos postinstall: authorization right org.ntfs-macos.journal-modify installed
+  ntfs-macos postinstall: recorded the requirement of /usr/local/libexec/ntfs-macos/ntfsmac: cdhash 7b8a473cbf57ed293c54e0b9cd8606d906bef26c
+  ntfs-macos postinstall: the link /usr/local/bin/ntfsmac -> /usr/local/libexec/ntfs-macos/ntfsmac is in place
+  ntfs-macos postinstall: the daemon org.ntfs-macos.ntfsmacd is running (/var/run/ntfs-macos/ntfsmacd.sock)
+  ntfs-macos postinstall: done. Check the setup with: /usr/local/libexec/ntfs-macos/ntfsmac doctor (macFUSE's file system extension must be on in System Settings)
+PASS: nfc: the install exits 0 with the volume idle
+PASS: nfc: preinstall unmounted the idle volume itself
+PASS: nfc: the new daemon mounts it rw again at the same mount point
+-- nfc: the package install and uninstall.sh with a writer on the volume
+PASS: nfc: the writer holds /Volumes/Caf??/hold open
+installer: Package name is ntfs-macos 0.2.0-dev.20261216.gfc2d0474b5c6
+installer: Upgrading at base path /
+installer: The upgrade failed. (The Installer encountered an error that caused the installation to fail. Contact the software manufacturer for assistance. An error occurred while running scripts from the package “ntfs-macos-0.2.0-dev.20261216.gfc2d0474b5c6.pkg”.)
+  ntfs-macos preinstall: macFUSE 5.5.0 found
+  ntfs-macos preinstall: installed version 0.2.0 (the receipt org.ntfs-macos.pkg.v2; the installed BUILD-INFO says 0.2.0); this package is 0.2.0
+  ntfs-macos preinstall: preflight passed (upgrading the package 0.2.0)
+  ntfs-macos preinstall: unmount of "/Volumes/Caf??" failed (call 1 of 3): "umount?/Volumes/Caf???: Resource busy -- try ?diskutil unmount?"
+  ntfs-macos preinstall: unmount of "/Volumes/Caf??" failed (call 2 of 3): "umount?/Volumes/Caf???: Resource busy -- try ?diskutil unmount?"
+  ntfs-macos preinstall: unmount of "/Volumes/Caf??" failed (call 3 of 3): "umount?/Volumes/Caf???: Resource busy -- try ?diskutil unmount?"
+  ntfs-macos preinstall: REFUSED: an NTFS volume is in use and cannot be unmounted: "/Volumes/Caf??". A program is using it; quit the program or wait for the copy to end, eject the volume in Finder, then run it again. No file was installed or removed and the daemon is still running.
+  ntfs-macos preinstall: REFUSED: an NTFS volume is in use and cannot be unmounted: "/Volumes/Caf??". A program is using it; quit the program or wait for the copy to end, eject the volume in Finder, then run it again. No file was installed or removed and the daemon is still running.
+PASS: nfc: the install is refused (exit 1)
+PASS: nfc: the install log names the volume in use
+uninstall: unmount of "/Volumes/Caf??" failed (call 1 of 3): "umount?/Volumes/Caf???: Resource busy -- try ?diskutil unmount?"
+uninstall: unmount of "/Volumes/Caf??" failed (call 2 of 3): "umount?/Volumes/Caf???: Resource busy -- try ?diskutil unmount?"
+uninstall: unmount of "/Volumes/Caf??" failed (call 3 of 3): "umount?/Volumes/Caf???: Resource busy -- try ?diskutil unmount?"
+uninstall: an NTFS volume is in use and cannot be unmounted: "/Volumes/Caf??". A program is using it; quit the program or wait for the copy to end, eject the volume in Finder, then run it again. Nothing was removed and the daemon is still running.
+PASS: nfc: uninstall.sh exits 1
+PASS: nfc: uninstall.sh names the volume in use
+PASS: nfc: the daemon pid is unchanged (5025)
+PASS: nfc: the volume is still mounted rw
+PASS: nfc: the job is still loaded
+NOTE: mark: label bytes 51cc87, mount point /Volumes/Q̇ in messages as "/Volumes/Q??"
+PASS: mark: the volume is mounted rw at /Volumes/<label> (2f566f6c756d65732f51cc87)
+NOTE: mark: ps under en_US.UTF-8: 2f566f6c756d65732f51cc87 
+NOTE: mark: ps in the C locale: /Volumes/QM-LM^G 
+NOTE: mark: mount table: 2f566f6c756d65732f51cc87 
+PASS: mark: the worker's mount point under LC_ALL=en_US.UTF-8 has the bytes of the mount table
+-- mark: the package install with the volume idle
+installer: Package name is ntfs-macos 0.2.0-dev.20261216.gfc2d0474b5c6
+installer: Upgrading at base path /
+installer: The upgrade was successful.
+  ntfs-macos preinstall: macFUSE 5.5.0 found
+  ntfs-macos preinstall: installed version 0.2.0 (the receipt org.ntfs-macos.pkg.v2; the installed BUILD-INFO says 0.2.0); this package is 0.2.0
+  ntfs-macos preinstall: preflight passed (upgrading the package 0.2.0)
+  ntfs-macos preinstall: unmounted the idle NTFS volumes "/Volumes/Q??"; the new daemon mounts them again
+  ntfs-macos preinstall: stopping the running daemon of the earlier install
+  ntfs-macos postinstall: authorization right org.ntfs-macos.journal-modify installed
+  ntfs-macos postinstall: recorded the requirement of /usr/local/libexec/ntfs-macos/ntfsmac: cdhash 7b8a473cbf57ed293c54e0b9cd8606d906bef26c
+  ntfs-macos postinstall: the link /usr/local/bin/ntfsmac -> /usr/local/libexec/ntfs-macos/ntfsmac is in place
+  ntfs-macos postinstall: the daemon org.ntfs-macos.ntfsmacd is running (/var/run/ntfs-macos/ntfsmacd.sock)
+  ntfs-macos postinstall: done. Check the setup with: /usr/local/libexec/ntfs-macos/ntfsmac doctor (macFUSE's file system extension must be on in System Settings)
+PASS: mark: the install exits 0 with the volume idle
+PASS: mark: preinstall unmounted the idle volume itself
+PASS: mark: the new daemon mounts it rw again at the same mount point
+-- mark: the package install and uninstall.sh with a writer on the volume
+PASS: mark: the writer holds /Volumes/Q??/hold open
+installer: Package name is ntfs-macos 0.2.0-dev.20261216.gfc2d0474b5c6
+installer: Upgrading at base path /
+installer: The upgrade failed. (The Installer encountered an error that caused the installation to fail. Contact the software manufacturer for assistance. An error occurred while running scripts from the package “ntfs-macos-0.2.0-dev.20261216.gfc2d0474b5c6.pkg”.)
+  ntfs-macos preinstall: macFUSE 5.5.0 found
+  ntfs-macos preinstall: installed version 0.2.0 (the receipt org.ntfs-macos.pkg.v2; the installed BUILD-INFO says 0.2.0); this package is 0.2.0
+  ntfs-macos preinstall: preflight passed (upgrading the package 0.2.0)
+  ntfs-macos preinstall: unmount of "/Volumes/Q??" failed (call 1 of 3): "umount?/Volumes/Q???: Resource busy -- try ?diskutil unmount?"
+  ntfs-macos preinstall: unmount of "/Volumes/Q??" failed (call 2 of 3): "umount?/Volumes/Q???: Resource busy -- try ?diskutil unmount?"
+  ntfs-macos preinstall: unmount of "/Volumes/Q??" failed (call 3 of 3): "umount?/Volumes/Q???: Resource busy -- try ?diskutil unmount?"
+  ntfs-macos preinstall: REFUSED: an NTFS volume is in use and cannot be unmounted: "/Volumes/Q??". A program is using it; quit the program or wait for the copy to end, eject the volume in Finder, then run it again. No file was installed or removed and the daemon is still running.
+  ntfs-macos preinstall: REFUSED: an NTFS volume is in use and cannot be unmounted: "/Volumes/Q??". A program is using it; quit the program or wait for the copy to end, eject the volume in Finder, then run it again. No file was installed or removed and the daemon is still running.
+PASS: mark: the install is refused (exit 1)
+PASS: mark: the install log names the volume in use
+uninstall: unmount of "/Volumes/Q??" failed (call 1 of 3): "umount?/Volumes/Q???: Resource busy -- try ?diskutil unmount?"
+uninstall: unmount of "/Volumes/Q??" failed (call 2 of 3): "umount?/Volumes/Q???: Resource busy -- try ?diskutil unmount?"
+uninstall: unmount of "/Volumes/Q??" failed (call 3 of 3): "umount?/Volumes/Q???: Resource busy -- try ?diskutil unmount?"
+uninstall: an NTFS volume is in use and cannot be unmounted: "/Volumes/Q??". A program is using it; quit the program or wait for the copy to end, eject the volume in Finder, then run it again. Nothing was removed and the daemon is still running.
+PASS: mark: uninstall.sh exits 1
+PASS: mark: uninstall.sh names the volume in use
+PASS: mark: the daemon pid is unchanged (5988)
+PASS: mark: the volume is still mounted rw
+PASS: mark: the job is still loaded
+PASS: the label is clean64m4k again and the volume is mounted rw for I-PKG-04
+== I-PKG-04: packaging/uninstall.sh (the installed copy)
+uninstall: unmounted the NTFS volumes "/Volumes/clean64m4k"
+uninstall: forgot the receipt org.ntfs-macos.pkg.v2
+uninstall: kept state /var/db/ntfs-macos (--purge-state removes it)
+uninstall: kept state /var/log/ntfsmacd.log (--purge-state removes it)
+uninstall: removed ntfs-macos
+PASS: uninstall.sh exits 0
+PASS: the job is unloaded
+PASS: the control socket is gone
+PASS: uninstall.sh unmounted the idle volume before it stopped the daemon (T-M7-26)
+PASS: no macFUSE mount is left
+PASS: the right is removed
+PASS: the receipt is forgotten
+PASS: the link /usr/local/bin/ntfsmac is gone
+PASS: every dir and file of the manifest is gone
+PASS: nothing else was touched: the files below /usr/local, /Library/LaunchDaemons, /Library/Filesystems, /Library/Extensions and the support directory equal those before the install
+PASS: every directory that existed before the install is still there with its owner and mode (empty shared parents included)
+NOTE: directory made by the install and kept (shared, never removed): /usr/local/libexec root:wheel 755
+PASS: the state is kept without --purge-state
+uninstall: removed ntfs-macos
+PASS: uninstall.sh --purge-state exits 0
+PASS: after --purge-state the files equal those before the install (state included)
+NOTE: the fixture disk is not listed as NTFS
+result: 0 failure(s)
+tart.sh: stopped ntfsmac-pkgrel-15439
+tart.sh: deleted ntfsmac-pkgrel-15439

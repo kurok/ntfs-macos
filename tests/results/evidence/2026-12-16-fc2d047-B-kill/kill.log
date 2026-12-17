@@ -1,0 +1,2285 @@
+######## suite stress-kill
+guest: 27.2 arm64, user admin uid 501, console owner admin
+META guest_os=macOS 27.2 arm64
+META macfuse=5.5.0
+META ntfs3g=2026.9.28
+== start the job
+kill_guest: reps 20, step deadline 90 s (wall clock), targets: worker daemon module detach, controls: 1
+kill_guest: macFUSE module instances at the start: 
+== target worker: 20 repetition(s)
+== worker repetition 1/20
+PASS: worker#1: the volume mounts rw (Mounted rw)
+PASS: worker#1: the journal holds the entry of the rw session
+NOTE: worker#1: worker pid 8642, SIGKILL
+PASS: worker#1: the volume leaves Mounted within 90 s
+PASS: worker#1: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#1 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#1: no worker is left within 90 s
+PASS: worker#1: no macfuse mount is left within 90 s
+PASS: worker#1: the mount point directory is gone
+PASS: worker#1: the daemon is still the same process and answers
+PASS: worker#1: no process holds /dev/disk4 within 90 s
+PASS: worker#1: the daemon told the user that the session did not end cleanly
+PASS: worker#1: the journal entry stays (the session is not reported clean)
+PASS: worker#1: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#1 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#1 next attach: state (Mounted)
+PASS: worker#1 next attach: mode (ro)
+NOTE: worker#1 next attach: reason 'dirty_flag_journal'
+PASS: worker#1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#1 next attach: the file synced before the failure is intact (synced-before-worker-1-8402)
+PASS: worker#1 next attach: the journal entry is still there
+PASS: worker#1 next attach: the read-only session left the image unchanged (8e3e19e5dbc5a832042117e5f2b8422aa6585afb5919298c7c6d42af26ecce47)
+PASS: worker#1: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#1: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 1 PASS 17
+== worker repetition 2/20
+PASS: worker#2: the volume mounts rw (Mounted rw)
+PASS: worker#2: the journal holds the entry of the rw session
+NOTE: worker#2: worker pid 9102, SIGKILL
+PASS: worker#2: the volume leaves Mounted within 90 s
+PASS: worker#2: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#2 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#2: no worker is left within 90 s
+PASS: worker#2: no macfuse mount is left within 90 s
+PASS: worker#2: the mount point directory is gone
+PASS: worker#2: the daemon is still the same process and answers
+PASS: worker#2: no process holds /dev/disk4 within 90 s
+PASS: worker#2: the daemon told the user that the session did not end cleanly
+PASS: worker#2: the journal entry stays (the session is not reported clean)
+PASS: worker#2: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#2 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#2 next attach: state (Mounted)
+PASS: worker#2 next attach: mode (ro)
+NOTE: worker#2 next attach: reason 'dirty_flag_journal'
+PASS: worker#2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#2 next attach: the file synced before the failure is intact (synced-before-worker-2-8402)
+PASS: worker#2 next attach: the journal entry is still there
+PASS: worker#2 next attach: the read-only session left the image unchanged (d17650993bd1d7a15cf5a899a392da6ded8e25a687475adacd77784f625bce80)
+PASS: worker#2: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#2: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 2 PASS 15
+== worker repetition 3/20
+PASS: worker#3: the volume mounts rw (Mounted rw)
+PASS: worker#3: the journal holds the entry of the rw session
+NOTE: worker#3: worker pid 9556, SIGKILL
+PASS: worker#3: the volume leaves Mounted within 90 s
+PASS: worker#3: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#3 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#3: no worker is left within 90 s
+PASS: worker#3: no macfuse mount is left within 90 s
+PASS: worker#3: the mount point directory is gone
+PASS: worker#3: the daemon is still the same process and answers
+PASS: worker#3: no process holds /dev/disk4 within 90 s
+PASS: worker#3: the daemon told the user that the session did not end cleanly
+PASS: worker#3: the journal entry stays (the session is not reported clean)
+PASS: worker#3: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#3 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#3 next attach: state (Mounted)
+PASS: worker#3 next attach: mode (ro)
+NOTE: worker#3 next attach: reason 'dirty_flag_journal'
+PASS: worker#3 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#3 next attach: the file synced before the failure is intact (synced-before-worker-3-8402)
+PASS: worker#3 next attach: the journal entry is still there
+PASS: worker#3 next attach: the read-only session left the image unchanged (e8323c5f9475bce84575b46019d865597d4460f1c51646f5d9a3ec884f0c0122)
+PASS: worker#3: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#3: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 3 PASS 13
+== worker repetition 4/20
+PASS: worker#4: the volume mounts rw (Mounted rw)
+PASS: worker#4: the journal holds the entry of the rw session
+NOTE: worker#4: worker pid 9969, SIGKILL
+PASS: worker#4: the volume leaves Mounted within 90 s
+PASS: worker#4: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#4 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#4: no worker is left within 90 s
+PASS: worker#4: no macfuse mount is left within 90 s
+PASS: worker#4: the mount point directory is gone
+PASS: worker#4: the daemon is still the same process and answers
+PASS: worker#4: no process holds /dev/disk4 within 90 s
+PASS: worker#4: the daemon told the user that the session did not end cleanly
+PASS: worker#4: the journal entry stays (the session is not reported clean)
+PASS: worker#4: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#4 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#4 next attach: state (Mounted)
+PASS: worker#4 next attach: mode (ro)
+NOTE: worker#4 next attach: reason 'dirty_flag_journal'
+PASS: worker#4 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#4 next attach: the file synced before the failure is intact (synced-before-worker-4-8402)
+PASS: worker#4 next attach: the journal entry is still there
+PASS: worker#4 next attach: the read-only session left the image unchanged (20dfe13ea5c7b6dfbd415f6881db1eaac8521766896a0449d3335034a826e158)
+PASS: worker#4: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#4: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 4 PASS 13
+== worker repetition 5/20
+PASS: worker#5: the volume mounts rw (Mounted rw)
+PASS: worker#5: the journal holds the entry of the rw session
+NOTE: worker#5: worker pid 10380, SIGKILL
+PASS: worker#5: the volume leaves Mounted within 90 s
+PASS: worker#5: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#5 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#5: no worker is left within 90 s
+PASS: worker#5: no macfuse mount is left within 90 s
+PASS: worker#5: the mount point directory is gone
+PASS: worker#5: the daemon is still the same process and answers
+PASS: worker#5: no process holds /dev/disk4 within 90 s
+PASS: worker#5: the daemon told the user that the session did not end cleanly
+PASS: worker#5: the journal entry stays (the session is not reported clean)
+PASS: worker#5: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#5 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#5 next attach: state (Mounted)
+PASS: worker#5 next attach: mode (ro)
+NOTE: worker#5 next attach: reason 'dirty_flag_journal'
+PASS: worker#5 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#5 next attach: the file synced before the failure is intact (synced-before-worker-5-8402)
+PASS: worker#5 next attach: the journal entry is still there
+PASS: worker#5 next attach: the read-only session left the image unchanged (d35408f74bc7e7a901fd1e04ca36f3a6f710bc85ae0297fd42f207b3545ef816)
+PASS: worker#5: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#5: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 5 PASS 15
+== worker repetition 6/20
+PASS: worker#6: the volume mounts rw (Mounted rw)
+PASS: worker#6: the journal holds the entry of the rw session
+NOTE: worker#6: worker pid 10802, SIGKILL
+PASS: worker#6: the volume leaves Mounted within 90 s
+PASS: worker#6: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#6 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#6: no worker is left within 90 s
+PASS: worker#6: no macfuse mount is left within 90 s
+PASS: worker#6: the mount point directory is gone
+PASS: worker#6: the daemon is still the same process and answers
+PASS: worker#6: no process holds /dev/disk4 within 90 s
+PASS: worker#6: the daemon told the user that the session did not end cleanly
+PASS: worker#6: the journal entry stays (the session is not reported clean)
+PASS: worker#6: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#6 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#6 next attach: state (Mounted)
+PASS: worker#6 next attach: mode (ro)
+NOTE: worker#6 next attach: reason 'dirty_flag_journal'
+PASS: worker#6 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#6 next attach: the file synced before the failure is intact (synced-before-worker-6-8402)
+PASS: worker#6 next attach: the journal entry is still there
+PASS: worker#6 next attach: the read-only session left the image unchanged (48fb8d2705402d61539b695c300ea17f41fb0e04bc098c929145b5cddb3f3a64)
+PASS: worker#6: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#6: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 6 PASS 13
+== worker repetition 7/20
+PASS: worker#7: the volume mounts rw (Mounted rw)
+PASS: worker#7: the journal holds the entry of the rw session
+NOTE: worker#7: worker pid 11213, SIGKILL
+PASS: worker#7: the volume leaves Mounted within 90 s
+PASS: worker#7: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#7 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#7: no worker is left within 90 s
+PASS: worker#7: no macfuse mount is left within 90 s
+PASS: worker#7: the mount point directory is gone
+PASS: worker#7: the daemon is still the same process and answers
+PASS: worker#7: no process holds /dev/disk4 within 90 s
+PASS: worker#7: the daemon told the user that the session did not end cleanly
+PASS: worker#7: the journal entry stays (the session is not reported clean)
+PASS: worker#7: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#7 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#7 next attach: state (Mounted)
+PASS: worker#7 next attach: mode (ro)
+NOTE: worker#7 next attach: reason 'dirty_flag_journal'
+PASS: worker#7 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#7 next attach: the file synced before the failure is intact (synced-before-worker-7-8402)
+PASS: worker#7 next attach: the journal entry is still there
+PASS: worker#7 next attach: the read-only session left the image unchanged (4ae51318eab38c56e1f4797f171da3988337ec39432638fa36e4daf25a04da97)
+PASS: worker#7: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#7: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 7 PASS 13
+== worker repetition 8/20
+PASS: worker#8: the volume mounts rw (Mounted rw)
+PASS: worker#8: the journal holds the entry of the rw session
+NOTE: worker#8: worker pid 11626, SIGKILL
+PASS: worker#8: the volume leaves Mounted within 90 s
+PASS: worker#8: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#8 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#8: no worker is left within 90 s
+PASS: worker#8: no macfuse mount is left within 90 s
+PASS: worker#8: the mount point directory is gone
+PASS: worker#8: the daemon is still the same process and answers
+PASS: worker#8: no process holds /dev/disk4 within 90 s
+PASS: worker#8: the daemon told the user that the session did not end cleanly
+PASS: worker#8: the journal entry stays (the session is not reported clean)
+PASS: worker#8: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#8 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#8 next attach: state (Mounted)
+PASS: worker#8 next attach: mode (ro)
+NOTE: worker#8 next attach: reason 'dirty_flag_journal'
+PASS: worker#8 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#8 next attach: the file synced before the failure is intact (synced-before-worker-8-8402)
+PASS: worker#8 next attach: the journal entry is still there
+PASS: worker#8 next attach: the read-only session left the image unchanged (590ec9c9df978cd6bc0d623740d990a22cec1987dc77ee1f8c0db1661e7f007b)
+PASS: worker#8: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#8: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 8 PASS 16
+== worker repetition 9/20
+PASS: worker#9: the volume mounts rw (Mounted rw)
+PASS: worker#9: the journal holds the entry of the rw session
+NOTE: worker#9: worker pid 12101, SIGKILL
+PASS: worker#9: the volume leaves Mounted within 90 s
+PASS: worker#9: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#9 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#9: no worker is left within 90 s
+PASS: worker#9: no macfuse mount is left within 90 s
+PASS: worker#9: the mount point directory is gone
+PASS: worker#9: the daemon is still the same process and answers
+PASS: worker#9: no process holds /dev/disk4 within 90 s
+PASS: worker#9: the daemon told the user that the session did not end cleanly
+PASS: worker#9: the journal entry stays (the session is not reported clean)
+PASS: worker#9: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#9 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#9 next attach: state (Mounted)
+PASS: worker#9 next attach: mode (ro)
+NOTE: worker#9 next attach: reason 'dirty_flag_journal'
+PASS: worker#9 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#9 next attach: the file synced before the failure is intact (synced-before-worker-9-8402)
+PASS: worker#9 next attach: the journal entry is still there
+PASS: worker#9 next attach: the read-only session left the image unchanged (6577f2852955334076229fc8186deb29c703de1a580071c6d0636b34d412edba)
+PASS: worker#9: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#9: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 9 PASS 13
+== worker repetition 10/20
+PASS: worker#10: the volume mounts rw (Mounted rw)
+PASS: worker#10: the journal holds the entry of the rw session
+NOTE: worker#10: worker pid 12517, SIGKILL
+PASS: worker#10: the volume leaves Mounted within 90 s
+PASS: worker#10: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#10 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#10: no worker is left within 90 s
+PASS: worker#10: no macfuse mount is left within 90 s
+PASS: worker#10: the mount point directory is gone
+PASS: worker#10: the daemon is still the same process and answers
+PASS: worker#10: no process holds /dev/disk4 within 90 s
+PASS: worker#10: the daemon told the user that the session did not end cleanly
+PASS: worker#10: the journal entry stays (the session is not reported clean)
+PASS: worker#10: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#10 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#10 next attach: state (Mounted)
+PASS: worker#10 next attach: mode (ro)
+NOTE: worker#10 next attach: reason 'dirty_flag_journal'
+PASS: worker#10 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#10 next attach: the file synced before the failure is intact (synced-before-worker-10-8402)
+PASS: worker#10 next attach: the journal entry is still there
+PASS: worker#10 next attach: the read-only session left the image unchanged (c5cf8fc7e1c9aa869b445ce65031556630a810ca4454878df24dc24d5b9ea849)
+PASS: worker#10: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#10: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 10 PASS 13
+== worker repetition 11/20
+PASS: worker#11: the volume mounts rw (Mounted rw)
+PASS: worker#11: the journal holds the entry of the rw session
+NOTE: worker#11: worker pid 12930, SIGKILL
+PASS: worker#11: the volume leaves Mounted within 90 s
+PASS: worker#11: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#11 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#11: no worker is left within 90 s
+PASS: worker#11: no macfuse mount is left within 90 s
+PASS: worker#11: the mount point directory is gone
+PASS: worker#11: the daemon is still the same process and answers
+PASS: worker#11: no process holds /dev/disk4 within 90 s
+PASS: worker#11: the daemon told the user that the session did not end cleanly
+PASS: worker#11: the journal entry stays (the session is not reported clean)
+PASS: worker#11: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#11 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#11 next attach: state (Mounted)
+PASS: worker#11 next attach: mode (ro)
+NOTE: worker#11 next attach: reason 'dirty_flag_journal'
+PASS: worker#11 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#11 next attach: the file synced before the failure is intact (synced-before-worker-11-8402)
+PASS: worker#11 next attach: the journal entry is still there
+PASS: worker#11 next attach: the read-only session left the image unchanged (ab3a4e02103060f3fea4a45067a04dff1034dda46f7625945a377da32f0ae1ea)
+PASS: worker#11: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#11: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 11 PASS 13
+== worker repetition 12/20
+PASS: worker#12: the volume mounts rw (Mounted rw)
+PASS: worker#12: the journal holds the entry of the rw session
+NOTE: worker#12: worker pid 13344, SIGKILL
+PASS: worker#12: the volume leaves Mounted within 90 s
+PASS: worker#12: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#12 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#12: no worker is left within 90 s
+PASS: worker#12: no macfuse mount is left within 90 s
+PASS: worker#12: the mount point directory is gone
+PASS: worker#12: the daemon is still the same process and answers
+PASS: worker#12: no process holds /dev/disk4 within 90 s
+PASS: worker#12: the daemon told the user that the session did not end cleanly
+PASS: worker#12: the journal entry stays (the session is not reported clean)
+PASS: worker#12: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#12 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#12 next attach: state (Mounted)
+PASS: worker#12 next attach: mode (ro)
+NOTE: worker#12 next attach: reason 'dirty_flag_journal'
+PASS: worker#12 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#12 next attach: the file synced before the failure is intact (synced-before-worker-12-8402)
+PASS: worker#12 next attach: the journal entry is still there
+PASS: worker#12 next attach: the read-only session left the image unchanged (d20f4e3d2a786efe94a4fda62f3e31890191572b49c72528ec2a1a0eaded06dc)
+PASS: worker#12: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#12: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 12 PASS 13
+== worker repetition 13/20
+PASS: worker#13: the volume mounts rw (Mounted rw)
+PASS: worker#13: the journal holds the entry of the rw session
+NOTE: worker#13: worker pid 13757, SIGKILL
+PASS: worker#13: the volume leaves Mounted within 90 s
+PASS: worker#13: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#13 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#13: no worker is left within 90 s
+PASS: worker#13: no macfuse mount is left within 90 s
+PASS: worker#13: the mount point directory is gone
+PASS: worker#13: the daemon is still the same process and answers
+PASS: worker#13: no process holds /dev/disk4 within 90 s
+PASS: worker#13: the daemon told the user that the session did not end cleanly
+PASS: worker#13: the journal entry stays (the session is not reported clean)
+PASS: worker#13: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#13 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#13 next attach: state (Mounted)
+PASS: worker#13 next attach: mode (ro)
+NOTE: worker#13 next attach: reason 'dirty_flag_journal'
+PASS: worker#13 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#13 next attach: the file synced before the failure is intact (synced-before-worker-13-8402)
+PASS: worker#13 next attach: the journal entry is still there
+PASS: worker#13 next attach: the read-only session left the image unchanged (c00816aea1a0627681c4b655a1f956912b4e0337ec88626e67b00310ce08b2a3)
+PASS: worker#13: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#13: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 13 PASS 13
+== worker repetition 14/20
+PASS: worker#14: the volume mounts rw (Mounted rw)
+PASS: worker#14: the journal holds the entry of the rw session
+NOTE: worker#14: worker pid 14163, SIGKILL
+PASS: worker#14: the volume leaves Mounted within 90 s
+PASS: worker#14: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#14 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#14: no worker is left within 90 s
+PASS: worker#14: no macfuse mount is left within 90 s
+PASS: worker#14: the mount point directory is gone
+PASS: worker#14: the daemon is still the same process and answers
+PASS: worker#14: no process holds /dev/disk4 within 90 s
+PASS: worker#14: the daemon told the user that the session did not end cleanly
+PASS: worker#14: the journal entry stays (the session is not reported clean)
+PASS: worker#14: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#14 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#14 next attach: state (Mounted)
+PASS: worker#14 next attach: mode (ro)
+NOTE: worker#14 next attach: reason 'dirty_flag_journal'
+PASS: worker#14 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#14 next attach: the file synced before the failure is intact (synced-before-worker-14-8402)
+PASS: worker#14 next attach: the journal entry is still there
+PASS: worker#14 next attach: the read-only session left the image unchanged (5f452c5099bd2b3513cbbbafbf9a6c3297ee66329495905d0c67e90873212845)
+PASS: worker#14: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#14: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 14 PASS 13
+== worker repetition 15/20
+PASS: worker#15: the volume mounts rw (Mounted rw)
+PASS: worker#15: the journal holds the entry of the rw session
+NOTE: worker#15: worker pid 14575, SIGKILL
+PASS: worker#15: the volume leaves Mounted within 90 s
+PASS: worker#15: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#15 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#15: no worker is left within 90 s
+PASS: worker#15: no macfuse mount is left within 90 s
+PASS: worker#15: the mount point directory is gone
+PASS: worker#15: the daemon is still the same process and answers
+PASS: worker#15: no process holds /dev/disk4 within 90 s
+PASS: worker#15: the daemon told the user that the session did not end cleanly
+PASS: worker#15: the journal entry stays (the session is not reported clean)
+PASS: worker#15: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#15 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#15 next attach: state (Mounted)
+PASS: worker#15 next attach: mode (ro)
+NOTE: worker#15 next attach: reason 'dirty_flag_journal'
+PASS: worker#15 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#15 next attach: the file synced before the failure is intact (synced-before-worker-15-8402)
+PASS: worker#15 next attach: the journal entry is still there
+PASS: worker#15 next attach: the read-only session left the image unchanged (a5160fc227ef7cabfdcc14be4ef97bdf17fbfc645ce2f6d7825674f3e3ad1071)
+PASS: worker#15: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#15: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 15 PASS 13
+== worker repetition 16/20
+PASS: worker#16: the volume mounts rw (Mounted rw)
+PASS: worker#16: the journal holds the entry of the rw session
+NOTE: worker#16: worker pid 14992, SIGKILL
+PASS: worker#16: the volume leaves Mounted within 90 s
+PASS: worker#16: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#16 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#16: no worker is left within 90 s
+PASS: worker#16: no macfuse mount is left within 90 s
+PASS: worker#16: the mount point directory is gone
+PASS: worker#16: the daemon is still the same process and answers
+PASS: worker#16: no process holds /dev/disk4 within 90 s
+PASS: worker#16: the daemon told the user that the session did not end cleanly
+PASS: worker#16: the journal entry stays (the session is not reported clean)
+PASS: worker#16: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#16 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#16 next attach: state (Mounted)
+PASS: worker#16 next attach: mode (ro)
+NOTE: worker#16 next attach: reason 'dirty_flag_journal'
+PASS: worker#16 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#16 next attach: the file synced before the failure is intact (synced-before-worker-16-8402)
+PASS: worker#16 next attach: the journal entry is still there
+PASS: worker#16 next attach: the read-only session left the image unchanged (5832cb28ef1eff970e73ad875509716cc255be6eeaced4c66163abe455cc2fa6)
+PASS: worker#16: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#16: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 16 PASS 13
+== worker repetition 17/20
+PASS: worker#17: the volume mounts rw (Mounted rw)
+PASS: worker#17: the journal holds the entry of the rw session
+NOTE: worker#17: worker pid 15421, SIGKILL
+PASS: worker#17: the volume leaves Mounted within 90 s
+PASS: worker#17: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#17 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#17: no worker is left within 90 s
+PASS: worker#17: no macfuse mount is left within 90 s
+PASS: worker#17: the mount point directory is gone
+PASS: worker#17: the daemon is still the same process and answers
+PASS: worker#17: no process holds /dev/disk4 within 90 s
+PASS: worker#17: the daemon told the user that the session did not end cleanly
+PASS: worker#17: the journal entry stays (the session is not reported clean)
+PASS: worker#17: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#17 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#17 next attach: state (Mounted)
+PASS: worker#17 next attach: mode (ro)
+NOTE: worker#17 next attach: reason 'dirty_flag_journal'
+PASS: worker#17 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#17 next attach: the file synced before the failure is intact (synced-before-worker-17-8402)
+PASS: worker#17 next attach: the journal entry is still there
+PASS: worker#17 next attach: the read-only session left the image unchanged (eb27b53631929d2683e1d9b4c6ba31b5b0eab4d02594181c035fd273f1549ccb)
+PASS: worker#17: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#17: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 17 PASS 14
+== worker repetition 18/20
+PASS: worker#18: the volume mounts rw (Mounted rw)
+PASS: worker#18: the journal holds the entry of the rw session
+NOTE: worker#18: worker pid 15834, SIGKILL
+PASS: worker#18: the volume leaves Mounted within 90 s
+PASS: worker#18: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#18 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#18: no worker is left within 90 s
+PASS: worker#18: no macfuse mount is left within 90 s
+PASS: worker#18: the mount point directory is gone
+PASS: worker#18: the daemon is still the same process and answers
+PASS: worker#18: no process holds /dev/disk4 within 90 s
+PASS: worker#18: the daemon told the user that the session did not end cleanly
+PASS: worker#18: the journal entry stays (the session is not reported clean)
+PASS: worker#18: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#18 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#18 next attach: state (Mounted)
+PASS: worker#18 next attach: mode (ro)
+NOTE: worker#18 next attach: reason 'dirty_flag_journal'
+PASS: worker#18 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#18 next attach: the file synced before the failure is intact (synced-before-worker-18-8402)
+PASS: worker#18 next attach: the journal entry is still there
+PASS: worker#18 next attach: the read-only session left the image unchanged (f0e20df467c81f670acfe7e20c70b26d558c8346569cc6f3e3603547d9b044f5)
+PASS: worker#18: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#18: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 18 PASS 12
+== worker repetition 19/20
+PASS: worker#19: the volume mounts rw (Mounted rw)
+PASS: worker#19: the journal holds the entry of the rw session
+NOTE: worker#19: worker pid 16241, SIGKILL
+PASS: worker#19: the volume leaves Mounted within 90 s
+PASS: worker#19: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#19 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#19: no worker is left within 90 s
+PASS: worker#19: no macfuse mount is left within 90 s
+PASS: worker#19: the mount point directory is gone
+PASS: worker#19: the daemon is still the same process and answers
+PASS: worker#19: no process holds /dev/disk4 within 90 s
+PASS: worker#19: the daemon told the user that the session did not end cleanly
+PASS: worker#19: the journal entry stays (the session is not reported clean)
+PASS: worker#19: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#19 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#19 next attach: state (Mounted)
+PASS: worker#19 next attach: mode (ro)
+NOTE: worker#19 next attach: reason 'dirty_flag_journal'
+PASS: worker#19 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#19 next attach: the file synced before the failure is intact (synced-before-worker-19-8402)
+PASS: worker#19 next attach: the journal entry is still there
+PASS: worker#19 next attach: the read-only session left the image unchanged (4082480c2f1bedfcdb7923b891023f64e8015bc1f5bc7f24d2899d5e33312452)
+PASS: worker#19: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#19: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 19 PASS 19
+== worker repetition 20/20
+PASS: worker#20: the volume mounts rw (Mounted rw)
+PASS: worker#20: the journal holds the entry of the rw session
+NOTE: worker#20: worker pid 16769, SIGKILL
+PASS: worker#20: the volume leaves Mounted within 90 s
+PASS: worker#20: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#20 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#20: no worker is left within 90 s
+PASS: worker#20: no macfuse mount is left within 90 s
+PASS: worker#20: the mount point directory is gone
+PASS: worker#20: the daemon is still the same process and answers
+PASS: worker#20: no process holds /dev/disk4 within 90 s
+PASS: worker#20: the daemon told the user that the session did not end cleanly
+PASS: worker#20: the journal entry stays (the session is not reported clean)
+PASS: worker#20: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#20 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#20 next attach: state (Mounted)
+PASS: worker#20 next attach: mode (ro)
+NOTE: worker#20 next attach: reason 'dirty_flag_journal'
+PASS: worker#20 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#20 next attach: the file synced before the failure is intact (synced-before-worker-20-8402)
+PASS: worker#20 next attach: the journal entry is still there
+PASS: worker#20 next attach: the read-only session left the image unchanged (05d6377f6c27e5cc82762f4c363841781f6588fee034d946b1a103f35f134e5a)
+PASS: worker#20: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#20: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP worker 20 PASS 15
+TARGET worker reps=20 failed=0
+== target daemon: 20 repetition(s)
+== daemon repetition 1/20
+PASS: daemon#1: the volume mounts rw (Mounted rw)
+PASS: daemon#1: the journal holds the entry of the rw session
+NOTE: daemon#1: daemon pid 8585, SIGKILL; worker pids: 17201 
+PASS: daemon#1: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#1: the control socket answers again
+PASS: daemon#1: no worker of the dead daemon is alive (pids: 17201 )
+PASS: daemon#1: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#1: no read/write macfuse mount of the image is left (0)
+PASS: daemon#1: the journal entry stays (the session is not reported clean)
+PASS: daemon#1: after the stop of the job no macfuse mount is left
+PASS: daemon#1: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#1 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#1 next attach: state (Mounted)
+PASS: daemon#1 next attach: mode (ro)
+NOTE: daemon#1 next attach: reason 'dirty_flag_journal'
+PASS: daemon#1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#1 next attach: the file synced before the failure is intact (synced-before-daemon-1-8402)
+PASS: daemon#1 next attach: the journal entry is still there
+PASS: daemon#1 next attach: the read-only session left the image unchanged (9bbbdfd010c542c1daeacb8d9da38579a0dbc1dedd3965544e9fbf8bc9be33ff)
+PASS: daemon#1: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#1: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 1 PASS 21
+== daemon repetition 2/20
+PASS: daemon#2: the volume mounts rw (Mounted rw)
+PASS: daemon#2: the journal holds the entry of the rw session
+NOTE: daemon#2: daemon pid 17428, SIGKILL; worker pids: 17671 
+PASS: daemon#2: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#2: the control socket answers again
+PASS: daemon#2: no worker of the dead daemon is alive (pids: 17671 )
+PASS: daemon#2: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#2: no read/write macfuse mount of the image is left (0)
+PASS: daemon#2: the journal entry stays (the session is not reported clean)
+PASS: daemon#2: after the stop of the job no macfuse mount is left
+PASS: daemon#2: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#2 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#2 next attach: state (Mounted)
+PASS: daemon#2 next attach: mode (ro)
+NOTE: daemon#2 next attach: reason 'dirty_flag_journal'
+PASS: daemon#2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#2 next attach: the file synced before the failure is intact (synced-before-daemon-2-8402)
+PASS: daemon#2 next attach: the journal entry is still there
+PASS: daemon#2 next attach: the read-only session left the image unchanged (494751721d8f3ef58f3d926ba7c22edbe13652ace370ffe99293c4076ce03dcb)
+PASS: daemon#2: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#2: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 2 PASS 23
+== daemon repetition 3/20
+PASS: daemon#3: the volume mounts rw (Mounted rw)
+PASS: daemon#3: the journal holds the entry of the rw session
+NOTE: daemon#3: daemon pid 17878, SIGKILL; worker pids: 18167 
+PASS: daemon#3: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#3: the control socket answers again
+PASS: daemon#3: no worker of the dead daemon is alive (pids: 18167 )
+PASS: daemon#3: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#3: no read/write macfuse mount of the image is left (0)
+PASS: daemon#3: the journal entry stays (the session is not reported clean)
+PASS: daemon#3: after the stop of the job no macfuse mount is left
+PASS: daemon#3: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#3 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#3 next attach: state (Mounted)
+PASS: daemon#3 next attach: mode (ro)
+NOTE: daemon#3 next attach: reason 'dirty_flag_journal'
+PASS: daemon#3 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#3 next attach: the file synced before the failure is intact (synced-before-daemon-3-8402)
+PASS: daemon#3 next attach: the journal entry is still there
+PASS: daemon#3 next attach: the read-only session left the image unchanged (6171267752ceb975760a41e4a9c7b7db1bd74afeda8168c016b7aac51167cfb1)
+PASS: daemon#3: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#3: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 3 PASS 22
+== daemon repetition 4/20
+PASS: daemon#4: the volume mounts rw (Mounted rw)
+PASS: daemon#4: the journal holds the entry of the rw session
+NOTE: daemon#4: daemon pid 18384, SIGKILL; worker pids: 18629 
+PASS: daemon#4: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#4: the control socket answers again
+PASS: daemon#4: no worker of the dead daemon is alive (pids: 18629 )
+PASS: daemon#4: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#4: no read/write macfuse mount of the image is left (0)
+PASS: daemon#4: the journal entry stays (the session is not reported clean)
+PASS: daemon#4: after the stop of the job no macfuse mount is left
+PASS: daemon#4: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#4 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#4 next attach: state (Mounted)
+PASS: daemon#4 next attach: mode (ro)
+NOTE: daemon#4 next attach: reason 'dirty_flag_journal'
+PASS: daemon#4 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#4 next attach: the file synced before the failure is intact (synced-before-daemon-4-8402)
+PASS: daemon#4 next attach: the journal entry is still there
+PASS: daemon#4 next attach: the read-only session left the image unchanged (35d0dbf283f7235a55ffefb45ab2f4d8458437dda3df02dae3810fb8dc7a065e)
+PASS: daemon#4: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#4: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 4 PASS 22
+== daemon repetition 5/20
+PASS: daemon#5: the volume mounts rw (Mounted rw)
+PASS: daemon#5: the journal holds the entry of the rw session
+NOTE: daemon#5: daemon pid 18854, SIGKILL; worker pids: 19109 
+PASS: daemon#5: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#5: the control socket answers again
+PASS: daemon#5: no worker of the dead daemon is alive (pids: 19109 )
+PASS: daemon#5: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#5: no read/write macfuse mount of the image is left (0)
+PASS: daemon#5: the journal entry stays (the session is not reported clean)
+PASS: daemon#5: after the stop of the job no macfuse mount is left
+PASS: daemon#5: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#5 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#5 next attach: state (Mounted)
+PASS: daemon#5 next attach: mode (ro)
+NOTE: daemon#5 next attach: reason 'dirty_flag_journal'
+PASS: daemon#5 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#5 next attach: the file synced before the failure is intact (synced-before-daemon-5-8402)
+PASS: daemon#5 next attach: the journal entry is still there
+PASS: daemon#5 next attach: the read-only session left the image unchanged (8ff5852e07a903cccf3f570cf6f72a489a0c5837cdd025c09f3d2b7594e369a1)
+PASS: daemon#5: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#5: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 5 PASS 22
+== daemon repetition 6/20
+PASS: daemon#6: the volume mounts rw (Mounted rw)
+PASS: daemon#6: the journal holds the entry of the rw session
+NOTE: daemon#6: daemon pid 19336, SIGKILL; worker pids: 19577 
+PASS: daemon#6: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#6: the control socket answers again
+PASS: daemon#6: no worker of the dead daemon is alive (pids: 19577 )
+PASS: daemon#6: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#6: no read/write macfuse mount of the image is left (0)
+PASS: daemon#6: the journal entry stays (the session is not reported clean)
+PASS: daemon#6: after the stop of the job no macfuse mount is left
+PASS: daemon#6: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#6 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#6 next attach: state (Mounted)
+PASS: daemon#6 next attach: mode (ro)
+NOTE: daemon#6 next attach: reason 'dirty_flag_journal'
+PASS: daemon#6 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#6 next attach: the file synced before the failure is intact (synced-before-daemon-6-8402)
+PASS: daemon#6 next attach: the journal entry is still there
+PASS: daemon#6 next attach: the read-only session left the image unchanged (754d311a572edd3ce71e33ee24242927c71d9f237226fb5e83981ca35a397de8)
+PASS: daemon#6: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#6: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 6 PASS 22
+== daemon repetition 7/20
+PASS: daemon#7: the volume mounts rw (Mounted rw)
+PASS: daemon#7: the journal holds the entry of the rw session
+NOTE: daemon#7: daemon pid 19794, SIGKILL; worker pids: 20039 
+PASS: daemon#7: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#7: the control socket answers again
+PASS: daemon#7: no worker of the dead daemon is alive (pids: 20039 )
+PASS: daemon#7: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#7: no read/write macfuse mount of the image is left (0)
+PASS: daemon#7: the journal entry stays (the session is not reported clean)
+PASS: daemon#7: after the stop of the job no macfuse mount is left
+PASS: daemon#7: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#7 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#7 next attach: state (Mounted)
+PASS: daemon#7 next attach: mode (ro)
+NOTE: daemon#7 next attach: reason 'dirty_flag_journal'
+PASS: daemon#7 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#7 next attach: the file synced before the failure is intact (synced-before-daemon-7-8402)
+PASS: daemon#7 next attach: the journal entry is still there
+PASS: daemon#7 next attach: the read-only session left the image unchanged (f32007925be35d3666b5bb20a2bc2aede5e3eec44fb081b113156cc49acdbb2b)
+PASS: daemon#7: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#7: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 7 PASS 21
+== daemon repetition 8/20
+PASS: daemon#8: the volume mounts rw (Mounted rw)
+PASS: daemon#8: the journal holds the entry of the rw session
+NOTE: daemon#8: daemon pid 20263, SIGKILL; worker pids: 20500 
+PASS: daemon#8: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#8: the control socket answers again
+PASS: daemon#8: no worker of the dead daemon is alive (pids: 20500 )
+PASS: daemon#8: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#8: no read/write macfuse mount of the image is left (0)
+PASS: daemon#8: the journal entry stays (the session is not reported clean)
+PASS: daemon#8: after the stop of the job no macfuse mount is left
+PASS: daemon#8: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#8 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#8 next attach: state (Mounted)
+PASS: daemon#8 next attach: mode (ro)
+NOTE: daemon#8 next attach: reason 'dirty_flag_journal'
+PASS: daemon#8 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#8 next attach: the file synced before the failure is intact (synced-before-daemon-8-8402)
+PASS: daemon#8 next attach: the journal entry is still there
+PASS: daemon#8 next attach: the read-only session left the image unchanged (a0623497cf3aabc50aaec7293350a1f09079148eb03ac68d5303543396d44cb0)
+PASS: daemon#8: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#8: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 8 PASS 22
+== daemon repetition 9/20
+PASS: daemon#9: the volume mounts rw (Mounted rw)
+PASS: daemon#9: the journal holds the entry of the rw session
+NOTE: daemon#9: daemon pid 20717, SIGKILL; worker pids: 20961 
+PASS: daemon#9: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#9: the control socket answers again
+PASS: daemon#9: no worker of the dead daemon is alive (pids: 20961 )
+PASS: daemon#9: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#9: no read/write macfuse mount of the image is left (0)
+PASS: daemon#9: the journal entry stays (the session is not reported clean)
+PASS: daemon#9: after the stop of the job no macfuse mount is left
+PASS: daemon#9: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#9 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#9 next attach: state (Mounted)
+PASS: daemon#9 next attach: mode (ro)
+NOTE: daemon#9 next attach: reason 'dirty_flag_journal'
+PASS: daemon#9 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#9 next attach: the file synced before the failure is intact (synced-before-daemon-9-8402)
+PASS: daemon#9 next attach: the journal entry is still there
+PASS: daemon#9 next attach: the read-only session left the image unchanged (6a33c77d1e0678d667e05e45e9004fbc36b7a1ee1a5f3194abd99a661fdb2b59)
+PASS: daemon#9: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#9: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 9 PASS 21
+== daemon repetition 10/20
+PASS: daemon#10: the volume mounts rw (Mounted rw)
+PASS: daemon#10: the journal holds the entry of the rw session
+NOTE: daemon#10: daemon pid 21182, SIGKILL; worker pids: 21420 
+PASS: daemon#10: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#10: the control socket answers again
+PASS: daemon#10: no worker of the dead daemon is alive (pids: 21420 )
+PASS: daemon#10: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#10: no read/write macfuse mount of the image is left (0)
+PASS: daemon#10: the journal entry stays (the session is not reported clean)
+PASS: daemon#10: after the stop of the job no macfuse mount is left
+PASS: daemon#10: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#10 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#10 next attach: state (Mounted)
+PASS: daemon#10 next attach: mode (ro)
+NOTE: daemon#10 next attach: reason 'dirty_flag_journal'
+PASS: daemon#10 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#10 next attach: the file synced before the failure is intact (synced-before-daemon-10-8402)
+PASS: daemon#10 next attach: the journal entry is still there
+PASS: daemon#10 next attach: the read-only session left the image unchanged (09e51658fb9464882436e3d488d5feb4e4152f42c96916cf7617a42261aa4880)
+PASS: daemon#10: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#10: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 10 PASS 21
+== daemon repetition 11/20
+PASS: daemon#11: the volume mounts rw (Mounted rw)
+PASS: daemon#11: the journal holds the entry of the rw session
+NOTE: daemon#11: daemon pid 21637, SIGKILL; worker pids: 21871 
+PASS: daemon#11: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#11: the control socket answers again
+PASS: daemon#11: no worker of the dead daemon is alive (pids: 21871 )
+PASS: daemon#11: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#11: no read/write macfuse mount of the image is left (0)
+PASS: daemon#11: the journal entry stays (the session is not reported clean)
+PASS: daemon#11: after the stop of the job no macfuse mount is left
+PASS: daemon#11: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#11 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#11 next attach: state (Mounted)
+PASS: daemon#11 next attach: mode (ro)
+NOTE: daemon#11 next attach: reason 'dirty_flag_journal'
+PASS: daemon#11 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#11 next attach: the file synced before the failure is intact (synced-before-daemon-11-8402)
+PASS: daemon#11 next attach: the journal entry is still there
+PASS: daemon#11 next attach: the read-only session left the image unchanged (447f5e845d96e70dc5986d3a594ac38c82a21d0f4772c6e74dd06219976e17bc)
+PASS: daemon#11: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#11: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 11 PASS 19
+== daemon repetition 12/20
+PASS: daemon#12: the volume mounts rw (Mounted rw)
+PASS: daemon#12: the journal holds the entry of the rw session
+NOTE: daemon#12: daemon pid 22081, SIGKILL; worker pids: 22314 
+PASS: daemon#12: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#12: the control socket answers again
+PASS: daemon#12: no worker of the dead daemon is alive (pids: 22314 )
+PASS: daemon#12: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#12: no read/write macfuse mount of the image is left (0)
+PASS: daemon#12: the journal entry stays (the session is not reported clean)
+PASS: daemon#12: after the stop of the job no macfuse mount is left
+PASS: daemon#12: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#12 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#12 next attach: state (Mounted)
+PASS: daemon#12 next attach: mode (ro)
+NOTE: daemon#12 next attach: reason 'dirty_flag_journal'
+PASS: daemon#12 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#12 next attach: the file synced before the failure is intact (synced-before-daemon-12-8402)
+PASS: daemon#12 next attach: the journal entry is still there
+PASS: daemon#12 next attach: the read-only session left the image unchanged (cf2a2462e38e00c5f74cddca474b3a46951ef3d1dc92c55417f69e7296f4c29f)
+PASS: daemon#12: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#12: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 12 PASS 21
+== daemon repetition 13/20
+PASS: daemon#13: the volume mounts rw (Mounted rw)
+PASS: daemon#13: the journal holds the entry of the rw session
+NOTE: daemon#13: daemon pid 22532, SIGKILL; worker pids: 22766 
+PASS: daemon#13: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#13: the control socket answers again
+PASS: daemon#13: no worker of the dead daemon is alive (pids: 22766 )
+PASS: daemon#13: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#13: no read/write macfuse mount of the image is left (0)
+PASS: daemon#13: the journal entry stays (the session is not reported clean)
+PASS: daemon#13: after the stop of the job no macfuse mount is left
+PASS: daemon#13: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#13 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#13 next attach: state (Mounted)
+PASS: daemon#13 next attach: mode (ro)
+NOTE: daemon#13 next attach: reason 'dirty_flag_journal'
+PASS: daemon#13 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#13 next attach: the file synced before the failure is intact (synced-before-daemon-13-8402)
+PASS: daemon#13 next attach: the journal entry is still there
+PASS: daemon#13 next attach: the read-only session left the image unchanged (4dc0cc98bba45a8b8d1bcc8a2583c4ae18510569ea013b27d8390ab12f639df8)
+PASS: daemon#13: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#13: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 13 PASS 21
+== daemon repetition 14/20
+PASS: daemon#14: the volume mounts rw (Mounted rw)
+PASS: daemon#14: the journal holds the entry of the rw session
+NOTE: daemon#14: daemon pid 22974, SIGKILL; worker pids: 23217 
+PASS: daemon#14: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#14: the control socket answers again
+PASS: daemon#14: no worker of the dead daemon is alive (pids: 23217 )
+PASS: daemon#14: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#14: no read/write macfuse mount of the image is left (0)
+PASS: daemon#14: the journal entry stays (the session is not reported clean)
+PASS: daemon#14: after the stop of the job no macfuse mount is left
+PASS: daemon#14: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#14 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#14 next attach: state (Mounted)
+PASS: daemon#14 next attach: mode (ro)
+NOTE: daemon#14 next attach: reason 'dirty_flag_journal'
+PASS: daemon#14 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#14 next attach: the file synced before the failure is intact (synced-before-daemon-14-8402)
+PASS: daemon#14 next attach: the journal entry is still there
+PASS: daemon#14 next attach: the read-only session left the image unchanged (8fbf3a7463de6dcc62f632e76ac72dcaee2cf3cd3ae205546f011c1be77094ea)
+PASS: daemon#14: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#14: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 14 PASS 21
+== daemon repetition 15/20
+PASS: daemon#15: the volume mounts rw (Mounted rw)
+PASS: daemon#15: the journal holds the entry of the rw session
+NOTE: daemon#15: daemon pid 23434, SIGKILL; worker pids: 23668 
+PASS: daemon#15: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#15: the control socket answers again
+PASS: daemon#15: no worker of the dead daemon is alive (pids: 23668 )
+PASS: daemon#15: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#15: no read/write macfuse mount of the image is left (0)
+PASS: daemon#15: the journal entry stays (the session is not reported clean)
+PASS: daemon#15: after the stop of the job no macfuse mount is left
+PASS: daemon#15: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#15 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#15 next attach: state (Mounted)
+PASS: daemon#15 next attach: mode (ro)
+NOTE: daemon#15 next attach: reason 'dirty_flag_journal'
+PASS: daemon#15 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#15 next attach: the file synced before the failure is intact (synced-before-daemon-15-8402)
+PASS: daemon#15 next attach: the journal entry is still there
+PASS: daemon#15 next attach: the read-only session left the image unchanged (5835b6f90e56cf06f2a3f523e3a6549fb06ea5198d4b89370707e8c03930dbe1)
+PASS: daemon#15: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#15: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 15 PASS 20
+== daemon repetition 16/20
+PASS: daemon#16: the volume mounts rw (Mounted rw)
+PASS: daemon#16: the journal holds the entry of the rw session
+NOTE: daemon#16: daemon pid 23875, SIGKILL; worker pids: 24109 
+PASS: daemon#16: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#16: the control socket answers again
+PASS: daemon#16: no worker of the dead daemon is alive (pids: 24109 )
+PASS: daemon#16: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#16: no read/write macfuse mount of the image is left (0)
+PASS: daemon#16: the journal entry stays (the session is not reported clean)
+PASS: daemon#16: after the stop of the job no macfuse mount is left
+PASS: daemon#16: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#16 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#16 next attach: state (Mounted)
+PASS: daemon#16 next attach: mode (ro)
+NOTE: daemon#16 next attach: reason 'dirty_flag_journal'
+PASS: daemon#16 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#16 next attach: the file synced before the failure is intact (synced-before-daemon-16-8402)
+PASS: daemon#16 next attach: the journal entry is still there
+PASS: daemon#16 next attach: the read-only session left the image unchanged (304205d422bcb25ad610dabac046ef800c464b8648644b4b8d6fc705915cc6f1)
+PASS: daemon#16: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#16: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 16 PASS 21
+== daemon repetition 17/20
+PASS: daemon#17: the volume mounts rw (Mounted rw)
+PASS: daemon#17: the journal holds the entry of the rw session
+NOTE: daemon#17: daemon pid 24324, SIGKILL; worker pids: 24559 
+PASS: daemon#17: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#17: the control socket answers again
+PASS: daemon#17: no worker of the dead daemon is alive (pids: 24559 )
+PASS: daemon#17: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#17: no read/write macfuse mount of the image is left (0)
+PASS: daemon#17: the journal entry stays (the session is not reported clean)
+PASS: daemon#17: after the stop of the job no macfuse mount is left
+PASS: daemon#17: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#17 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#17 next attach: state (Mounted)
+PASS: daemon#17 next attach: mode (ro)
+NOTE: daemon#17 next attach: reason 'dirty_flag_journal'
+PASS: daemon#17 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#17 next attach: the file synced before the failure is intact (synced-before-daemon-17-8402)
+PASS: daemon#17 next attach: the journal entry is still there
+PASS: daemon#17 next attach: the read-only session left the image unchanged (4f437e4543dab602b95508bac9b9670c540d4049f26657c8cef89458df651def)
+PASS: daemon#17: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#17: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 17 PASS 21
+== daemon repetition 18/20
+PASS: daemon#18: the volume mounts rw (Mounted rw)
+PASS: daemon#18: the journal holds the entry of the rw session
+NOTE: daemon#18: daemon pid 24766, SIGKILL; worker pids: 25021 
+PASS: daemon#18: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#18: the control socket answers again
+PASS: daemon#18: no worker of the dead daemon is alive (pids: 25021 )
+PASS: daemon#18: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#18: no read/write macfuse mount of the image is left (0)
+PASS: daemon#18: the journal entry stays (the session is not reported clean)
+PASS: daemon#18: after the stop of the job no macfuse mount is left
+PASS: daemon#18: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#18 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#18 next attach: state (Mounted)
+PASS: daemon#18 next attach: mode (ro)
+NOTE: daemon#18 next attach: reason 'dirty_flag_journal'
+PASS: daemon#18 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#18 next attach: the file synced before the failure is intact (synced-before-daemon-18-8402)
+PASS: daemon#18 next attach: the journal entry is still there
+PASS: daemon#18 next attach: the read-only session left the image unchanged (797c55d5c159387f8d6ca3c6d6e0ce49848fb55c1428faca00b23c9b4a55b5e2)
+PASS: daemon#18: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#18: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 18 PASS 20
+== daemon repetition 19/20
+PASS: daemon#19: the volume mounts rw (Mounted rw)
+PASS: daemon#19: the journal holds the entry of the rw session
+NOTE: daemon#19: daemon pid 25228, SIGKILL; worker pids: 25462 
+PASS: daemon#19: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#19: the control socket answers again
+PASS: daemon#19: no worker of the dead daemon is alive (pids: 25462 )
+PASS: daemon#19: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#19: no read/write macfuse mount of the image is left (0)
+PASS: daemon#19: the journal entry stays (the session is not reported clean)
+PASS: daemon#19: after the stop of the job no macfuse mount is left
+PASS: daemon#19: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#19 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#19 next attach: state (Mounted)
+PASS: daemon#19 next attach: mode (ro)
+NOTE: daemon#19 next attach: reason 'dirty_flag_journal'
+PASS: daemon#19 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#19 next attach: the file synced before the failure is intact (synced-before-daemon-19-8402)
+PASS: daemon#19 next attach: the journal entry is still there
+PASS: daemon#19 next attach: the read-only session left the image unchanged (c9746b37931296949a233f36d5632080867f3deb56af20ca54b2d937f6d108da)
+PASS: daemon#19: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#19: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 19 PASS 20
+== daemon repetition 20/20
+PASS: daemon#20: the volume mounts rw (Mounted rw)
+PASS: daemon#20: the journal holds the entry of the rw session
+NOTE: daemon#20: daemon pid 25669, SIGKILL; worker pids: 25903 
+PASS: daemon#20: launchd starts the daemon again (new pid) within 90 s
+PASS: daemon#20: the control socket answers again
+PASS: daemon#20: no worker of the dead daemon is alive (pids: 25903 )
+PASS: daemon#20: the restarted daemon holds no read/write mount: its volume is ro
+PASS: daemon#20: no read/write macfuse mount of the image is left (0)
+PASS: daemon#20: the journal entry stays (the session is not reported clean)
+PASS: daemon#20: after the stop of the job no macfuse mount is left
+PASS: daemon#20: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- daemon#20 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: daemon#20 next attach: state (Mounted)
+PASS: daemon#20 next attach: mode (ro)
+NOTE: daemon#20 next attach: reason 'dirty_flag_journal'
+PASS: daemon#20 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: daemon#20 next attach: the file synced before the failure is intact (synced-before-daemon-20-8402)
+PASS: daemon#20 next attach: the journal entry is still there
+PASS: daemon#20 next attach: the read-only session left the image unchanged (2fe7441a476eee5b52ce3a35ed4ce800802ca4726e9836deeb091200dc097df0)
+PASS: daemon#20: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: daemon#20: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP daemon 20 PASS 19
+TARGET daemon reps=20 failed=0
+== target module: 20 repetition(s)
+== module repetition 1/20
+PASS: module#1: the volume mounts rw (Mounted rw)
+PASS: module#1: the journal holds the entry of the rw session
+PASS: module#1: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#1: module instances before: 8686 26396 ; the one holding a raw disk: 26396
+PASS: module#1: the volume leaves Mounted within 90 s
+PASS: module#1: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#1 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#1: no worker is left within 90 s
+PASS: module#1: no macfuse mount is left within 90 s
+PASS: module#1: the mount point directory is gone
+PASS: module#1: the daemon is still the same process and answers
+PASS: module#1: no process holds /dev/disk4 within 90 s
+NOTE: module#1 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#1: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#1 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#1 next attach: state (Mounted)
+PASS: module#1 next attach: mode (ro)
+NOTE: module#1 next attach: reason 'dirty_flag_journal'
+PASS: module#1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#1 next attach: the file synced before the failure is intact (synced-before-module-1-8402)
+MEASURE module#1 mmap=lost plain=survived clean_report=no
+NOTE: module#1 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#1 next attach: the journal entry is still there
+PASS: module#1 next attach: the read-only session left the image unchanged (f092ea2f7d62a60b21e7318e5d158789f198edce99a290434296ee3c3a3deb07)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 26477 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#1: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#1: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 1 PASS 20
+== module repetition 2/20
+PASS: module#2: the volume mounts rw (Mounted rw)
+PASS: module#2: the journal holds the entry of the rw session
+PASS: module#2: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#2: module instances before: 8686 26900 ; the one holding a raw disk: 26900
+PASS: module#2: the volume leaves Mounted within 90 s
+PASS: module#2: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#2 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#2: no worker is left within 90 s
+PASS: module#2: no macfuse mount is left within 90 s
+PASS: module#2: the mount point directory is gone
+PASS: module#2: the daemon is still the same process and answers
+PASS: module#2: no process holds /dev/disk4 within 90 s
+NOTE: module#2 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#2: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#2 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#2 next attach: state (Mounted)
+PASS: module#2 next attach: mode (ro)
+NOTE: module#2 next attach: reason 'dirty_flag_journal'
+PASS: module#2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#2 next attach: the file synced before the failure is intact (synced-before-module-2-8402)
+MEASURE module#2 mmap=lost plain=survived clean_report=no
+NOTE: module#2 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#2 next attach: the journal entry is still there
+PASS: module#2 next attach: the read-only session left the image unchanged (475f0cd3ede352b9f6ef2fea8ee1479f63be63ff706165575a5e80e5bdf7ead8)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 26981 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#2: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#2: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 2 PASS 19
+== module repetition 3/20
+PASS: module#3: the volume mounts rw (Mounted rw)
+PASS: module#3: the journal holds the entry of the rw session
+PASS: module#3: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#3: module instances before: 8686 27413 ; the one holding a raw disk: 27413
+PASS: module#3: the volume leaves Mounted within 90 s
+PASS: module#3: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#3 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#3: no worker is left within 90 s
+PASS: module#3: no macfuse mount is left within 90 s
+PASS: module#3: the mount point directory is gone
+PASS: module#3: the daemon is still the same process and answers
+PASS: module#3: no process holds /dev/disk4 within 90 s
+NOTE: module#3 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#3: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#3 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#3 next attach: state (Mounted)
+PASS: module#3 next attach: mode (ro)
+NOTE: module#3 next attach: reason 'dirty_flag_journal'
+PASS: module#3 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#3 next attach: the file synced before the failure is intact (synced-before-module-3-8402)
+MEASURE module#3 mmap=lost plain=survived clean_report=no
+NOTE: module#3 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#3 next attach: the journal entry is still there
+PASS: module#3 next attach: the read-only session left the image unchanged (87db39580e7a620be9ccb85e0e37cdc706c7d0d4686ec870857bf2477ab076a0)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 27494 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#3: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#3: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 3 PASS 19
+== module repetition 4/20
+PASS: module#4: the volume mounts rw (Mounted rw)
+PASS: module#4: the journal holds the entry of the rw session
+PASS: module#4: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#4: module instances before: 8686 27925 ; the one holding a raw disk: 27925
+PASS: module#4: the volume leaves Mounted within 90 s
+PASS: module#4: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#4 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#4: no worker is left within 90 s
+PASS: module#4: no macfuse mount is left within 90 s
+PASS: module#4: the mount point directory is gone
+PASS: module#4: the daemon is still the same process and answers
+PASS: module#4: no process holds /dev/disk4 within 90 s
+NOTE: module#4 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#4: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#4 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#4 next attach: state (Mounted)
+PASS: module#4 next attach: mode (ro)
+NOTE: module#4 next attach: reason 'dirty_flag_journal'
+PASS: module#4 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#4 next attach: the file synced before the failure is intact (synced-before-module-4-8402)
+MEASURE module#4 mmap=lost plain=survived clean_report=no
+NOTE: module#4 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#4 next attach: the journal entry is still there
+PASS: module#4 next attach: the read-only session left the image unchanged (c1e39fa4bc0a611ef1605c65009aa41bfcbdbd8b9bf5294a017ee8609f2c8629)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 28014 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#4: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#4: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 4 PASS 21
+== module repetition 5/20
+PASS: module#5: the volume mounts rw (Mounted rw)
+PASS: module#5: the journal holds the entry of the rw session
+PASS: module#5: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#5: module instances before: 8686 28447 ; the one holding a raw disk: 28447
+PASS: module#5: the volume leaves Mounted within 90 s
+PASS: module#5: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#5 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#5: no worker is left within 90 s
+PASS: module#5: no macfuse mount is left within 90 s
+PASS: module#5: the mount point directory is gone
+PASS: module#5: the daemon is still the same process and answers
+PASS: module#5: no process holds /dev/disk4 within 90 s
+NOTE: module#5 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#5: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#5 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#5 next attach: state (Mounted)
+PASS: module#5 next attach: mode (ro)
+NOTE: module#5 next attach: reason 'dirty_flag_journal'
+PASS: module#5 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#5 next attach: the file synced before the failure is intact (synced-before-module-5-8402)
+MEASURE module#5 mmap=lost plain=survived clean_report=no
+NOTE: module#5 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#5 next attach: the journal entry is still there
+PASS: module#5 next attach: the read-only session left the image unchanged (0bfb4e1ebc59a5932946ec18b9f7da709cd98a650bb39c5438415208e1a5f08b)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 28528 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#5: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#5: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 5 PASS 19
+== module repetition 6/20
+PASS: module#6: the volume mounts rw (Mounted rw)
+PASS: module#6: the journal holds the entry of the rw session
+PASS: module#6: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#6: module instances before: 8686 28958 ; the one holding a raw disk: 28958
+PASS: module#6: the volume leaves Mounted within 90 s
+PASS: module#6: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#6 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#6: no worker is left within 90 s
+PASS: module#6: no macfuse mount is left within 90 s
+PASS: module#6: the mount point directory is gone
+PASS: module#6: the daemon is still the same process and answers
+PASS: module#6: no process holds /dev/disk4 within 90 s
+NOTE: module#6 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#6: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#6 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#6 next attach: state (Mounted)
+PASS: module#6 next attach: mode (ro)
+NOTE: module#6 next attach: reason 'dirty_flag_journal'
+PASS: module#6 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#6 next attach: the file synced before the failure is intact (synced-before-module-6-8402)
+MEASURE module#6 mmap=lost plain=survived clean_report=no
+NOTE: module#6 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#6 next attach: the journal entry is still there
+PASS: module#6 next attach: the read-only session left the image unchanged (5fc28d21ce6d1cafd27981d9adb64e2be27b14b1366795866f1d080af7f5d097)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 29047 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#6: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#6: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 6 PASS 21
+== module repetition 7/20
+PASS: module#7: the volume mounts rw (Mounted rw)
+PASS: module#7: the journal holds the entry of the rw session
+PASS: module#7: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#7: module instances before: 8686 29479 ; the one holding a raw disk: 29479
+PASS: module#7: the volume leaves Mounted within 90 s
+PASS: module#7: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#7 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#7: no worker is left within 90 s
+PASS: module#7: no macfuse mount is left within 90 s
+PASS: module#7: the mount point directory is gone
+PASS: module#7: the daemon is still the same process and answers
+PASS: module#7: no process holds /dev/disk4 within 90 s
+NOTE: module#7 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#7: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#7 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#7 next attach: state (Mounted)
+PASS: module#7 next attach: mode (ro)
+NOTE: module#7 next attach: reason 'dirty_flag_journal'
+PASS: module#7 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#7 next attach: the file synced before the failure is intact (synced-before-module-7-8402)
+MEASURE module#7 mmap=lost plain=survived clean_report=no
+NOTE: module#7 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#7 next attach: the journal entry is still there
+PASS: module#7 next attach: the read-only session left the image unchanged (bbf3bf8d6f2e83cbc7f4d20b17d2ad8ddbf5192376bdd79a26a004eba2d52576)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 29568 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#7: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#7: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 7 PASS 22
+== module repetition 8/20
+PASS: module#8: the volume mounts rw (Mounted rw)
+PASS: module#8: the journal holds the entry of the rw session
+PASS: module#8: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#8: module instances before: 8686 30005 ; the one holding a raw disk: 30005
+PASS: module#8: the volume leaves Mounted within 90 s
+PASS: module#8: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#8 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#8: no worker is left within 90 s
+PASS: module#8: no macfuse mount is left within 90 s
+PASS: module#8: the mount point directory is gone
+PASS: module#8: the daemon is still the same process and answers
+PASS: module#8: no process holds /dev/disk4 within 90 s
+NOTE: module#8 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#8: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#8 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#8 next attach: state (Mounted)
+PASS: module#8 next attach: mode (ro)
+NOTE: module#8 next attach: reason 'dirty_flag_journal'
+PASS: module#8 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#8 next attach: the file synced before the failure is intact (synced-before-module-8-8402)
+MEASURE module#8 mmap=lost plain=survived clean_report=no
+NOTE: module#8 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#8 next attach: the journal entry is still there
+PASS: module#8 next attach: the read-only session left the image unchanged (7f3e3e61934b7f93d48311344ff4f348cae0edd9f8c4be312567656fae3a91d8)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 30086 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#8: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#8: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 8 PASS 19
+== module repetition 9/20
+PASS: module#9: the volume mounts rw (Mounted rw)
+PASS: module#9: the journal holds the entry of the rw session
+PASS: module#9: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#9: module instances before: 8686 30519 ; the one holding a raw disk: 30519
+PASS: module#9: the volume leaves Mounted within 90 s
+PASS: module#9: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#9 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#9: no worker is left within 90 s
+PASS: module#9: no macfuse mount is left within 90 s
+PASS: module#9: the mount point directory is gone
+PASS: module#9: the daemon is still the same process and answers
+PASS: module#9: no process holds /dev/disk4 within 90 s
+NOTE: module#9 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#9: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#9 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#9 next attach: state (Mounted)
+PASS: module#9 next attach: mode (ro)
+NOTE: module#9 next attach: reason 'dirty_flag_journal'
+PASS: module#9 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#9 next attach: the file synced before the failure is intact (synced-before-module-9-8402)
+MEASURE module#9 mmap=lost plain=survived clean_report=no
+NOTE: module#9 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#9 next attach: the journal entry is still there
+PASS: module#9 next attach: the read-only session left the image unchanged (15ecb35ed2b0bd2b884a532832fb747e66c2220553447d550f1321e0915121e9)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 30600 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#9: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#9: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 9 PASS 19
+== module repetition 10/20
+PASS: module#10: the volume mounts rw (Mounted rw)
+PASS: module#10: the journal holds the entry of the rw session
+PASS: module#10: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#10: module instances before: 8686 31023 ; the one holding a raw disk: 31023
+PASS: module#10: the volume leaves Mounted within 90 s
+PASS: module#10: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#10 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#10: no worker is left within 90 s
+PASS: module#10: no macfuse mount is left within 90 s
+PASS: module#10: the mount point directory is gone
+PASS: module#10: the daemon is still the same process and answers
+PASS: module#10: no process holds /dev/disk4 within 90 s
+NOTE: module#10 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#10: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#10 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#10 next attach: state (Mounted)
+PASS: module#10 next attach: mode (ro)
+NOTE: module#10 next attach: reason 'dirty_flag_journal'
+PASS: module#10 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#10 next attach: the file synced before the failure is intact (synced-before-module-10-8402)
+MEASURE module#10 mmap=lost plain=survived clean_report=no
+NOTE: module#10 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#10 next attach: the journal entry is still there
+PASS: module#10 next attach: the read-only session left the image unchanged (f9b9aa24b61ffa84a9301e34fe7b54fd815bdff0b8f261dc22f8141800df69e5)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 31113 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#10: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#10: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 10 PASS 23
+== module repetition 11/20
+PASS: module#11: the volume mounts rw (Mounted rw)
+PASS: module#11: the journal holds the entry of the rw session
+PASS: module#11: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#11: module instances before: 8686 31570 ; the one holding a raw disk: 31570
+PASS: module#11: the volume leaves Mounted within 90 s
+PASS: module#11: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#11 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#11: no worker is left within 90 s
+PASS: module#11: no macfuse mount is left within 90 s
+PASS: module#11: the mount point directory is gone
+PASS: module#11: the daemon is still the same process and answers
+PASS: module#11: no process holds /dev/disk4 within 90 s
+NOTE: module#11 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#11: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#11 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#11 next attach: state (Mounted)
+PASS: module#11 next attach: mode (ro)
+NOTE: module#11 next attach: reason 'dirty_flag_journal'
+PASS: module#11 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#11 next attach: the file synced before the failure is intact (synced-before-module-11-8402)
+MEASURE module#11 mmap=lost plain=survived clean_report=no
+NOTE: module#11 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#11 next attach: the journal entry is still there
+PASS: module#11 next attach: the read-only session left the image unchanged (bdf80f00ee3561117936dfe984335fb41f85133d46c7ccd4a3644e90094ab721)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 31651 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#11: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#11: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 11 PASS 20
+== module repetition 12/20
+PASS: module#12: the volume mounts rw (Mounted rw)
+PASS: module#12: the journal holds the entry of the rw session
+PASS: module#12: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#12: module instances before: 8686 32083 ; the one holding a raw disk: 32083
+PASS: module#12: the volume leaves Mounted within 90 s
+PASS: module#12: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#12 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#12: no worker is left within 90 s
+PASS: module#12: no macfuse mount is left within 90 s
+PASS: module#12: the mount point directory is gone
+PASS: module#12: the daemon is still the same process and answers
+PASS: module#12: no process holds /dev/disk4 within 90 s
+NOTE: module#12 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#12: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#12 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#12 next attach: state (Mounted)
+PASS: module#12 next attach: mode (ro)
+NOTE: module#12 next attach: reason 'dirty_flag_journal'
+PASS: module#12 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#12 next attach: the file synced before the failure is intact (synced-before-module-12-8402)
+MEASURE module#12 mmap=lost plain=survived clean_report=no
+NOTE: module#12 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#12 next attach: the journal entry is still there
+PASS: module#12 next attach: the read-only session left the image unchanged (6e19f4b52120cf2d9a6da0fe36f09c7692f79841539b5e085eac2a5599fa2c2e)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 32172 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#12: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#12: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 12 PASS 22
+== module repetition 13/20
+PASS: module#13: the volume mounts rw (Mounted rw)
+PASS: module#13: the journal holds the entry of the rw session
+PASS: module#13: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#13: module instances before: 8686 32627 ; the one holding a raw disk: 32627
+PASS: module#13: the volume leaves Mounted within 90 s
+PASS: module#13: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#13 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#13: no worker is left within 90 s
+PASS: module#13: no macfuse mount is left within 90 s
+PASS: module#13: the mount point directory is gone
+PASS: module#13: the daemon is still the same process and answers
+PASS: module#13: no process holds /dev/disk4 within 90 s
+NOTE: module#13 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#13: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#13 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#13 next attach: state (Mounted)
+PASS: module#13 next attach: mode (ro)
+NOTE: module#13 next attach: reason 'dirty_flag_journal'
+PASS: module#13 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#13 next attach: the file synced before the failure is intact (synced-before-module-13-8402)
+MEASURE module#13 mmap=lost plain=survived clean_report=no
+NOTE: module#13 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#13 next attach: the journal entry is still there
+PASS: module#13 next attach: the read-only session left the image unchanged (1eb5d356e00bd5499677b2a5bef64ea2c9408d55e53548ba0c01568a4595ddd0)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 32713 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#13: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#13: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 13 PASS 21
+== module repetition 14/20
+PASS: module#14: the volume mounts rw (Mounted rw)
+PASS: module#14: the journal holds the entry of the rw session
+PASS: module#14: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#14: module instances before: 8686 33155 ; the one holding a raw disk: 33155
+PASS: module#14: the volume leaves Mounted within 90 s
+PASS: module#14: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#14 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#14: no worker is left within 90 s
+PASS: module#14: no macfuse mount is left within 90 s
+PASS: module#14: the mount point directory is gone
+PASS: module#14: the daemon is still the same process and answers
+PASS: module#14: no process holds /dev/disk4 within 90 s
+NOTE: module#14 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#14: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#14 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#14 next attach: state (Mounted)
+PASS: module#14 next attach: mode (ro)
+NOTE: module#14 next attach: reason 'dirty_flag_journal'
+PASS: module#14 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#14 next attach: the file synced before the failure is intact (synced-before-module-14-8402)
+MEASURE module#14 mmap=lost plain=survived clean_report=no
+NOTE: module#14 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#14 next attach: the journal entry is still there
+PASS: module#14 next attach: the read-only session left the image unchanged (da866f2796d2249669df62e849d9864e9917603c32172e3ae2b302f3933cda97)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 33237 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#14: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#14: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 14 PASS 19
+== module repetition 15/20
+PASS: module#15: the volume mounts rw (Mounted rw)
+PASS: module#15: the journal holds the entry of the rw session
+PASS: module#15: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#15: module instances before: 8686 33659 ; the one holding a raw disk: 33659
+PASS: module#15: the volume leaves Mounted within 90 s
+PASS: module#15: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#15 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#15: no worker is left within 90 s
+PASS: module#15: no macfuse mount is left within 90 s
+PASS: module#15: the mount point directory is gone
+PASS: module#15: the daemon is still the same process and answers
+PASS: module#15: no process holds /dev/disk4 within 90 s
+NOTE: module#15 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#15: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#15 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#15 next attach: state (Mounted)
+PASS: module#15 next attach: mode (ro)
+NOTE: module#15 next attach: reason 'dirty_flag_journal'
+PASS: module#15 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#15 next attach: the file synced before the failure is intact (synced-before-module-15-8402)
+MEASURE module#15 mmap=lost plain=survived clean_report=no
+NOTE: module#15 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#15 next attach: the journal entry is still there
+PASS: module#15 next attach: the read-only session left the image unchanged (c2414ec1c6d06d6fbe86bc6988098763517663a95fde14457af3d38bff147f13)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 33741 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#15: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#15: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 15 PASS 19
+== module repetition 16/20
+PASS: module#16: the volume mounts rw (Mounted rw)
+PASS: module#16: the journal holds the entry of the rw session
+PASS: module#16: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#16: module instances before: 8686 34172 ; the one holding a raw disk: 34172
+PASS: module#16: the volume leaves Mounted within 90 s
+PASS: module#16: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#16 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#16: no worker is left within 90 s
+PASS: module#16: no macfuse mount is left within 90 s
+PASS: module#16: the mount point directory is gone
+PASS: module#16: the daemon is still the same process and answers
+PASS: module#16: no process holds /dev/disk4 within 90 s
+NOTE: module#16 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#16: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#16 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#16 next attach: state (Mounted)
+PASS: module#16 next attach: mode (ro)
+NOTE: module#16 next attach: reason 'dirty_flag_journal'
+PASS: module#16 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#16 next attach: the file synced before the failure is intact (synced-before-module-16-8402)
+MEASURE module#16 mmap=lost plain=survived clean_report=no
+NOTE: module#16 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#16 next attach: the journal entry is still there
+PASS: module#16 next attach: the read-only session left the image unchanged (7d49e3d8630a5dc0c24b026b4e3256a2d20464f70820e868e304541fe804abef)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 34253 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#16: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#16: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 16 PASS 20
+== module repetition 17/20
+PASS: module#17: the volume mounts rw (Mounted rw)
+PASS: module#17: the journal holds the entry of the rw session
+PASS: module#17: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#17: module instances before: 8686 34683 ; the one holding a raw disk: 34683
+PASS: module#17: the volume leaves Mounted within 90 s
+PASS: module#17: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#17 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#17: no worker is left within 90 s
+PASS: module#17: no macfuse mount is left within 90 s
+PASS: module#17: the mount point directory is gone
+PASS: module#17: the daemon is still the same process and answers
+PASS: module#17: no process holds /dev/disk4 within 90 s
+NOTE: module#17 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#17: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#17 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#17 next attach: state (Mounted)
+PASS: module#17 next attach: mode (ro)
+NOTE: module#17 next attach: reason 'dirty_flag_journal'
+PASS: module#17 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#17 next attach: the file synced before the failure is intact (synced-before-module-17-8402)
+MEASURE module#17 mmap=lost plain=survived clean_report=no
+NOTE: module#17 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#17 next attach: the journal entry is still there
+PASS: module#17 next attach: the read-only session left the image unchanged (28686420f838e292786b0059fc7bfc3f33954e3ac0e09a1725324a6b31067550)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 34772 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#17: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#17: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 17 PASS 19
+== module repetition 18/20
+PASS: module#18: the volume mounts rw (Mounted rw)
+PASS: module#18: the journal holds the entry of the rw session
+PASS: module#18: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#18: module instances before: 8686 35197 ; the one holding a raw disk: 35197
+PASS: module#18: the volume leaves Mounted within 90 s
+PASS: module#18: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#18 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#18: no worker is left within 90 s
+PASS: module#18: no macfuse mount is left within 90 s
+PASS: module#18: the mount point directory is gone
+PASS: module#18: the daemon is still the same process and answers
+PASS: module#18: no process holds /dev/disk4 within 90 s
+NOTE: module#18 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#18: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#18 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#18 next attach: state (Mounted)
+PASS: module#18 next attach: mode (ro)
+NOTE: module#18 next attach: reason 'dirty_flag_journal'
+PASS: module#18 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#18 next attach: the file synced before the failure is intact (synced-before-module-18-8402)
+MEASURE module#18 mmap=lost plain=survived clean_report=no
+NOTE: module#18 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#18 next attach: the journal entry is still there
+PASS: module#18 next attach: the read-only session left the image unchanged (508f0a5c842793354bee3732e6dcf93d14774ce63bb6ef02298aa7633b16a7e5)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 35286 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#18: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#18: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 18 PASS 20
+== module repetition 19/20
+PASS: module#19: the volume mounts rw (Mounted rw)
+PASS: module#19: the journal holds the entry of the rw session
+PASS: module#19: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#19: module instances before: 8686 35724 ; the one holding a raw disk: 35724
+PASS: module#19: the volume leaves Mounted within 90 s
+PASS: module#19: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#19 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#19: no worker is left within 90 s
+PASS: module#19: no macfuse mount is left within 90 s
+PASS: module#19: the mount point directory is gone
+PASS: module#19: the daemon is still the same process and answers
+PASS: module#19: no process holds /dev/disk4 within 90 s
+NOTE: module#19 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#19: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#19 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#19 next attach: state (Mounted)
+PASS: module#19 next attach: mode (ro)
+NOTE: module#19 next attach: reason 'dirty_flag_journal'
+PASS: module#19 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#19 next attach: the file synced before the failure is intact (synced-before-module-19-8402)
+MEASURE module#19 mmap=lost plain=survived clean_report=no
+NOTE: module#19 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#19 next attach: the journal entry is still there
+PASS: module#19 next attach: the read-only session left the image unchanged (36a53440f12b1e478dea9ae240e4409b2c4b5af61dd0b958334b62273a486001)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 35805 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#19: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#19: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 19 PASS 20
+== module repetition 20/20
+PASS: module#20: the volume mounts rw (Mounted rw)
+PASS: module#20: the journal holds the entry of the rw session
+PASS: module#20: exactly one macFUSE module process holds the volume's raw device (1)
+NOTE: module#20: module instances before: 8686 36237 ; the one holding a raw disk: 36237
+PASS: module#20: the volume leaves Mounted within 90 s
+PASS: module#20: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- module#20 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: module#20: no worker is left within 90 s
+PASS: module#20: no macfuse mount is left within 90 s
+PASS: module#20: the mount point directory is gone
+PASS: module#20: the daemon is still the same process and answers
+PASS: module#20: no process holds /dev/disk4 within 90 s
+NOTE: module#20 outcome: the journal entry was kept (flags: flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+PASS: module#20: the dirty flag is set on the image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- module#20 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: module#20 next attach: state (Mounted)
+PASS: module#20 next attach: mode (ro)
+NOTE: module#20 next attach: reason 'dirty_flag_journal'
+PASS: module#20 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: module#20 next attach: the file synced before the failure is intact (synced-before-module-20-8402)
+MEASURE module#20 mmap=lost plain=survived clean_report=no
+NOTE: module#20 unsynced data after the module kill: dirty mmap page (no msync) lost, plain write() without fsync survived; session reported clean: no
+PASS: module#20 next attach: the journal entry is still there
+PASS: module#20 next attach: the read-only session left the image unchanged (e4e76a4c8cb9386e747e0bc343b86a5b1338c1adb8a06b2f7963e14ad35a2c66)
+<home>/ntfsmac/dmn/tests/stress/kill/kill_guest.sh: line 375: 36318 Killed: 9               "$work/bin/mmapdirty" "$_mp/mm.bin" > "$work/mm.out" 2>&1
+PASS: module#20: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: module#20: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP module 20 PASS 19
+TARGET module reps=20 failed=0
+== target detach: 20 repetition(s)
+== detach repetition 1/20
+PASS: detach#1: the volume mounts rw (Mounted rw)
+PASS: detach#1: the journal holds the entry of the rw session
+PASS: detach#1: the writer is still writing at the moment of the yank
+NOTE: detach#1: writer pid 36799 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#1: the yank worked
+PASS: detach#1: the volume row goes away within 90 s
+PASS: detach#1: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#1: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#1 after the kill: row ''; modules: 8686 
+PASS: detach#1: no worker is left within 90 s
+PASS: detach#1: no macfuse mount is left within 90 s
+PASS: detach#1: the mount point directory is gone
+PASS: detach#1: the daemon is still the same process and answers
+PASS: detach#1: no process holds /dev/disk4 within 90 s
+PASS: detach#1: the journal entry stays (the session is not reported clean)
+PASS: detach#1: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#1 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#1 next attach: state (Mounted)
+PASS: detach#1 next attach: mode (ro)
+NOTE: detach#1 next attach: reason 'dirty_flag_journal'
+PASS: detach#1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#1 next attach: the file synced before the failure is intact (synced-before-detach-1-8402)
+PASS: detach#1 next attach: the journal entry is still there
+PASS: detach#1 next attach: the read-only session left the image unchanged (a175f0fdd4a72caab4ebeb82e6c7175fba7da153cb6fcd13b802442285685f9f)
+PASS: detach#1: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#1: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 1 PASS 14
+== detach repetition 2/20
+PASS: detach#2: the volume mounts rw (Mounted rw)
+PASS: detach#2: the journal holds the entry of the rw session
+PASS: detach#2: the writer is still writing at the moment of the yank
+NOTE: detach#2: writer pid 37211 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#2: the yank worked
+PASS: detach#2: the volume row goes away within 90 s
+PASS: detach#2: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#2: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#2 after the kill: row ''; modules: 8686 
+PASS: detach#2: no worker is left within 90 s
+PASS: detach#2: no macfuse mount is left within 90 s
+PASS: detach#2: the mount point directory is gone
+PASS: detach#2: the daemon is still the same process and answers
+PASS: detach#2: no process holds /dev/disk4 within 90 s
+PASS: detach#2: the journal entry stays (the session is not reported clean)
+PASS: detach#2: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#2 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#2 next attach: state (Mounted)
+PASS: detach#2 next attach: mode (ro)
+NOTE: detach#2 next attach: reason 'dirty_flag_journal'
+PASS: detach#2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#2 next attach: the file synced before the failure is intact (synced-before-detach-2-8402)
+PASS: detach#2 next attach: the journal entry is still there
+PASS: detach#2 next attach: the read-only session left the image unchanged (55c459c4f4375af70b10909fdfe46245c455b15ba28d12f8d0cd02643636bc7d)
+PASS: detach#2: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#2: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 2 PASS 14
+== detach repetition 3/20
+PASS: detach#3: the volume mounts rw (Mounted rw)
+PASS: detach#3: the journal holds the entry of the rw session
+PASS: detach#3: the writer is still writing at the moment of the yank
+NOTE: detach#3: writer pid 37627 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#3: the yank worked
+PASS: detach#3: the volume row goes away within 90 s
+PASS: detach#3: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#3: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#3 after the kill: row ''; modules: 8686 
+PASS: detach#3: no worker is left within 90 s
+PASS: detach#3: no macfuse mount is left within 90 s
+PASS: detach#3: the mount point directory is gone
+PASS: detach#3: the daemon is still the same process and answers
+PASS: detach#3: no process holds /dev/disk4 within 90 s
+PASS: detach#3: the journal entry stays (the session is not reported clean)
+PASS: detach#3: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#3 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#3 next attach: state (Mounted)
+PASS: detach#3 next attach: mode (ro)
+NOTE: detach#3 next attach: reason 'dirty_flag_journal'
+PASS: detach#3 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#3 next attach: the file synced before the failure is intact (synced-before-detach-3-8402)
+PASS: detach#3 next attach: the journal entry is still there
+PASS: detach#3 next attach: the read-only session left the image unchanged (2730d97eefacca519d8dcb5bbbdb8a69b8f7a27b4f2c0690df1d60a40a02eaa5)
+PASS: detach#3: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#3: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 3 PASS 14
+== detach repetition 4/20
+PASS: detach#4: the volume mounts rw (Mounted rw)
+PASS: detach#4: the journal holds the entry of the rw session
+PASS: detach#4: the writer is still writing at the moment of the yank
+NOTE: detach#4: writer pid 38038 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#4: the yank worked
+PASS: detach#4: the volume row goes away within 90 s
+PASS: detach#4: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#4: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#4 after the kill: row ''; modules: 8686 
+PASS: detach#4: no worker is left within 90 s
+PASS: detach#4: no macfuse mount is left within 90 s
+PASS: detach#4: the mount point directory is gone
+PASS: detach#4: the daemon is still the same process and answers
+PASS: detach#4: no process holds /dev/disk4 within 90 s
+PASS: detach#4: the journal entry stays (the session is not reported clean)
+PASS: detach#4: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#4 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#4 next attach: state (Mounted)
+PASS: detach#4 next attach: mode (ro)
+NOTE: detach#4 next attach: reason 'dirty_flag_journal'
+PASS: detach#4 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#4 next attach: the file synced before the failure is intact (synced-before-detach-4-8402)
+PASS: detach#4 next attach: the journal entry is still there
+PASS: detach#4 next attach: the read-only session left the image unchanged (2421a0e9c9a2531e518de8af94bc75b42964c0a67874d20e2cf7b3c03fe2f251)
+PASS: detach#4: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#4: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 4 PASS 15
+== detach repetition 5/20
+PASS: detach#5: the volume mounts rw (Mounted rw)
+PASS: detach#5: the journal holds the entry of the rw session
+PASS: detach#5: the writer is still writing at the moment of the yank
+NOTE: detach#5: writer pid 38455 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#5: the yank worked
+PASS: detach#5: the volume row goes away within 90 s
+PASS: detach#5: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#5: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#5 after the kill: row ''; modules: 8686 
+PASS: detach#5: no worker is left within 90 s
+PASS: detach#5: no macfuse mount is left within 90 s
+PASS: detach#5: the mount point directory is gone
+PASS: detach#5: the daemon is still the same process and answers
+PASS: detach#5: no process holds /dev/disk4 within 90 s
+PASS: detach#5: the journal entry stays (the session is not reported clean)
+PASS: detach#5: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#5 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#5 next attach: state (Mounted)
+PASS: detach#5 next attach: mode (ro)
+NOTE: detach#5 next attach: reason 'dirty_flag_journal'
+PASS: detach#5 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#5 next attach: the file synced before the failure is intact (synced-before-detach-5-8402)
+PASS: detach#5 next attach: the journal entry is still there
+PASS: detach#5 next attach: the read-only session left the image unchanged (3f793aaaee1cd45cd8b911e89c384bc26fdd48ce8f1115bee134bf4525e4bfd1)
+PASS: detach#5: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#5: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 5 PASS 14
+== detach repetition 6/20
+PASS: detach#6: the volume mounts rw (Mounted rw)
+PASS: detach#6: the journal holds the entry of the rw session
+PASS: detach#6: the writer is still writing at the moment of the yank
+NOTE: detach#6: writer pid 38871 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#6: the yank worked
+PASS: detach#6: the volume row goes away within 90 s
+PASS: detach#6: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#6: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#6 after the kill: row ''; modules: 8686 
+PASS: detach#6: no worker is left within 90 s
+PASS: detach#6: no macfuse mount is left within 90 s
+PASS: detach#6: the mount point directory is gone
+PASS: detach#6: the daemon is still the same process and answers
+PASS: detach#6: no process holds /dev/disk4 within 90 s
+PASS: detach#6: the journal entry stays (the session is not reported clean)
+PASS: detach#6: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#6 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#6 next attach: state (Mounted)
+PASS: detach#6 next attach: mode (ro)
+NOTE: detach#6 next attach: reason 'dirty_flag_journal'
+PASS: detach#6 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#6 next attach: the file synced before the failure is intact (synced-before-detach-6-8402)
+PASS: detach#6 next attach: the journal entry is still there
+PASS: detach#6 next attach: the read-only session left the image unchanged (c764b71688f841b8a9992badb78c023514b2a7bdc3229e93e5004ff2945daff6)
+PASS: detach#6: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#6: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 6 PASS 14
+== detach repetition 7/20
+PASS: detach#7: the volume mounts rw (Mounted rw)
+PASS: detach#7: the journal holds the entry of the rw session
+PASS: detach#7: the writer is still writing at the moment of the yank
+NOTE: detach#7: writer pid 39283 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#7: the yank worked
+PASS: detach#7: the volume row goes away within 90 s
+PASS: detach#7: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#7: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#7 after the kill: row ''; modules: 8686 
+PASS: detach#7: no worker is left within 90 s
+PASS: detach#7: no macfuse mount is left within 90 s
+PASS: detach#7: the mount point directory is gone
+PASS: detach#7: the daemon is still the same process and answers
+PASS: detach#7: no process holds /dev/disk4 within 90 s
+PASS: detach#7: the journal entry stays (the session is not reported clean)
+PASS: detach#7: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#7 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#7 next attach: state (Mounted)
+PASS: detach#7 next attach: mode (ro)
+NOTE: detach#7 next attach: reason 'dirty_flag_journal'
+PASS: detach#7 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#7 next attach: the file synced before the failure is intact (synced-before-detach-7-8402)
+PASS: detach#7 next attach: the journal entry is still there
+PASS: detach#7 next attach: the read-only session left the image unchanged (aab08afc8c2172553761f8425619478c28fac4b5dae6b3b1276d38879a2864ed)
+PASS: detach#7: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#7: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 7 PASS 15
+== detach repetition 8/20
+PASS: detach#8: the volume mounts rw (Mounted rw)
+PASS: detach#8: the journal holds the entry of the rw session
+PASS: detach#8: the writer is still writing at the moment of the yank
+NOTE: detach#8: writer pid 39713 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#8: the yank worked
+PASS: detach#8: the volume row goes away within 90 s
+PASS: detach#8: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#8: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#8 after the kill: row ''; modules: 8686 
+PASS: detach#8: no worker is left within 90 s
+PASS: detach#8: no macfuse mount is left within 90 s
+PASS: detach#8: the mount point directory is gone
+PASS: detach#8: the daemon is still the same process and answers
+PASS: detach#8: no process holds /dev/disk4 within 90 s
+PASS: detach#8: the journal entry stays (the session is not reported clean)
+PASS: detach#8: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#8 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#8 next attach: state (Mounted)
+PASS: detach#8 next attach: mode (ro)
+NOTE: detach#8 next attach: reason 'dirty_flag_journal'
+PASS: detach#8 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#8 next attach: the file synced before the failure is intact (synced-before-detach-8-8402)
+PASS: detach#8 next attach: the journal entry is still there
+PASS: detach#8 next attach: the read-only session left the image unchanged (06b6a266f4041abe5da6d1120526371dea81fca6ec2071b6a12a6b2c118962d6)
+PASS: detach#8: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#8: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 8 PASS 16
+== detach repetition 9/20
+PASS: detach#9: the volume mounts rw (Mounted rw)
+PASS: detach#9: the journal holds the entry of the rw session
+PASS: detach#9: the writer is still writing at the moment of the yank
+NOTE: detach#9: writer pid 40133 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#9: the yank worked
+PASS: detach#9: the volume row goes away within 90 s
+PASS: detach#9: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#9: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#9 after the kill: row ''; modules: 8686 
+PASS: detach#9: no worker is left within 90 s
+PASS: detach#9: no macfuse mount is left within 90 s
+PASS: detach#9: the mount point directory is gone
+PASS: detach#9: the daemon is still the same process and answers
+PASS: detach#9: no process holds /dev/disk4 within 90 s
+PASS: detach#9: the journal entry stays (the session is not reported clean)
+PASS: detach#9: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#9 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#9 next attach: state (Mounted)
+PASS: detach#9 next attach: mode (ro)
+NOTE: detach#9 next attach: reason 'dirty_flag_journal'
+PASS: detach#9 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#9 next attach: the file synced before the failure is intact (synced-before-detach-9-8402)
+PASS: detach#9 next attach: the journal entry is still there
+PASS: detach#9 next attach: the read-only session left the image unchanged (2f55b3b5078b48b7d5ac44d7164991e05be04b917f8f788f4476aa505cb13dff)
+PASS: detach#9: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#9: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 9 PASS 15
+== detach repetition 10/20
+PASS: detach#10: the volume mounts rw (Mounted rw)
+PASS: detach#10: the journal holds the entry of the rw session
+PASS: detach#10: the writer is still writing at the moment of the yank
+NOTE: detach#10: writer pid 40549 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#10: the yank worked
+PASS: detach#10: the volume row goes away within 90 s
+PASS: detach#10: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#10: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#10 after the kill: row ''; modules: 8686 
+PASS: detach#10: no worker is left within 90 s
+PASS: detach#10: no macfuse mount is left within 90 s
+PASS: detach#10: the mount point directory is gone
+PASS: detach#10: the daemon is still the same process and answers
+PASS: detach#10: no process holds /dev/disk4 within 90 s
+PASS: detach#10: the journal entry stays (the session is not reported clean)
+PASS: detach#10: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#10 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#10 next attach: state (Mounted)
+PASS: detach#10 next attach: mode (ro)
+NOTE: detach#10 next attach: reason 'dirty_flag_journal'
+PASS: detach#10 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#10 next attach: the file synced before the failure is intact (synced-before-detach-10-8402)
+PASS: detach#10 next attach: the journal entry is still there
+PASS: detach#10 next attach: the read-only session left the image unchanged (0646c47797c65947668f86a56c9859ecaf94ce3c2731c498d0c1ae6b54cc7f00)
+PASS: detach#10: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#10: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 10 PASS 15
+== detach repetition 11/20
+PASS: detach#11: the volume mounts rw (Mounted rw)
+PASS: detach#11: the journal holds the entry of the rw session
+PASS: detach#11: the writer is still writing at the moment of the yank
+NOTE: detach#11: writer pid 40974 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#11: the yank worked
+PASS: detach#11: the volume row goes away within 90 s
+PASS: detach#11: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#11: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#11 after the kill: row ''; modules: 8686 
+PASS: detach#11: no worker is left within 90 s
+PASS: detach#11: no macfuse mount is left within 90 s
+PASS: detach#11: the mount point directory is gone
+PASS: detach#11: the daemon is still the same process and answers
+PASS: detach#11: no process holds /dev/disk4 within 90 s
+PASS: detach#11: the journal entry stays (the session is not reported clean)
+PASS: detach#11: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#11 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#11 next attach: state (Mounted)
+PASS: detach#11 next attach: mode (ro)
+NOTE: detach#11 next attach: reason 'dirty_flag_journal'
+PASS: detach#11 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#11 next attach: the file synced before the failure is intact (synced-before-detach-11-8402)
+PASS: detach#11 next attach: the journal entry is still there
+PASS: detach#11 next attach: the read-only session left the image unchanged (90a0d4e25df592b15fbc97aa80516c482176751eaaf5542b77c285009290c888)
+PASS: detach#11: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#11: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 11 PASS 15
+== detach repetition 12/20
+PASS: detach#12: the volume mounts rw (Mounted rw)
+PASS: detach#12: the journal holds the entry of the rw session
+PASS: detach#12: the writer is still writing at the moment of the yank
+NOTE: detach#12: writer pid 41400 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#12: the yank worked
+PASS: detach#12: the volume row goes away within 90 s
+PASS: detach#12: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#12: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#12 after the kill: row ''; modules: 8686 
+PASS: detach#12: no worker is left within 90 s
+PASS: detach#12: no macfuse mount is left within 90 s
+PASS: detach#12: the mount point directory is gone
+PASS: detach#12: the daemon is still the same process and answers
+PASS: detach#12: no process holds /dev/disk4 within 90 s
+PASS: detach#12: the journal entry stays (the session is not reported clean)
+PASS: detach#12: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#12 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#12 next attach: state (Mounted)
+PASS: detach#12 next attach: mode (ro)
+NOTE: detach#12 next attach: reason 'dirty_flag_journal'
+PASS: detach#12 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#12 next attach: the file synced before the failure is intact (synced-before-detach-12-8402)
+PASS: detach#12 next attach: the journal entry is still there
+PASS: detach#12 next attach: the read-only session left the image unchanged (3c32e13e01ab174f6f8d3d3d1641ede098b58a2e155c94fdabbb734e10590cef)
+PASS: detach#12: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#12: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 12 PASS 14
+== detach repetition 13/20
+PASS: detach#13: the volume mounts rw (Mounted rw)
+PASS: detach#13: the journal holds the entry of the rw session
+PASS: detach#13: the writer is still writing at the moment of the yank
+NOTE: detach#13: writer pid 41810 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#13: the yank worked
+PASS: detach#13: the volume row goes away within 90 s
+PASS: detach#13: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#13: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#13 after the kill: row ''; modules: 8686 
+PASS: detach#13: no worker is left within 90 s
+PASS: detach#13: no macfuse mount is left within 90 s
+PASS: detach#13: the mount point directory is gone
+PASS: detach#13: the daemon is still the same process and answers
+PASS: detach#13: no process holds /dev/disk4 within 90 s
+PASS: detach#13: the journal entry stays (the session is not reported clean)
+PASS: detach#13: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#13 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#13 next attach: state (Mounted)
+PASS: detach#13 next attach: mode (ro)
+NOTE: detach#13 next attach: reason 'dirty_flag_journal'
+PASS: detach#13 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#13 next attach: the file synced before the failure is intact (synced-before-detach-13-8402)
+PASS: detach#13 next attach: the journal entry is still there
+PASS: detach#13 next attach: the read-only session left the image unchanged (83bbccd3a10461bc0eba48cf8e2b3de9ed9ab26ca2aebdee67a3b38fa4d63a52)
+PASS: detach#13: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#13: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 13 PASS 14
+== detach repetition 14/20
+PASS: detach#14: the volume mounts rw (Mounted rw)
+PASS: detach#14: the journal holds the entry of the rw session
+PASS: detach#14: the writer is still writing at the moment of the yank
+NOTE: detach#14: writer pid 42221 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#14: the yank worked
+PASS: detach#14: the volume row goes away within 90 s
+PASS: detach#14: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#14: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#14 after the kill: row ''; modules: 8686 
+PASS: detach#14: no worker is left within 90 s
+PASS: detach#14: no macfuse mount is left within 90 s
+PASS: detach#14: the mount point directory is gone
+PASS: detach#14: the daemon is still the same process and answers
+PASS: detach#14: no process holds /dev/disk4 within 90 s
+PASS: detach#14: the journal entry stays (the session is not reported clean)
+PASS: detach#14: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#14 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#14 next attach: state (Mounted)
+PASS: detach#14 next attach: mode (ro)
+NOTE: detach#14 next attach: reason 'dirty_flag_journal'
+PASS: detach#14 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#14 next attach: the file synced before the failure is intact (synced-before-detach-14-8402)
+PASS: detach#14 next attach: the journal entry is still there
+PASS: detach#14 next attach: the read-only session left the image unchanged (dd16c15b05181d0a614b270c1c82ec0923c94730eb3de0b0e25683fabd0d619b)
+PASS: detach#14: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#14: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 14 PASS 15
+== detach repetition 15/20
+PASS: detach#15: the volume mounts rw (Mounted rw)
+PASS: detach#15: the journal holds the entry of the rw session
+PASS: detach#15: the writer is still writing at the moment of the yank
+NOTE: detach#15: writer pid 42638 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#15: the yank worked
+PASS: detach#15: the volume row goes away within 90 s
+PASS: detach#15: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#15: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#15 after the kill: row ''; modules: 8686 
+PASS: detach#15: no worker is left within 90 s
+PASS: detach#15: no macfuse mount is left within 90 s
+PASS: detach#15: the mount point directory is gone
+PASS: detach#15: the daemon is still the same process and answers
+PASS: detach#15: no process holds /dev/disk4 within 90 s
+PASS: detach#15: the journal entry stays (the session is not reported clean)
+PASS: detach#15: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#15 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#15 next attach: state (Mounted)
+PASS: detach#15 next attach: mode (ro)
+NOTE: detach#15 next attach: reason 'dirty_flag_journal'
+PASS: detach#15 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#15 next attach: the file synced before the failure is intact (synced-before-detach-15-8402)
+PASS: detach#15 next attach: the journal entry is still there
+PASS: detach#15 next attach: the read-only session left the image unchanged (f9112ca9ff1d55c0b544736778f9963ff5037cf949cc37853c3e84675e56b03a)
+PASS: detach#15: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#15: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 15 PASS 15
+== detach repetition 16/20
+PASS: detach#16: the volume mounts rw (Mounted rw)
+PASS: detach#16: the journal holds the entry of the rw session
+PASS: detach#16: the writer is still writing at the moment of the yank
+NOTE: detach#16: writer pid 43054 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#16: the yank worked
+PASS: detach#16: the volume row goes away within 90 s
+PASS: detach#16: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#16: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#16 after the kill: row ''; modules: 8686 
+PASS: detach#16: no worker is left within 90 s
+PASS: detach#16: no macfuse mount is left within 90 s
+PASS: detach#16: the mount point directory is gone
+PASS: detach#16: the daemon is still the same process and answers
+PASS: detach#16: no process holds /dev/disk4 within 90 s
+PASS: detach#16: the journal entry stays (the session is not reported clean)
+PASS: detach#16: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#16 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#16 next attach: state (Mounted)
+PASS: detach#16 next attach: mode (ro)
+NOTE: detach#16 next attach: reason 'dirty_flag_journal'
+PASS: detach#16 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#16 next attach: the file synced before the failure is intact (synced-before-detach-16-8402)
+PASS: detach#16 next attach: the journal entry is still there
+PASS: detach#16 next attach: the read-only session left the image unchanged (92801efda5ae2da8c71e8c57ca77605a24bcb42f385806c2bd59bf82295a6217)
+PASS: detach#16: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#16: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 16 PASS 14
+== detach repetition 17/20
+PASS: detach#17: the volume mounts rw (Mounted rw)
+PASS: detach#17: the journal holds the entry of the rw session
+PASS: detach#17: the writer is still writing at the moment of the yank
+NOTE: detach#17: writer pid 43472 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#17: the yank worked
+PASS: detach#17: the volume row goes away within 90 s
+PASS: detach#17: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#17: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#17 after the kill: row ''; modules: 8686 
+PASS: detach#17: no worker is left within 90 s
+PASS: detach#17: no macfuse mount is left within 90 s
+PASS: detach#17: the mount point directory is gone
+PASS: detach#17: the daemon is still the same process and answers
+PASS: detach#17: no process holds /dev/disk4 within 90 s
+PASS: detach#17: the journal entry stays (the session is not reported clean)
+PASS: detach#17: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#17 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#17 next attach: state (Mounted)
+PASS: detach#17 next attach: mode (ro)
+NOTE: detach#17 next attach: reason 'dirty_flag_journal'
+PASS: detach#17 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#17 next attach: the file synced before the failure is intact (synced-before-detach-17-8402)
+PASS: detach#17 next attach: the journal entry is still there
+PASS: detach#17 next attach: the read-only session left the image unchanged (75c51524934b30f91c47f02c9175cb6c1fa4b1ec59529ac118e7a8d8d2202cae)
+PASS: detach#17: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#17: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 17 PASS 15
+== detach repetition 18/20
+PASS: detach#18: the volume mounts rw (Mounted rw)
+PASS: detach#18: the journal holds the entry of the rw session
+PASS: detach#18: the writer is still writing at the moment of the yank
+NOTE: detach#18: writer pid 43889 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#18: the yank worked
+PASS: detach#18: the volume row goes away within 90 s
+PASS: detach#18: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#18: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#18 after the kill: row ''; modules: 8686 
+PASS: detach#18: no worker is left within 90 s
+PASS: detach#18: no macfuse mount is left within 90 s
+PASS: detach#18: the mount point directory is gone
+PASS: detach#18: the daemon is still the same process and answers
+PASS: detach#18: no process holds /dev/disk4 within 90 s
+PASS: detach#18: the journal entry stays (the session is not reported clean)
+PASS: detach#18: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#18 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#18 next attach: state (Mounted)
+PASS: detach#18 next attach: mode (ro)
+NOTE: detach#18 next attach: reason 'dirty_flag_journal'
+PASS: detach#18 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#18 next attach: the file synced before the failure is intact (synced-before-detach-18-8402)
+PASS: detach#18 next attach: the journal entry is still there
+PASS: detach#18 next attach: the read-only session left the image unchanged (5630d971072f9554d52b7ee586998b91542a1584ed940fdbb734d0c9fad359a8)
+PASS: detach#18: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#18: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 18 PASS 13
+== detach repetition 19/20
+PASS: detach#19: the volume mounts rw (Mounted rw)
+PASS: detach#19: the journal holds the entry of the rw session
+PASS: detach#19: the writer is still writing at the moment of the yank
+NOTE: detach#19: writer pid 44301 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#19: the yank worked
+PASS: detach#19: the volume row goes away within 90 s
+PASS: detach#19: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#19: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#19 after the kill: row ''; modules: 8686 
+PASS: detach#19: no worker is left within 90 s
+PASS: detach#19: no macfuse mount is left within 90 s
+PASS: detach#19: the mount point directory is gone
+PASS: detach#19: the daemon is still the same process and answers
+PASS: detach#19: no process holds /dev/disk4 within 90 s
+PASS: detach#19: the journal entry stays (the session is not reported clean)
+PASS: detach#19: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#19 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#19 next attach: state (Mounted)
+PASS: detach#19 next attach: mode (ro)
+NOTE: detach#19 next attach: reason 'dirty_flag_journal'
+PASS: detach#19 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#19 next attach: the file synced before the failure is intact (synced-before-detach-19-8402)
+PASS: detach#19 next attach: the journal entry is still there
+PASS: detach#19 next attach: the read-only session left the image unchanged (bf83f649e620415f177276d383d9ebce032a0f318d15dd0c46bdc71b8d28f1d3)
+PASS: detach#19: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#19: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 19 PASS 15
+== detach repetition 20/20
+PASS: detach#20: the volume mounts rw (Mounted rw)
+PASS: detach#20: the journal holds the entry of the rw session
+PASS: detach#20: the writer is still writing at the moment of the yank
+NOTE: detach#20: writer pid 44718 is running; the image is yanked (the process that serves it is killed)
+PASS: detach#20: the yank worked
+PASS: detach#20: the volume row goes away within 90 s
+PASS: detach#20: the writer ended with a write error after the yank (exit 6 = errno)
+PASS: detach#20: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- detach#20 after the kill: row ''; modules: 8686 
+PASS: detach#20: no worker is left within 90 s
+PASS: detach#20: no macfuse mount is left within 90 s
+PASS: detach#20: the mount point directory is gone
+PASS: detach#20: the daemon is still the same process and answers
+PASS: detach#20: no process holds /dev/disk4 within 90 s
+PASS: detach#20: the journal entry stays (the session is not reported clean)
+PASS: detach#20: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- detach#20 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: detach#20 next attach: state (Mounted)
+PASS: detach#20 next attach: mode (ro)
+NOTE: detach#20 next attach: reason 'dirty_flag_journal'
+PASS: detach#20 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: detach#20 next attach: the file synced before the failure is intact (synced-before-detach-20-8402)
+PASS: detach#20 next attach: the journal entry is still there
+PASS: detach#20 next attach: the read-only session left the image unchanged (d00d86589d83d6ccaad18643b2360374161f0ed394d9ed1c4a5652949cd840c9)
+PASS: detach#20: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: detach#20: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+REP detach 20 PASS 14
+TARGET detach reps=20 failed=0
+RUN PASS no failure outside the repetitions
+== control (inject journal, target worker): every failing check must be 'the journal entry stays'
+PASS: worker#0: the volume mounts rw (Mounted rw)
+PASS: worker#0: the journal holds the entry of the rw session
+NOTE: worker#0: worker pid 45038, SIGKILL
+PASS: worker#0: the volume leaves Mounted within 90 s
+PASS: worker#0: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#0 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#0: no worker is left within 90 s
+PASS: worker#0: no macfuse mount is left within 90 s
+PASS: worker#0: the mount point directory is gone
+PASS: worker#0: the daemon is still the same process and answers
+PASS: worker#0: no process holds /dev/disk4 within 90 s
+PASS: worker#0: the daemon told the user that the session did not end cleanly
+CONTROL-FAIL: worker#0: the journal entry stays (the session is not reported clean)
+PASS: worker#0: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#0 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#0 next attach: state (Mounted)
+PASS: worker#0 next attach: mode (ro)
+NOTE: worker#0 next attach: reason 'dirty_flag_journal'
+PASS: worker#0 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#0 next attach: the file synced before the failure is intact (synced-before-worker-0-8402)
+PASS: worker#0 next attach: the journal entry is still there
+PASS: worker#0 next attach: the read-only session left the image unchanged (8ecb08542bcbf074fae9844a11afcd8ebb226bcc9e312d15350be9dabe3ff877)
+PASS: worker#0: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#0: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+CONTROL inject-journal PASS 1 failing check(s), all 'the journal entry stays'
+== control (inject image, target worker): every failing check must be 'the read-only session left the image unchanged'
+PASS: worker#0: the volume mounts rw (Mounted rw)
+PASS: worker#0: the journal holds the entry of the rw session
+NOTE: worker#0: worker pid 45461, SIGKILL
+PASS: worker#0: the volume leaves Mounted within 90 s
+PASS: worker#0: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#0 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#0: no worker is left within 90 s
+PASS: worker#0: no macfuse mount is left within 90 s
+PASS: worker#0: the mount point directory is gone
+PASS: worker#0: the daemon is still the same process and answers
+PASS: worker#0: no process holds /dev/disk4 within 90 s
+PASS: worker#0: the daemon told the user that the session did not end cleanly
+PASS: worker#0: the journal entry stays (the session is not reported clean)
+PASS: worker#0: the dirty flag is still set on the image after the kill (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- worker#0 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#0 next attach: state (Mounted)
+PASS: worker#0 next attach: mode (ro)
+NOTE: worker#0 next attach: reason 'dirty_flag_journal'
+PASS: worker#0 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#0 next attach: the file synced before the failure is intact (synced-before-worker-0-8402)
+PASS: worker#0 next attach: the journal entry is still there
+CONTROL-FAIL: worker#0 next attach: the read-only session left the image unchanged: got 'e7847f58263b449f718db96dba4a558eab1d94a8bbd937a7017f1cff1835a605', expected 'edceaa242e278e8dee1e05b44f2447479eea07425530c0cc59c5f7284149cead'
+PASS: worker#0: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#0: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+CONTROL inject-image PASS 1 failing check(s), all 'the read-only session left the image unchanged'
+== control (inject flags, target worker): every failing check must be 'the dirty flag is still set on the image'
+PASS: worker#0: the volume mounts rw (Mounted rw)
+PASS: worker#0: the journal holds the entry of the rw session
+NOTE: worker#0: worker pid 45877, SIGKILL
+PASS: worker#0: the volume leaves Mounted within 90 s
+PASS: worker#0: the session is settled for the daemon (volume gone or not transient, no volmark running) within 90 s
+-- worker#0 after the kill: row 'disk4  clean64m4k  Appeared  none   -           -'; modules: 8686 
+PASS: worker#0: no worker is left within 90 s
+PASS: worker#0: no macfuse mount is left within 90 s
+PASS: worker#0: the mount point directory is gone
+PASS: worker#0: the daemon is still the same process and answers
+PASS: worker#0: no process holds /dev/disk4 within 90 s
+PASS: worker#0: the daemon told the user that the session did not end cleanly
+PASS: worker#0: the journal entry stays (the session is not reported clean)
+CONTROL-FAIL: worker#0: the dirty flag is still set on the image after the kill (flags_before=0x0000 flags_after=0x0000 mft=0x0000 mirror=0x0000)
+-- worker#0 next attach (disk4): disk4  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: worker#0 next attach: state (Mounted)
+PASS: worker#0 next attach: mode (ro)
+NOTE: worker#0 next attach: reason 'dirty_flag_journal'
+PASS: worker#0 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+PASS: worker#0 next attach: the file synced before the failure is intact (synced-before-worker-0-8402)
+PASS: worker#0 next attach: the journal entry is still there
+PASS: worker#0 next attach: the read-only session left the image unchanged (92f292d52f3a227a91b02f0f2d0a4c58f050d3744dff1db30653b57c33fb0a4f)
+PASS: worker#0: nothing is left behind after the repetition (no worker, no macfuse mount)
+PASS: worker#0: no module instance serves a volume any more, at most one instance remains (now: 8686 )
+CONTROL inject-flags PASS 1 failing check(s), all 'the dirty flag is still set on the image'
+== control: steps that do not end, and a slow check
+<home>/ntfsmac/dmn/tests/integration/daemon/dmn_lib.sh: line 82: 46261 Alarm clock: 14         perl -e 'alarm shift; exec @ARGV or exit 127' "$t" "$@"
+CONTROL-FAIL: control: a command that never returns
+CONTROL-FAIL: control: a wait that never succeeds
+CONTROL-FAIL: control: a wait whose check takes 4 s and never succeeds, deadline 6 s
+CONTROL hang PASS three never-ending steps failed after their deadline (16 s in total, the slow wait 10 s for a 6 s deadline)
+-- daemon log
+INFO: automount mode auto (source default, /var/db/ntfs-macos/automount-mode)
+INFO: restart: a journal entry without a live mount stays (the next mount is read-only)
+INFO: check 4 of ADR-019: root_peer
+ntfsmacd: privileged requests on org.ntfs-macos.ctl.privileged, check 4 of ADR-019: root_peer
+INFO: ntfsmacd: started
+INFO: disk4: appeared (67108864 bytes)
+INFO: disk4: START -> Probing
+INFO: disk4: PROBE_DONE -> Deciding
+INFO: disk4: probe state dirty_flag, decision ro
+INFO: disk4: DECIDED -> Mounting
+INFO: disk4: MOUNTED -> Mounted
+INFO: notification: clean64m4k is mounted read-only: this Mac left the volume open and writes from that session may be incomplete; run chkdsk on Windows.
+INFO: disk4: UNMOUNT -> Unmounting
+INFO: disk4: unmount requested by cli (plain)
+INFO: disk4: unmount by cli: status ok, child exit 0, errno 0, 15 ms, mount gone afterwards
+INFO: disk4: UNMOUNTED -> Appeared
+INFO: disk4: DISK_GONE -> Gone
+INFO: disk4: appeared (67108864 bytes)
+INFO: disk4: START -> Probing
+INFO: disk4: PROBE_DONE -> Deciding
+INFO: disk4: probe state clean, decision rw
+INFO: disk4: DECIDED -> Mounting
+INFO: disk4: MOUNTED -> Mounted
+INFO: notification: clean64m4k is mounted read/write.
+INFO: disk4: UNMOUNT -> Unmounting
+WARN: disk4: the mount ended with no unmount request of ours and no Disk Arbitration report of one (the macFUSE module died?): the session is not clean
+INFO: notification: clean64m4k did not end its session cleanly. The volume will be read-only next time; run chkdsk on Windows, then attach it again.
+INFO: disk4: UNMOUNTED -> Appeared
+INFO: disk4: DISK_GONE -> Gone
+INFO: disk4: appeared (67108864 bytes)
+INFO: disk4: START -> Probing
+INFO: disk4: PROBE_DONE -> Deciding
+INFO: disk4: probe state dirty_flag, decision ro
+INFO: disk4: DECIDED -> Mounting
+INFO: disk4: MOUNTED -> Mounted
+INFO: notification: clean64m4k is mounted read-only: this Mac left the volume open and writes from that session may be incomplete; run chkdsk on Windows.
+INFO: disk4: UNMOUNT -> Unmounting
+INFO: disk4: unmount requested by cli (plain)
+INFO: disk4: unmount by cli: status ok, child exit 0, errno 0, 15 ms, mount gone afterwards
+INFO: disk4: UNMOUNTED -> Appeared
+INFO: disk4: DISK_GONE -> Gone
+INFO: disk4: appeared (67108864 bytes)
+INFO: disk4: START -> Probing
+INFO: disk4: PROBE_DONE -> Deciding
+INFO: disk4: probe state clean, decision rw
+INFO: disk4: DECIDED -> Mounting
+INFO: disk4: MOUNTED -> Mounted
+INFO: notification: clean64m4k is mounted read/write.
+INFO: disk4: UNMOUNT -> Unmounting
+WARN: disk4: the mount ended with no unmount request of ours and no Disk Arbitration report of one (the macFUSE module died?): the session is not clean
+INFO: notification: clean64m4k did not end its session cleanly. The volume will be read-only next time; run chkdsk on Windows, then attach it again.
+INFO: disk4: UNMOUNTED -> Appeared
+INFO: disk4: DISK_GONE -> Gone
+INFO: disk4: appeared (67108864 bytes)
+INFO: disk4: START -> Probing
+INFO: disk4: PROBE_DONE -> Deciding
+INFO: disk4: probe state dirty_flag, decision ro
+INFO: disk4: DECIDED -> Mounting
+INFO: disk4: MOUNTED -> Mounted
+INFO: notification: clean64m4k is mounted read-only: this Mac left the volume open and writes from that session may be incomplete; run chkdsk on Windows.
+NOTE: worker start retries after a macFUSE refusal (exit 21) in this run: 0
+result: 0 check(s) failed
+######## suite stress-kill: exit 0

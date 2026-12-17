@@ -1,0 +1,57 @@
+{
+  "schema": "ntfsmac-test-result/1",
+  "git_sha": "fc2d0474b5c6cf9fadb9489c84df770419c903ec",
+  "dirty_tree": false,
+  "env": "B",
+  "host_os": "macOS 27.2.1",
+  "guest_os": "macOS 27.2",
+  "macfuse_version": "5.5.0",
+  "ntfs3g_version": "2026.9.28",
+  "started": "2026-12-16T21:58:18Z",
+  "finished": "2026-12-16T22:30:38Z",
+  "cases": [
+    {
+      "id": "S-PAR-01",
+      "status": "pass",
+      "duration_s": 1801.38,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-B-parallel/plan.txt",
+        "evidence/2026-12-16-fc2d047-B-parallel/meta.txt",
+        "evidence/2026-12-16-fc2d047-B-parallel/runs.tsv",
+        "evidence/2026-12-16-fc2d047-B-parallel/guest.log",
+        "evidence/2026-12-16-fc2d047-B-parallel/provenance.txt",
+        "evidence/2026-12-16-fc2d047-B-parallel/par-real/summary.json",
+        "evidence/2026-12-16-fc2d047-B-parallel/par-real/run.log",
+        "evidence/2026-12-16-fc2d047-B-parallel/par-real/space.tsv",
+        "evidence/2026-12-16-fc2d047-B-parallel/par-real/workers.json",
+        "evidence/2026-12-16-fc2d047-B-parallel/par-real/remount.json",
+        "evidence/2026-12-16-fc2d047-B-parallel/par-real/verify.log",
+        "evidence/2026-12-16-fc2d047-B-parallel/inputs.txt"
+      ],
+      "note": "parallel: concurrent writers in private and shared directories, latency and hang watch: 1800 s planned, 1801 s run, 16 worker(s), 589829 ops, 240 full verification(s), 5909.7 MiB written, 7265.9 MiB verified, 0 mismatch(es), 0 error(s); op latency p50<=64 ms p99<=256 ms max 2.66 s (hang limit 60 s); parameters: duration 1800 s, baseline 300 s, workers 16, hang limit 60 s, controls 'corrupt stall', fault ''; inputs: deps tar none (NTFS-3G built in the guest from this checkout); fixtures key e4b01884e8b5 manifest sha256 5d269a45bc94; evidence not stored: par-real/state.tar.gz"
+    },
+    {
+      "id": "S-PAR-01-CONTROL",
+      "status": "pass",
+      "duration_s": 0.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-B-parallel/runs.tsv",
+        "evidence/2026-12-16-fc2d047-B-parallel/par-ctl-corrupt/summary.json",
+        "evidence/2026-12-16-fc2d047-B-parallel/par-ctl-corrupt/run.log",
+        "evidence/2026-12-16-fc2d047-B-parallel/par-ctl-corrupt/remount.json",
+        "evidence/2026-12-16-fc2d047-B-parallel/par-ctl-corrupt/verify.log",
+        "evidence/2026-12-16-fc2d047-B-parallel/par-ctl-stall/summary.json",
+        "evidence/2026-12-16-fc2d047-B-parallel/par-ctl-stall/run.log",
+        "evidence/2026-12-16-fc2d047-B-parallel/inputs.txt"
+      ],
+      "note": "negative controls (corrupt stall): corrupt caught: injected byte flip: driver exit 1, failure kinds ['mismatch'], 1 mismatch(es), remount verification exit 1 with 1 mismatch(es); stall caught: simulated stall of worker 1: driver exit 1, failure kinds ['hang'], watchdog {'worker': 1, 'op': 'sh_create', 'seconds': 4.4, 'at_s': 7.4}; inputs: deps tar none (NTFS-3G built in the guest from this checkout); fixtures key e4b01884e8b5 manifest sha256 5d269a45bc94"
+    },
+    {
+      "id": "STAGE-B-MODE",
+      "status": "pass",
+      "duration_s": 0.0,
+      "evidence": [],
+      "note": "criterion:parallel"
+    }
+  ]
+}

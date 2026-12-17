@@ -1,0 +1,258 @@
+Test project <repo>/build/release
+        Start   1: common.log
+  1/125 Test   #1: common.log ...............................   Passed    0.01 sec
+        Start   2: tools.treedump
+  2/125 Test   #2: tools.treedump ...........................   Passed    0.11 sec
+        Start   3: harness.unit
+  3/125 Test   #3: harness.unit .............................   Passed   74.61 sec
+        Start   4: ci.local
+  4/125 Test   #4: ci.local .................................   Passed    1.68 sec
+        Start   5: ci.local_full
+  5/125 Test   #5: ci.local_full ............................   Passed   80.16 sec
+        Start   6: ci.local_tools
+  6/125 Test   #6: ci.local_tools ...........................   Passed    0.99 sec
+        Start   7: ci.vm_slots
+  7/125 Test   #7: ci.vm_slots ..............................   Passed   37.27 sec
+        Start   8: ci.dmn_all
+  8/125 Test   #8: ci.dmn_all ...............................   Passed   84.50 sec
+        Start   9: ci.run_inputs
+  9/125 Test   #9: ci.run_inputs ............................   Passed   19.19 sec
+        Start  10: ci.stress_fixtures
+ 10/125 Test  #10: ci.stress_fixtures .......................   Passed    0.02 sec
+        Start  11: ci.gate_cases
+ 11/125 Test  #11: ci.gate_cases ............................   Passed    0.08 sec
+        Start  12: ci.tests_registered
+ 12/125 Test  #12: ci.tests_registered ......................   Passed    0.08 sec
+        Start  13: ci.fuzz_short
+ 13/125 Test  #13: ci.fuzz_short ............................   Passed    1.74 sec
+        Start  14: ci.guest_sources
+ 14/125 Test  #14: ci.guest_sources .........................   Passed    0.07 sec
+        Start  15: ci.ntfs3g_inputs
+ 15/125 Test  #15: ci.ntfs3g_inputs .........................   Passed    0.66 sec
+        Start  16: ci.build_ntfs3g_guard
+ 16/125 Test  #16: ci.build_ntfs3g_guard ....................   Passed    1.74 sec
+        Start  17: ci.patches_exact
+ 17/125 Test  #17: ci.patches_exact .........................   Passed    0.40 sec
+        Start  18: ci.guest_plan
+ 18/125 Test  #18: ci.guest_plan ............................   Passed    0.73 sec
+        Start  19: ci.guest_link
+ 19/125 Test  #19: ci.guest_link ............................   Passed    8.23 sec
+        Start  20: stress.soak_mixlib
+ 20/125 Test  #20: stress.soak_mixlib .......................   Passed   11.32 sec
+        Start  21: stress.soak_result
+ 21/125 Test  #21: stress.soak_result .......................   Passed    0.08 sec
+        Start  22: stress.kill_result
+ 22/125 Test  #22: stress.kill_result .......................   Passed    0.03 sec
+        Start  23: stress.disconnect_result
+ 23/125 Test  #23: stress.disconnect_result .................   Passed    0.05 sec
+        Start  24: stress.leaks_classify
+ 24/125 Test  #24: stress.leaks_classify ....................   Passed    0.04 sec
+        Start  25: perf.result
+ 25/125 Test  #25: perf.result ..............................   Passed   84.42 sec
+        Start  26: perf.report
+ 26/125 Test  #26: perf.report ..............................   Passed    0.35 sec
+        Start  27: harness.inputs
+ 27/125 Test  #27: harness.inputs ...........................   Passed    0.02 sec
+        Start  28: contracts.headers
+ 28/125 Test  #28: contracts.headers ........................   Passed    0.15 sec
+        Start  29: contracts.probe_schema
+ 29/125 Test  #29: contracts.probe_schema ...................   Passed    0.05 sec
+        Start  30: daemon.da_filter
+ 30/125 Test  #30: daemon.da_filter .........................   Passed    0.01 sec
+        Start  31: daemon.da_same_path
+ 31/125 Test  #31: daemon.da_same_path ......................   Passed    0.01 sec
+        Start  32: ctl.parse
+ 32/125 Test  #32: ctl.parse ................................   Passed    0.01 sec
+        Start  33: ctl.peer
+ 33/125 Test  #33: ctl.peer .................................   Passed    0.01 sec
+        Start  34: ctl.handle
+ 34/125 Test  #34: ctl.handle ...............................   Passed    0.01 sec
+        Start  35: ctl.fuzz
+ 35/125 Test  #35: ctl.fuzz .................................   Passed    0.19 sec
+        Start  36: ctl.socket
+ 36/125 Test  #36: ctl.socket ...............................   Passed   14.34 sec
+        Start  37: ctl.cli
+ 37/125 Test  #37: ctl.cli ..................................   Passed    2.03 sec
+        Start  38: ctl.xpc
+ 38/125 Test  #38: ctl.xpc ..................................   Passed    0.01 sec
+        Start  39: daemon.statemachine_transitions
+ 39/125 Test  #39: daemon.statemachine_transitions ..........   Passed    0.01 sec
+        Start  40: daemon.statemachine_invalid
+ 40/125 Test  #40: daemon.statemachine_invalid ..............   Passed    0.00 sec
+        Start  41: daemon.statemachine_stubs
+ 41/125 Test  #41: daemon.statemachine_stubs ................   Passed    0.01 sec
+        Start  42: daemon.mountpoint
+ 42/125 Test  #42: daemon.mountpoint ........................   Passed    0.11 sec
+        Start  43: daemon.unmount
+ 43/125 Test  #43: daemon.unmount ...........................   Passed    0.01 sec
+        Start  44: daemon.unmount_ev
+ 44/125 Test  #44: daemon.unmount_ev ........................   Passed    0.01 sec
+        Start  45: daemon.unmount_verify
+ 45/125 Test  #45: daemon.unmount_verify ....................   Passed    0.00 sec
+        Start  46: daemon.errwatch
+ 46/125 Test  #46: daemon.errwatch ..........................   Passed    0.81 sec
+        Start  47: daemon.session
+ 47/125 Test  #47: daemon.session ...........................   Passed    2.01 sec
+        Start  48: daemon.privops
+ 48/125 Test  #48: daemon.privops ...........................   Passed    0.78 sec
+        Start  49: daemon.mountwatch
+ 49/125 Test  #49: daemon.mountwatch ........................   Passed    1.31 sec
+        Start  50: daemon.notify
+ 50/125 Test  #50: daemon.notify ............................   Passed    1.11 sec
+        Start  51: daemon.startup
+ 51/125 Test  #51: daemon.startup ...........................   Passed    0.01 sec
+        Start  52: daemon.qbounded
+ 52/125 Test  #52: daemon.qbounded ..........................   Passed    0.32 sec
+        Start  53: daemon.volreuse
+ 53/125 Test  #53: daemon.volreuse ..........................   Passed    0.01 sec
+        Start  54: daemon.volrec
+ 54/125 Test  #54: daemon.volrec ............................   Passed    0.01 sec
+        Start  55: daemon.claim
+ 55/125 Test  #55: daemon.claim .............................   Passed    0.03 sec
+        Start  56: daemon.preflight
+ 56/125 Test  #56: daemon.preflight .........................   Passed    0.01 sec
+        Start  57: daemon.shutdown
+ 57/125 Test  #57: daemon.shutdown ..........................   Passed    0.01 sec
+        Start  58: daemon.report
+ 58/125 Test  #58: daemon.report ............................   Passed    0.01 sec
+        Start  59: daemon.plist
+ 59/125 Test  #59: daemon.plist .............................   Passed    0.01 sec
+        Start  60: daemon.config
+ 60/125 Test  #60: daemon.config ............................   Passed    0.01 sec
+        Start  61: daemon.conflict
+ 61/125 Test  #61: daemon.conflict ..........................   Passed    0.01 sec
+        Start  62: daemon.doctor
+ 62/125 Test  #62: daemon.doctor ............................   Passed    0.07 sec
+        Start  63: fetch.deps
+ 63/125 Test  #63: fetch.deps ...............................   Passed    0.17 sec
+        Start  64: journal.unit
+ 64/125 Test  #64: journal.unit .............................   Passed    1.90 sec
+        Start  65: journal.crash
+ 65/125 Test  #65: journal.crash ............................   Passed    5.75 sec
+        Start  66: policy.table
+ 66/125 Test  #66: policy.table .............................   Passed    0.03 sec
+        Start  67: policy.options
+ 67/125 Test  #67: policy.options ...........................   Passed    0.01 sec
+        Start  68: policy.mount_options_json
+ 68/125 Test  #68: policy.mount_options_json ................   Passed    0.27 sec
+        Start  69: packaging.manifest
+ 69/125 Test  #69: packaging.manifest .......................   Passed    0.10 sec
+        Start  70: packaging.manifest_mutants
+ 70/125 Test  #70: packaging.manifest_mutants ...............   Passed    3.19 sec
+        Start  71: packaging.payload
+ 71/125 Test  #71: packaging.payload ........................   Passed    5.45 sec
+        Start  72: packaging.sign_and_notarize
+ 72/125 Test  #72: packaging.sign_and_notarize ..............   Passed    3.98 sec
+        Start  73: packaging.source_release
+ 73/125 Test  #73: packaging.source_release .................   Passed    7.70 sec
+        Start  74: packaging.root_only
+ 74/125 Test  #74: packaging.root_only ......................   Passed   10.08 sec
+        Start  75: packaging.postinstall_fail
+ 75/125 Test  #75: packaging.postinstall_fail ...............   Passed    2.97 sec
+        Start  76: packaging.bom_check
+ 76/125 Test  #76: packaging.bom_check ......................   Passed    0.38 sec
+        Start  77: packaging.syntax_dev-install
+ 77/125 Test  #77: packaging.syntax_dev-install .............   Passed    0.00 sec
+        Start  78: packaging.syntax_uninstall
+ 78/125 Test  #78: packaging.syntax_uninstall ...............   Passed    0.00 sec
+        Start  79: packaging.syntax_build-pkg
+ 79/125 Test  #79: packaging.syntax_build-pkg ...............   Passed    0.00 sec
+        Start  80: packaging.syntax_payload-check
+ 80/125 Test  #80: packaging.syntax_payload-check ...........   Passed    0.00 sec
+        Start  81: packaging.syntax_bom-check
+ 81/125 Test  #81: packaging.syntax_bom-check ...............   Passed    0.00 sec
+        Start  82: packaging.syntax_sign-and-notarize
+ 82/125 Test  #82: packaging.syntax_sign-and-notarize .......   Passed    0.00 sec
+        Start  83: packaging.syntax_faultio-check
+ 83/125 Test  #83: packaging.syntax_faultio-check ...........   Passed    0.00 sec
+        Start  84: packaging.syntax_make_source_release
+ 84/125 Test  #84: packaging.syntax_make_source_release .....   Passed    0.00 sec
+        Start  85: packaging.syntax_preinstall
+ 85/125 Test  #85: packaging.syntax_preinstall ..............   Passed    0.00 sec
+        Start  86: packaging.syntax_postinstall
+ 86/125 Test  #86: packaging.syntax_postinstall .............   Passed    0.00 sec
+        Start  87: packaging.syntax_postinstall_fail_test
+ 87/125 Test  #87: packaging.syntax_postinstall_fail_test ...   Passed    0.00 sec
+        Start  88: packaging.repro_check
+ 88/125 Test  #88: packaging.repro_check ....................   Passed    4.55 sec
+        Start  89: packaging.syntax_repro-check
+ 89/125 Test  #89: packaging.syntax_repro-check .............   Passed    0.00 sec
+        Start  90: packaging.release_signing
+ 90/125 Test  #90: packaging.release_signing ................   Passed    2.48 sec
+        Start  91: packaging.guest_login_check
+ 91/125 Test  #91: packaging.guest_login_check ..............   Passed    0.77 sec
+        Start  92: packaging.shellcheck_release
+ 92/125 Test  #92: packaging.shellcheck_release .............   Passed    3.37 sec
+        Start  93: packaging.shellcheck_errors
+ 93/125 Test  #93: packaging.shellcheck_errors ..............   Passed    0.32 sec
+        Start  94: probe.pure
+ 94/125 Test  #94: probe.pure ...............................   Passed    0.03 sec
+        Start  95: probe.nfc_utf8
+ 95/125 Test  #95: probe.nfc_utf8 ...........................   Passed    0.01 sec
+        Start  96: probe.nfc
+ 96/125 Test  #96: probe.nfc ................................   Passed    3.60 sec
+        Start  97: probe.nfc_full_python
+ 97/125 Test  #97: probe.nfc_full_python ....................   Passed    0.01 sec
+        Start  98: probe.nfc_utf8_python
+ 98/125 Test  #98: probe.nfc_utf8_python ....................   Passed    1.48 sec
+        Start  99: probe.unicode_version
+ 99/125 Test  #99: probe.unicode_version ....................   Passed    0.02 sec
+        Start 100: daemon.reconcile
+100/125 Test #100: daemon.reconcile .........................   Passed    0.13 sec
+        Start 101: sanitize.label
+101/125 Test #101: sanitize.label ...........................   Passed    0.12 sec
+        Start 102: sanitize.display
+102/125 Test #102: sanitize.display .........................   Passed    0.23 sec
+        Start 103: sanitize.verdict
+103/125 Test #103: sanitize.verdict .........................   Passed    0.01 sec
+        Start 104: sanitize.verdict_schema
+104/125 Test #104: sanitize.verdict_schema ..................   Passed    1.88 sec
+        Start 105: daemon.spawn_holder
+105/125 Test #105: daemon.spawn_holder ......................   Passed    0.01 sec
+        Start 106: daemon.usermap
+106/125 Test #106: daemon.usermap ...........................   Passed    0.01 sec
+        Start 107: daemon.usermap_file
+107/125 Test #107: daemon.usermap_file ......................   Passed    0.01 sec
+        Start 108: daemon.spawn_flags_lint
+108/125 Test #108: daemon.spawn_flags_lint ..................   Passed    0.12 sec
+        Start 109: daemon.spawn_flags_lint_mutants
+109/125 Test #109: daemon.spawn_flags_lint_mutants ..........   Passed    0.66 sec
+        Start 110: daemon.spawn
+110/125 Test #110: daemon.spawn .............................   Passed   30.27 sec
+        Start 111: daemon.sandbox
+111/125 Test #111: daemon.sandbox ...........................   Passed    0.81 sec
+        Start 112: sandbox.profiles
+112/125 Test #112: sandbox.profiles .........................   Passed    0.23 sec
+        Start 113: sandbox.lint_mutants
+113/125 Test #113: sandbox.lint_mutants .....................   Passed    8.48 sec
+        Start 114: sandbox.seams_hidden
+114/125 Test #114: sandbox.seams_hidden .....................   Passed    0.04 sec
+        Start 115: sandbox.seams_visible
+115/125 Test #115: sandbox.seams_visible ....................   Passed    0.02 sec
+        Start 116: tsan.statemachine
+116/125 Test #116: tsan.statemachine ........................   Passed    0.51 sec
+        Start 117: tsan.ctl_journal
+117/125 Test #117: tsan.ctl_journal .........................   Passed    1.02 sec
+        Start 118: tsan.session
+118/125 Test #118: tsan.session .............................   Passed    1.07 sec
+        Start 119: volmark.args
+119/125 Test #119: volmark.args .............................   Passed    0.01 sec
+        Start 120: fuzz.sanitize_verdict_seeds
+120/125 Test #120: fuzz.sanitize_verdict_seeds ..............   Passed    0.01 sec
+        Start 121: fuzz.sanitize_label_seeds
+121/125 Test #121: fuzz.sanitize_label_seeds ................   Passed    0.01 sec
+        Start 122: fuzz.sanitize_display_seeds
+122/125 Test #122: fuzz.sanitize_display_seeds ..............   Passed    0.00 sec
+        Start 123: fuzz.findings.M5-01
+123/125 Test #123: fuzz.findings.M5-01 ......................   Passed    0.00 sec
+        Start 124: fuzz.ctl_seeds
+124/125 Test #124: fuzz.ctl_seeds ...........................   Passed    0.02 sec
+        Start 125: fuzz.campaign_tools
+125/125 Test #125: fuzz.campaign_tools ......................   Passed    7.59 sec
+
+100% tests passed out of 125
+
+Label Time Summary:
+ci    = 334.04 sec*proc (25 tests)
+
+Total Test time (real) = 544.00 sec

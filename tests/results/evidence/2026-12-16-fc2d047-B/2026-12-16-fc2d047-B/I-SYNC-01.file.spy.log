@@ -1,0 +1,9 @@
+1797434218.605438 open pid=30039 fd=3 path=/dev/null
+1797434218.605650 open pid=30039 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/file.img
+1797434218.605749 open pid=30039 fd=5 path=/dev/null
+1797434218.609865 open pid=30039 fd=5 path=/dev/null
+1797434221.755896 fullfsync pid=30039 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/file.img rc=0 errno=0 us=5453 writes=62 bytes=162810
+1797434224.749630 fullfsync pid=30039 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/file.img rc=0 errno=0 us=4995 writes=18 bytes=45057
+1797434227.459811 fullfsync pid=30039 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/file.img rc=0 errno=0 us=5105 writes=6 bytes=20480
+1797434229.921488 fullfsync pid=30039 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/file.img rc=0 errno=0 us=4660 writes=6 bytes=24576
+1797434233.834689 fullfsync pid=30039 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/file.img rc=0 errno=0 us=11 writes=6 bytes=28672

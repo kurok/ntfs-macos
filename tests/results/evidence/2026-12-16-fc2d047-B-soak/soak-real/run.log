@@ -1,0 +1,1 @@
+soak: PASS ops=6184968 verifies=36 mismatches=0 errors=0 lat_max=0.546s p99<=0.064s rss={"status": "pass", "baseline_kb": 13920, "baseline_t": 3600.3, "peak_kb": 14160, "final_kb": 14096, "growth_pct": 1.724, "final_growth_pct": 1.264, "limit_pct": 10.0, "samples_after": 600}

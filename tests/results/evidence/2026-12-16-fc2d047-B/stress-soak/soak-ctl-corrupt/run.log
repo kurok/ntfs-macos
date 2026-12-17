@@ -1,0 +1,2 @@
+soak: FAIL ops=4671 verifies=0 mismatches=1 errors=0 lat_max=0.346s p99<=0.064s
+  FAIL mismatch: d000118/big001185: content differs (model 262144 bytes, disk 262144 bytes, first difference at offset 0)

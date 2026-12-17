@@ -1,0 +1,14 @@
+1797434275.490811 open pid=30359 fd=3 path=/dev/null
+1797434275.490999 open pid=30359 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/inject.img
+1797434275.491099 open pid=30359 fd=5 path=/dev/null
+1797434275.494640 open pid=30359 fd=5 path=/dev/null
+1797434278.624966 fullfsync pid=30359 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/inject.img rc=-1 errno=25 us=0 writes=62 bytes=162810
+1797434278.625436 fsync pid=30359 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/inject.img rc=0 errno=0 us=453 writes=0 bytes=0
+1797434281.766896 fullfsync pid=30359 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/inject.img rc=-1 errno=25 us=0 writes=18 bytes=45057
+1797434281.768027 fsync pid=30359 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/inject.img rc=0 errno=0 us=1081 writes=0 bytes=0
+1797434284.396709 fullfsync pid=30359 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/inject.img rc=-1 errno=25 us=0 writes=6 bytes=20480
+1797434284.397371 fsync pid=30359 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/inject.img rc=0 errno=0 us=619 writes=0 bytes=0
+1797434286.913673 fullfsync pid=30359 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/inject.img rc=-1 errno=25 us=0 writes=6 bytes=24576
+1797434286.914004 fsync pid=30359 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/inject.img rc=0 errno=0 us=4 writes=0 bytes=0
+1797434290.798447 fullfsync pid=30359 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/inject.img rc=-1 errno=25 us=1 writes=6 bytes=28672
+1797434290.798500 fsync pid=30359 fd=3 path=<tmp>/ntfsmac-case-w55sdh5z/inject.img rc=0 errno=0 us=1 writes=0 bytes=0

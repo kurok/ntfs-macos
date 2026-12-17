@@ -1,0 +1,597 @@
+{
+  "schema": "ntfsmac-test-result/1",
+  "git_sha": "fc2d0474b5c6cf9fadb9489c84df770419c903ec",
+  "dirty_tree": false,
+  "env": "A",
+  "host_os": "macOS 27.2.1 (26B131) arm64",
+  "guest_os": "Debian GNU/Linux 13 (trixie) aarch64",
+  "macfuse_version": null,
+  "ntfs3g_version": "2026.9.28",
+  "started": "2026-12-16T14:45:31Z",
+  "finished": "2026-12-16T15:02:05Z",
+  "cases": [
+    {
+      "id": "STAGE-A-PREFLIGHT",
+      "status": "pass",
+      "duration_s": 1.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/stages/preflight.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "STAGE-A-SELFTEST",
+      "status": "pass",
+      "duration_s": 1.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/stages/selftest.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "STAGE-A-UNIT-PROBE",
+      "status": "pass",
+      "duration_s": 699.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/stages/unit-probe.log",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/asan.log",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/ctest-asan.xml",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/ctest-release.xml",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/deps-asan.log",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/deps-release.log",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/environment.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/fixtures-clean.log",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/fixtures-mirror.log",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/fixtures-names.log",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/fixtures-unsafe.log",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/fixtures-vmk.log",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/mirror-results.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/release.log",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/run.log",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/summary.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/syscall-audit.log",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/unsafe-results.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/vmk-split-clear-record3.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-probe/vmk-split-record3.txt"
+      ],
+      "note": null
+    },
+    {
+      "id": "STAGE-A-UNIT-VOLMARK",
+      "status": "pass",
+      "duration_s": 177.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/stages/unit-volmark.log",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/asan.log",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/build-faultio.log",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/ctest-asan.xml",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/ctest-release.xml",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/deps-asan.log",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/deps-faultio-asan.log",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/deps-faultio.log",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/deps-release.log",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/environment.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/fixtures-clean.log",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/fixtures-mirror.log",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/fixtures-unsafe.log",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/release.log",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/run.log",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/summary.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/syncmirror-evidence.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/vmk-split-record3.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/volmark-evidence.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/vmk/syncmirror-evidence.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/vmk/vmk-split-record3.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/vmk/volmark-evidence.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/vmk-asan/syncmirror-evidence.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/vmk-asan/vmk-split-record3.txt",
+        "evidence/2026-12-16-fc2d047-A/unit-volmark/vmk-asan/volmark-evidence.txt"
+      ],
+      "note": null
+    },
+    {
+      "id": "STAGE-A-HARNESS",
+      "status": "pass",
+      "duration_s": 90.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/stages/harness.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "STAGE-A-STRESS-CRASHSWEEP",
+      "status": "pass",
+      "duration_s": 26.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/stages/stress-crashsweep.log",
+        "evidence/2026-12-16-fc2d047-A/stress-crashsweep/build-proof.txt",
+        "evidence/2026-12-16-fc2d047-A/stress-crashsweep/results.jsonl",
+        "evidence/2026-12-16-fc2d047-A/stress-crashsweep/results.tsv",
+        "evidence/2026-12-16-fc2d047-A/stress-crashsweep/summary.json",
+        "evidence/2026-12-16-fc2d047-A/stress-crashsweep/sweep.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "STAGE-A-MODE",
+      "status": "pass",
+      "duration_s": 0.0,
+      "evidence": [],
+      "note": "full"
+    },
+    {
+      "id": "I-BIG-01",
+      "status": "pass",
+      "duration_s": 2.408,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-BIG-01.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-BIG-SPARSE-01",
+      "status": "pass",
+      "duration_s": 4.161,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-BIG-SPARSE-01.log",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-BIG-SPARSE-01.sparse01_all_hole.ntfsinfo.txt",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-BIG-SPARSE-01.sparse01_hole_end.ntfsinfo.txt",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-BIG-SPARSE-01.sparse01_hole_middle.ntfsinfo.txt",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-BIG-SPARSE-01.sparse01_hole_start.ntfsinfo.txt"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-BIG-SPARSE-02",
+      "status": "pass",
+      "duration_s": 10.004,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-BIG-SPARSE-02.log",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-BIG-SPARSE-02.sparse02.ntfsinfo.txt"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-ERR-01",
+      "status": "pass",
+      "duration_s": 8.381,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-ERR-01.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-ERR-02",
+      "status": "pass",
+      "duration_s": 0.314,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-ERR-02.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-ERR-03",
+      "status": "pass",
+      "duration_s": 16.181,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-ERR-03.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-ERR-04",
+      "status": "pass",
+      "duration_s": 0.573,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-ERR-04.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-ERR-05",
+      "status": "pass",
+      "duration_s": 0.708,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-ERR-05.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-ERR-07",
+      "status": "pass",
+      "duration_s": 0.807,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-ERR-07.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-FUNC-01",
+      "status": "pass",
+      "duration_s": 0.56,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-FUNC-01.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-FUNC-02",
+      "status": "pass",
+      "duration_s": 0.043,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-FUNC-02.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-FUNC-03",
+      "status": "pass",
+      "duration_s": 0.082,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-FUNC-03.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-FUNC-04",
+      "status": "pass",
+      "duration_s": 0.058,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-FUNC-04.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-FUNC-05",
+      "status": "pass",
+      "duration_s": 0.024,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-FUNC-05.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-FUNC-06",
+      "status": "pass",
+      "duration_s": 0.032,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-FUNC-06.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-FUNC-07",
+      "status": "pass",
+      "duration_s": 0.265,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-FUNC-07.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-FUNC-08",
+      "status": "pass",
+      "duration_s": 0.02,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-FUNC-08.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-FUNC-DIR-01",
+      "status": "pass",
+      "duration_s": 0.285,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-FUNC-DIR-01.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-FUNC-DIR-02",
+      "status": "pass",
+      "duration_s": 3.485,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-FUNC-DIR-02.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-FUNC-DIR-03",
+      "status": "pass",
+      "duration_s": 0.09,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-FUNC-DIR-03.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-INT-01",
+      "status": "pass",
+      "duration_s": 6.648,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-INT-01.log",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-INT-01.sha256.txt"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-INT-03",
+      "status": "pass",
+      "duration_s": 0.036,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-INT-03.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-INT-CYCLE-01",
+      "status": "pass",
+      "duration_s": 9.102,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-INT-CYCLE-01.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-META-01",
+      "status": "pass",
+      "duration_s": 1.445,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-01.log",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-01.observations.json"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-META-02",
+      "status": "pass",
+      "duration_s": 1.369,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-02.log",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-02.observations.json"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-META-03",
+      "status": "pass",
+      "duration_s": 5.819,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-03.log",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-03.observations.json"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-META-04",
+      "status": "pass",
+      "duration_s": 0.236,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-04.log",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-04.observations.json"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-META-05",
+      "status": "pass",
+      "duration_s": 1.24,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-05.log",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-05.observations.json"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-META-06",
+      "status": "pass",
+      "duration_s": 0.461,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-06.log",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-06.observations.json"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-META-07",
+      "status": "pass",
+      "duration_s": 0.044,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-07.log",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-07.observations.json"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-META-08",
+      "status": "pass",
+      "duration_s": 6.861,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-08.log",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-META-08.observations.json"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-NAME-01",
+      "status": "pass",
+      "duration_s": 0.02,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-NAME-01.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-NAME-02",
+      "status": "pass",
+      "duration_s": 0.06,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-NAME-02.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-NAME-04",
+      "status": "pass",
+      "duration_s": 0.253,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-NAME-04.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-NAME-05",
+      "status": "pass",
+      "duration_s": 0.033,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-NAME-05.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-NAME-06",
+      "status": "pass",
+      "duration_s": 0.235,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-NAME-06.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-PERM-01",
+      "status": "pass",
+      "duration_s": 0.247,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-PERM-01.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-PERM-02",
+      "status": "pass",
+      "duration_s": 0.051,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-PERM-02.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-PERM-03",
+      "status": "pass",
+      "duration_s": 0.481,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-PERM-03.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-PERM-04",
+      "status": "pass",
+      "duration_s": 0.343,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-PERM-04.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-PERM-05",
+      "status": "pass",
+      "duration_s": 0.239,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-PERM-05.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-PERM-06",
+      "status": "pass",
+      "duration_s": 0.346,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-PERM-06.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-READ-01",
+      "status": "pass",
+      "duration_s": 0.06,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-READ-01.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-READ-02",
+      "status": "pass",
+      "duration_s": 0.272,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-READ-02.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-READ-03",
+      "status": "pass",
+      "duration_s": 0.206,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-READ-03.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-READ-04",
+      "status": "pass",
+      "duration_s": 0.601,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-READ-04.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-READ-06",
+      "status": "pass",
+      "duration_s": 0.307,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-READ-06.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-READ-07",
+      "status": "pass",
+      "duration_s": 0.176,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-READ-07.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "I-XATTR-A1",
+      "status": "pass",
+      "duration_s": 0.018,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/I-XATTR-A1.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "S-NOSPC-01",
+      "status": "pass",
+      "duration_s": 2.336,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/S-NOSPC-01.log",
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/S-NOSPC-01.sha256.txt"
+      ],
+      "note": null
+    },
+    {
+      "id": "S-NOSPC-02",
+      "status": "pass",
+      "duration_s": 1.273,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-A/2026-12-16-fc2d047-A/S-NOSPC-02.log"
+      ],
+      "note": null
+    }
+  ]
+}

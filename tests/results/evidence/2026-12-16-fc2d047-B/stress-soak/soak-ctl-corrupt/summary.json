@@ -1,0 +1,56 @@
+{
+ "kind": "soak",
+ "workers": 1,
+ "duration_planned_s": 15.0,
+ "duration_actual_s": 16.12,
+ "verify_every_s": 120.0,
+ "hang_limit_s": 60.0,
+ "baseline_s": 0.0,
+ "ops_total": 4671,
+ "mismatches": 1,
+ "errors": 0,
+ "verifies": 0,
+ "verifies_min_per_worker": 0,
+ "bytes_written": 76303505,
+ "bytes_verified": 94969437,
+ "lat_max_s": 0.3456,
+ "lat_p50_s": 0.002,
+ "lat_p99_s": 0.064,
+ "lat_p999_s": 0.256,
+ "slowest": [],
+ "ops_by_kind": {
+  "create": 672,
+  "seqwrite": 579,
+  "randwrite": 710,
+  "truncate": 396,
+  "rename": 444,
+  "mmap": 325,
+  "delete": 558,
+  "mkdir": 211,
+  "rmdir": 172,
+  "dirrename": 116,
+  "readdir": 201,
+  "readback": 244,
+  "verify": 41,
+  "setup": 2
+ },
+ "worker_ok": [
+  false
+ ],
+ "hang": null,
+ "injected": {
+  "corrupt": true,
+  "stall": ""
+ },
+ "rss_samples": 2,
+ "ps_errors": 0,
+ "volume_free_min": 232374272,
+ "events_log_bytes": 4096,
+ "failures": [
+  {
+   "kind": "mismatch",
+   "detail": "d000118/big001185: content differs (model 262144 bytes, disk 262144 bytes, first difference at offset 0)"
+  }
+ ],
+ "verdict": "fail"
+}

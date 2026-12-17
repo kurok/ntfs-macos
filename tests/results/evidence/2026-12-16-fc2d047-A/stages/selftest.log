@@ -1,0 +1,4 @@
+ntfs-3g 2026.9.28 integrated FUSE 27
+96cd0aa5f0de71f312b6791ac3bd7c9dbce016b36d4c7122d8b96e8c480d88da  hello.txt
+5ab956dd09238970e8fced099138992cf303aef94506c941cab6fcb51d02c0b7  dir/blob.bin
+selftest OK

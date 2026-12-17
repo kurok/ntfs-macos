@@ -1,0 +1,50 @@
+{
+ "schema": "ntfsmac-test-result/1",
+ "git_sha": "fc2d0474b5c6cf9fadb9489c84df770419c903ec",
+ "dirty_tree": false,
+ "env": "B",
+ "host_os": "macOS 27.2.1",
+ "guest_os": "macOS 27.2",
+ "macfuse_version": "5.5.0",
+ "ntfs3g_version": "2026.9.28",
+ "started": "2026-12-16T15:36:44Z",
+ "finished": "2026-12-16T15:48:30Z",
+ "cases": [
+  {
+   "id": "S-SOAK-01-SHORT",
+   "status": "pass",
+   "duration_s": 600.86,
+   "evidence": [
+    "plan.txt",
+    "meta.txt",
+    "runs.tsv",
+    "guest.log",
+    "provenance.txt",
+    "soak-real/summary.json",
+    "soak-real/run.log",
+    "soak-real/rss.tsv",
+    "soak-real/space.tsv",
+    "soak-real/workers.json",
+    "soak-real/remount.json",
+    "soak-real/verify.log",
+    "soak-real/state.tar.gz",
+    "inputs.txt"
+   ],
+   "note": "shortened run, not criterion 5.2 (the case id has the suffix -SHORT): soak: mixed workload with a model, full verification, worker RSS: 600 s planned, 601 s run, 1 worker(s), 164715 ops, 5 full verification(s), 2369.5 MiB written, 3201.7 MiB verified, 0 mismatch(es), 0 error(s); op latency p50<=2 ms p99<=64 ms max 0.54 s (hang limit 60 s); worker RSS baseline 13696 kB at 100 s, peak 14272 kB, final 14272 kB, growth 4.21% (rule: below 10%), 50 samples after the baseline; parameters: duration 600 s, baseline 100 s, workers 1, hang limit 60 s, controls 'corrupt', fault ''; inputs: deps tar none (NTFS-3G built in the guest from this checkout); fixtures key e4b01884e8b5 manifest sha256 95170daabc81"
+  },
+  {
+   "id": "S-SOAK-01-CONTROL-SHORT",
+   "status": "pass",
+   "duration_s": 0.0,
+   "evidence": [
+    "runs.tsv",
+    "soak-ctl-corrupt/summary.json",
+    "soak-ctl-corrupt/run.log",
+    "soak-ctl-corrupt/remount.json",
+    "soak-ctl-corrupt/verify.log",
+    "inputs.txt"
+   ],
+   "note": "negative controls (corrupt): rss-synthetic caught: synthetic samples 0%/9.9%/10.0%/30%/no baseline gave pass/pass/fail/fail/error (expected pass/pass/fail/fail/error); corrupt caught: injected byte flip: driver exit 1, failure kinds ['mismatch'], 1 mismatch(es), remount verification exit 1 with 1 mismatch(es); inputs: deps tar none (NTFS-3G built in the guest from this checkout); fixtures key e4b01884e8b5 manifest sha256 95170daabc81"
+  }
+ ]
+}

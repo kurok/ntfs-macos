@@ -1,0 +1,52 @@
+[
+ {
+  "id": 0,
+  "ok": false,
+  "ops": {
+   "setup": 2,
+   "delete": 558,
+   "mmap": 325,
+   "randwrite": 710,
+   "truncate": 396,
+   "create": 672,
+   "dirrename": 116,
+   "mkdir": 211,
+   "rename": 444,
+   "readdir": 201,
+   "rmdir": 172,
+   "seqwrite": 579,
+   "readback": 244,
+   "verify": 41
+  },
+  "ops_total": 4671,
+  "lat_max_by_op": {
+   "setup": 0.0047,
+   "delete": 0.0894,
+   "mmap": 0.2951,
+   "randwrite": 0.0477,
+   "truncate": 0.0834,
+   "create": 0.1322,
+   "dirrename": 0.0624,
+   "mkdir": 0.0854,
+   "rename": 0.0447,
+   "readdir": 0.0424,
+   "rmdir": 0.0058,
+   "seqwrite": 0.3456,
+   "readback": 0.0031,
+   "verify": 0.0015
+  },
+  "lat_max_s": 0.3456,
+  "slow": [],
+  "mismatches": [
+   "d000118/big001185: content differs (model 262144 bytes, disk 262144 bytes, first difference at offset 0)"
+  ],
+  "errors": [],
+  "verifies": 0,
+  "bytes_written": 76303505,
+  "bytes_verified": 94969437,
+  "files": 178,
+  "dirs": 39,
+  "shared_files": 0,
+  "seconds": 15.054
+ }
+]

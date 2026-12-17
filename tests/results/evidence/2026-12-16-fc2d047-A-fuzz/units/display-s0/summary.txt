@@ -1,0 +1,18 @@
+unit: display-s0  target: display  seconds: 2880  host: aarch64  clang: Debian clang version 19.1.7 (3+b1)
+start: 2026-12-16T23:19:13Z
+engine-patches: series
+seeds: 17
+run 1: exit 0 after 2881 s wall, 2881 s charged (00:07:15Z)
+executions in all runs: 29211612
+stat::average_exec_per_sec:     10139
+stat::new_units_added:          11763
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              529
+last progress line: #29211612	DONE   cov: 176 ft: 3580 corp: 898/101Kb lim: 1100 exec/s: 10139 rss: 529Mb
+fuzz CPU seconds: 2881
+fuzz wall seconds: 2881
+corpus after the run: 903 inputs
+UBSan locations in the engine (distinct, with counts): 0
+artifacts: 0  distinct signatures: 0
+end: 2026-12-17T00:07:15Z
+RESULT: no finding in 2880 s

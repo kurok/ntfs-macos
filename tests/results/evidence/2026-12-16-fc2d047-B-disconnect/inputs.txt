@@ -1,0 +1,6 @@
+deps_tar=none
+fixtures_dir=<tmp>//disconnect.b3BjIR/fixtures
+fixtures_key=e4b01884e8b55504f12ddc141a24e269e4b8f4a745e0dc0f0c439258429ca8e6
+fixtures_dirty=0
+fixture.clean-64m-4k.img=74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83 (67108864 bytes)
+fixtures_manifest_sha256=38714967d4bd1e2a5f4904bbc3b210e506d758bc66eb233e08d9c9451612b023

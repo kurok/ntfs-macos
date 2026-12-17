@@ -1,0 +1,444 @@
+{
+ "builder_optstr": "backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022",
+ "dump": {
+  ".fseventsd": {
+   "attrib": "0x00000030",
+   "group": null,
+   "nlink": 1,
+   "t": "d",
+   "times": {
+    "atime": 134419081812235960,
+    "crtime": 134419081812223802,
+    "ctime": 134419081812264680,
+    "mtime": 134419081812264680
+   },
+   "xattrs": {}
+  },
+  ".fseventsd/fseventsd-uuid": {
+   "attrib": "0x00000020",
+   "blocks": 512,
+   "group": null,
+   "nlink": 1,
+   "sha": "d4e6afd0d45b9b1d1ec1840bc1f152a3918ee4043f007cf9c33415bb3f6493e2",
+   "size": 36,
+   "t": "f",
+   "times": {
+    "atime": 134419081812264630,
+    "crtime": 134419081812263314,
+    "ctime": 134419081812330620,
+    "mtime": 134419081812330620
+   },
+   "xattrs": {}
+  },
+  "a": {
+   "attrib": "0x00000030",
+   "group": null,
+   "nlink": 1,
+   "t": "d",
+   "times": {
+    "atime": 134419081813376020,
+    "crtime": 134419081813374037,
+    "ctime": 134419081814329930,
+    "mtime": 134419081814329930
+   },
+   "xattrs": {}
+  },
+  "a/sub": {
+   "attrib": "0x00000020",
+   "blocks": 8192,
+   "group": null,
+   "nlink": 1,
+   "sha": "e07966eb88541e2ed71040294fed4485ff90faabda251124ffea74697317cc16",
+   "size": 5000,
+   "t": "f",
+   "times": {
+    "atime": 134419081813419520,
+    "crtime": 134419081813416952,
+    "ctime": 134419081814330120,
+    "mtime": 134419081813426840
+   },
+   "xattrs": {}
+  },
+  "b": {
+   "attrib": "0x00000030",
+   "group": null,
+   "nlink": 1,
+   "t": "d",
+   "times": {
+    "atime": 134419081813389260,
+    "crtime": 134419081813387787,
+    "ctime": 134419081814330120,
+    "mtime": 134419081814330120
+   },
+   "xattrs": {}
+  },
+  "b/empty-target": {
+   "attrib": "0x00000030",
+   "group": null,
+   "nlink": 1,
+   "t": "d",
+   "times": {
+    "atime": 134419081813399960,
+    "crtime": 134419081813398368,
+    "ctime": 134419081814121520,
+    "mtime": 134419081813823590
+   },
+   "xattrs": {}
+  },
+  "b/keep": {
+   "attrib": "0x00000020",
+   "blocks": 512,
+   "group": null,
+   "nlink": 1,
+   "sha": "9fe9e229dca7f42d0d61163e97fc811e6db4852553257f97cc9c2032c4e3e2aa",
+   "size": 10,
+   "t": "f",
+   "times": {
+    "atime": 134419081814132780,
+    "crtime": 134419081814131488,
+    "ctime": 134419081814193020,
+    "mtime": 134419081814139840
+   },
+   "xattrs": {}
+  },
+  "b/over": {
+   "attrib": "0x00000020",
+   "blocks": 8192,
+   "group": null,
+   "nlink": 1,
+   "sha": "2be23edd83bfb78110657b651fa6858c4f9c7c3a9fdd5b1e1c285114b18efd1d",
+   "size": 4444,
+   "t": "f",
+   "times": {
+    "atime": 134419081813502740,
+    "crtime": 134419081813501464,
+    "ctime": 134419081813511250,
+    "mtime": 134419081813511250
+   },
+   "xattrs": {}
+  },
+  "b/z": {
+   "attrib": "0x00000020",
+   "blocks": 73728,
+   "group": null,
+   "nlink": 1,
+   "sha": "113abf41b34851dd183c2f9e6c8af08caaef27e2294bed6067efd395ac496685",
+   "size": 70000,
+   "t": "f",
+   "times": {
+    "atime": 134419081813436600,
+    "crtime": 134419081813435509,
+    "ctime": 134419081813823590,
+    "mtime": 134419081813473790
+   },
+   "xattrs": {}
+  },
+  "d": {
+   "attrib": "0x00000030",
+   "group": null,
+   "nlink": 1,
+   "t": "d",
+   "times": {
+    "atime": 134419081814202330,
+    "crtime": 134419081814200711,
+    "ctime": 134419081814301620,
+    "mtime": 134419081814301620
+   },
+   "xattrs": {}
+  },
+  "d/f1.renamed": {
+   "attrib": "0x00000020",
+   "blocks": 512,
+   "group": null,
+   "nlink": 1,
+   "sha": "7fc93372d10b4c4ae2b7e09680ebf09c2f76bbfa19e579a2e5ebc913b136e324",
+   "size": 200,
+   "t": "f",
+   "times": {
+    "atime": 134419081814211370,
+    "crtime": 134419081814210232,
+    "ctime": 134419081814301620,
+    "mtime": 134419081814218990
+   },
+   "xattrs": {}
+  },
+  "d/f2": {
+   "attrib": "0x00000020",
+   "blocks": 73728,
+   "group": null,
+   "nlink": 1,
+   "sha": "698785bb5951277b7919db6e06f5b1790f8dc0604cdb7432f24d2d21f7a6b7fe",
+   "size": 70000,
+   "t": "f",
+   "times": {
+    "atime": 134419081814230410,
+    "crtime": 134419081814229209,
+    "ctime": 134419081814266130,
+    "mtime": 134419081814266130
+   },
+   "xattrs": {}
+  },
+  "e": {
+   "attrib": "0x00000030",
+   "group": null,
+   "nlink": 1,
+   "t": "d",
+   "times": {
+    "atime": 134419081814337690,
+    "crtime": 134419081814336514,
+    "ctime": 134419081814404030,
+    "mtime": 134419081814404030
+   },
+   "xattrs": {}
+  },
+  "e/e1-renamed": {
+   "attrib": "0x00000030",
+   "group": null,
+   "nlink": 1,
+   "t": "d",
+   "times": {
+    "atime": 134419081814344990,
+    "crtime": 134419081814343787,
+    "ctime": 134419081814404020,
+    "mtime": 134419081814352580
+   },
+   "xattrs": {}
+  },
+  "e/e1-renamed/e2": {
+   "attrib": "0x00000030",
+   "group": null,
+   "nlink": 1,
+   "t": "d",
+   "times": {
+    "atime": 134419081814352550,
+    "crtime": 134419081814351309,
+    "ctime": 134419081814384660,
+    "mtime": 134419081814384660
+   },
+   "xattrs": {}
+  },
+  "leaf-up": {
+   "attrib": "0x00000020",
+   "blocks": 8192,
+   "group": null,
+   "nlink": 1,
+   "sha": "a887b9080e4a1f6b7e3c21d4254ae714a482d95c4db400fc1be7ac7427c7b72a",
+   "size": 6000,
+   "t": "f",
+   "times": {
+    "atime": 134419081814361200,
+    "crtime": 134419081814359631,
+    "ctime": 134419081814384650,
+    "mtime": 134419081814369140
+   },
+   "xattrs": {}
+  }
+ },
+ "env": "B",
+ "image_sha256": "925d0aa1bbbf89547f2d2c706912a4252fe6472ed18e1aae3ffcdcac581d2062",
+ "image_sha256_in": "925d0aa1bbbf89547f2d2c706912a4252fe6472ed18e1aae3ffcdcac581d2062",
+ "image_size": 67108864,
+ "macfuse_version": "5.5.0",
+ "ntfs3g_version": "2026.9.28",
+ "ntfsfix": {
+  "out": "Mounting volume... OK\nProcessing of $MFT and $MFTMirr completed successfully.\nChecking the alternate boot sector... OK\nNTFS volume version is 3.1.\nNTFS partition <tmp>/refop02/vol.img was processed successfully.\n",
+  "rc": 0
+ },
+ "ntfsfix_after_replay": {
+  "out": "Mounting volume... OK\nProcessing of $MFT and $MFTMirr completed successfully.\nChecking the alternate boot sector... OK\nNTFS volume version is 3.1.\nNTFS partition <tmp>/ntfsmac-ref.L52A8N/out/vol.img was processed successfully.\n",
+  "rc": 0
+ },
+ "oplog": [
+  {
+   "i": 0,
+   "op": "mkdir",
+   "path": "a",
+   "rc": "ok"
+  },
+  {
+   "i": 1,
+   "op": "mkdir",
+   "path": "b",
+   "rc": "ok"
+  },
+  {
+   "i": 2,
+   "op": "mkdir",
+   "path": "a/sub",
+   "rc": "ok"
+  },
+  {
+   "i": 3,
+   "op": "mkdir",
+   "path": "b/empty-target",
+   "rc": "ok"
+  },
+  {
+   "i": 4,
+   "op": "create",
+   "path": "a/x",
+   "rc": "ok"
+  },
+  {
+   "i": 5,
+   "op": "create",
+   "path": "a/sub/y",
+   "rc": "ok"
+  },
+  {
+   "i": 6,
+   "op": "create",
+   "path": "b/z",
+   "rc": "ok"
+  },
+  {
+   "i": 7,
+   "op": "create",
+   "path": "b/over",
+   "rc": "ok"
+  },
+  {
+   "i": 8,
+   "op": "rename",
+   "path": "b/x",
+   "rc": "ok"
+  },
+  {
+   "i": 9,
+   "op": "rename",
+   "path": "b/z",
+   "rc": "ok"
+  },
+  {
+   "i": 10,
+   "op": "rename",
+   "path": "b/sub2",
+   "rc": "ok"
+  },
+  {
+   "i": 11,
+   "op": "rename",
+   "path": "b/empty-target",
+   "rc": "ok"
+  },
+  {
+   "i": 12,
+   "op": "create",
+   "path": "b/keep",
+   "rc": "ok"
+  },
+  {
+   "i": 13,
+   "op": "rename",
+   "path": "b/keep with space",
+   "rc": "ok"
+  },
+  {
+   "i": 14,
+   "op": "rename",
+   "path": "b/Keep",
+   "rc": "ok"
+  },
+  {
+   "i": 15,
+   "op": "rename",
+   "path": "b/keep",
+   "rc": "ok"
+  },
+  {
+   "i": 16,
+   "op": "mkdir",
+   "path": "c",
+   "rc": "ok"
+  },
+  {
+   "i": 17,
+   "op": "create",
+   "path": "c/f1",
+   "rc": "ok"
+  },
+  {
+   "i": 18,
+   "op": "create",
+   "path": "c/f2",
+   "rc": "ok"
+  },
+  {
+   "i": 19,
+   "op": "rename",
+   "path": "d",
+   "rc": "ok"
+  },
+  {
+   "i": 20,
+   "op": "rename",
+   "path": "d/f1.renamed",
+   "rc": "ok"
+  },
+  {
+   "i": 21,
+   "op": "rename",
+   "path": "b/over",
+   "rc": "ok"
+  },
+  {
+   "i": 22,
+   "op": "rename",
+   "path": "b/nope",
+   "rc": "ENOENT"
+  },
+  {
+   "i": 23,
+   "op": "rename",
+   "path": "b",
+   "rc": "ENOTEMPTY"
+  },
+  {
+   "i": 24,
+   "op": "rename",
+   "path": "a/sub",
+   "rc": "ok"
+  },
+  {
+   "i": 25,
+   "op": "mkdir",
+   "path": "e",
+   "rc": "ok"
+  },
+  {
+   "i": 26,
+   "op": "mkdir",
+   "path": "e/e1",
+   "rc": "ok"
+  },
+  {
+   "i": 27,
+   "op": "mkdir",
+   "path": "e/e1/e2",
+   "rc": "ok"
+  },
+  {
+   "i": 28,
+   "op": "create",
+   "path": "e/e1/e2/leaf",
+   "rc": "ok"
+  },
+  {
+   "i": 29,
+   "op": "rename",
+   "path": "leaf-up",
+   "rc": "ok"
+  },
+  {
+   "i": 30,
+   "op": "rename",
+   "path": "e/e1-renamed",
+   "rc": "ok"
+  }
+ ],
+ "optstr": "backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022",
+ "os": "Debian GNU/Linux 13 (trixie) aarch64",
+ "t_end": 1797434581.539961,
+ "t_start": 1797434578.3279161,
+ "treedump": "d\t.fseventsd\nf\t.fseventsd/fseventsd-uuid\t36\td4e6afd0d45b9b1d1ec1840bc1f152a3918ee4043f007cf9c33415bb3f6493e2\nd\ta\nf\ta/sub\t5000\te07966eb88541e2ed71040294fed4485ff90faabda251124ffea74697317cc16\nd\tb\nd\tb/empty-target\nf\tb/keep\t10\t9fe9e229dca7f42d0d61163e97fc811e6db4852553257f97cc9c2032c4e3e2aa\nf\tb/over\t4444\t2be23edd83bfb78110657b651fa6858c4f9c7c3a9fdd5b1e1c285114b18efd1d\nf\tb/z\t70000\t113abf41b34851dd183c2f9e6c8af08caaef27e2294bed6067efd395ac496685\nd\td\nf\td/f1.renamed\t200\t7fc93372d10b4c4ae2b7e09680ebf09c2f76bbfa19e579a2e5ebc913b136e324\nf\td/f2\t70000\t698785bb5951277b7919db6e06f5b1790f8dc0604cdb7432f24d2d21f7a6b7fe\nd\te\nd\te/e1-renamed\nd\te/e1-renamed/e2\nf\tleaf-up\t6000\ta887b9080e4a1f6b7e3c21d4254ae714a482d95c4db400fc1be7ac7427c7b72a\n"
+}

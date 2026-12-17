@@ -1,0 +1,2 @@
+buffered  {"flush_ms": 10.5, "read_1MiB_MBps": 24695.1, "write_1MiB_MBps": 127.5, "write_4KiB_then_flush_MBps": 101.5, "write_4KiB_x2048_MBps": 113.7, "write_then_flush_MBps": 122.4}
+raw       {"flush_ms": 9.4, "read_1MiB_MBps": 2832.4, "write_1MiB_MBps": 4147.3, "write_4KiB_then_flush_MBps": 26.4, "write_4KiB_x2048_MBps": 27.2, "write_then_flush_MBps": 1864.4}

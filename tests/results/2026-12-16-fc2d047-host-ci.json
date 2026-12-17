@@ -1,0 +1,41 @@
+{
+  "schema": "ntfsmac-test-result/1",
+  "git_sha": "fc2d0474b5c6cf9fadb9489c84df770419c903ec",
+  "dirty_tree": false,
+  "env": "host",
+  "host_os": "macOS 27.2.1 (26B131) arm64",
+  "guest_os": null,
+  "macfuse_version": null,
+  "ntfs3g_version": null,
+  "started": "2026-12-16T14:26:20Z",
+  "finished": "2026-12-16T15:56:08Z",
+  "cases": [
+    {
+      "id": "STAGE-HOST-BOOTSTRAP",
+      "status": "pass",
+      "duration_s": 0.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-host-ci/stages/bootstrap.log"
+      ],
+      "note": null
+    },
+    {
+      "id": "STAGE-HOST-TSAN",
+      "status": "pass",
+      "duration_s": 4.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-host-ci/stages/tsan.log"
+      ],
+      "note": "U-TSAN-* under ThreadSanitizer (build/tsan)"
+    },
+    {
+      "id": "STAGE-HOST-STATIC-ANALYSIS",
+      "status": "pass",
+      "duration_s": 67.0,
+      "evidence": [
+        "evidence/2026-12-16-fc2d047-host-ci/stages/static-analysis.log"
+      ],
+      "note": "clang-tidy used: /opt/homebrew/opt/llvm/bin/clang-tidy (searched: PATH, /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin)"
+    }
+  ]
+}

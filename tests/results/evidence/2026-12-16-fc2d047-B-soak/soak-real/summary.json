@@ -1,0 +1,62 @@
+{
+ "kind": "soak",
+ "workers": 1,
+ "duration_planned_s": 21600.0,
+ "duration_actual_s": 21601.01,
+ "verify_every_s": 600.0,
+ "hang_limit_s": 60.0,
+ "baseline_s": 3600.0,
+ "ops_total": 6184968,
+ "mismatches": 0,
+ "errors": 0,
+ "verifies": 36,
+ "verifies_min_per_worker": 36,
+ "bytes_written": 93739620044,
+ "bytes_verified": 123656538399,
+ "lat_max_s": 0.5456,
+ "lat_p50_s": 0.002,
+ "lat_p99_s": 0.064,
+ "lat_p999_s": 0.128,
+ "slowest": [],
+ "ops_by_kind": {
+  "create": 867171,
+  "seqwrite": 723024,
+  "randwrite": 868240,
+  "truncate": 635510,
+  "rename": 579668,
+  "mmap": 434542,
+  "delete": 910277,
+  "mkdir": 289972,
+  "rmdir": 216754,
+  "dirrename": 144071,
+  "readdir": 217671,
+  "readback": 289325,
+  "verify": 8742,
+  "setup": 1
+ },
+ "worker_ok": [
+  true
+ ],
+ "hang": null,
+ "injected": {
+  "corrupt": false,
+  "stall": ""
+ },
+ "rss_samples": 721,
+ "rss": {
+  "status": "pass",
+  "baseline_kb": 13920,
+  "baseline_t": 3600.3,
+  "peak_kb": 14160,
+  "final_kb": 14096,
+  "growth_pct": 1.724,
+  "final_growth_pct": 1.264,
+  "limit_pct": 10.0,
+  "samples_after": 600
+ },
+ "ps_errors": 0,
+ "volume_free_min": 198189056,
+ "events_log_bytes": 33165312,
+ "failures": [],
+ "verdict": "pass"
+}

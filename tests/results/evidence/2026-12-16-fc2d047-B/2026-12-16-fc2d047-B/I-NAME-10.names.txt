@@ -1,0 +1,18 @@
+# I-NAME-10 (T-M7-58, issue #72, patch 0017): a supplementary code point followed by a combining mark
+# /data/<U+10044 U+0323>.txt holds 'supplementary', /data/<U+1E0C>.txt holds 'composed'; both
+# written as exact bytes through a nonfconv mount. Names are UTF-8 hex. Every mount has norecover
+# (fsops.mount).
+created supplementary: f0908184cca32e747874
+created composed:      e1b88c2e747874
+pass 1 on disk (nonfconv): e1b88c2e747874=composed, f0908184cca32e747874=supplementary
+pass 1 product listing (ro): 2 entries
+  listed 44cca32e747874 -> open: composed
+  listed f0908184cca32e747874 -> open: supplementary
+  created supplementary name f0908184cca32e747874 -> open: supplementary
+  created composed name e1b88c2e747874 -> open: composed
+pass 1 supplementary file reachable through the product mount: yes
+probe <home>/ntfsmac/deps/bin/ntfsmac-probe: exit 0, state clean, reason_codes [], nonnfc_count 0, paths []
+pass 2 product listing (rw): 44cca32e747874, f0908184cca32e747874
+pass 2 unlink f0908184cca32e747874 (the listed name with a supplementary code point) -> ok
+pass 2 remaining on disk (nonfconv): e1b88c2e747874=composed
+pass 3 created f0908181cc802e747874 through the product mount (open after create: other:63726561746564); on disk (nonfconv): e1b88c2e747874=composed, f0908181cc802e747874=created

@@ -1,0 +1,52 @@
+15:00:16 start I-BIG-SPARSE-02 (env A)
+15:00:16 $ mkntfs -F -Q -L ntfsmac <tmp>/ntfsmac-case-pfplv7x0/vol.img -> rc=0
+15:00:16 Cluster size has been automatically set to 4096 bytes.
+Creating NTFS volume structures.
+mkntfs completed successfully. Have a nice day.
+15:00:16 stderr: <tmp>/ntfsmac-case-pfplv7x0/vol.img is not a block device.
+mkntfs forced anyway.
+The sector size was not specified for <tmp>/ntfsmac-case-pfplv7x0/vol.img and it could not be obtained automatically.  It has been set to 512 bytes.
+The partition start sector was not specified for <tmp>/ntfsmac-case-pfplv7x0/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of sectors per track was not specified for <tmp>/ntfsmac-case-pfplv7x0/vol.img and it could not be obtained automatically.  It has been set to 0.
+The number of heads was not specified for <tmp>/ntfsmac-case-pfplv7x0/vol.img and it could not be obtained automatically.  It has been set to 0.
+To boot from a device, Windows needs the 'partition start sector', the 'sectors per track' and the 'number of heads' to be set.
+Windows will not be able to boot from this device.
+15:00:19 $ ntfs-3g <tmp>/ntfsmac-case-pfplv7x0/vol.img <tmp>/ntfsmac-case-pfplv7x0/mnt -o rw,big_writes,noatime -> rc=0
+15:00:22 warm: size 6442450944, st_blocks 319488 bytes, hash equal in 6144 MiB in 3.7 s (1645 MiB/s)
+15:00:22 $ sync -> rc=0
+15:00:23 $ umount <tmp>/ntfsmac-case-pfplv7x0/mnt -> rc=0
+15:00:23 $ ntfsfix -n <tmp>/ntfsmac-case-pfplv7x0/vol.img -> rc=0
+15:00:23 Mounting volume... OK
+Processing of $MFT and $MFTMirr completed successfully.
+Checking the alternate boot sector... OK
+NTFS volume version is 3.1.
+NTFS partition <tmp>/ntfsmac-case-pfplv7x0/vol.img was processed successfully.
+15:00:23 on disk sparse6g: non-resident, size 6442450944 alloc 6442450944 init 6442450944, sparse (unit 2^4 clusters, compressed size 319488); file attributes 0x220
+15:00:23 ntfsinfo: Attribute flags: 0x0000
+15:00:23 ntfsinfo: Data size: 48 (0x30)
+15:00:23 ntfsinfo: File attributes: ARCHIVE SPARSE_FILE (0x00000220)
+15:00:23 ntfsinfo: Attribute flags: 0x0000
+15:00:23 ntfsinfo: Data size: 82 (0x52)
+15:00:23 ntfsinfo: Allocated Size: 319488 (0x4e000)
+15:00:23 ntfsinfo: Data Size: 0 (0x0)
+15:00:23 ntfsinfo: File attributes: ARCHIVE (0x00000020)
+15:00:23 ntfsinfo: Attribute flags: 0x0000
+15:00:23 ntfsinfo: Data size: 80 (0x50)
+15:00:23 ntfsinfo: Attribute flags: 0x8000
+15:00:23 ntfsinfo: Compression unit: 4 (0x4)
+15:00:23 ntfsinfo: Data size: 6442450944 (0x180000000)
+15:00:23 ntfsinfo: Allocated size: 6442450944 (0x180000000)
+15:00:23 ntfsinfo: Initialized size: 6442450944 (0x180000000)
+15:00:23 ntfsinfo: Compressed size: 319488 (0x4e000)
+15:00:23 $ ntfs-3g <tmp>/ntfsmac-case-pfplv7x0/vol.img <tmp>/ntfsmac-case-pfplv7x0/mnt -o rw,big_writes,noatime -> rc=0
+15:00:26 cold: size 6442450944, st_blocks 319488 bytes, hash equal in 6144 MiB in 3.2 s (1938 MiB/s)
+15:00:26 $ sync -> rc=0
+15:00:26 $ umount <tmp>/ntfsmac-case-pfplv7x0/mnt -> rc=0
+15:00:26 $ ntfsfix -n <tmp>/ntfsmac-case-pfplv7x0/vol.img -> rc=0
+15:00:26 Mounting volume... OK
+Processing of $MFT and $MFTMirr completed successfully.
+Checking the alternate boot sector... OK
+NTFS volume version is 3.1.
+NTFS partition <tmp>/ntfsmac-case-pfplv7x0/vol.img was processed successfully.
+15:00:26 PASS: 6 GiB sparse file, hash equal after write and remount, allocated size small
+15:00:26 end I-BIG-SPARSE-02: pass

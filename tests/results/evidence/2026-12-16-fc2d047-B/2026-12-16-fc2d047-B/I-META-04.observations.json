@@ -1,0 +1,28 @@
+{
+ "c_attrlist": {
+  "birth": 0,
+  "fn_crtime_ft": 134419068849925830,
+  "si_crtime_ft": 128790414901234567,
+  "xattr_crtime_ft": 128790414901234567
+ },
+ "c_cp": {
+  "birth": 0,
+  "fn_crtime_ft": 134419068850036160,
+  "si_crtime_ft": 134419068850034301,
+  "xattr_crtime_ft": 134419068850034301
+ },
+ "c_ref": {
+  "birth": 0,
+  "fn_crtime_ft": 134419068850086700,
+  "si_crtime_ft": 134419068850084978,
+  "xattr_crtime_ft": 134419068850084978
+ },
+ "c_xattr": {
+  "birth": 0,
+  "fn_crtime_ft": 129997879323456789,
+  "si_crtime_ft": 129997879323456789,
+  "xattr_crtime_ft": 129997879323456789
+ },
+ "setattrlist": "ok",
+ "xattr_set": "ok"
+}

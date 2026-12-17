@@ -1,0 +1,2296 @@
+guest: 27.2 arm64, user admin uid 501, console owner admin
+== start the job
+== S-DISC-01 rep 1: workload seq, yank at 1
+PASS: S-DISC-01.1 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.1 the journal holds the entry of the rw session
+PASS: S-DISC-01.1 the writer is running at the moment of the yank
+PASS: S-DISC-01.1 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.1 point of the yank: 1 s into the workload, 264 operations done
+PASS: S-DISC-01.1 the workload had written something at the yank (264 operations)
+PASS: S-DISC-01.1 the volume row goes away within 120 s
+PASS: S-DISC-01.1 the writer is gone after the kill
+PASS: S-DISC-01.1 no worker is left
+PASS: S-DISC-01.1 no macfuse mount is left
+PASS: S-DISC-01.1 the mount point directory is gone
+PASS: S-DISC-01.1: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.1 the journal entry stays
+PASS: S-DISC-01.1 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.1 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.1 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.1 next attach: state (Mounted)
+PASS: S-DISC-01.1 next attach: mode (ro)
+NOTE: S-DISC-01.1 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.1 synced files: OK 6
+PASS: S-DISC-01.1 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.1 next attach: the journal entry is still there
+PASS: S-DISC-01.1 next attach: the read-only session left the image unchanged (c94b0fca7be99603333abfb37fbd554316f666e9dc4f36778fb38070d26b079c)
+NOTE: S-DISC-01.1 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank c94b0fca7be99603333abfb37fbd554316f666e9dc4f36778fb38070d26b079c
+REP S-DISC-01 1 seq delay=1 pass
+== S-DISC-01 rep 2: workload seq, yank at 2.2
+PASS: S-DISC-01.2 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.2 the journal holds the entry of the rw session
+PASS: S-DISC-01.2 the writer is running at the moment of the yank
+PASS: S-DISC-01.2 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.2 point of the yank: 2.2 s into the workload, 480 operations done
+PASS: S-DISC-01.2 the workload had written something at the yank (480 operations)
+PASS: S-DISC-01.2 the volume row goes away within 120 s
+PASS: S-DISC-01.2 the writer is gone after the kill
+PASS: S-DISC-01.2 no worker is left
+PASS: S-DISC-01.2 no macfuse mount is left
+PASS: S-DISC-01.2 the mount point directory is gone
+PASS: S-DISC-01.2: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.2 the journal entry stays
+PASS: S-DISC-01.2 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.2 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.2 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.2 next attach: state (Mounted)
+PASS: S-DISC-01.2 next attach: mode (ro)
+NOTE: S-DISC-01.2 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.2 synced files: OK 6
+PASS: S-DISC-01.2 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.2 next attach: the journal entry is still there
+PASS: S-DISC-01.2 next attach: the read-only session left the image unchanged (cf3ace70579c21b5c23fb13f449242a237de3e39caece23d9e159d19421a3484)
+NOTE: S-DISC-01.2 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank cf3ace70579c21b5c23fb13f449242a237de3e39caece23d9e159d19421a3484
+REP S-DISC-01 2 seq delay=2.2 pass
+== S-DISC-01 rep 3: workload seq, yank at 0.6
+PASS: S-DISC-01.3 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.3 the journal holds the entry of the rw session
+PASS: S-DISC-01.3 the writer is running at the moment of the yank
+PASS: S-DISC-01.3 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.3 point of the yank: 0.6 s into the workload, 128 operations done
+PASS: S-DISC-01.3 the workload had written something at the yank (128 operations)
+PASS: S-DISC-01.3 the volume row goes away within 120 s
+PASS: S-DISC-01.3 the writer is gone after the kill
+PASS: S-DISC-01.3 no worker is left
+PASS: S-DISC-01.3 no macfuse mount is left
+PASS: S-DISC-01.3 the mount point directory is gone
+PASS: S-DISC-01.3: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.3 the journal entry stays
+PASS: S-DISC-01.3 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.3 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.3 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.3 next attach: state (Mounted)
+PASS: S-DISC-01.3 next attach: mode (ro)
+NOTE: S-DISC-01.3 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.3 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.3 synced files: OK 6
+PASS: S-DISC-01.3 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.3 next attach: the journal entry is still there
+PASS: S-DISC-01.3 next attach: the read-only session left the image unchanged (693abd6e36efe59ee84a7a920a92ef2f64de7710acd950018106e8f49bf6a334)
+NOTE: S-DISC-01.3 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 693abd6e36efe59ee84a7a920a92ef2f64de7710acd950018106e8f49bf6a334
+REP S-DISC-01 3 seq delay=0.6 pass
+== S-DISC-01 rep 4: workload seq, yank at 3.5
+PASS: S-DISC-01.4 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.4 the journal holds the entry of the rw session
+PASS: S-DISC-01.4 the writer is running at the moment of the yank
+PASS: S-DISC-01.4 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.4 point of the yank: 3.5 s into the workload, 864 operations done
+PASS: S-DISC-01.4 the workload had written something at the yank (864 operations)
+PASS: S-DISC-01.4 the volume row goes away within 120 s
+PASS: S-DISC-01.4 the writer is gone after the kill
+PASS: S-DISC-01.4 no worker is left
+PASS: S-DISC-01.4 no macfuse mount is left
+PASS: S-DISC-01.4 the mount point directory is gone
+PASS: S-DISC-01.4: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.4 the journal entry stays
+PASS: S-DISC-01.4 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.4 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.4 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.4 next attach: state (Mounted)
+PASS: S-DISC-01.4 next attach: mode (ro)
+NOTE: S-DISC-01.4 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.4 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.4 synced files: OK 6
+PASS: S-DISC-01.4 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.4 next attach: the journal entry is still there
+PASS: S-DISC-01.4 next attach: the read-only session left the image unchanged (93513c72bdca4bc5bbba75b314bfd9bf36445f0e767b93d01f5ffa3d0c1dabf7)
+NOTE: S-DISC-01.4 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 93513c72bdca4bc5bbba75b314bfd9bf36445f0e767b93d01f5ffa3d0c1dabf7
+REP S-DISC-01 4 seq delay=3.5 pass
+== S-DISC-01 rep 5: workload seq, yank at 1.6
+PASS: S-DISC-01.5 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.5 the journal holds the entry of the rw session
+PASS: S-DISC-01.5 the writer is running at the moment of the yank
+PASS: S-DISC-01.5 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.5 point of the yank: 1.6 s into the workload, 448 operations done
+PASS: S-DISC-01.5 the workload had written something at the yank (448 operations)
+PASS: S-DISC-01.5 the volume row goes away within 120 s
+PASS: S-DISC-01.5 the writer is gone after the kill
+PASS: S-DISC-01.5 no worker is left
+PASS: S-DISC-01.5 no macfuse mount is left
+PASS: S-DISC-01.5 the mount point directory is gone
+PASS: S-DISC-01.5: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.5 the journal entry stays
+PASS: S-DISC-01.5 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.5 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.5 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.5 next attach: state (Mounted)
+PASS: S-DISC-01.5 next attach: mode (ro)
+NOTE: S-DISC-01.5 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.5 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.5 synced files: OK 6
+PASS: S-DISC-01.5 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.5 next attach: the journal entry is still there
+PASS: S-DISC-01.5 next attach: the read-only session left the image unchanged (8dead5aaebd4e29616bbc1b892ace2ef46a2d6c6265a4ed847d6ea18ce76c0e7)
+NOTE: S-DISC-01.5 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 8dead5aaebd4e29616bbc1b892ace2ef46a2d6c6265a4ed847d6ea18ce76c0e7
+REP S-DISC-01 5 seq delay=1.6 pass
+== S-DISC-01 rep 6: workload seq, yank at 0.3
+PASS: S-DISC-01.6 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.6 the journal holds the entry of the rw session
+PASS: S-DISC-01.6 the writer is running at the moment of the yank
+PASS: S-DISC-01.6 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.6 point of the yank: 0.3 s into the workload, 56 operations done
+PASS: S-DISC-01.6 the workload had written something at the yank (56 operations)
+PASS: S-DISC-01.6 the volume row goes away within 120 s
+PASS: S-DISC-01.6 the writer is gone after the kill
+PASS: S-DISC-01.6 no worker is left
+PASS: S-DISC-01.6 no macfuse mount is left
+PASS: S-DISC-01.6 the mount point directory is gone
+PASS: S-DISC-01.6: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.6 the journal entry stays
+PASS: S-DISC-01.6 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.6 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.6 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.6 next attach: state (Mounted)
+PASS: S-DISC-01.6 next attach: mode (ro)
+NOTE: S-DISC-01.6 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.6 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.6 synced files: OK 6
+PASS: S-DISC-01.6 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.6 next attach: the journal entry is still there
+PASS: S-DISC-01.6 next attach: the read-only session left the image unchanged (866abca220fcf5441a1ae2455b63ca5fd36a50e73a8b1ebc1c1a1e906c105ff7)
+NOTE: S-DISC-01.6 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 866abca220fcf5441a1ae2455b63ca5fd36a50e73a8b1ebc1c1a1e906c105ff7
+REP S-DISC-01 6 seq delay=0.3 pass
+== S-DISC-01 rep 7: workload seq, yank at 1
+PASS: S-DISC-01.7 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.7 the journal holds the entry of the rw session
+PASS: S-DISC-01.7 the writer is running at the moment of the yank
+PASS: S-DISC-01.7 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.7 point of the yank: 1 s into the workload, 112 operations done
+PASS: S-DISC-01.7 the workload had written something at the yank (112 operations)
+PASS: S-DISC-01.7 the volume row goes away within 120 s
+PASS: S-DISC-01.7 the writer is gone after the kill
+PASS: S-DISC-01.7 no worker is left
+PASS: S-DISC-01.7 no macfuse mount is left
+PASS: S-DISC-01.7 the mount point directory is gone
+PASS: S-DISC-01.7: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.7 the journal entry stays
+PASS: S-DISC-01.7 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.7 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.7 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.7 next attach: state (Mounted)
+PASS: S-DISC-01.7 next attach: mode (ro)
+NOTE: S-DISC-01.7 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.7 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.7 synced files: OK 6
+PASS: S-DISC-01.7 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.7 next attach: the journal entry is still there
+PASS: S-DISC-01.7 next attach: the read-only session left the image unchanged (621f80dd585c887e4e3d3683a49f9ad0ed91ec6ffffe80bb129a91f2ca6e329c)
+NOTE: S-DISC-01.7 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 621f80dd585c887e4e3d3683a49f9ad0ed91ec6ffffe80bb129a91f2ca6e329c
+REP S-DISC-01 7 seq delay=1 pass
+== S-DISC-01 rep 8: workload seq, yank at 2.2
+PASS: S-DISC-01.8 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.8 the journal holds the entry of the rw session
+PASS: S-DISC-01.8 the writer is running at the moment of the yank
+PASS: S-DISC-01.8 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.8 point of the yank: 2.2 s into the workload, 512 operations done
+PASS: S-DISC-01.8 the workload had written something at the yank (512 operations)
+PASS: S-DISC-01.8 the volume row goes away within 120 s
+PASS: S-DISC-01.8 the writer is gone after the kill
+PASS: S-DISC-01.8 no worker is left
+PASS: S-DISC-01.8 no macfuse mount is left
+PASS: S-DISC-01.8 the mount point directory is gone
+PASS: S-DISC-01.8: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.8 the journal entry stays
+PASS: S-DISC-01.8 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.8 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.8 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.8 next attach: state (Mounted)
+PASS: S-DISC-01.8 next attach: mode (ro)
+NOTE: S-DISC-01.8 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.8 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.8 synced files: OK 6
+PASS: S-DISC-01.8 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.8 next attach: the journal entry is still there
+PASS: S-DISC-01.8 next attach: the read-only session left the image unchanged (7ba7b942d876a6fc5127ad6a939ee481baf37618c46adfa4dc19a07a82331bdc)
+NOTE: S-DISC-01.8 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 7ba7b942d876a6fc5127ad6a939ee481baf37618c46adfa4dc19a07a82331bdc
+REP S-DISC-01 8 seq delay=2.2 pass
+== S-DISC-01 rep 9: workload seq, yank at 0.6
+PASS: S-DISC-01.9 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.9 the journal holds the entry of the rw session
+PASS: S-DISC-01.9 the writer is running at the moment of the yank
+PASS: S-DISC-01.9 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.9 point of the yank: 0.6 s into the workload, 104 operations done
+PASS: S-DISC-01.9 the workload had written something at the yank (104 operations)
+PASS: S-DISC-01.9 the volume row goes away within 120 s
+PASS: S-DISC-01.9 the writer is gone after the kill
+PASS: S-DISC-01.9 no worker is left
+PASS: S-DISC-01.9 no macfuse mount is left
+PASS: S-DISC-01.9 the mount point directory is gone
+PASS: S-DISC-01.9: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.9 the journal entry stays
+PASS: S-DISC-01.9 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.9 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.9 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.9 next attach: state (Mounted)
+PASS: S-DISC-01.9 next attach: mode (ro)
+NOTE: S-DISC-01.9 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.9 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.9 synced files: OK 6
+PASS: S-DISC-01.9 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.9 next attach: the journal entry is still there
+PASS: S-DISC-01.9 next attach: the read-only session left the image unchanged (abcd088f19bb50425a65cd6e33d3f6bb20de1f82a5f3b63e73482022d9dcff27)
+NOTE: S-DISC-01.9 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank abcd088f19bb50425a65cd6e33d3f6bb20de1f82a5f3b63e73482022d9dcff27
+REP S-DISC-01 9 seq delay=0.6 pass
+== S-DISC-01 rep 10: workload seq, yank at 3.5
+PASS: S-DISC-01.10 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.10 the journal holds the entry of the rw session
+PASS: S-DISC-01.10 the writer is running at the moment of the yank
+PASS: S-DISC-01.10 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.10 point of the yank: 3.5 s into the workload, 952 operations done
+PASS: S-DISC-01.10 the workload had written something at the yank (952 operations)
+PASS: S-DISC-01.10 the volume row goes away within 120 s
+PASS: S-DISC-01.10 the writer is gone after the kill
+PASS: S-DISC-01.10 no worker is left
+PASS: S-DISC-01.10 no macfuse mount is left
+PASS: S-DISC-01.10 the mount point directory is gone
+PASS: S-DISC-01.10: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.10 the journal entry stays
+PASS: S-DISC-01.10 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.10 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.10 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.10 next attach: state (Mounted)
+PASS: S-DISC-01.10 next attach: mode (ro)
+NOTE: S-DISC-01.10 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.10 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.10 synced files: OK 6
+PASS: S-DISC-01.10 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.10 next attach: the journal entry is still there
+PASS: S-DISC-01.10 next attach: the read-only session left the image unchanged (0b1c8c88f31b7d117c943b864b035a45cf41ce7fd5f7c3bc86027cea710bd1bf)
+NOTE: S-DISC-01.10 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 0b1c8c88f31b7d117c943b864b035a45cf41ce7fd5f7c3bc86027cea710bd1bf
+REP S-DISC-01 10 seq delay=3.5 pass
+== S-DISC-01 rep 11: workload seq, yank at 1.6
+PASS: S-DISC-01.11 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.11 the journal holds the entry of the rw session
+PASS: S-DISC-01.11 the writer is running at the moment of the yank
+PASS: S-DISC-01.11 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.11 point of the yank: 1.6 s into the workload, 336 operations done
+PASS: S-DISC-01.11 the workload had written something at the yank (336 operations)
+PASS: S-DISC-01.11 the volume row goes away within 120 s
+PASS: S-DISC-01.11 the writer is gone after the kill
+PASS: S-DISC-01.11 no worker is left
+PASS: S-DISC-01.11 no macfuse mount is left
+PASS: S-DISC-01.11 the mount point directory is gone
+PASS: S-DISC-01.11: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.11 the journal entry stays
+PASS: S-DISC-01.11 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.11 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.11 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.11 next attach: state (Mounted)
+PASS: S-DISC-01.11 next attach: mode (ro)
+NOTE: S-DISC-01.11 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.11 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.11 synced files: OK 6
+PASS: S-DISC-01.11 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.11 next attach: the journal entry is still there
+PASS: S-DISC-01.11 next attach: the read-only session left the image unchanged (a167a2e27400ffc38dd0ee5f4f3b278fd38f196d4541b36f60bc0ec5ce75d394)
+NOTE: S-DISC-01.11 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank a167a2e27400ffc38dd0ee5f4f3b278fd38f196d4541b36f60bc0ec5ce75d394
+REP S-DISC-01 11 seq delay=1.6 pass
+== S-DISC-01 rep 12: workload seq, yank at 0.3
+PASS: S-DISC-01.12 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.12 the journal holds the entry of the rw session
+PASS: S-DISC-01.12 the writer is running at the moment of the yank
+PASS: S-DISC-01.12 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.12 point of the yank: 0.3 s into the workload, 104 operations done
+PASS: S-DISC-01.12 the workload had written something at the yank (104 operations)
+PASS: S-DISC-01.12 the volume row goes away within 120 s
+PASS: S-DISC-01.12 the writer is gone after the kill
+PASS: S-DISC-01.12 no worker is left
+PASS: S-DISC-01.12 no macfuse mount is left
+PASS: S-DISC-01.12 the mount point directory is gone
+PASS: S-DISC-01.12: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.12 the journal entry stays
+PASS: S-DISC-01.12 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.12 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.12 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.12 next attach: state (Mounted)
+PASS: S-DISC-01.12 next attach: mode (ro)
+NOTE: S-DISC-01.12 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.12 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.12 synced files: OK 6
+PASS: S-DISC-01.12 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.12 next attach: the journal entry is still there
+PASS: S-DISC-01.12 next attach: the read-only session left the image unchanged (570589bcb928411c6a93830cd9cd2ae7de77844340d78a207603439b09f54347)
+NOTE: S-DISC-01.12 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 570589bcb928411c6a93830cd9cd2ae7de77844340d78a207603439b09f54347
+REP S-DISC-01 12 seq delay=0.3 pass
+== S-DISC-01 rep 13: workload seq, yank at 1
+PASS: S-DISC-01.13 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.13 the journal holds the entry of the rw session
+PASS: S-DISC-01.13 the writer is running at the moment of the yank
+PASS: S-DISC-01.13 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.13 point of the yank: 1 s into the workload, 232 operations done
+PASS: S-DISC-01.13 the workload had written something at the yank (232 operations)
+PASS: S-DISC-01.13 the volume row goes away within 120 s
+PASS: S-DISC-01.13 the writer is gone after the kill
+PASS: S-DISC-01.13 no worker is left
+PASS: S-DISC-01.13 no macfuse mount is left
+PASS: S-DISC-01.13 the mount point directory is gone
+PASS: S-DISC-01.13: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.13 the journal entry stays
+PASS: S-DISC-01.13 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.13 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.13 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.13 next attach: state (Mounted)
+PASS: S-DISC-01.13 next attach: mode (ro)
+NOTE: S-DISC-01.13 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.13 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.13 synced files: OK 6
+PASS: S-DISC-01.13 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.13 next attach: the journal entry is still there
+PASS: S-DISC-01.13 next attach: the read-only session left the image unchanged (9f81693dd3cbd78e51400a863ce461f9c4b46038cb47d1ce51d7633f11cf211c)
+NOTE: S-DISC-01.13 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 9f81693dd3cbd78e51400a863ce461f9c4b46038cb47d1ce51d7633f11cf211c
+REP S-DISC-01 13 seq delay=1 pass
+== S-DISC-01 rep 14: workload seq, yank at 2.2
+PASS: S-DISC-01.14 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.14 the journal holds the entry of the rw session
+PASS: S-DISC-01.14 the writer is running at the moment of the yank
+PASS: S-DISC-01.14 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.14 point of the yank: 2.2 s into the workload, 544 operations done
+PASS: S-DISC-01.14 the workload had written something at the yank (544 operations)
+PASS: S-DISC-01.14 the volume row goes away within 120 s
+PASS: S-DISC-01.14 the writer is gone after the kill
+PASS: S-DISC-01.14 no worker is left
+PASS: S-DISC-01.14 no macfuse mount is left
+PASS: S-DISC-01.14 the mount point directory is gone
+PASS: S-DISC-01.14: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.14 the journal entry stays
+PASS: S-DISC-01.14 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.14 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.14 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.14 next attach: state (Mounted)
+PASS: S-DISC-01.14 next attach: mode (ro)
+NOTE: S-DISC-01.14 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.14 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.14 synced files: OK 6
+PASS: S-DISC-01.14 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.14 next attach: the journal entry is still there
+PASS: S-DISC-01.14 next attach: the read-only session left the image unchanged (9f711e57930950eaf7a034f3f5df7fac7db93d7a4b97a59da5ed291ac69dd34d)
+NOTE: S-DISC-01.14 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 9f711e57930950eaf7a034f3f5df7fac7db93d7a4b97a59da5ed291ac69dd34d
+REP S-DISC-01 14 seq delay=2.2 pass
+== S-DISC-01 rep 15: workload seq, yank at 0.6
+PASS: S-DISC-01.15 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.15 the journal holds the entry of the rw session
+PASS: S-DISC-01.15 the writer is running at the moment of the yank
+PASS: S-DISC-01.15 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.15 point of the yank: 0.6 s into the workload, 152 operations done
+PASS: S-DISC-01.15 the workload had written something at the yank (152 operations)
+PASS: S-DISC-01.15 the volume row goes away within 120 s
+PASS: S-DISC-01.15 the writer is gone after the kill
+PASS: S-DISC-01.15 no worker is left
+PASS: S-DISC-01.15 no macfuse mount is left
+PASS: S-DISC-01.15 the mount point directory is gone
+PASS: S-DISC-01.15: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.15 the journal entry stays
+PASS: S-DISC-01.15 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.15 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.15 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.15 next attach: state (Mounted)
+PASS: S-DISC-01.15 next attach: mode (ro)
+NOTE: S-DISC-01.15 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.15 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.15 synced files: OK 6
+PASS: S-DISC-01.15 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.15 next attach: the journal entry is still there
+PASS: S-DISC-01.15 next attach: the read-only session left the image unchanged (449d17eb321c6c6cbe5f7f5273dcef811551b2c49ebe6f8d1968b8fbe12d3f44)
+NOTE: S-DISC-01.15 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 449d17eb321c6c6cbe5f7f5273dcef811551b2c49ebe6f8d1968b8fbe12d3f44
+REP S-DISC-01 15 seq delay=0.6 pass
+== S-DISC-01 rep 16: workload seq, yank at 3.5
+PASS: S-DISC-01.16 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.16 the journal holds the entry of the rw session
+PASS: S-DISC-01.16 the writer is running at the moment of the yank
+PASS: S-DISC-01.16 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.16 point of the yank: 3.5 s into the workload, 912 operations done
+PASS: S-DISC-01.16 the workload had written something at the yank (912 operations)
+PASS: S-DISC-01.16 the volume row goes away within 120 s
+PASS: S-DISC-01.16 the writer is gone after the kill
+PASS: S-DISC-01.16 no worker is left
+PASS: S-DISC-01.16 no macfuse mount is left
+PASS: S-DISC-01.16 the mount point directory is gone
+PASS: S-DISC-01.16: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.16 the journal entry stays
+PASS: S-DISC-01.16 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.16 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.16 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.16 next attach: state (Mounted)
+PASS: S-DISC-01.16 next attach: mode (ro)
+NOTE: S-DISC-01.16 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.16 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.16 synced files: OK 6
+PASS: S-DISC-01.16 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.16 next attach: the journal entry is still there
+PASS: S-DISC-01.16 next attach: the read-only session left the image unchanged (e98826d9bbe45fbda0251daf79b8822bd349ee84f6acd3325833ac310e9e722b)
+NOTE: S-DISC-01.16 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank e98826d9bbe45fbda0251daf79b8822bd349ee84f6acd3325833ac310e9e722b
+REP S-DISC-01 16 seq delay=3.5 pass
+== S-DISC-01 rep 17: workload seq, yank at 1.6
+PASS: S-DISC-01.17 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.17 the journal holds the entry of the rw session
+PASS: S-DISC-01.17 the writer is running at the moment of the yank
+PASS: S-DISC-01.17 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.17 point of the yank: 1.6 s into the workload, 96 operations done
+PASS: S-DISC-01.17 the workload had written something at the yank (96 operations)
+PASS: S-DISC-01.17 the volume row goes away within 120 s
+PASS: S-DISC-01.17 the writer is gone after the kill
+PASS: S-DISC-01.17 no worker is left
+PASS: S-DISC-01.17 no macfuse mount is left
+PASS: S-DISC-01.17 the mount point directory is gone
+PASS: S-DISC-01.17: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.17 the journal entry stays
+PASS: S-DISC-01.17 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.17 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.17 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.17 next attach: state (Mounted)
+PASS: S-DISC-01.17 next attach: mode (ro)
+NOTE: S-DISC-01.17 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.17 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.17 synced files: OK 6
+PASS: S-DISC-01.17 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.17 next attach: the journal entry is still there
+PASS: S-DISC-01.17 next attach: the read-only session left the image unchanged (a184b901533c133f97137215ff4302683c51ad6fdba569940a57f5276b44e7cd)
+NOTE: S-DISC-01.17 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank a184b901533c133f97137215ff4302683c51ad6fdba569940a57f5276b44e7cd
+REP S-DISC-01 17 seq delay=1.6 pass
+== S-DISC-01 rep 18: workload seq, yank at 0.3
+PASS: S-DISC-01.18 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.18 the journal holds the entry of the rw session
+PASS: S-DISC-01.18 the writer is running at the moment of the yank
+PASS: S-DISC-01.18 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.18 point of the yank: 0.3 s into the workload, 56 operations done
+PASS: S-DISC-01.18 the workload had written something at the yank (56 operations)
+PASS: S-DISC-01.18 the volume row goes away within 120 s
+PASS: S-DISC-01.18 the writer is gone after the kill
+PASS: S-DISC-01.18 no worker is left
+PASS: S-DISC-01.18 no macfuse mount is left
+PASS: S-DISC-01.18 the mount point directory is gone
+PASS: S-DISC-01.18: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.18 the journal entry stays
+PASS: S-DISC-01.18 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.18 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.18 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.18 next attach: state (Mounted)
+PASS: S-DISC-01.18 next attach: mode (ro)
+NOTE: S-DISC-01.18 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.18 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.18 synced files: OK 6
+PASS: S-DISC-01.18 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.18 next attach: the journal entry is still there
+PASS: S-DISC-01.18 next attach: the read-only session left the image unchanged (4a2adda7c005763e903c13fb366b1841b29db3cf7b01de73ec8979dc3f081afd)
+NOTE: S-DISC-01.18 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 4a2adda7c005763e903c13fb366b1841b29db3cf7b01de73ec8979dc3f081afd
+REP S-DISC-01 18 seq delay=0.3 pass
+== S-DISC-01 rep 19: workload seq, yank at 1
+PASS: S-DISC-01.19 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.19 the journal holds the entry of the rw session
+PASS: S-DISC-01.19 the writer is running at the moment of the yank
+PASS: S-DISC-01.19 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.19 point of the yank: 1 s into the workload, 256 operations done
+PASS: S-DISC-01.19 the workload had written something at the yank (256 operations)
+PASS: S-DISC-01.19 the volume row goes away within 120 s
+PASS: S-DISC-01.19 the writer is gone after the kill
+PASS: S-DISC-01.19 no worker is left
+PASS: S-DISC-01.19 no macfuse mount is left
+PASS: S-DISC-01.19 the mount point directory is gone
+PASS: S-DISC-01.19: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.19 the journal entry stays
+PASS: S-DISC-01.19 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.19 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.19 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.19 next attach: state (Mounted)
+PASS: S-DISC-01.19 next attach: mode (ro)
+NOTE: S-DISC-01.19 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.19 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.19 synced files: OK 6
+PASS: S-DISC-01.19 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.19 next attach: the journal entry is still there
+PASS: S-DISC-01.19 next attach: the read-only session left the image unchanged (40de2130e08fe8fcfa50d50d2b806517c0265d1cbc733515175642ed2bd06d68)
+NOTE: S-DISC-01.19 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 40de2130e08fe8fcfa50d50d2b806517c0265d1cbc733515175642ed2bd06d68
+REP S-DISC-01 19 seq delay=1 pass
+== S-DISC-01 rep 20: workload seq, yank at 2.2
+PASS: S-DISC-01.20 the volume mounts rw (Mounted rw)
+PASS: S-DISC-01.20 the journal holds the entry of the rw session
+PASS: S-DISC-01.20 the writer is running at the moment of the yank
+PASS: S-DISC-01.20 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-01.20 point of the yank: 2.2 s into the workload, 656 operations done
+PASS: S-DISC-01.20 the workload had written something at the yank (656 operations)
+PASS: S-DISC-01.20 the volume row goes away within 120 s
+PASS: S-DISC-01.20 the writer is gone after the kill
+PASS: S-DISC-01.20 no worker is left
+PASS: S-DISC-01.20 no macfuse mount is left
+PASS: S-DISC-01.20 the mount point directory is gone
+PASS: S-DISC-01.20: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-01.20 the journal entry stays
+PASS: S-DISC-01.20 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-01.20 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-01.20 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-01.20 next attach: state (Mounted)
+PASS: S-DISC-01.20 next attach: mode (ro)
+NOTE: S-DISC-01.20 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-01.20 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-01.20 synced files: OK 6
+PASS: S-DISC-01.20 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-01.20 next attach: the journal entry is still there
+PASS: S-DISC-01.20 next attach: the read-only session left the image unchanged (a54f6316691f6fef1c721abda73c18748296afee6f5b746a26bbc2e77d3fd954)
+NOTE: S-DISC-01.20 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank a54f6316691f6fef1c721abda73c18748296afee6f5b746a26bbc2e77d3fd954
+REP S-DISC-01 20 seq delay=2.2 pass
+== S-DISC-02 rep 1: workload small, yank at 1
+PASS: S-DISC-02.1 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.1 the journal holds the entry of the rw session
+PASS: S-DISC-02.1 the writer is running at the moment of the yank
+PASS: S-DISC-02.1 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.1 point of the yank: 1 s into the workload, 280 operations done
+PASS: S-DISC-02.1 the workload had written something at the yank (280 operations)
+PASS: S-DISC-02.1 the volume row goes away within 120 s
+PASS: S-DISC-02.1 the writer is gone after the kill
+PASS: S-DISC-02.1 no worker is left
+PASS: S-DISC-02.1 no macfuse mount is left
+PASS: S-DISC-02.1 the mount point directory is gone
+PASS: S-DISC-02.1: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.1 the journal entry stays
+PASS: S-DISC-02.1 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.1 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.1 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.1 next attach: state (Mounted)
+PASS: S-DISC-02.1 next attach: mode (ro)
+NOTE: S-DISC-02.1 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.1 synced files: OK 6
+PASS: S-DISC-02.1 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.1 next attach: the journal entry is still there
+PASS: S-DISC-02.1 next attach: the read-only session left the image unchanged (1cb86c90b13f2ea919f926b71e9f276d2f679b9267bf05f2f95aa5d67c076e45)
+NOTE: S-DISC-02.1 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 1cb86c90b13f2ea919f926b71e9f276d2f679b9267bf05f2f95aa5d67c076e45
+REP S-DISC-02 1 small delay=1 pass
+== S-DISC-02 rep 2: workload small, yank at 2.2
+PASS: S-DISC-02.2 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.2 the journal holds the entry of the rw session
+PASS: S-DISC-02.2 the writer is running at the moment of the yank
+PASS: S-DISC-02.2 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.2 point of the yank: 2.2 s into the workload, 488 operations done
+PASS: S-DISC-02.2 the workload had written something at the yank (488 operations)
+PASS: S-DISC-02.2 the volume row goes away within 120 s
+PASS: S-DISC-02.2 the writer is gone after the kill
+PASS: S-DISC-02.2 no worker is left
+PASS: S-DISC-02.2 no macfuse mount is left
+PASS: S-DISC-02.2 the mount point directory is gone
+PASS: S-DISC-02.2: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.2 the journal entry stays
+PASS: S-DISC-02.2 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.2 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.2 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.2 next attach: state (Mounted)
+PASS: S-DISC-02.2 next attach: mode (ro)
+NOTE: S-DISC-02.2 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.2 synced files: OK 6
+PASS: S-DISC-02.2 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.2 next attach: the journal entry is still there
+PASS: S-DISC-02.2 next attach: the read-only session left the image unchanged (23e6e55deb67508ee497ba2b50271c8177e6b7b0676ce9358fd7f99554858e96)
+NOTE: S-DISC-02.2 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 23e6e55deb67508ee497ba2b50271c8177e6b7b0676ce9358fd7f99554858e96
+REP S-DISC-02 2 small delay=2.2 pass
+== S-DISC-02 rep 3: workload small, yank at 0.6
+PASS: S-DISC-02.3 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.3 the journal holds the entry of the rw session
+PASS: S-DISC-02.3 the writer is running at the moment of the yank
+PASS: S-DISC-02.3 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.3 point of the yank: 0.6 s into the workload, 304 operations done
+PASS: S-DISC-02.3 the workload had written something at the yank (304 operations)
+PASS: S-DISC-02.3 the volume row goes away within 120 s
+PASS: S-DISC-02.3 the writer is gone after the kill
+PASS: S-DISC-02.3 no worker is left
+PASS: S-DISC-02.3 no macfuse mount is left
+PASS: S-DISC-02.3 the mount point directory is gone
+PASS: S-DISC-02.3: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.3 the journal entry stays
+PASS: S-DISC-02.3 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.3 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.3 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.3 next attach: state (Mounted)
+PASS: S-DISC-02.3 next attach: mode (ro)
+NOTE: S-DISC-02.3 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.3 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.3 synced files: OK 6
+PASS: S-DISC-02.3 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.3 next attach: the journal entry is still there
+PASS: S-DISC-02.3 next attach: the read-only session left the image unchanged (01d68d1881cf4a1ca4bab5e2fc0813264dfd4cb2f4f7fa09b792fe0559a14d72)
+NOTE: S-DISC-02.3 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 01d68d1881cf4a1ca4bab5e2fc0813264dfd4cb2f4f7fa09b792fe0559a14d72
+REP S-DISC-02 3 small delay=0.6 pass
+== S-DISC-02 rep 4: workload small, yank at 3.5
+PASS: S-DISC-02.4 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.4 the journal holds the entry of the rw session
+PASS: S-DISC-02.4 the writer is running at the moment of the yank
+PASS: S-DISC-02.4 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.4 point of the yank: 3.5 s into the workload, 720 operations done
+PASS: S-DISC-02.4 the workload had written something at the yank (720 operations)
+PASS: S-DISC-02.4 the volume row goes away within 120 s
+PASS: S-DISC-02.4 the writer is gone after the kill
+PASS: S-DISC-02.4 no worker is left
+PASS: S-DISC-02.4 no macfuse mount is left
+PASS: S-DISC-02.4 the mount point directory is gone
+PASS: S-DISC-02.4: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.4 the journal entry stays
+PASS: S-DISC-02.4 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.4 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.4 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.4 next attach: state (Mounted)
+PASS: S-DISC-02.4 next attach: mode (ro)
+NOTE: S-DISC-02.4 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.4 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.4 synced files: OK 6
+PASS: S-DISC-02.4 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.4 next attach: the journal entry is still there
+PASS: S-DISC-02.4 next attach: the read-only session left the image unchanged (a523055b9ce1934ee0ae20d90f9b21fa905a2785b9d16292717cd6a5fe25c9fb)
+NOTE: S-DISC-02.4 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank a523055b9ce1934ee0ae20d90f9b21fa905a2785b9d16292717cd6a5fe25c9fb
+REP S-DISC-02 4 small delay=3.5 pass
+== S-DISC-02 rep 5: workload small, yank at 1.6
+PASS: S-DISC-02.5 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.5 the journal holds the entry of the rw session
+PASS: S-DISC-02.5 the writer is running at the moment of the yank
+PASS: S-DISC-02.5 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.5 point of the yank: 1.6 s into the workload, 536 operations done
+PASS: S-DISC-02.5 the workload had written something at the yank (536 operations)
+PASS: S-DISC-02.5 the volume row goes away within 120 s
+PASS: S-DISC-02.5 the writer is gone after the kill
+PASS: S-DISC-02.5 no worker is left
+PASS: S-DISC-02.5 no macfuse mount is left
+PASS: S-DISC-02.5 the mount point directory is gone
+PASS: S-DISC-02.5: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.5 the journal entry stays
+PASS: S-DISC-02.5 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.5 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.5 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.5 next attach: state (Mounted)
+PASS: S-DISC-02.5 next attach: mode (ro)
+NOTE: S-DISC-02.5 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.5 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.5 synced files: OK 6
+PASS: S-DISC-02.5 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.5 next attach: the journal entry is still there
+PASS: S-DISC-02.5 next attach: the read-only session left the image unchanged (c39a135eac0a33302358ba7543465b65d90892aa1a5d8548aedf70986a9804dd)
+NOTE: S-DISC-02.5 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank c39a135eac0a33302358ba7543465b65d90892aa1a5d8548aedf70986a9804dd
+REP S-DISC-02 5 small delay=1.6 pass
+== S-DISC-02 rep 6: workload small, yank at 0.3
+PASS: S-DISC-02.6 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.6 the journal holds the entry of the rw session
+PASS: S-DISC-02.6 the writer is running at the moment of the yank
+PASS: S-DISC-02.6 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.6 point of the yank: 0.3 s into the workload, 128 operations done
+PASS: S-DISC-02.6 the workload had written something at the yank (128 operations)
+PASS: S-DISC-02.6 the volume row goes away within 120 s
+PASS: S-DISC-02.6 the writer is gone after the kill
+PASS: S-DISC-02.6 no worker is left
+PASS: S-DISC-02.6 no macfuse mount is left
+PASS: S-DISC-02.6 the mount point directory is gone
+PASS: S-DISC-02.6: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.6 the journal entry stays
+PASS: S-DISC-02.6 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.6 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.6 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.6 next attach: state (Mounted)
+PASS: S-DISC-02.6 next attach: mode (ro)
+NOTE: S-DISC-02.6 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.6 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.6 synced files: OK 6
+PASS: S-DISC-02.6 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.6 next attach: the journal entry is still there
+PASS: S-DISC-02.6 next attach: the read-only session left the image unchanged (062abda6861ba250f7e3da397177d79150e28bec3cd9da54fc3a029362e29f99)
+NOTE: S-DISC-02.6 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 062abda6861ba250f7e3da397177d79150e28bec3cd9da54fc3a029362e29f99
+REP S-DISC-02 6 small delay=0.3 pass
+== S-DISC-02 rep 7: workload small, yank at 1
+PASS: S-DISC-02.7 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.7 the journal holds the entry of the rw session
+PASS: S-DISC-02.7 the writer is running at the moment of the yank
+PASS: S-DISC-02.7 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.7 point of the yank: 1 s into the workload, 456 operations done
+PASS: S-DISC-02.7 the workload had written something at the yank (456 operations)
+PASS: S-DISC-02.7 the volume row goes away within 120 s
+PASS: S-DISC-02.7 the writer is gone after the kill
+PASS: S-DISC-02.7 no worker is left
+PASS: S-DISC-02.7 no macfuse mount is left
+PASS: S-DISC-02.7 the mount point directory is gone
+PASS: S-DISC-02.7: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.7 the journal entry stays
+PASS: S-DISC-02.7 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.7 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.7 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.7 next attach: state (Mounted)
+PASS: S-DISC-02.7 next attach: mode (ro)
+NOTE: S-DISC-02.7 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.7 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.7 synced files: OK 6
+PASS: S-DISC-02.7 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.7 next attach: the journal entry is still there
+PASS: S-DISC-02.7 next attach: the read-only session left the image unchanged (b1cb064906cce65cd4328d12d773413800b4128450efdb90d1a933d482d82375)
+NOTE: S-DISC-02.7 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank b1cb064906cce65cd4328d12d773413800b4128450efdb90d1a933d482d82375
+REP S-DISC-02 7 small delay=1 pass
+== S-DISC-02 rep 8: workload small, yank at 2.2
+PASS: S-DISC-02.8 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.8 the journal holds the entry of the rw session
+PASS: S-DISC-02.8 the writer is running at the moment of the yank
+PASS: S-DISC-02.8 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.8 point of the yank: 2.2 s into the workload, 800 operations done
+PASS: S-DISC-02.8 the workload had written something at the yank (800 operations)
+PASS: S-DISC-02.8 the volume row goes away within 120 s
+PASS: S-DISC-02.8 the writer is gone after the kill
+PASS: S-DISC-02.8 no worker is left
+PASS: S-DISC-02.8 no macfuse mount is left
+PASS: S-DISC-02.8 the mount point directory is gone
+PASS: S-DISC-02.8: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.8 the journal entry stays
+PASS: S-DISC-02.8 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.8 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.8 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.8 next attach: state (Mounted)
+PASS: S-DISC-02.8 next attach: mode (ro)
+NOTE: S-DISC-02.8 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.8 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.8 synced files: OK 6
+PASS: S-DISC-02.8 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.8 next attach: the journal entry is still there
+PASS: S-DISC-02.8 next attach: the read-only session left the image unchanged (629041a74584e629ea644f8b14f8ec26868deed8714314a8ec1f5759c1141f30)
+NOTE: S-DISC-02.8 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 629041a74584e629ea644f8b14f8ec26868deed8714314a8ec1f5759c1141f30
+REP S-DISC-02 8 small delay=2.2 pass
+== S-DISC-02 rep 9: workload small, yank at 0.6
+PASS: S-DISC-02.9 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.9 the journal holds the entry of the rw session
+PASS: S-DISC-02.9 the writer is running at the moment of the yank
+PASS: S-DISC-02.9 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.9 point of the yank: 0.6 s into the workload, 304 operations done
+PASS: S-DISC-02.9 the workload had written something at the yank (304 operations)
+PASS: S-DISC-02.9 the volume row goes away within 120 s
+PASS: S-DISC-02.9 the writer is gone after the kill
+PASS: S-DISC-02.9 no worker is left
+PASS: S-DISC-02.9 no macfuse mount is left
+PASS: S-DISC-02.9 the mount point directory is gone
+PASS: S-DISC-02.9: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.9 the journal entry stays
+PASS: S-DISC-02.9 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.9 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.9 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.9 next attach: state (Mounted)
+PASS: S-DISC-02.9 next attach: mode (ro)
+NOTE: S-DISC-02.9 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.9 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.9 synced files: OK 6
+PASS: S-DISC-02.9 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.9 next attach: the journal entry is still there
+PASS: S-DISC-02.9 next attach: the read-only session left the image unchanged (5c0761bc37d413bbd2a2bfef5a0c3fae657027da056ba1da0cb2fd5569190210)
+NOTE: S-DISC-02.9 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 5c0761bc37d413bbd2a2bfef5a0c3fae657027da056ba1da0cb2fd5569190210
+REP S-DISC-02 9 small delay=0.6 pass
+== S-DISC-02 rep 10: workload small, yank at 3.5
+PASS: S-DISC-02.10 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.10 the journal holds the entry of the rw session
+PASS: S-DISC-02.10 the writer is running at the moment of the yank
+PASS: S-DISC-02.10 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.10 point of the yank: 3.5 s into the workload, 1328 operations done
+PASS: S-DISC-02.10 the workload had written something at the yank (1328 operations)
+PASS: S-DISC-02.10 the volume row goes away within 120 s
+PASS: S-DISC-02.10 the writer is gone after the kill
+PASS: S-DISC-02.10 no worker is left
+PASS: S-DISC-02.10 no macfuse mount is left
+PASS: S-DISC-02.10 the mount point directory is gone
+PASS: S-DISC-02.10: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.10 the journal entry stays
+PASS: S-DISC-02.10 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.10 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.10 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.10 next attach: state (Mounted)
+PASS: S-DISC-02.10 next attach: mode (ro)
+NOTE: S-DISC-02.10 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.10 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.10 synced files: OK 6
+PASS: S-DISC-02.10 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.10 next attach: the journal entry is still there
+PASS: S-DISC-02.10 next attach: the read-only session left the image unchanged (94a3ea8beb39cf4a78bd306aeaba4dc26d7cdac79b668bb0975317eae9391d0d)
+NOTE: S-DISC-02.10 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 94a3ea8beb39cf4a78bd306aeaba4dc26d7cdac79b668bb0975317eae9391d0d
+REP S-DISC-02 10 small delay=3.5 pass
+== S-DISC-02 rep 11: workload small, yank at 1.6
+PASS: S-DISC-02.11 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.11 the journal holds the entry of the rw session
+PASS: S-DISC-02.11 the writer is running at the moment of the yank
+PASS: S-DISC-02.11 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.11 point of the yank: 1.6 s into the workload, 624 operations done
+PASS: S-DISC-02.11 the workload had written something at the yank (624 operations)
+PASS: S-DISC-02.11 the volume row goes away within 120 s
+PASS: S-DISC-02.11 the writer is gone after the kill
+PASS: S-DISC-02.11 no worker is left
+PASS: S-DISC-02.11 no macfuse mount is left
+PASS: S-DISC-02.11 the mount point directory is gone
+PASS: S-DISC-02.11: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.11 the journal entry stays
+PASS: S-DISC-02.11 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.11 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.11 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.11 next attach: state (Mounted)
+PASS: S-DISC-02.11 next attach: mode (ro)
+NOTE: S-DISC-02.11 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.11 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.11 synced files: OK 6
+PASS: S-DISC-02.11 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.11 next attach: the journal entry is still there
+PASS: S-DISC-02.11 next attach: the read-only session left the image unchanged (3ffed2de7594e31c5d06957b3c21459da6fd20fe0464706a301bbe148fd83ddc)
+NOTE: S-DISC-02.11 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 3ffed2de7594e31c5d06957b3c21459da6fd20fe0464706a301bbe148fd83ddc
+REP S-DISC-02 11 small delay=1.6 pass
+== S-DISC-02 rep 12: workload small, yank at 0.3
+PASS: S-DISC-02.12 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.12 the journal holds the entry of the rw session
+PASS: S-DISC-02.12 the writer is running at the moment of the yank
+PASS: S-DISC-02.12 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.12 point of the yank: 0.3 s into the workload, 96 operations done
+PASS: S-DISC-02.12 the workload had written something at the yank (96 operations)
+PASS: S-DISC-02.12 the volume row goes away within 120 s
+PASS: S-DISC-02.12 the writer is gone after the kill
+PASS: S-DISC-02.12 no worker is left
+PASS: S-DISC-02.12 no macfuse mount is left
+PASS: S-DISC-02.12 the mount point directory is gone
+PASS: S-DISC-02.12: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.12 the journal entry stays
+PASS: S-DISC-02.12 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.12 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.12 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.12 next attach: state (Mounted)
+PASS: S-DISC-02.12 next attach: mode (ro)
+NOTE: S-DISC-02.12 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.12 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.12 synced files: OK 6
+PASS: S-DISC-02.12 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.12 next attach: the journal entry is still there
+PASS: S-DISC-02.12 next attach: the read-only session left the image unchanged (94a75363d8c026624bd88873e25958a1ac926158b6cbd0a5975b9753a47bbf78)
+NOTE: S-DISC-02.12 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 94a75363d8c026624bd88873e25958a1ac926158b6cbd0a5975b9753a47bbf78
+REP S-DISC-02 12 small delay=0.3 pass
+== S-DISC-02 rep 13: workload small, yank at 1
+PASS: S-DISC-02.13 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.13 the journal holds the entry of the rw session
+PASS: S-DISC-02.13 the writer is running at the moment of the yank
+PASS: S-DISC-02.13 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.13 point of the yank: 1 s into the workload, 376 operations done
+PASS: S-DISC-02.13 the workload had written something at the yank (376 operations)
+PASS: S-DISC-02.13 the volume row goes away within 120 s
+PASS: S-DISC-02.13 the writer is gone after the kill
+PASS: S-DISC-02.13 no worker is left
+PASS: S-DISC-02.13 no macfuse mount is left
+PASS: S-DISC-02.13 the mount point directory is gone
+PASS: S-DISC-02.13: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.13 the journal entry stays
+PASS: S-DISC-02.13 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.13 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.13 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.13 next attach: state (Mounted)
+PASS: S-DISC-02.13 next attach: mode (ro)
+NOTE: S-DISC-02.13 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.13 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.13 synced files: OK 6
+PASS: S-DISC-02.13 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.13 next attach: the journal entry is still there
+PASS: S-DISC-02.13 next attach: the read-only session left the image unchanged (d98366ba244114dc3685b0887fb5fc3272ac604eedbbc2a843ec95be2ef3ab8b)
+NOTE: S-DISC-02.13 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank d98366ba244114dc3685b0887fb5fc3272ac604eedbbc2a843ec95be2ef3ab8b
+REP S-DISC-02 13 small delay=1 pass
+== S-DISC-02 rep 14: workload small, yank at 2.2
+PASS: S-DISC-02.14 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.14 the journal holds the entry of the rw session
+PASS: S-DISC-02.14 the writer is running at the moment of the yank
+PASS: S-DISC-02.14 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.14 point of the yank: 2.2 s into the workload, 784 operations done
+PASS: S-DISC-02.14 the workload had written something at the yank (784 operations)
+PASS: S-DISC-02.14 the volume row goes away within 120 s
+PASS: S-DISC-02.14 the writer is gone after the kill
+PASS: S-DISC-02.14 no worker is left
+PASS: S-DISC-02.14 no macfuse mount is left
+PASS: S-DISC-02.14 the mount point directory is gone
+PASS: S-DISC-02.14: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.14 the journal entry stays
+PASS: S-DISC-02.14 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.14 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.14 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.14 next attach: state (Mounted)
+PASS: S-DISC-02.14 next attach: mode (ro)
+NOTE: S-DISC-02.14 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.14 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.14 synced files: OK 6
+PASS: S-DISC-02.14 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.14 next attach: the journal entry is still there
+PASS: S-DISC-02.14 next attach: the read-only session left the image unchanged (6e1c9cafc9115f8d2e5b89e3526aa315926654cec02a5eec7af06b648dd97563)
+NOTE: S-DISC-02.14 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 6e1c9cafc9115f8d2e5b89e3526aa315926654cec02a5eec7af06b648dd97563
+REP S-DISC-02 14 small delay=2.2 pass
+== S-DISC-02 rep 15: workload small, yank at 0.6
+PASS: S-DISC-02.15 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.15 the journal holds the entry of the rw session
+PASS: S-DISC-02.15 the writer is running at the moment of the yank
+PASS: S-DISC-02.15 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.15 point of the yank: 0.6 s into the workload, 288 operations done
+PASS: S-DISC-02.15 the workload had written something at the yank (288 operations)
+PASS: S-DISC-02.15 the volume row goes away within 120 s
+PASS: S-DISC-02.15 the writer is gone after the kill
+PASS: S-DISC-02.15 no worker is left
+PASS: S-DISC-02.15 no macfuse mount is left
+PASS: S-DISC-02.15 the mount point directory is gone
+PASS: S-DISC-02.15: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.15 the journal entry stays
+PASS: S-DISC-02.15 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.15 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.15 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.15 next attach: state (Mounted)
+PASS: S-DISC-02.15 next attach: mode (ro)
+NOTE: S-DISC-02.15 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.15 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.15 synced files: OK 6
+PASS: S-DISC-02.15 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.15 next attach: the journal entry is still there
+PASS: S-DISC-02.15 next attach: the read-only session left the image unchanged (3b30dc9343563ce680ef859e6e205dde56c4bba3b956a786284a38568ebb4512)
+NOTE: S-DISC-02.15 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 3b30dc9343563ce680ef859e6e205dde56c4bba3b956a786284a38568ebb4512
+REP S-DISC-02 15 small delay=0.6 pass
+== S-DISC-02 rep 16: workload small, yank at 3.5
+PASS: S-DISC-02.16 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.16 the journal holds the entry of the rw session
+PASS: S-DISC-02.16 the writer is running at the moment of the yank
+PASS: S-DISC-02.16 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.16 point of the yank: 3.5 s into the workload, 1344 operations done
+PASS: S-DISC-02.16 the workload had written something at the yank (1344 operations)
+PASS: S-DISC-02.16 the volume row goes away within 120 s
+PASS: S-DISC-02.16 the writer is gone after the kill
+PASS: S-DISC-02.16 no worker is left
+PASS: S-DISC-02.16 no macfuse mount is left
+PASS: S-DISC-02.16 the mount point directory is gone
+PASS: S-DISC-02.16: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.16 the journal entry stays
+PASS: S-DISC-02.16 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.16 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.16 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.16 next attach: state (Mounted)
+PASS: S-DISC-02.16 next attach: mode (ro)
+NOTE: S-DISC-02.16 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.16 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.16 synced files: OK 6
+PASS: S-DISC-02.16 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.16 next attach: the journal entry is still there
+PASS: S-DISC-02.16 next attach: the read-only session left the image unchanged (2acc5465c8c5b5c1a3680ad87c3cb7a408ac0c40f75319ccb86ec70490e01912)
+NOTE: S-DISC-02.16 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 2acc5465c8c5b5c1a3680ad87c3cb7a408ac0c40f75319ccb86ec70490e01912
+REP S-DISC-02 16 small delay=3.5 pass
+== S-DISC-02 rep 17: workload small, yank at 1.6
+PASS: S-DISC-02.17 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.17 the journal holds the entry of the rw session
+PASS: S-DISC-02.17 the writer is running at the moment of the yank
+PASS: S-DISC-02.17 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.17 point of the yank: 1.6 s into the workload, 632 operations done
+PASS: S-DISC-02.17 the workload had written something at the yank (632 operations)
+PASS: S-DISC-02.17 the volume row goes away within 120 s
+PASS: S-DISC-02.17 the writer is gone after the kill
+PASS: S-DISC-02.17 no worker is left
+PASS: S-DISC-02.17 no macfuse mount is left
+PASS: S-DISC-02.17 the mount point directory is gone
+PASS: S-DISC-02.17: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.17 the journal entry stays
+PASS: S-DISC-02.17 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.17 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.17 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.17 next attach: state (Mounted)
+PASS: S-DISC-02.17 next attach: mode (ro)
+NOTE: S-DISC-02.17 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.17 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.17 synced files: OK 6
+PASS: S-DISC-02.17 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.17 next attach: the journal entry is still there
+PASS: S-DISC-02.17 next attach: the read-only session left the image unchanged (c0bcd07f64e2e873b82636d7745ac127a7f624eae0e3b7e18b3c2801c53781db)
+NOTE: S-DISC-02.17 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank c0bcd07f64e2e873b82636d7745ac127a7f624eae0e3b7e18b3c2801c53781db
+REP S-DISC-02 17 small delay=1.6 pass
+== S-DISC-02 rep 18: workload small, yank at 0.3
+PASS: S-DISC-02.18 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.18 the journal holds the entry of the rw session
+PASS: S-DISC-02.18 the writer is running at the moment of the yank
+PASS: S-DISC-02.18 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.18 point of the yank: 0.3 s into the workload, 200 operations done
+PASS: S-DISC-02.18 the workload had written something at the yank (200 operations)
+PASS: S-DISC-02.18 the volume row goes away within 120 s
+PASS: S-DISC-02.18 the writer is gone after the kill
+PASS: S-DISC-02.18 no worker is left
+PASS: S-DISC-02.18 no macfuse mount is left
+PASS: S-DISC-02.18 the mount point directory is gone
+PASS: S-DISC-02.18: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.18 the journal entry stays
+PASS: S-DISC-02.18 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.18 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.18 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.18 next attach: state (Mounted)
+PASS: S-DISC-02.18 next attach: mode (ro)
+NOTE: S-DISC-02.18 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.18 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.18 synced files: OK 6
+PASS: S-DISC-02.18 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.18 next attach: the journal entry is still there
+PASS: S-DISC-02.18 next attach: the read-only session left the image unchanged (916f45ae32cbce0e5db421fe10948062b4ad546c1aca6f78eb5ecc60d31de6da)
+NOTE: S-DISC-02.18 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 916f45ae32cbce0e5db421fe10948062b4ad546c1aca6f78eb5ecc60d31de6da
+REP S-DISC-02 18 small delay=0.3 pass
+== S-DISC-02 rep 19: workload small, yank at 1
+PASS: S-DISC-02.19 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.19 the journal holds the entry of the rw session
+PASS: S-DISC-02.19 the writer is running at the moment of the yank
+PASS: S-DISC-02.19 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.19 point of the yank: 1 s into the workload, 408 operations done
+PASS: S-DISC-02.19 the workload had written something at the yank (408 operations)
+PASS: S-DISC-02.19 the volume row goes away within 120 s
+PASS: S-DISC-02.19 the writer is gone after the kill
+PASS: S-DISC-02.19 no worker is left
+PASS: S-DISC-02.19 no macfuse mount is left
+PASS: S-DISC-02.19 the mount point directory is gone
+PASS: S-DISC-02.19: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.19 the journal entry stays
+PASS: S-DISC-02.19 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.19 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.19 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.19 next attach: state (Mounted)
+PASS: S-DISC-02.19 next attach: mode (ro)
+NOTE: S-DISC-02.19 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.19 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.19 synced files: OK 6
+PASS: S-DISC-02.19 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.19 next attach: the journal entry is still there
+PASS: S-DISC-02.19 next attach: the read-only session left the image unchanged (475090d6ee2db67d71073c4f8d5d51e68d2257b1a25e918ffeb28bd2e870de56)
+NOTE: S-DISC-02.19 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 475090d6ee2db67d71073c4f8d5d51e68d2257b1a25e918ffeb28bd2e870de56
+REP S-DISC-02 19 small delay=1 pass
+== S-DISC-02 rep 20: workload small, yank at 2.2
+PASS: S-DISC-02.20 the volume mounts rw (Mounted rw)
+PASS: S-DISC-02.20 the journal holds the entry of the rw session
+PASS: S-DISC-02.20 the writer is running at the moment of the yank
+PASS: S-DISC-02.20 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-02.20 point of the yank: 2.2 s into the workload, 872 operations done
+PASS: S-DISC-02.20 the workload had written something at the yank (872 operations)
+PASS: S-DISC-02.20 the volume row goes away within 120 s
+PASS: S-DISC-02.20 the writer is gone after the kill
+PASS: S-DISC-02.20 no worker is left
+PASS: S-DISC-02.20 no macfuse mount is left
+PASS: S-DISC-02.20 the mount point directory is gone
+PASS: S-DISC-02.20: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-02.20 the journal entry stays
+PASS: S-DISC-02.20 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-02.20 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-02.20 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-02.20 next attach: state (Mounted)
+PASS: S-DISC-02.20 next attach: mode (ro)
+NOTE: S-DISC-02.20 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-02.20 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-02.20 synced files: OK 6
+PASS: S-DISC-02.20 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-02.20 next attach: the journal entry is still there
+PASS: S-DISC-02.20 next attach: the read-only session left the image unchanged (efb490f8f77030b820292272b7ee2f9485f05930ecf6c9f343a36ec85bd6cda6)
+NOTE: S-DISC-02.20 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank efb490f8f77030b820292272b7ee2f9485f05930ecf6c9f343a36ec85bd6cda6
+REP S-DISC-02 20 small delay=2.2 pass
+== S-DISC-03 rep 1: workload churn, yank at 1
+PASS: S-DISC-03.1 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.1 the journal holds the entry of the rw session
+PASS: S-DISC-03.1 the writer is running at the moment of the yank
+PASS: S-DISC-03.1 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.1 point of the yank: 1 s into the workload, 104 operations done
+PASS: S-DISC-03.1 the workload had written something at the yank (104 operations)
+PASS: S-DISC-03.1 the volume row goes away within 120 s
+PASS: S-DISC-03.1 the writer is gone after the kill
+PASS: S-DISC-03.1 no worker is left
+PASS: S-DISC-03.1 no macfuse mount is left
+PASS: S-DISC-03.1 the mount point directory is gone
+PASS: S-DISC-03.1: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.1 the journal entry stays
+PASS: S-DISC-03.1 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.1 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.1 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.1 next attach: state (Mounted)
+PASS: S-DISC-03.1 next attach: mode (ro)
+NOTE: S-DISC-03.1 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.1 synced files: OK 6
+PASS: S-DISC-03.1 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.1 next attach: the journal entry is still there
+PASS: S-DISC-03.1 next attach: the read-only session left the image unchanged (d91ad6157f6ad10d21d828b1dce5a1d610d9cecf5734b1bd66c141e7d2e0d69d)
+NOTE: S-DISC-03.1 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank d91ad6157f6ad10d21d828b1dce5a1d610d9cecf5734b1bd66c141e7d2e0d69d
+REP S-DISC-03 1 churn delay=1 pass
+== S-DISC-03 rep 2: workload churn, yank at 2.2
+PASS: S-DISC-03.2 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.2 the journal holds the entry of the rw session
+PASS: S-DISC-03.2 the writer is running at the moment of the yank
+PASS: S-DISC-03.2 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.2 point of the yank: 2.2 s into the workload, 216 operations done
+PASS: S-DISC-03.2 the workload had written something at the yank (216 operations)
+PASS: S-DISC-03.2 the volume row goes away within 120 s
+PASS: S-DISC-03.2 the writer is gone after the kill
+PASS: S-DISC-03.2 no worker is left
+PASS: S-DISC-03.2 no macfuse mount is left
+PASS: S-DISC-03.2 the mount point directory is gone
+PASS: S-DISC-03.2: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.2 the journal entry stays
+PASS: S-DISC-03.2 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.2 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.2 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.2 next attach: state (Mounted)
+PASS: S-DISC-03.2 next attach: mode (ro)
+NOTE: S-DISC-03.2 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.2 synced files: OK 6
+PASS: S-DISC-03.2 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.2 next attach: the journal entry is still there
+PASS: S-DISC-03.2 next attach: the read-only session left the image unchanged (804833ed221e793286e84ea8d8c1875670f65f539696d98c05eaedf67fd87df2)
+NOTE: S-DISC-03.2 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 804833ed221e793286e84ea8d8c1875670f65f539696d98c05eaedf67fd87df2
+REP S-DISC-03 2 churn delay=2.2 pass
+== S-DISC-03 rep 3: workload churn, yank at 0.6
+PASS: S-DISC-03.3 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.3 the journal holds the entry of the rw session
+PASS: S-DISC-03.3 the writer is running at the moment of the yank
+PASS: S-DISC-03.3 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.3 point of the yank: 0.6 s into the workload, 80 operations done
+PASS: S-DISC-03.3 the workload had written something at the yank (80 operations)
+PASS: S-DISC-03.3 the volume row goes away within 120 s
+PASS: S-DISC-03.3 the writer is gone after the kill
+PASS: S-DISC-03.3 no worker is left
+PASS: S-DISC-03.3 no macfuse mount is left
+PASS: S-DISC-03.3 the mount point directory is gone
+PASS: S-DISC-03.3: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.3 the journal entry stays
+PASS: S-DISC-03.3 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.3 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.3 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.3 next attach: state (Mounted)
+PASS: S-DISC-03.3 next attach: mode (ro)
+NOTE: S-DISC-03.3 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.3 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.3 synced files: OK 6
+PASS: S-DISC-03.3 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.3 next attach: the journal entry is still there
+PASS: S-DISC-03.3 next attach: the read-only session left the image unchanged (b3f1810bb9b203597c2a9045b9e0f9cd8d2a2ee83207b4ab124191cfbec28131)
+NOTE: S-DISC-03.3 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank b3f1810bb9b203597c2a9045b9e0f9cd8d2a2ee83207b4ab124191cfbec28131
+REP S-DISC-03 3 churn delay=0.6 pass
+== S-DISC-03 rep 4: workload churn, yank at 3.5
+PASS: S-DISC-03.4 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.4 the journal holds the entry of the rw session
+PASS: S-DISC-03.4 the writer is running at the moment of the yank
+PASS: S-DISC-03.4 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.4 point of the yank: 3.5 s into the workload, 376 operations done
+PASS: S-DISC-03.4 the workload had written something at the yank (376 operations)
+PASS: S-DISC-03.4 the volume row goes away within 120 s
+PASS: S-DISC-03.4 the writer is gone after the kill
+PASS: S-DISC-03.4 no worker is left
+PASS: S-DISC-03.4 no macfuse mount is left
+PASS: S-DISC-03.4 the mount point directory is gone
+PASS: S-DISC-03.4: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.4 the journal entry stays
+PASS: S-DISC-03.4 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.4 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.4 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.4 next attach: state (Mounted)
+PASS: S-DISC-03.4 next attach: mode (ro)
+NOTE: S-DISC-03.4 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.4 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.4 synced files: OK 6
+PASS: S-DISC-03.4 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.4 next attach: the journal entry is still there
+PASS: S-DISC-03.4 next attach: the read-only session left the image unchanged (a7a5b2263b0ec7c654db179c09b193bf6f53691abee279ab0a9b17023d1d8e0f)
+NOTE: S-DISC-03.4 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank a7a5b2263b0ec7c654db179c09b193bf6f53691abee279ab0a9b17023d1d8e0f
+REP S-DISC-03 4 churn delay=3.5 pass
+== S-DISC-03 rep 5: workload churn, yank at 1.6
+PASS: S-DISC-03.5 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.5 the journal holds the entry of the rw session
+PASS: S-DISC-03.5 the writer is running at the moment of the yank
+PASS: S-DISC-03.5 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.5 point of the yank: 1.6 s into the workload, 160 operations done
+PASS: S-DISC-03.5 the workload had written something at the yank (160 operations)
+PASS: S-DISC-03.5 the volume row goes away within 120 s
+PASS: S-DISC-03.5 the writer is gone after the kill
+PASS: S-DISC-03.5 no worker is left
+PASS: S-DISC-03.5 no macfuse mount is left
+PASS: S-DISC-03.5 the mount point directory is gone
+PASS: S-DISC-03.5: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.5 the journal entry stays
+PASS: S-DISC-03.5 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.5 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.5 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.5 next attach: state (Mounted)
+PASS: S-DISC-03.5 next attach: mode (ro)
+NOTE: S-DISC-03.5 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.5 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.5 synced files: OK 6
+PASS: S-DISC-03.5 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.5 next attach: the journal entry is still there
+PASS: S-DISC-03.5 next attach: the read-only session left the image unchanged (e4ea4e9b091de6d78d885e224d53ff57777243278db89a5078763017a05bc64b)
+NOTE: S-DISC-03.5 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank e4ea4e9b091de6d78d885e224d53ff57777243278db89a5078763017a05bc64b
+REP S-DISC-03 5 churn delay=1.6 pass
+== S-DISC-03 rep 6: workload churn, yank at 0.3
+PASS: S-DISC-03.6 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.6 the journal holds the entry of the rw session
+PASS: S-DISC-03.6 the writer is running at the moment of the yank
+PASS: S-DISC-03.6 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.6 point of the yank: 0.3 s into the workload, 40 operations done
+PASS: S-DISC-03.6 the workload had written something at the yank (40 operations)
+PASS: S-DISC-03.6 the volume row goes away within 120 s
+PASS: S-DISC-03.6 the writer is gone after the kill
+PASS: S-DISC-03.6 no worker is left
+PASS: S-DISC-03.6 no macfuse mount is left
+PASS: S-DISC-03.6 the mount point directory is gone
+PASS: S-DISC-03.6: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.6 the journal entry stays
+PASS: S-DISC-03.6 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.6 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.6 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.6 next attach: state (Mounted)
+PASS: S-DISC-03.6 next attach: mode (ro)
+NOTE: S-DISC-03.6 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.6 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.6 synced files: OK 6
+PASS: S-DISC-03.6 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.6 next attach: the journal entry is still there
+PASS: S-DISC-03.6 next attach: the read-only session left the image unchanged (f930354690d1ed5fd9700ccfbb87fdfc196191c6a6277e261635aec1360fc95b)
+NOTE: S-DISC-03.6 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank f930354690d1ed5fd9700ccfbb87fdfc196191c6a6277e261635aec1360fc95b
+REP S-DISC-03 6 churn delay=0.3 pass
+== S-DISC-03 rep 7: workload churn, yank at 1
+PASS: S-DISC-03.7 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.7 the journal holds the entry of the rw session
+PASS: S-DISC-03.7 the writer is running at the moment of the yank
+PASS: S-DISC-03.7 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.7 point of the yank: 1 s into the workload, 104 operations done
+PASS: S-DISC-03.7 the workload had written something at the yank (104 operations)
+PASS: S-DISC-03.7 the volume row goes away within 120 s
+PASS: S-DISC-03.7 the writer is gone after the kill
+PASS: S-DISC-03.7 no worker is left
+PASS: S-DISC-03.7 no macfuse mount is left
+PASS: S-DISC-03.7 the mount point directory is gone
+PASS: S-DISC-03.7: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.7 the journal entry stays
+PASS: S-DISC-03.7 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.7 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.7 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.7 next attach: state (Mounted)
+PASS: S-DISC-03.7 next attach: mode (ro)
+NOTE: S-DISC-03.7 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.7 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.7 synced files: OK 6
+PASS: S-DISC-03.7 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.7 next attach: the journal entry is still there
+PASS: S-DISC-03.7 next attach: the read-only session left the image unchanged (76d6178591c8b23e8dd6e084d78eb2c49e7837838cde6462a7082c9bf7d8f82f)
+NOTE: S-DISC-03.7 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 76d6178591c8b23e8dd6e084d78eb2c49e7837838cde6462a7082c9bf7d8f82f
+REP S-DISC-03 7 churn delay=1 pass
+== S-DISC-03 rep 8: workload churn, yank at 2.2
+PASS: S-DISC-03.8 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.8 the journal holds the entry of the rw session
+PASS: S-DISC-03.8 the writer is running at the moment of the yank
+PASS: S-DISC-03.8 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.8 point of the yank: 2.2 s into the workload, 232 operations done
+PASS: S-DISC-03.8 the workload had written something at the yank (232 operations)
+PASS: S-DISC-03.8 the volume row goes away within 120 s
+PASS: S-DISC-03.8 the writer is gone after the kill
+PASS: S-DISC-03.8 no worker is left
+PASS: S-DISC-03.8 no macfuse mount is left
+PASS: S-DISC-03.8 the mount point directory is gone
+PASS: S-DISC-03.8: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.8 the journal entry stays
+PASS: S-DISC-03.8 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.8 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.8 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.8 next attach: state (Mounted)
+PASS: S-DISC-03.8 next attach: mode (ro)
+NOTE: S-DISC-03.8 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.8 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.8 synced files: OK 6
+PASS: S-DISC-03.8 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.8 next attach: the journal entry is still there
+PASS: S-DISC-03.8 next attach: the read-only session left the image unchanged (f4cf80892342b0bfdb79c204ba5bde24bd72a79eb9c791edcb428e3f7aaa55fc)
+NOTE: S-DISC-03.8 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank f4cf80892342b0bfdb79c204ba5bde24bd72a79eb9c791edcb428e3f7aaa55fc
+REP S-DISC-03 8 churn delay=2.2 pass
+== S-DISC-03 rep 9: workload churn, yank at 0.6
+PASS: S-DISC-03.9 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.9 the journal holds the entry of the rw session
+PASS: S-DISC-03.9 the writer is running at the moment of the yank
+PASS: S-DISC-03.9 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.9 point of the yank: 0.6 s into the workload, 80 operations done
+PASS: S-DISC-03.9 the workload had written something at the yank (80 operations)
+PASS: S-DISC-03.9 the volume row goes away within 120 s
+PASS: S-DISC-03.9 the writer is gone after the kill
+PASS: S-DISC-03.9 no worker is left
+PASS: S-DISC-03.9 no macfuse mount is left
+PASS: S-DISC-03.9 the mount point directory is gone
+PASS: S-DISC-03.9: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.9 the journal entry stays
+PASS: S-DISC-03.9 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.9 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.9 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.9 next attach: state (Mounted)
+PASS: S-DISC-03.9 next attach: mode (ro)
+NOTE: S-DISC-03.9 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.9 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.9 synced files: OK 6
+PASS: S-DISC-03.9 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.9 next attach: the journal entry is still there
+PASS: S-DISC-03.9 next attach: the read-only session left the image unchanged (3c9360a89197061d2d51fcb372149ed98ae53dd6a4eee787361f82ad2ae88e88)
+NOTE: S-DISC-03.9 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 3c9360a89197061d2d51fcb372149ed98ae53dd6a4eee787361f82ad2ae88e88
+REP S-DISC-03 9 churn delay=0.6 pass
+== S-DISC-03 rep 10: workload churn, yank at 3.5
+PASS: S-DISC-03.10 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.10 the journal holds the entry of the rw session
+PASS: S-DISC-03.10 the writer is running at the moment of the yank
+PASS: S-DISC-03.10 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.10 point of the yank: 3.5 s into the workload, 368 operations done
+PASS: S-DISC-03.10 the workload had written something at the yank (368 operations)
+PASS: S-DISC-03.10 the volume row goes away within 120 s
+PASS: S-DISC-03.10 the writer is gone after the kill
+PASS: S-DISC-03.10 no worker is left
+PASS: S-DISC-03.10 no macfuse mount is left
+PASS: S-DISC-03.10 the mount point directory is gone
+PASS: S-DISC-03.10: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.10 the journal entry stays
+PASS: S-DISC-03.10 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.10 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.10 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.10 next attach: state (Mounted)
+PASS: S-DISC-03.10 next attach: mode (ro)
+NOTE: S-DISC-03.10 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.10 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.10 synced files: OK 6
+PASS: S-DISC-03.10 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.10 next attach: the journal entry is still there
+PASS: S-DISC-03.10 next attach: the read-only session left the image unchanged (f98361f90193fc2bf29fca1c9b8186ecc88c3e148c172eb031165ed0852576a4)
+NOTE: S-DISC-03.10 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank f98361f90193fc2bf29fca1c9b8186ecc88c3e148c172eb031165ed0852576a4
+REP S-DISC-03 10 churn delay=3.5 pass
+== S-DISC-03 rep 11: workload churn, yank at 1.6
+PASS: S-DISC-03.11 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.11 the journal holds the entry of the rw session
+PASS: S-DISC-03.11 the writer is running at the moment of the yank
+PASS: S-DISC-03.11 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.11 point of the yank: 1.6 s into the workload, 160 operations done
+PASS: S-DISC-03.11 the workload had written something at the yank (160 operations)
+PASS: S-DISC-03.11 the volume row goes away within 120 s
+PASS: S-DISC-03.11 the writer is gone after the kill
+PASS: S-DISC-03.11 no worker is left
+PASS: S-DISC-03.11 no macfuse mount is left
+PASS: S-DISC-03.11 the mount point directory is gone
+PASS: S-DISC-03.11: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.11 the journal entry stays
+PASS: S-DISC-03.11 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.11 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.11 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.11 next attach: state (Mounted)
+PASS: S-DISC-03.11 next attach: mode (ro)
+NOTE: S-DISC-03.11 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.11 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.11 synced files: OK 6
+PASS: S-DISC-03.11 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.11 next attach: the journal entry is still there
+PASS: S-DISC-03.11 next attach: the read-only session left the image unchanged (16d46c00e484b377a60f874d9e920e01d4ba4f4a26e847bd6b6134877dfed898)
+NOTE: S-DISC-03.11 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 16d46c00e484b377a60f874d9e920e01d4ba4f4a26e847bd6b6134877dfed898
+REP S-DISC-03 11 churn delay=1.6 pass
+== S-DISC-03 rep 12: workload churn, yank at 0.3
+PASS: S-DISC-03.12 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.12 the journal holds the entry of the rw session
+PASS: S-DISC-03.12 the writer is running at the moment of the yank
+PASS: S-DISC-03.12 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.12 point of the yank: 0.3 s into the workload, 48 operations done
+PASS: S-DISC-03.12 the workload had written something at the yank (48 operations)
+PASS: S-DISC-03.12 the volume row goes away within 120 s
+PASS: S-DISC-03.12 the writer is gone after the kill
+PASS: S-DISC-03.12 no worker is left
+PASS: S-DISC-03.12 no macfuse mount is left
+PASS: S-DISC-03.12 the mount point directory is gone
+PASS: S-DISC-03.12: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.12 the journal entry stays
+PASS: S-DISC-03.12 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.12 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.12 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.12 next attach: state (Mounted)
+PASS: S-DISC-03.12 next attach: mode (ro)
+NOTE: S-DISC-03.12 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.12 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.12 synced files: OK 6
+PASS: S-DISC-03.12 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.12 next attach: the journal entry is still there
+PASS: S-DISC-03.12 next attach: the read-only session left the image unchanged (80655b0594fca3d98bf687aba8fdbb766d379a7c7bb7d9a07e6975458da1d8ca)
+NOTE: S-DISC-03.12 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 80655b0594fca3d98bf687aba8fdbb766d379a7c7bb7d9a07e6975458da1d8ca
+REP S-DISC-03 12 churn delay=0.3 pass
+== S-DISC-03 rep 13: workload churn, yank at 1
+PASS: S-DISC-03.13 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.13 the journal holds the entry of the rw session
+PASS: S-DISC-03.13 the writer is running at the moment of the yank
+PASS: S-DISC-03.13 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.13 point of the yank: 1 s into the workload, 112 operations done
+PASS: S-DISC-03.13 the workload had written something at the yank (112 operations)
+PASS: S-DISC-03.13 the volume row goes away within 120 s
+PASS: S-DISC-03.13 the writer is gone after the kill
+PASS: S-DISC-03.13 no worker is left
+PASS: S-DISC-03.13 no macfuse mount is left
+PASS: S-DISC-03.13 the mount point directory is gone
+PASS: S-DISC-03.13: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.13 the journal entry stays
+PASS: S-DISC-03.13 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.13 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.13 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.13 next attach: state (Mounted)
+PASS: S-DISC-03.13 next attach: mode (ro)
+NOTE: S-DISC-03.13 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.13 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.13 synced files: OK 6
+PASS: S-DISC-03.13 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.13 next attach: the journal entry is still there
+PASS: S-DISC-03.13 next attach: the read-only session left the image unchanged (0657fe19bff179791a26243833fa43116bb0d6a8c7d459756cc53570ab4cc439)
+NOTE: S-DISC-03.13 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 0657fe19bff179791a26243833fa43116bb0d6a8c7d459756cc53570ab4cc439
+REP S-DISC-03 13 churn delay=1 pass
+== S-DISC-03 rep 14: workload churn, yank at 2.2
+PASS: S-DISC-03.14 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.14 the journal holds the entry of the rw session
+PASS: S-DISC-03.14 the writer is running at the moment of the yank
+PASS: S-DISC-03.14 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.14 point of the yank: 2.2 s into the workload, 216 operations done
+PASS: S-DISC-03.14 the workload had written something at the yank (216 operations)
+PASS: S-DISC-03.14 the volume row goes away within 120 s
+PASS: S-DISC-03.14 the writer is gone after the kill
+PASS: S-DISC-03.14 no worker is left
+PASS: S-DISC-03.14 no macfuse mount is left
+PASS: S-DISC-03.14 the mount point directory is gone
+PASS: S-DISC-03.14: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.14 the journal entry stays
+PASS: S-DISC-03.14 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.14 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.14 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.14 next attach: state (Mounted)
+PASS: S-DISC-03.14 next attach: mode (ro)
+NOTE: S-DISC-03.14 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.14 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.14 synced files: OK 6
+PASS: S-DISC-03.14 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.14 next attach: the journal entry is still there
+PASS: S-DISC-03.14 next attach: the read-only session left the image unchanged (51850b781ea4c29a48f83d80a3e07ad25ffcfaa935b4a24a0762ea244b6894a3)
+NOTE: S-DISC-03.14 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 51850b781ea4c29a48f83d80a3e07ad25ffcfaa935b4a24a0762ea244b6894a3
+REP S-DISC-03 14 churn delay=2.2 pass
+== S-DISC-03 rep 15: workload churn, yank at 0.6
+PASS: S-DISC-03.15 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.15 the journal holds the entry of the rw session
+PASS: S-DISC-03.15 the writer is running at the moment of the yank
+PASS: S-DISC-03.15 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.15 point of the yank: 0.6 s into the workload, 80 operations done
+PASS: S-DISC-03.15 the workload had written something at the yank (80 operations)
+PASS: S-DISC-03.15 the volume row goes away within 120 s
+PASS: S-DISC-03.15 the writer is gone after the kill
+PASS: S-DISC-03.15 no worker is left
+PASS: S-DISC-03.15 no macfuse mount is left
+PASS: S-DISC-03.15 the mount point directory is gone
+PASS: S-DISC-03.15: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.15 the journal entry stays
+PASS: S-DISC-03.15 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.15 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.15 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.15 next attach: state (Mounted)
+PASS: S-DISC-03.15 next attach: mode (ro)
+NOTE: S-DISC-03.15 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.15 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.15 synced files: OK 6
+PASS: S-DISC-03.15 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.15 next attach: the journal entry is still there
+PASS: S-DISC-03.15 next attach: the read-only session left the image unchanged (ac4a817783dc89338fc223fafabc9676961f3c67b947faedfa3fb4a08ed6fbfc)
+NOTE: S-DISC-03.15 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank ac4a817783dc89338fc223fafabc9676961f3c67b947faedfa3fb4a08ed6fbfc
+REP S-DISC-03 15 churn delay=0.6 pass
+== S-DISC-03 rep 16: workload churn, yank at 3.5
+PASS: S-DISC-03.16 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.16 the journal holds the entry of the rw session
+PASS: S-DISC-03.16 the writer is running at the moment of the yank
+PASS: S-DISC-03.16 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.16 point of the yank: 3.5 s into the workload, 360 operations done
+PASS: S-DISC-03.16 the workload had written something at the yank (360 operations)
+PASS: S-DISC-03.16 the volume row goes away within 120 s
+PASS: S-DISC-03.16 the writer is gone after the kill
+PASS: S-DISC-03.16 no worker is left
+PASS: S-DISC-03.16 no macfuse mount is left
+PASS: S-DISC-03.16 the mount point directory is gone
+PASS: S-DISC-03.16: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.16 the journal entry stays
+PASS: S-DISC-03.16 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.16 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.16 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.16 next attach: state (Mounted)
+PASS: S-DISC-03.16 next attach: mode (ro)
+NOTE: S-DISC-03.16 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.16 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.16 synced files: OK 6
+PASS: S-DISC-03.16 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.16 next attach: the journal entry is still there
+PASS: S-DISC-03.16 next attach: the read-only session left the image unchanged (0b52e256fb801a91e4bb5694c51096c8b14db19836d2eefe97ab30d5c9c0fc6a)
+NOTE: S-DISC-03.16 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 0b52e256fb801a91e4bb5694c51096c8b14db19836d2eefe97ab30d5c9c0fc6a
+REP S-DISC-03 16 churn delay=3.5 pass
+== S-DISC-03 rep 17: workload churn, yank at 1.6
+PASS: S-DISC-03.17 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.17 the journal holds the entry of the rw session
+PASS: S-DISC-03.17 the writer is running at the moment of the yank
+PASS: S-DISC-03.17 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.17 point of the yank: 1.6 s into the workload, 176 operations done
+PASS: S-DISC-03.17 the workload had written something at the yank (176 operations)
+PASS: S-DISC-03.17 the volume row goes away within 120 s
+PASS: S-DISC-03.17 the writer is gone after the kill
+PASS: S-DISC-03.17 no worker is left
+PASS: S-DISC-03.17 no macfuse mount is left
+PASS: S-DISC-03.17 the mount point directory is gone
+PASS: S-DISC-03.17: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.17 the journal entry stays
+PASS: S-DISC-03.17 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.17 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.17 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.17 next attach: state (Mounted)
+PASS: S-DISC-03.17 next attach: mode (ro)
+NOTE: S-DISC-03.17 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.17 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.17 synced files: OK 6
+PASS: S-DISC-03.17 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.17 next attach: the journal entry is still there
+PASS: S-DISC-03.17 next attach: the read-only session left the image unchanged (208477e5d6c9fcb54c2e71d1be5fcedfb60387c9a6633dba044381e0991f6e4a)
+NOTE: S-DISC-03.17 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 208477e5d6c9fcb54c2e71d1be5fcedfb60387c9a6633dba044381e0991f6e4a
+REP S-DISC-03 17 churn delay=1.6 pass
+== S-DISC-03 rep 18: workload churn, yank at 0.3
+PASS: S-DISC-03.18 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.18 the journal holds the entry of the rw session
+PASS: S-DISC-03.18 the writer is running at the moment of the yank
+PASS: S-DISC-03.18 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.18 point of the yank: 0.3 s into the workload, 48 operations done
+PASS: S-DISC-03.18 the workload had written something at the yank (48 operations)
+PASS: S-DISC-03.18 the volume row goes away within 120 s
+PASS: S-DISC-03.18 the writer is gone after the kill
+PASS: S-DISC-03.18 no worker is left
+PASS: S-DISC-03.18 no macfuse mount is left
+PASS: S-DISC-03.18 the mount point directory is gone
+PASS: S-DISC-03.18: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.18 the journal entry stays
+PASS: S-DISC-03.18 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.18 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.18 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.18 next attach: state (Mounted)
+PASS: S-DISC-03.18 next attach: mode (ro)
+NOTE: S-DISC-03.18 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.18 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.18 synced files: OK 6
+PASS: S-DISC-03.18 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.18 next attach: the journal entry is still there
+PASS: S-DISC-03.18 next attach: the read-only session left the image unchanged (7cd5bb61f3a56081fe988936518255dbebaf0b8916d5ecc5d3356cf483b5f920)
+NOTE: S-DISC-03.18 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 7cd5bb61f3a56081fe988936518255dbebaf0b8916d5ecc5d3356cf483b5f920
+REP S-DISC-03 18 churn delay=0.3 pass
+== S-DISC-03 rep 19: workload churn, yank at 1
+PASS: S-DISC-03.19 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.19 the journal holds the entry of the rw session
+PASS: S-DISC-03.19 the writer is running at the moment of the yank
+PASS: S-DISC-03.19 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.19 point of the yank: 1 s into the workload, 112 operations done
+PASS: S-DISC-03.19 the workload had written something at the yank (112 operations)
+PASS: S-DISC-03.19 the volume row goes away within 120 s
+PASS: S-DISC-03.19 the writer is gone after the kill
+PASS: S-DISC-03.19 no worker is left
+PASS: S-DISC-03.19 no macfuse mount is left
+PASS: S-DISC-03.19 the mount point directory is gone
+PASS: S-DISC-03.19: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.19 the journal entry stays
+PASS: S-DISC-03.19 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.19 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.19 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.19 next attach: state (Mounted)
+PASS: S-DISC-03.19 next attach: mode (ro)
+NOTE: S-DISC-03.19 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.19 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.19 synced files: OK 6
+PASS: S-DISC-03.19 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.19 next attach: the journal entry is still there
+PASS: S-DISC-03.19 next attach: the read-only session left the image unchanged (9a28e64964e5aa8960b77a2a332cbbe91d101bccaec564c2618e2be4706d8ed5)
+NOTE: S-DISC-03.19 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 9a28e64964e5aa8960b77a2a332cbbe91d101bccaec564c2618e2be4706d8ed5
+REP S-DISC-03 19 churn delay=1 pass
+== S-DISC-03 rep 20: workload churn, yank at 2.2
+PASS: S-DISC-03.20 the volume mounts rw (Mounted rw)
+PASS: S-DISC-03.20 the journal holds the entry of the rw session
+PASS: S-DISC-03.20 the writer is running at the moment of the yank
+PASS: S-DISC-03.20 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-03.20 point of the yank: 2.2 s into the workload, 248 operations done
+PASS: S-DISC-03.20 the workload had written something at the yank (248 operations)
+PASS: S-DISC-03.20 the volume row goes away within 120 s
+PASS: S-DISC-03.20 the writer is gone after the kill
+PASS: S-DISC-03.20 no worker is left
+PASS: S-DISC-03.20 no macfuse mount is left
+PASS: S-DISC-03.20 the mount point directory is gone
+PASS: S-DISC-03.20: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-03.20 the journal entry stays
+PASS: S-DISC-03.20 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-03.20 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-03.20 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-03.20 next attach: state (Mounted)
+PASS: S-DISC-03.20 next attach: mode (ro)
+NOTE: S-DISC-03.20 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-03.20 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-03.20 synced files: OK 6
+PASS: S-DISC-03.20 next attach: every file synced before the yank is intact by hash (OK 6)
+PASS: S-DISC-03.20 next attach: the journal entry is still there
+PASS: S-DISC-03.20 next attach: the read-only session left the image unchanged (cbb9573f4464102d541319e3f76f3759021e497caf5c5f42a81192c14b2ee160)
+NOTE: S-DISC-03.20 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank cbb9573f4464102d541319e3f76f3759021e497caf5c5f42a81192c14b2ee160
+REP S-DISC-03 20 churn delay=2.2 pass
+== S-DISC-04 rep 1: workload fsync, yank at 3
+PASS: S-DISC-04.1 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.1 the journal holds the entry of the rw session
+PASS: S-DISC-04.1 the writer is running at the moment of the yank
+PASS: S-DISC-04.1 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.1 point of the yank: right after the fsyncs of file 3 returned (writer idle), 3 fsync records
+PASS: S-DISC-04.1 the volume row goes away within 120 s
+PASS: S-DISC-04.1 the writer is gone after the kill
+PASS: S-DISC-04.1 no worker is left
+PASS: S-DISC-04.1 no macfuse mount is left
+PASS: S-DISC-04.1 the mount point directory is gone
+PASS: S-DISC-04.1: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.1 the journal entry stays
+PASS: S-DISC-04.1 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.1 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.1 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.1 next attach: state (Mounted)
+PASS: S-DISC-04.1 next attach: mode (ro)
+NOTE: S-DISC-04.1 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.1 synced files: OK 9
+PASS: S-DISC-04.1 next attach: every file synced before the yank is intact by hash (OK 9)
+PASS: S-DISC-04.1 next attach: the journal entry is still there
+PASS: S-DISC-04.1 next attach: the read-only session left the image unchanged (80ae80852015539083d622312a8e412607f7a0d476a42fe3492c5a5fe4b3fb33)
+NOTE: S-DISC-04.1 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 80ae80852015539083d622312a8e412607f7a0d476a42fe3492c5a5fe4b3fb33
+REP S-DISC-04 1 fsync delay=3 pass
+== S-DISC-04 rep 2: workload fsync, yank at 6
+PASS: S-DISC-04.2 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.2 the journal holds the entry of the rw session
+PASS: S-DISC-04.2 the writer is running at the moment of the yank
+PASS: S-DISC-04.2 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.2 point of the yank: right after the fsyncs of file 6 returned (writer idle), 6 fsync records
+PASS: S-DISC-04.2 the volume row goes away within 120 s
+PASS: S-DISC-04.2 the writer is gone after the kill
+PASS: S-DISC-04.2 no worker is left
+PASS: S-DISC-04.2 no macfuse mount is left
+PASS: S-DISC-04.2 the mount point directory is gone
+PASS: S-DISC-04.2: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.2 the journal entry stays
+PASS: S-DISC-04.2 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.2 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.2 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.2 next attach: state (Mounted)
+PASS: S-DISC-04.2 next attach: mode (ro)
+NOTE: S-DISC-04.2 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.2 synced files: OK 12
+PASS: S-DISC-04.2 next attach: every file synced before the yank is intact by hash (OK 12)
+PASS: S-DISC-04.2 next attach: the journal entry is still there
+PASS: S-DISC-04.2 next attach: the read-only session left the image unchanged (48b04d245a3a6b61b36da7f12a1d2e7a257c19364b4c1b86b128a4eeca61efc0)
+NOTE: S-DISC-04.2 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 48b04d245a3a6b61b36da7f12a1d2e7a257c19364b4c1b86b128a4eeca61efc0
+REP S-DISC-04 2 fsync delay=6 pass
+== S-DISC-04 rep 3: workload fsync, yank at 2
+PASS: S-DISC-04.3 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.3 the journal holds the entry of the rw session
+PASS: S-DISC-04.3 the writer is running at the moment of the yank
+PASS: S-DISC-04.3 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.3 point of the yank: right after the fsyncs of file 2 returned (writer idle), 2 fsync records
+PASS: S-DISC-04.3 the volume row goes away within 120 s
+PASS: S-DISC-04.3 the writer is gone after the kill
+PASS: S-DISC-04.3 no worker is left
+PASS: S-DISC-04.3 no macfuse mount is left
+PASS: S-DISC-04.3 the mount point directory is gone
+PASS: S-DISC-04.3: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.3 the journal entry stays
+PASS: S-DISC-04.3 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.3 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.3 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.3 next attach: state (Mounted)
+PASS: S-DISC-04.3 next attach: mode (ro)
+NOTE: S-DISC-04.3 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.3 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.3 synced files: OK 8
+PASS: S-DISC-04.3 next attach: every file synced before the yank is intact by hash (OK 8)
+PASS: S-DISC-04.3 next attach: the journal entry is still there
+PASS: S-DISC-04.3 next attach: the read-only session left the image unchanged (dffe83dbcfb6cbefee7a4aec9bf670ca76a68f2670df32234bb1fa6e16c2be06)
+NOTE: S-DISC-04.3 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank dffe83dbcfb6cbefee7a4aec9bf670ca76a68f2670df32234bb1fa6e16c2be06
+REP S-DISC-04 3 fsync delay=2 pass
+== S-DISC-04 rep 4: workload fsync, yank at 9
+PASS: S-DISC-04.4 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.4 the journal holds the entry of the rw session
+PASS: S-DISC-04.4 the writer is running at the moment of the yank
+PASS: S-DISC-04.4 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.4 point of the yank: right after the fsyncs of file 9 returned (writer idle), 9 fsync records
+PASS: S-DISC-04.4 the volume row goes away within 120 s
+PASS: S-DISC-04.4 the writer is gone after the kill
+PASS: S-DISC-04.4 no worker is left
+PASS: S-DISC-04.4 no macfuse mount is left
+PASS: S-DISC-04.4 the mount point directory is gone
+PASS: S-DISC-04.4: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.4 the journal entry stays
+PASS: S-DISC-04.4 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.4 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.4 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.4 next attach: state (Mounted)
+PASS: S-DISC-04.4 next attach: mode (ro)
+NOTE: S-DISC-04.4 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.4 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.4 synced files: OK 15
+PASS: S-DISC-04.4 next attach: every file synced before the yank is intact by hash (OK 15)
+PASS: S-DISC-04.4 next attach: the journal entry is still there
+PASS: S-DISC-04.4 next attach: the read-only session left the image unchanged (ed1759193fac1afac65f9cd2955a80ab4cddd9905e0cca7dcb769420c0646467)
+NOTE: S-DISC-04.4 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank ed1759193fac1afac65f9cd2955a80ab4cddd9905e0cca7dcb769420c0646467
+REP S-DISC-04 4 fsync delay=9 pass
+== S-DISC-04 rep 5: workload fsync, yank at 4
+PASS: S-DISC-04.5 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.5 the journal holds the entry of the rw session
+PASS: S-DISC-04.5 the writer is running at the moment of the yank
+PASS: S-DISC-04.5 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.5 point of the yank: right after the fsyncs of file 4 returned (writer idle), 4 fsync records
+PASS: S-DISC-04.5 the volume row goes away within 120 s
+PASS: S-DISC-04.5 the writer is gone after the kill
+PASS: S-DISC-04.5 no worker is left
+PASS: S-DISC-04.5 no macfuse mount is left
+PASS: S-DISC-04.5 the mount point directory is gone
+PASS: S-DISC-04.5: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.5 the journal entry stays
+PASS: S-DISC-04.5 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.5 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.5 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.5 next attach: state (Mounted)
+PASS: S-DISC-04.5 next attach: mode (ro)
+NOTE: S-DISC-04.5 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.5 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.5 synced files: OK 10
+PASS: S-DISC-04.5 next attach: every file synced before the yank is intact by hash (OK 10)
+PASS: S-DISC-04.5 next attach: the journal entry is still there
+PASS: S-DISC-04.5 next attach: the read-only session left the image unchanged (fd6e230f0ec0c83bf08976410271f69447764620b8bfbfcf41b820116c01c0b4)
+NOTE: S-DISC-04.5 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank fd6e230f0ec0c83bf08976410271f69447764620b8bfbfcf41b820116c01c0b4
+REP S-DISC-04 5 fsync delay=4 pass
+== S-DISC-04 rep 6: workload fsync, yank at 1
+PASS: S-DISC-04.6 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.6 the journal holds the entry of the rw session
+PASS: S-DISC-04.6 the writer is running at the moment of the yank
+PASS: S-DISC-04.6 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.6 point of the yank: right after the fsyncs of file 1 returned (writer idle), 1 fsync records
+PASS: S-DISC-04.6 the volume row goes away within 120 s
+PASS: S-DISC-04.6 the writer is gone after the kill
+PASS: S-DISC-04.6 no worker is left
+PASS: S-DISC-04.6 no macfuse mount is left
+PASS: S-DISC-04.6 the mount point directory is gone
+PASS: S-DISC-04.6: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.6 the journal entry stays
+PASS: S-DISC-04.6 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.6 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.6 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.6 next attach: state (Mounted)
+PASS: S-DISC-04.6 next attach: mode (ro)
+NOTE: S-DISC-04.6 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.6 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.6 synced files: OK 7
+PASS: S-DISC-04.6 next attach: every file synced before the yank is intact by hash (OK 7)
+PASS: S-DISC-04.6 next attach: the journal entry is still there
+PASS: S-DISC-04.6 next attach: the read-only session left the image unchanged (db517b53977fc32d8d66223fc0f930e64375c83671cef7e711d89315c0460dbe)
+NOTE: S-DISC-04.6 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank db517b53977fc32d8d66223fc0f930e64375c83671cef7e711d89315c0460dbe
+REP S-DISC-04 6 fsync delay=1 pass
+== S-DISC-04 rep 7: workload fsync, yank at 3
+PASS: S-DISC-04.7 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.7 the journal holds the entry of the rw session
+PASS: S-DISC-04.7 the writer is running at the moment of the yank
+PASS: S-DISC-04.7 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.7 point of the yank: right after the fsyncs of file 3 returned (writer idle), 3 fsync records
+PASS: S-DISC-04.7 the volume row goes away within 120 s
+PASS: S-DISC-04.7 the writer is gone after the kill
+PASS: S-DISC-04.7 no worker is left
+PASS: S-DISC-04.7 no macfuse mount is left
+PASS: S-DISC-04.7 the mount point directory is gone
+PASS: S-DISC-04.7: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.7 the journal entry stays
+PASS: S-DISC-04.7 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.7 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.7 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.7 next attach: state (Mounted)
+PASS: S-DISC-04.7 next attach: mode (ro)
+NOTE: S-DISC-04.7 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.7 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.7 synced files: OK 9
+PASS: S-DISC-04.7 next attach: every file synced before the yank is intact by hash (OK 9)
+PASS: S-DISC-04.7 next attach: the journal entry is still there
+PASS: S-DISC-04.7 next attach: the read-only session left the image unchanged (9f9fad1c6690d47521db959046767ff92ea0496c386e423f78c0f495785c491e)
+NOTE: S-DISC-04.7 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 9f9fad1c6690d47521db959046767ff92ea0496c386e423f78c0f495785c491e
+REP S-DISC-04 7 fsync delay=3 pass
+== S-DISC-04 rep 8: workload fsync, yank at 6
+PASS: S-DISC-04.8 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.8 the journal holds the entry of the rw session
+PASS: S-DISC-04.8 the writer is running at the moment of the yank
+PASS: S-DISC-04.8 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.8 point of the yank: right after the fsyncs of file 6 returned (writer idle), 6 fsync records
+PASS: S-DISC-04.8 the volume row goes away within 120 s
+PASS: S-DISC-04.8 the writer is gone after the kill
+PASS: S-DISC-04.8 no worker is left
+PASS: S-DISC-04.8 no macfuse mount is left
+PASS: S-DISC-04.8 the mount point directory is gone
+PASS: S-DISC-04.8: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.8 the journal entry stays
+PASS: S-DISC-04.8 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.8 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.8 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.8 next attach: state (Mounted)
+PASS: S-DISC-04.8 next attach: mode (ro)
+NOTE: S-DISC-04.8 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.8 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.8 synced files: OK 12
+PASS: S-DISC-04.8 next attach: every file synced before the yank is intact by hash (OK 12)
+PASS: S-DISC-04.8 next attach: the journal entry is still there
+PASS: S-DISC-04.8 next attach: the read-only session left the image unchanged (cacfb4cd72618b030bbbf8dbba90c73fc4b19a5cd4c2c6948a01ae2717932d89)
+NOTE: S-DISC-04.8 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank cacfb4cd72618b030bbbf8dbba90c73fc4b19a5cd4c2c6948a01ae2717932d89
+REP S-DISC-04 8 fsync delay=6 pass
+== S-DISC-04 rep 9: workload fsync, yank at 2
+PASS: S-DISC-04.9 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.9 the journal holds the entry of the rw session
+PASS: S-DISC-04.9 the writer is running at the moment of the yank
+PASS: S-DISC-04.9 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.9 point of the yank: right after the fsyncs of file 2 returned (writer idle), 2 fsync records
+PASS: S-DISC-04.9 the volume row goes away within 120 s
+PASS: S-DISC-04.9 the writer is gone after the kill
+PASS: S-DISC-04.9 no worker is left
+PASS: S-DISC-04.9 no macfuse mount is left
+PASS: S-DISC-04.9 the mount point directory is gone
+PASS: S-DISC-04.9: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.9 the journal entry stays
+PASS: S-DISC-04.9 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.9 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.9 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.9 next attach: state (Mounted)
+PASS: S-DISC-04.9 next attach: mode (ro)
+NOTE: S-DISC-04.9 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.9 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.9 synced files: OK 8
+PASS: S-DISC-04.9 next attach: every file synced before the yank is intact by hash (OK 8)
+PASS: S-DISC-04.9 next attach: the journal entry is still there
+PASS: S-DISC-04.9 next attach: the read-only session left the image unchanged (336c903d1619d3f8ec91d7e482f47d0c6dcc9ab1f4c037d59b1384a6bfbae69d)
+NOTE: S-DISC-04.9 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 336c903d1619d3f8ec91d7e482f47d0c6dcc9ab1f4c037d59b1384a6bfbae69d
+REP S-DISC-04 9 fsync delay=2 pass
+== S-DISC-04 rep 10: workload fsync, yank at 9
+PASS: S-DISC-04.10 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.10 the journal holds the entry of the rw session
+PASS: S-DISC-04.10 the writer is running at the moment of the yank
+PASS: S-DISC-04.10 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.10 point of the yank: right after the fsyncs of file 9 returned (writer idle), 9 fsync records
+PASS: S-DISC-04.10 the volume row goes away within 120 s
+PASS: S-DISC-04.10 the writer is gone after the kill
+PASS: S-DISC-04.10 no worker is left
+PASS: S-DISC-04.10 no macfuse mount is left
+PASS: S-DISC-04.10 the mount point directory is gone
+PASS: S-DISC-04.10: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.10 the journal entry stays
+PASS: S-DISC-04.10 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.10 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.10 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.10 next attach: state (Mounted)
+PASS: S-DISC-04.10 next attach: mode (ro)
+NOTE: S-DISC-04.10 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.10 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.10 synced files: OK 15
+PASS: S-DISC-04.10 next attach: every file synced before the yank is intact by hash (OK 15)
+PASS: S-DISC-04.10 next attach: the journal entry is still there
+PASS: S-DISC-04.10 next attach: the read-only session left the image unchanged (6a0a5cff97cc53bdfa98c922a661f702d9aea5231083b5e6dcc635c2ba0e1768)
+NOTE: S-DISC-04.10 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 6a0a5cff97cc53bdfa98c922a661f702d9aea5231083b5e6dcc635c2ba0e1768
+REP S-DISC-04 10 fsync delay=9 pass
+== S-DISC-04 rep 11: workload fsync, yank at 4
+PASS: S-DISC-04.11 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.11 the journal holds the entry of the rw session
+PASS: S-DISC-04.11 the writer is running at the moment of the yank
+PASS: S-DISC-04.11 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.11 point of the yank: right after the fsyncs of file 4 returned (writer idle), 4 fsync records
+PASS: S-DISC-04.11 the volume row goes away within 120 s
+PASS: S-DISC-04.11 the writer is gone after the kill
+PASS: S-DISC-04.11 no worker is left
+PASS: S-DISC-04.11 no macfuse mount is left
+PASS: S-DISC-04.11 the mount point directory is gone
+PASS: S-DISC-04.11: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.11 the journal entry stays
+PASS: S-DISC-04.11 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.11 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.11 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.11 next attach: state (Mounted)
+PASS: S-DISC-04.11 next attach: mode (ro)
+NOTE: S-DISC-04.11 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.11 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.11 synced files: OK 10
+PASS: S-DISC-04.11 next attach: every file synced before the yank is intact by hash (OK 10)
+PASS: S-DISC-04.11 next attach: the journal entry is still there
+PASS: S-DISC-04.11 next attach: the read-only session left the image unchanged (f1aef60263dd1f4d32ab1efdaa3515f1f054053dbed81731c794879dee7716f8)
+NOTE: S-DISC-04.11 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank f1aef60263dd1f4d32ab1efdaa3515f1f054053dbed81731c794879dee7716f8
+REP S-DISC-04 11 fsync delay=4 pass
+== S-DISC-04 rep 12: workload fsync, yank at 1
+PASS: S-DISC-04.12 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.12 the journal holds the entry of the rw session
+PASS: S-DISC-04.12 the writer is running at the moment of the yank
+PASS: S-DISC-04.12 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.12 point of the yank: right after the fsyncs of file 1 returned (writer idle), 1 fsync records
+PASS: S-DISC-04.12 the volume row goes away within 120 s
+PASS: S-DISC-04.12 the writer is gone after the kill
+PASS: S-DISC-04.12 no worker is left
+PASS: S-DISC-04.12 no macfuse mount is left
+PASS: S-DISC-04.12 the mount point directory is gone
+PASS: S-DISC-04.12: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.12 the journal entry stays
+PASS: S-DISC-04.12 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.12 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.12 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.12 next attach: state (Mounted)
+PASS: S-DISC-04.12 next attach: mode (ro)
+NOTE: S-DISC-04.12 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.12 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.12 synced files: OK 7
+PASS: S-DISC-04.12 next attach: every file synced before the yank is intact by hash (OK 7)
+PASS: S-DISC-04.12 next attach: the journal entry is still there
+PASS: S-DISC-04.12 next attach: the read-only session left the image unchanged (a32ec231f2359b80af8fe6affafd6c8f361cddf06ecb2b97efd0eb907daef1af)
+NOTE: S-DISC-04.12 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank a32ec231f2359b80af8fe6affafd6c8f361cddf06ecb2b97efd0eb907daef1af
+REP S-DISC-04 12 fsync delay=1 pass
+== S-DISC-04 rep 13: workload fsync, yank at 3
+PASS: S-DISC-04.13 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.13 the journal holds the entry of the rw session
+PASS: S-DISC-04.13 the writer is running at the moment of the yank
+PASS: S-DISC-04.13 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.13 point of the yank: right after the fsyncs of file 3 returned (writer idle), 3 fsync records
+PASS: S-DISC-04.13 the volume row goes away within 120 s
+PASS: S-DISC-04.13 the writer is gone after the kill
+PASS: S-DISC-04.13 no worker is left
+PASS: S-DISC-04.13 no macfuse mount is left
+PASS: S-DISC-04.13 the mount point directory is gone
+PASS: S-DISC-04.13: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.13 the journal entry stays
+PASS: S-DISC-04.13 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.13 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.13 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.13 next attach: state (Mounted)
+PASS: S-DISC-04.13 next attach: mode (ro)
+NOTE: S-DISC-04.13 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.13 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.13 synced files: OK 9
+PASS: S-DISC-04.13 next attach: every file synced before the yank is intact by hash (OK 9)
+PASS: S-DISC-04.13 next attach: the journal entry is still there
+PASS: S-DISC-04.13 next attach: the read-only session left the image unchanged (70d124b7e15731713133d9d8be8d2c50d7f384a04587da690fceef56df7a6f1f)
+NOTE: S-DISC-04.13 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 70d124b7e15731713133d9d8be8d2c50d7f384a04587da690fceef56df7a6f1f
+REP S-DISC-04 13 fsync delay=3 pass
+== S-DISC-04 rep 14: workload fsync, yank at 6
+PASS: S-DISC-04.14 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.14 the journal holds the entry of the rw session
+PASS: S-DISC-04.14 the writer is running at the moment of the yank
+PASS: S-DISC-04.14 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.14 point of the yank: right after the fsyncs of file 6 returned (writer idle), 6 fsync records
+PASS: S-DISC-04.14 the volume row goes away within 120 s
+PASS: S-DISC-04.14 the writer is gone after the kill
+PASS: S-DISC-04.14 no worker is left
+PASS: S-DISC-04.14 no macfuse mount is left
+PASS: S-DISC-04.14 the mount point directory is gone
+PASS: S-DISC-04.14: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.14 the journal entry stays
+PASS: S-DISC-04.14 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.14 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.14 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.14 next attach: state (Mounted)
+PASS: S-DISC-04.14 next attach: mode (ro)
+NOTE: S-DISC-04.14 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.14 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.14 synced files: OK 12
+PASS: S-DISC-04.14 next attach: every file synced before the yank is intact by hash (OK 12)
+PASS: S-DISC-04.14 next attach: the journal entry is still there
+PASS: S-DISC-04.14 next attach: the read-only session left the image unchanged (39a03607203044e13cc53dfc6e29cade11bc3ec0936312ee82d83b6d1a98c5ed)
+NOTE: S-DISC-04.14 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 39a03607203044e13cc53dfc6e29cade11bc3ec0936312ee82d83b6d1a98c5ed
+REP S-DISC-04 14 fsync delay=6 pass
+== S-DISC-04 rep 15: workload fsync, yank at 2
+PASS: S-DISC-04.15 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.15 the journal holds the entry of the rw session
+PASS: S-DISC-04.15 the writer is running at the moment of the yank
+PASS: S-DISC-04.15 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.15 point of the yank: right after the fsyncs of file 2 returned (writer idle), 2 fsync records
+PASS: S-DISC-04.15 the volume row goes away within 120 s
+PASS: S-DISC-04.15 the writer is gone after the kill
+PASS: S-DISC-04.15 no worker is left
+PASS: S-DISC-04.15 no macfuse mount is left
+PASS: S-DISC-04.15 the mount point directory is gone
+PASS: S-DISC-04.15: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.15 the journal entry stays
+PASS: S-DISC-04.15 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.15 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.15 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.15 next attach: state (Mounted)
+PASS: S-DISC-04.15 next attach: mode (ro)
+NOTE: S-DISC-04.15 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.15 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.15 synced files: OK 8
+PASS: S-DISC-04.15 next attach: every file synced before the yank is intact by hash (OK 8)
+PASS: S-DISC-04.15 next attach: the journal entry is still there
+PASS: S-DISC-04.15 next attach: the read-only session left the image unchanged (045bf523d3e1236a71b9c8bb75a91f12293477b20584c775de66aa0f91d3a6e6)
+NOTE: S-DISC-04.15 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 045bf523d3e1236a71b9c8bb75a91f12293477b20584c775de66aa0f91d3a6e6
+REP S-DISC-04 15 fsync delay=2 pass
+== S-DISC-04 rep 16: workload fsync, yank at 9
+PASS: S-DISC-04.16 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.16 the journal holds the entry of the rw session
+PASS: S-DISC-04.16 the writer is running at the moment of the yank
+PASS: S-DISC-04.16 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.16 point of the yank: right after the fsyncs of file 9 returned (writer idle), 9 fsync records
+PASS: S-DISC-04.16 the volume row goes away within 120 s
+PASS: S-DISC-04.16 the writer is gone after the kill
+PASS: S-DISC-04.16 no worker is left
+PASS: S-DISC-04.16 no macfuse mount is left
+PASS: S-DISC-04.16 the mount point directory is gone
+PASS: S-DISC-04.16: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.16 the journal entry stays
+PASS: S-DISC-04.16 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.16 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.16 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.16 next attach: state (Mounted)
+PASS: S-DISC-04.16 next attach: mode (ro)
+NOTE: S-DISC-04.16 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.16 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.16 synced files: OK 15
+PASS: S-DISC-04.16 next attach: every file synced before the yank is intact by hash (OK 15)
+PASS: S-DISC-04.16 next attach: the journal entry is still there
+PASS: S-DISC-04.16 next attach: the read-only session left the image unchanged (612f5792c83fe39c4ed19e75279593478babbb9709779ba5c6eff13ec2ecbfd1)
+NOTE: S-DISC-04.16 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 612f5792c83fe39c4ed19e75279593478babbb9709779ba5c6eff13ec2ecbfd1
+REP S-DISC-04 16 fsync delay=9 pass
+== S-DISC-04 rep 17: workload fsync, yank at 4
+PASS: S-DISC-04.17 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.17 the journal holds the entry of the rw session
+PASS: S-DISC-04.17 the writer is running at the moment of the yank
+PASS: S-DISC-04.17 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.17 point of the yank: right after the fsyncs of file 4 returned (writer idle), 4 fsync records
+PASS: S-DISC-04.17 the volume row goes away within 120 s
+PASS: S-DISC-04.17 the writer is gone after the kill
+PASS: S-DISC-04.17 no worker is left
+PASS: S-DISC-04.17 no macfuse mount is left
+PASS: S-DISC-04.17 the mount point directory is gone
+PASS: S-DISC-04.17: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.17 the journal entry stays
+PASS: S-DISC-04.17 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.17 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.17 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.17 next attach: state (Mounted)
+PASS: S-DISC-04.17 next attach: mode (ro)
+NOTE: S-DISC-04.17 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.17 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.17 synced files: OK 10
+PASS: S-DISC-04.17 next attach: every file synced before the yank is intact by hash (OK 10)
+PASS: S-DISC-04.17 next attach: the journal entry is still there
+PASS: S-DISC-04.17 next attach: the read-only session left the image unchanged (81a9dd66d79aad3792a07141d30c2800d7cedab4c36d47fe3f009e529557a5b5)
+NOTE: S-DISC-04.17 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 81a9dd66d79aad3792a07141d30c2800d7cedab4c36d47fe3f009e529557a5b5
+REP S-DISC-04 17 fsync delay=4 pass
+== S-DISC-04 rep 18: workload fsync, yank at 1
+PASS: S-DISC-04.18 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.18 the journal holds the entry of the rw session
+PASS: S-DISC-04.18 the writer is running at the moment of the yank
+PASS: S-DISC-04.18 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.18 point of the yank: right after the fsyncs of file 1 returned (writer idle), 1 fsync records
+PASS: S-DISC-04.18 the volume row goes away within 120 s
+PASS: S-DISC-04.18 the writer is gone after the kill
+PASS: S-DISC-04.18 no worker is left
+PASS: S-DISC-04.18 no macfuse mount is left
+PASS: S-DISC-04.18 the mount point directory is gone
+PASS: S-DISC-04.18: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.18 the journal entry stays
+PASS: S-DISC-04.18 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.18 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.18 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.18 next attach: state (Mounted)
+PASS: S-DISC-04.18 next attach: mode (ro)
+NOTE: S-DISC-04.18 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.18 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.18 synced files: OK 7
+PASS: S-DISC-04.18 next attach: every file synced before the yank is intact by hash (OK 7)
+PASS: S-DISC-04.18 next attach: the journal entry is still there
+PASS: S-DISC-04.18 next attach: the read-only session left the image unchanged (b26715fdc6d34b0f0795dc8bda2978d6c2c4acae1ccb62353404c2137db5d2e3)
+NOTE: S-DISC-04.18 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank b26715fdc6d34b0f0795dc8bda2978d6c2c4acae1ccb62353404c2137db5d2e3
+REP S-DISC-04 18 fsync delay=1 pass
+== S-DISC-04 rep 19: workload fsync, yank at 3
+PASS: S-DISC-04.19 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.19 the journal holds the entry of the rw session
+PASS: S-DISC-04.19 the writer is running at the moment of the yank
+PASS: S-DISC-04.19 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.19 point of the yank: right after the fsyncs of file 3 returned (writer idle), 3 fsync records
+PASS: S-DISC-04.19 the volume row goes away within 120 s
+PASS: S-DISC-04.19 the writer is gone after the kill
+PASS: S-DISC-04.19 no worker is left
+PASS: S-DISC-04.19 no macfuse mount is left
+PASS: S-DISC-04.19 the mount point directory is gone
+PASS: S-DISC-04.19: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.19 the journal entry stays
+PASS: S-DISC-04.19 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.19 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.19 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.19 next attach: state (Mounted)
+PASS: S-DISC-04.19 next attach: mode (ro)
+NOTE: S-DISC-04.19 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.19 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.19 synced files: OK 9
+PASS: S-DISC-04.19 next attach: every file synced before the yank is intact by hash (OK 9)
+PASS: S-DISC-04.19 next attach: the journal entry is still there
+PASS: S-DISC-04.19 next attach: the read-only session left the image unchanged (3b632f55a9e781b0f6001f112b4b2c174ae8915257c7d039a051d811695b9091)
+NOTE: S-DISC-04.19 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 3b632f55a9e781b0f6001f112b4b2c174ae8915257c7d039a051d811695b9091
+REP S-DISC-04 19 fsync delay=3 pass
+== S-DISC-04 rep 20: workload fsync, yank at 6
+PASS: S-DISC-04.20 the volume mounts rw (Mounted rw)
+PASS: S-DISC-04.20 the journal holds the entry of the rw session
+PASS: S-DISC-04.20 the writer is running at the moment of the yank
+PASS: S-DISC-04.20 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-04.20 point of the yank: right after the fsyncs of file 6 returned (writer idle), 6 fsync records
+PASS: S-DISC-04.20 the volume row goes away within 120 s
+PASS: S-DISC-04.20 the writer is gone after the kill
+PASS: S-DISC-04.20 no worker is left
+PASS: S-DISC-04.20 no macfuse mount is left
+PASS: S-DISC-04.20 the mount point directory is gone
+PASS: S-DISC-04.20: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-04.20 the journal entry stays
+PASS: S-DISC-04.20 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-04.20 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-04.20 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-04.20 next attach: state (Mounted)
+PASS: S-DISC-04.20 next attach: mode (ro)
+NOTE: S-DISC-04.20 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-04.20 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-04.20 synced files: OK 12
+PASS: S-DISC-04.20 next attach: every file synced before the yank is intact by hash (OK 12)
+PASS: S-DISC-04.20 next attach: the journal entry is still there
+PASS: S-DISC-04.20 next attach: the read-only session left the image unchanged (23deb1bd6cbbf0067ef645b7b73aaedf0fe4af161cd5432d86679a35b35e3d75)
+NOTE: S-DISC-04.20 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 23deb1bd6cbbf0067ef645b7b73aaedf0fe4af161cd5432d86679a35b35e3d75
+REP S-DISC-04 20 fsync delay=6 pass
+== S-DISC-05 rep 1: workload fsync, yank at 3, injected fault: hash
+PASS: S-DISC-05.1 the volume mounts rw (Mounted rw)
+PASS: S-DISC-05.1 the journal holds the entry of the rw session
+PASS: S-DISC-05.1 the writer is running at the moment of the yank
+PASS: S-DISC-05.1 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-05.1 point of the yank: right after the fsyncs of file 3 returned (writer idle), 3 fsync records
+PASS: S-DISC-05.1 the volume row goes away within 120 s
+PASS: S-DISC-05.1 the writer is gone after the kill
+PASS: S-DISC-05.1 no worker is left
+PASS: S-DISC-05.1 no macfuse mount is left
+PASS: S-DISC-05.1 the mount point directory is gone
+PASS: S-DISC-05.1: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-05.1 the journal entry stays
+NOTE: injected: one byte of base/sentinel.bin flipped in the image
+PASS: S-DISC-05.1 ntfsfix -n exit status on the yanked image (0)
+PASS: S-DISC-05.1 the dirty flag is set on the yanked image (flags_before=0x0001 flags_after=0x0001 mft=0x0001 mirror=0x0001)
+-- S-DISC-05.1 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  dirty_flag_journal
+PASS: S-DISC-05.1 next attach: state (Mounted)
+PASS: S-DISC-05.1 next attach: mode (ro)
+NOTE: S-DISC-05.1 next attach: reason 'dirty_flag_journal'
+PASS: S-DISC-05.1 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-05.1 synced files: BAD base/sentinel.bin: sha256 876bfd0574d3de70f0175d782ed38f316aad4a290be4ff5a19cbd034f3178b7c, expected d44f094db86a7ff003d8d1f5845d30435f71cf33fca3eec5e46b49ef0a7a0042
+FAIL: S-DISC-05.1 next attach: every file synced before the yank is intact by hash (BAD base/sentinel.bin: sha256 876bfd0574d3de70f0175d782ed38f316aad4a290be4ff5a19cbd034f3178b7c, expected d44f094db86a7ff003d8d1f5845d30435f71cf33fca3eec5e46b49ef0a7a0042)
+PASS: S-DISC-05.1 next attach: the journal entry is still there
+PASS: S-DISC-05.1 next attach: the read-only session left the image unchanged (e3caf2d7c7a939c161e2c9986bf4080b164450b278ffcfd31f19986fc0cea21a)
+NOTE: S-DISC-05.1 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank e3caf2d7c7a939c161e2c9986bf4080b164450b278ffcfd31f19986fc0cea21a
+REP S-DISC-05 1 fsync delay=3 pass
+== S-DISC-05 rep 2: workload fsync, yank at 6, injected fault: dirty
+PASS: S-DISC-05.2 the volume mounts rw (Mounted rw)
+PASS: S-DISC-05.2 the journal holds the entry of the rw session
+PASS: S-DISC-05.2 the writer is running at the moment of the yank
+PASS: S-DISC-05.2 the yank (kill of the process that serves the image) worked
+NOTE: S-DISC-05.2 point of the yank: right after the fsyncs of file 6 returned (writer idle), 6 fsync records
+PASS: S-DISC-05.2 the volume row goes away within 120 s
+PASS: S-DISC-05.2 the writer is gone after the kill
+PASS: S-DISC-05.2 no worker is left
+PASS: S-DISC-05.2 no macfuse mount is left
+PASS: S-DISC-05.2 the mount point directory is gone
+PASS: S-DISC-05.2: no process holds /dev/disk6 within 60 s
+PASS: S-DISC-05.2 the journal entry stays
+NOTE: injected: the dirty flag cleared in the image
+PASS: S-DISC-05.2 ntfsfix -n exit status on the yanked image (0)
+FAIL: S-DISC-05.2 the dirty flag is set on the yanked image (flags_before=0x0000 flags_after=0x0000 mft=0x0000 mirror=0x0000)
+-- S-DISC-05.2 next attach (disk6): disk6  clean64m4k  Mounted  ro     /Volumes/clean64m4k  unclean_session
+PASS: S-DISC-05.2 next attach: state (Mounted)
+PASS: S-DISC-05.2 next attach: mode (ro)
+NOTE: S-DISC-05.2 next attach: reason 'unclean_session'
+PASS: S-DISC-05.2 next attach: the reason is unclean_session or dirty_flag_journal (the volume was left open by this Mac)
+-- S-DISC-05.2 synced files: OK 12
+PASS: S-DISC-05.2 next attach: every file synced before the yank is intact by hash (OK 12)
+PASS: S-DISC-05.2 next attach: the journal entry is still there
+PASS: S-DISC-05.2 next attach: the read-only session left the image unchanged (3abf8df239a54fcbe979ab78fd1ae3040644b505fd18f3021f0eb302309a30f3)
+NOTE: S-DISC-05.2 image hash fixture 74f1a9a012d073f9cbcf3cbf7d0ffff922c5c72d1fef9439ba15f92d5621ea83, after yank 3abf8df239a54fcbe979ab78fd1ae3040644b505fd18f3021f0eb302309a30f3
+REP S-DISC-05 2 fsync delay=6 pass
+== reps
+S-DISC-01	1	seq	1	pass	NOTE: S-DISC-01.1 point of the yank: 1 s into the workload, 264 operations done
+S-DISC-01	2	seq	2.2	pass	NOTE: S-DISC-01.2 point of the yank: 2.2 s into the workload, 480 operations done
+S-DISC-01	3	seq	0.6	pass	NOTE: S-DISC-01.3 point of the yank: 0.6 s into the workload, 128 operations done
+S-DISC-01	4	seq	3.5	pass	NOTE: S-DISC-01.4 point of the yank: 3.5 s into the workload, 864 operations done
+S-DISC-01	5	seq	1.6	pass	NOTE: S-DISC-01.5 point of the yank: 1.6 s into the workload, 448 operations done
+S-DISC-01	6	seq	0.3	pass	NOTE: S-DISC-01.6 point of the yank: 0.3 s into the workload, 56 operations done
+S-DISC-01	7	seq	1	pass	NOTE: S-DISC-01.7 point of the yank: 1 s into the workload, 112 operations done
+S-DISC-01	8	seq	2.2	pass	NOTE: S-DISC-01.8 point of the yank: 2.2 s into the workload, 512 operations done
+S-DISC-01	9	seq	0.6	pass	NOTE: S-DISC-01.9 point of the yank: 0.6 s into the workload, 104 operations done
+S-DISC-01	10	seq	3.5	pass	NOTE: S-DISC-01.10 point of the yank: 3.5 s into the workload, 952 operations done
+S-DISC-01	11	seq	1.6	pass	NOTE: S-DISC-01.11 point of the yank: 1.6 s into the workload, 336 operations done
+S-DISC-01	12	seq	0.3	pass	NOTE: S-DISC-01.12 point of the yank: 0.3 s into the workload, 104 operations done
+S-DISC-01	13	seq	1	pass	NOTE: S-DISC-01.13 point of the yank: 1 s into the workload, 232 operations done
+S-DISC-01	14	seq	2.2	pass	NOTE: S-DISC-01.14 point of the yank: 2.2 s into the workload, 544 operations done
+S-DISC-01	15	seq	0.6	pass	NOTE: S-DISC-01.15 point of the yank: 0.6 s into the workload, 152 operations done
+S-DISC-01	16	seq	3.5	pass	NOTE: S-DISC-01.16 point of the yank: 3.5 s into the workload, 912 operations done
+S-DISC-01	17	seq	1.6	pass	NOTE: S-DISC-01.17 point of the yank: 1.6 s into the workload, 96 operations done
+S-DISC-01	18	seq	0.3	pass	NOTE: S-DISC-01.18 point of the yank: 0.3 s into the workload, 56 operations done
+S-DISC-01	19	seq	1	pass	NOTE: S-DISC-01.19 point of the yank: 1 s into the workload, 256 operations done
+S-DISC-01	20	seq	2.2	pass	NOTE: S-DISC-01.20 point of the yank: 2.2 s into the workload, 656 operations done
+S-DISC-02	1	small	1	pass	NOTE: S-DISC-02.1 point of the yank: 1 s into the workload, 280 operations done
+S-DISC-02	2	small	2.2	pass	NOTE: S-DISC-02.2 point of the yank: 2.2 s into the workload, 488 operations done
+S-DISC-02	3	small	0.6	pass	NOTE: S-DISC-02.3 point of the yank: 0.6 s into the workload, 304 operations done
+S-DISC-02	4	small	3.5	pass	NOTE: S-DISC-02.4 point of the yank: 3.5 s into the workload, 720 operations done
+S-DISC-02	5	small	1.6	pass	NOTE: S-DISC-02.5 point of the yank: 1.6 s into the workload, 536 operations done
+S-DISC-02	6	small	0.3	pass	NOTE: S-DISC-02.6 point of the yank: 0.3 s into the workload, 128 operations done
+S-DISC-02	7	small	1	pass	NOTE: S-DISC-02.7 point of the yank: 1 s into the workload, 456 operations done
+S-DISC-02	8	small	2.2	pass	NOTE: S-DISC-02.8 point of the yank: 2.2 s into the workload, 800 operations done
+S-DISC-02	9	small	0.6	pass	NOTE: S-DISC-02.9 point of the yank: 0.6 s into the workload, 304 operations done
+S-DISC-02	10	small	3.5	pass	NOTE: S-DISC-02.10 point of the yank: 3.5 s into the workload, 1328 operations done
+S-DISC-02	11	small	1.6	pass	NOTE: S-DISC-02.11 point of the yank: 1.6 s into the workload, 624 operations done
+S-DISC-02	12	small	0.3	pass	NOTE: S-DISC-02.12 point of the yank: 0.3 s into the workload, 96 operations done
+S-DISC-02	13	small	1	pass	NOTE: S-DISC-02.13 point of the yank: 1 s into the workload, 376 operations done
+S-DISC-02	14	small	2.2	pass	NOTE: S-DISC-02.14 point of the yank: 2.2 s into the workload, 784 operations done
+S-DISC-02	15	small	0.6	pass	NOTE: S-DISC-02.15 point of the yank: 0.6 s into the workload, 288 operations done
+S-DISC-02	16	small	3.5	pass	NOTE: S-DISC-02.16 point of the yank: 3.5 s into the workload, 1344 operations done
+S-DISC-02	17	small	1.6	pass	NOTE: S-DISC-02.17 point of the yank: 1.6 s into the workload, 632 operations done
+S-DISC-02	18	small	0.3	pass	NOTE: S-DISC-02.18 point of the yank: 0.3 s into the workload, 200 operations done
+S-DISC-02	19	small	1	pass	NOTE: S-DISC-02.19 point of the yank: 1 s into the workload, 408 operations done
+S-DISC-02	20	small	2.2	pass	NOTE: S-DISC-02.20 point of the yank: 2.2 s into the workload, 872 operations done
+S-DISC-03	1	churn	1	pass	NOTE: S-DISC-03.1 point of the yank: 1 s into the workload, 104 operations done
+S-DISC-03	2	churn	2.2	pass	NOTE: S-DISC-03.2 point of the yank: 2.2 s into the workload, 216 operations done
+S-DISC-03	3	churn	0.6	pass	NOTE: S-DISC-03.3 point of the yank: 0.6 s into the workload, 80 operations done
+S-DISC-03	4	churn	3.5	pass	NOTE: S-DISC-03.4 point of the yank: 3.5 s into the workload, 376 operations done
+S-DISC-03	5	churn	1.6	pass	NOTE: S-DISC-03.5 point of the yank: 1.6 s into the workload, 160 operations done
+S-DISC-03	6	churn	0.3	pass	NOTE: S-DISC-03.6 point of the yank: 0.3 s into the workload, 40 operations done
+S-DISC-03	7	churn	1	pass	NOTE: S-DISC-03.7 point of the yank: 1 s into the workload, 104 operations done
+S-DISC-03	8	churn	2.2	pass	NOTE: S-DISC-03.8 point of the yank: 2.2 s into the workload, 232 operations done
+S-DISC-03	9	churn	0.6	pass	NOTE: S-DISC-03.9 point of the yank: 0.6 s into the workload, 80 operations done
+S-DISC-03	10	churn	3.5	pass	NOTE: S-DISC-03.10 point of the yank: 3.5 s into the workload, 368 operations done
+S-DISC-03	11	churn	1.6	pass	NOTE: S-DISC-03.11 point of the yank: 1.6 s into the workload, 160 operations done
+S-DISC-03	12	churn	0.3	pass	NOTE: S-DISC-03.12 point of the yank: 0.3 s into the workload, 48 operations done
+S-DISC-03	13	churn	1	pass	NOTE: S-DISC-03.13 point of the yank: 1 s into the workload, 112 operations done
+S-DISC-03	14	churn	2.2	pass	NOTE: S-DISC-03.14 point of the yank: 2.2 s into the workload, 216 operations done
+S-DISC-03	15	churn	0.6	pass	NOTE: S-DISC-03.15 point of the yank: 0.6 s into the workload, 80 operations done
+S-DISC-03	16	churn	3.5	pass	NOTE: S-DISC-03.16 point of the yank: 3.5 s into the workload, 360 operations done
+S-DISC-03	17	churn	1.6	pass	NOTE: S-DISC-03.17 point of the yank: 1.6 s into the workload, 176 operations done
+S-DISC-03	18	churn	0.3	pass	NOTE: S-DISC-03.18 point of the yank: 0.3 s into the workload, 48 operations done
+S-DISC-03	19	churn	1	pass	NOTE: S-DISC-03.19 point of the yank: 1 s into the workload, 112 operations done
+S-DISC-03	20	churn	2.2	pass	NOTE: S-DISC-03.20 point of the yank: 2.2 s into the workload, 248 operations done
+S-DISC-04	1	fsync	3	pass	NOTE: S-DISC-04.1 point of the yank: right after the fsyncs of file 3 returned (writer idle), 3 fsync records
+S-DISC-04	2	fsync	6	pass	NOTE: S-DISC-04.2 point of the yank: right after the fsyncs of file 6 returned (writer idle), 6 fsync records
+S-DISC-04	3	fsync	2	pass	NOTE: S-DISC-04.3 point of the yank: right after the fsyncs of file 2 returned (writer idle), 2 fsync records
+S-DISC-04	4	fsync	9	pass	NOTE: S-DISC-04.4 point of the yank: right after the fsyncs of file 9 returned (writer idle), 9 fsync records
+S-DISC-04	5	fsync	4	pass	NOTE: S-DISC-04.5 point of the yank: right after the fsyncs of file 4 returned (writer idle), 4 fsync records
+S-DISC-04	6	fsync	1	pass	NOTE: S-DISC-04.6 point of the yank: right after the fsyncs of file 1 returned (writer idle), 1 fsync records
+S-DISC-04	7	fsync	3	pass	NOTE: S-DISC-04.7 point of the yank: right after the fsyncs of file 3 returned (writer idle), 3 fsync records
+S-DISC-04	8	fsync	6	pass	NOTE: S-DISC-04.8 point of the yank: right after the fsyncs of file 6 returned (writer idle), 6 fsync records
+S-DISC-04	9	fsync	2	pass	NOTE: S-DISC-04.9 point of the yank: right after the fsyncs of file 2 returned (writer idle), 2 fsync records
+S-DISC-04	10	fsync	9	pass	NOTE: S-DISC-04.10 point of the yank: right after the fsyncs of file 9 returned (writer idle), 9 fsync records
+S-DISC-04	11	fsync	4	pass	NOTE: S-DISC-04.11 point of the yank: right after the fsyncs of file 4 returned (writer idle), 4 fsync records
+S-DISC-04	12	fsync	1	pass	NOTE: S-DISC-04.12 point of the yank: right after the fsyncs of file 1 returned (writer idle), 1 fsync records
+S-DISC-04	13	fsync	3	pass	NOTE: S-DISC-04.13 point of the yank: right after the fsyncs of file 3 returned (writer idle), 3 fsync records
+S-DISC-04	14	fsync	6	pass	NOTE: S-DISC-04.14 point of the yank: right after the fsyncs of file 6 returned (writer idle), 6 fsync records
+S-DISC-04	15	fsync	2	pass	NOTE: S-DISC-04.15 point of the yank: right after the fsyncs of file 2 returned (writer idle), 2 fsync records
+S-DISC-04	16	fsync	9	pass	NOTE: S-DISC-04.16 point of the yank: right after the fsyncs of file 9 returned (writer idle), 9 fsync records
+S-DISC-04	17	fsync	4	pass	NOTE: S-DISC-04.17 point of the yank: right after the fsyncs of file 4 returned (writer idle), 4 fsync records
+S-DISC-04	18	fsync	1	pass	NOTE: S-DISC-04.18 point of the yank: right after the fsyncs of file 1 returned (writer idle), 1 fsync records
+S-DISC-04	19	fsync	3	pass	NOTE: S-DISC-04.19 point of the yank: right after the fsyncs of file 3 returned (writer idle), 3 fsync records
+S-DISC-04	20	fsync	6	pass	NOTE: S-DISC-04.20 point of the yank: right after the fsyncs of file 6 returned (writer idle), 6 fsync records
+S-DISC-05	1	fsync	3	pass	the check caught the injected fault (hash) and nothing else failed: FAIL: S-DISC-05.1 next attach: every file synced before the yank is intact by hash (BAD base/sentinel.bin: sha256 876bfd0574d3de70f0175d782ed38f316aad4a290be4ff5a19cbd034f3178b7c, expected d44f094db86
+S-DISC-05	2	fsync	6	pass	the check caught the injected fault (dirty) and nothing else failed: FAIL: S-DISC-05.2 the dirty flag is set on the yanked image (flags_before=0x0000 flags_after=0x0000 mft=0x0000 mirror=0x0000)
+-- daemon log (tail)
+WARN: disk6: forced unmount of the volume (teardown): ok
+INFO: notification: clean64m4k did not end its session cleanly. The volume will be read-only next time; run chkdsk on Windows, then attach it again.
+INFO: disk6: UNMOUNTED -> Gone
+INFO: disk6: appeared (67108864 bytes)
+INFO: disk6: START -> Probing
+INFO: disk6: PROBE_DONE -> Deciding
+INFO: disk6: probe state clean, decision ro
+INFO: disk6: DECIDED -> Mounting
+INFO: disk6: MOUNTED -> Mounted
+INFO: notification: clean64m4k is mounted read-only: the last session on this Mac did not end cleanly; run chkdsk on Windows, then attach it again.
+INFO: disk6: UNMOUNT -> Unmounting
+INFO: disk6: unmount requested by cli (plain)
+INFO: disk6: unmount by cli: status ok, child exit 0, errno 0, 16 ms, mount gone afterwards
+INFO: disk6: UNMOUNTED -> Appeared
+INFO: disk6: DISK_GONE -> Gone
+result: 0 check(s) failed

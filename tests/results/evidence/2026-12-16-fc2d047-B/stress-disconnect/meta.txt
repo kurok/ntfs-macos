@@ -1,0 +1,14 @@
+seconds=241
+reps=3
+setup_failed=0
+guest_os=macOS 27.2
+ntfs3g=2026.9.28
+macfuse=5.5.0
+guest_rc=0
+host_os=macOS 27.2.1
+deps_tar=none
+fixtures_dir=<tmp>//disconnect.LmP6Nc/fixtures
+fixtures_key=e4b01884e8b55504f12ddc141a24e269e4b8f4a745e0dc0f0c439258429ca8e6
+fixtures_dirty=0
+fixture.clean-64m-4k.img=e45a7058a5417e1f952461caad2f437b39378b1b6542ad28e7a62b95ff665e0d (67108864 bytes)
+fixtures_manifest_sha256=5d89d1e16d256150a34dc740b737c8ae5af402cd4d62b3e5ec8403897466c804

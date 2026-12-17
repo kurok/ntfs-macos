@@ -1,0 +1,51 @@
+{
+ "schema": "ntfsmac-test-result/1",
+ "git_sha": "fc2d0474b5c6cf9fadb9489c84df770419c903ec",
+ "dirty_tree": false,
+ "env": "B",
+ "host_os": "macOS 27.2.1",
+ "guest_os": "macOS 27.2",
+ "macfuse_version": "5.5.0",
+ "ntfs3g_version": "2026.9.28",
+ "started": "2026-12-16T15:48:50Z",
+ "finished": "2026-12-16T15:55:59Z",
+ "cases": [
+  {
+   "id": "S-PAR-01-SHORT",
+   "status": "pass",
+   "duration_s": 301.81,
+   "evidence": [
+    "plan.txt",
+    "meta.txt",
+    "runs.tsv",
+    "guest.log",
+    "provenance.txt",
+    "par-real/summary.json",
+    "par-real/run.log",
+    "par-real/space.tsv",
+    "par-real/workers.json",
+    "par-real/remount.json",
+    "par-real/verify.log",
+    "par-real/state.tar.gz",
+    "inputs.txt"
+   ],
+   "note": "shortened run, not criterion 5.3 (the case id has the suffix -SHORT): parallel: concurrent writers in private and shared directories, latency and hang watch: 300 s planned, 302 s run, 16 worker(s), 97204 ops, 80 full verification(s), 943.8 MiB written, 1227.7 MiB verified, 0 mismatch(es), 0 error(s); op latency p50<=32 ms p99<=256 ms max 2.32 s (hang limit 60 s); parameters: duration 300 s, baseline 50 s, workers 16, hang limit 60 s, controls 'corrupt stall', fault ''; inputs: deps tar none (NTFS-3G built in the guest from this checkout); fixtures key e4b01884e8b5 manifest sha256 ff830f4ae0d6"
+  },
+  {
+   "id": "S-PAR-01-CONTROL-SHORT",
+   "status": "pass",
+   "duration_s": 0.0,
+   "evidence": [
+    "runs.tsv",
+    "par-ctl-corrupt/summary.json",
+    "par-ctl-corrupt/run.log",
+    "par-ctl-corrupt/remount.json",
+    "par-ctl-corrupt/verify.log",
+    "par-ctl-stall/summary.json",
+    "par-ctl-stall/run.log",
+    "inputs.txt"
+   ],
+   "note": "negative controls (corrupt stall): corrupt caught: injected byte flip: driver exit 1, failure kinds ['mismatch'], 1 mismatch(es), remount verification exit 1 with 1 mismatch(es); stall caught: simulated stall of worker 1: driver exit 1, failure kinds ['hang'], watchdog {'worker': 1, 'op': 'create', 'seconds': 4.3, 'at_s': 7.3}; inputs: deps tar none (NTFS-3G built in the guest from this checkout); fixtures key e4b01884e8b5 manifest sha256 ff830f4ae0d6"
+  }
+ ]
+}

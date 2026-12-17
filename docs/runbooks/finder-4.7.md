@@ -81,6 +81,8 @@ Total time: about 10 to 15 minutes with `--deps-tar`.
 - Evidence: `tests/results/evidence/m4-gate/finder/DATE-COMMIT/` (change it with `--evidence DIR`):
   - `fnd01-desktop.png`: the desktop with the volume icon.
   - `fnd01-sidebar.png`: a Finder window of the volume with the sidebar.
+  - Before you commit them, crop both to the volume icon and the Finder window: the weather widget on the desktop
+    shows where the computer is.
   - `fnd02-source`, `fnd02-volume`, `fnd02-out` with the suffixes `.raw`, `.lines`, `.count`: file count and
     SHA-256 of each file, for the source, the volume and the copy-out.
 - Output: `/tmp/finder-4.7.out` (the `--out` file).

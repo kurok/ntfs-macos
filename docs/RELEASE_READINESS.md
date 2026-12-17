@@ -42,9 +42,9 @@ long runs are the ones at `ac5cf2b`. The full suite itself runs only short forms
 `-SHORT`), which do not replace them.
 
 **A pass of the `daemon` stage does not cover Finder.** The unattended suite starts the Finder cases, but the guest has
-no permission to control Finder, so `I-FND-01` to `-04` and the Finder eject `I-DMN-13` are logged as
-"NOT RUNNABLE" and the stage still passes
-([log at `ac5cf2b`](../tests/results/evidence/2026-11-24-ac5cf2b-B/daemon/dmn.log)). To cover them, run
+no permission to control Finder, so `I-FND-01` to `-04` are logged as "NOT RUNNABLE" and the stage still passes
+([log at `ac5cf2b`](../tests/results/evidence/2026-11-24-ac5cf2b-B/daemon/dmn.log)). `I-DMN-13` cannot eject through
+Finder there either; it then ejects with the `NSWorkspace` call and does run. To cover the Finder cases, run
 `dmn_vm.sh --finder-base finder` on the release commit and record it in section 7
 ([runbook](runbooks/finder-4.7.md)).
 

@@ -20,7 +20,8 @@
 #             a mount left by one volume's teardown does not stop another volume of the user), I-DMN-30b
 #             (T-M7-67: the same with the daemon's looks at the mount table failing)
 #   unmount   I-DMN-10..13 (the four unmount paths), I-DMN-34 (T-M7-60, a late unmount answer with
-#             the mount gone, simulated by a seam), I-DMN-17 (passive mode)
+#             the mount gone, simulated by a seam), I-DMN-37 and I-DMN-38 (T-M7-80, a volume that a
+#             process holds, also with the worker stopped), I-DMN-17 (passive mode)
 #   labels    I-DMN-18 (the hostile-label images of TEST_STRATEGY.md section 3.3), I-DMN-33 (T-M7-32:
 #             the daemon's mount point directory descriptors do not grow over 20 cycles)
 #   priv      I-DMN-19..22, I-DMN-25 b, I-DMN-27, I-DMN-36 at daemon level: peers over XPC, the evidence

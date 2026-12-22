@@ -14,9 +14,9 @@
 #   xpc_vm.sh                   the XPC door of I-DMN-19 with fake operations
 #   dmn_mirror_vm.sh            I-DMN-27 (module level)
 #   attach_vm.sh                the T-M4-08 manual attach (needs --fixtures)
-#   dmn_vm.sh classes kill unmount labels priv slow u15 finder
+#   dmn_vm.sh classes kill unmount labels priv slow stray u15 finder
 #                               I-DMN-01..08, 10..13, 14..16, 17, 18, 19..22, 23, 25 b, 27 at daemon
-#                               level, U15, Finder
+#                               level, I-SBX-13, U15, Finder
 #
 # Guests (CI speedup step 5; docs/TEST_STRATEGY.md section 4, "Whole range"). Default (--share-guests 1):
 #   shared guest   spawn, spawn-sbx, errwatch, journal, mirror run one after the other in ONE guest (each with
@@ -281,7 +281,7 @@ driver_cmd() {
 	xpc) cmd="sh $here/xpc_vm.sh --out $2" ;;
 	mirror) cmd="sh $here/dmn_mirror_vm.sh --out $2" ;;
 	attach) deps_args attach; cmd="sh $here/attach_vm.sh --fixtures $fx $depsargs --out $2" ;;
-	dmn) deps_args dmn; cmd="sh $here/dmn_vm.sh --fixtures $fx $depsargs --out $2 classes kill unmount labels priv slow u15 finder" ;;
+	dmn) deps_args dmn; cmd="sh $here/dmn_vm.sh --fixtures $fx $depsargs --out $2 classes kill unmount labels priv slow stray u15 finder" ;;
 	esac
 }
 summary=$outdir/summary.txt

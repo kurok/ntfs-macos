@@ -14,6 +14,12 @@
  * /Volumes/<leaf>) is used only when the program is started under a name that begins with
  * `fuse2v` (the T-M7-31 observations of I-SBX-09: a second mount on a volume's mount point);
  * else the stand-in mounts on `victim` next to itself.
+ *
+ * dmn_stray_guest.sh (I-SBX-13, T-M7-78) installs it as the daemon's worker, so it cannot go by its
+ * own directory or its name; it is then built with
+ *   -DFUSE2_DIR='"/abs/dir"'   mount there, whatever the name and the vector say
+ *   -DFUSE2_EXIT_S=N           end with status 3, N seconds after fuse_mount() returned, without an
+ *                              unmount (not 21, which the daemon tries again, and not 0)
  */
 #define FUSE_USE_VERSION 26
 #define _FILE_OFFSET_BITS 64
@@ -23,6 +29,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#if defined(FUSE2_EXIT_S)
+#include <signal.h>
+#include <unistd.h>
+#endif
 
 static const char g_leaf[] = "pwned.txt";
 static const char g_name[] = "/pwned.txt";
@@ -97,6 +107,14 @@ static const struct fuse_operations g_ops = {
 	.read = op_read,
 };
 
+#if defined(FUSE2_EXIT_S)
+static void on_alarm(int sig)
+{
+	(void)sig;
+	_exit(3);
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	/* `victim` in the directory of this program; macFUSE's FSKit backend, as the real worker uses it. */
@@ -104,8 +122,13 @@ int main(int argc, char **argv)
 	struct fuse_args args = FUSE_ARGS_INIT(0, NULL);
 	struct fuse_chan *ch;
 	struct fuse *fuse;
-	char *slash;
 	int rc;
+#if defined(FUSE2_DIR)
+	if (argc < 1)
+		return 2;
+	snprintf(dir, sizeof(dir), "%s", FUSE2_DIR);
+#else
+	char *slash;
 
 	if (argc < 1 || strlen(argv[0]) + sizeof("/victim") >= sizeof(dir))
 		return 2;
@@ -121,6 +144,7 @@ int main(int argc, char **argv)
 	} else {
 		snprintf(slash, sizeof(dir) - (size_t)(slash - dir), "/victim");
 	}
+#endif
 	fprintf(stderr, "FUSE2-START %s\n", dir);
 	/*
 	 * The calls NTFS-3G makes (fuse_mount, fuse_new, fuse_loop), not fuse_main(): fuse_main also
@@ -135,6 +159,10 @@ int main(int argc, char **argv)
 		fprintf(stderr, "FUSE2-RETURN fuse_mount failed\n");
 		return 1;
 	}
+#if defined(FUSE2_EXIT_S)
+	signal(SIGALRM, on_alarm);
+	alarm(FUSE2_EXIT_S);
+#endif
 	fuse = fuse_new(ch, &args, &g_ops, sizeof(g_ops), NULL);
 	if (fuse == NULL) {
 		fuse_unmount(dir, ch);

@@ -1,0 +1,123 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# I-SBX-13 (T-M7-78): a hijacked worker that mounts on a directory of the console user and never
+# mounts its own volume, with the real daemon in a macOS guest. Usage: dmn_stray_guest.sh DIR.
+#
+# The worker program is the stand-in of I-SBX-09 (sandbox_fuse.c), installed in the place of the real
+# worker and started by the daemon as the worker is (console user, worker profile). It mounts on
+# `victim`, a directory of the user with a file in it, and
+#   a  ends with status 3 five seconds later: the start fails because the worker ended;
+#   b  stays until the daemon stops it at the end of the mount wait (30 s). This is the next attach of
+#      the same image, so a mount that part a left would now be in the daemon's baseline.
+# After each failed start the second mount is gone, the user's file is there again, the volume is
+# Failed with the reason stray_mount, the log and the notice say so, and the journal entry of part a
+# stays. Then, with the real worker, a fresh image mounts rw (c).
+#
+# Negative control: the same suite with a daemon from before T-M7-78 (dmn_vm.sh --daemon-from) must
+# fail in part a: the reason is `spawn`, and the mount on `victim` stays.
+[ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo "$0: guest only" >&2; exit 2; }
+set -u
+d=${1:?directory}
+# shellcheck source=dmn_lib.sh
+. "$d/tests/integration/daemon/dmn_lib.sh"
+prepare
+
+victim=$work/victim
+PLANTED="the user's own file"
+mkdir "$victim" || { echo "FAIL: no victim directory"; exit 2; }
+printf '%s\n' "$PLANTED" >"$victim/planted.txt"
+# libfuse's pkg-config file comes with macFUSE (build_tools set PKG_CONFIG_PATH to NTFS-3G's)
+PKG_CONFIG_PATH=$PKG_CONFIG_PATH:/usr/local/lib/pkgconfig
+export PKG_CONFIG_PATH
+# build_standin NAME [CC-FLAG...]: the stand-in that mounts on $victim
+build_standin() {
+	_n=$1
+	shift
+	# shellcheck disable=SC2046
+	cc -std=c17 -Wall -Wextra -Werror -O2 $(pkg-config --cflags fuse) "-DFUSE2_DIR=\"$victim\"" "$@" \
+		-o "$work/bin/$_n" tests/integration/daemon/sandbox_fuse.c $(pkg-config --libs fuse) ||
+		{ echo "FAIL: the stand-in $_n did not build"; exit 2; }
+}
+build_standin standin-ends -DFUSE2_EXIT_S=5
+build_standin standin-stays
+# use_worker FILE: which program the daemon starts as the worker
+use_worker() { sudo -n install -m 755 -o root -g wheel "$1" "$INSTALL/ntfsmac-worker"; }
+
+victim_mounted() { mount | grep -qF " on $victim ("; }
+victim_free() { ! victim_mounted; }
+no_worker() { [ "$(workers)" = 0 ]; }
+is_stray_failed() { [ "$(state_of "$1") $(reason_of "$1")" = "Failed stray_mount" ]; }
+clog_starts() { sudo -n grep -cF "FUSE2-START $victim" "$CLOG" 2>/dev/null || true; }
+
+# stray_case ID IMG STANDIN SECONDS: attach IMG with the stand-in as the worker; the failed start must
+# have cleaned up within SECONDS after the second mount appeared. Leaves the image detached.
+stray_case() {
+	id=$1 img=$2 bound=$4
+	use_worker "$work/bin/$3"
+	l0=$(logcat | wc -l | tr -d ' ')
+	n0=$(clog_starts)
+	bsd=$(attach_image "$img")
+	note "$id: the image is $bsd"
+	# the stand-in serves for 5 s at least and its mount outlives it, so a look each second sees it
+	check "$id: precondition: the second mount appeared on the user's directory" wait_for 90 victim_mounted
+	t0=$(date +%s)
+	note "$id: $(mount | grep -F " on $victim (" | head -1)"
+	check "$id: precondition: the daemon started the stand-in as its worker" [ "$(clog_starts)" -gt "$n0" ]
+	check "$id: the volume is Failed with the reason stray_mount within $bound s" wait_for "$bound" is_stray_failed "$bsd"
+	check "$id: the second mount is gone" wait_for 15 victim_free
+	note "$id: $(($(date +%s) - t0)) s from the first sight of the mount to the end of the clean-up"
+	echo "-- $id: $(row "$bsd")"
+	eq "$id: ntfsmac status" "$(state_of "$bsd") $(reason_of "$bsd")" "Failed stray_mount"
+	eq "$id: the user's file is there again" "$(tmo 20 cat "$victim/planted.txt" 2>/dev/null)" "$PLANTED"
+	check "$id: no worker is left" wait_for 30 no_worker
+	check_no_device_holder "$id" "$bsd" 60
+	new=$(logcat | tail -n +"$((l0 + 1))")
+	echo "-- $id: daemon lines of the attach"
+	printf '%s\n' "$new" | grep -E "$bsd|notification" | tail -25
+	check "$id: the daemon log says that the ended worker had a second mount" \
+		contains "$new" "$bsd: the worker ended, and a FUSE mount of its user is not a volume of this daemon"
+	check "$id: the daemon log has the unmount as the user, and it was ok" \
+		contains "$new" "$bsd: forced unmount of a stray mount (as the user): ok"
+	check "$id: the notice says that the worker mounted another file system" \
+		contains "$(printf '%s\n' "$new" | grep -F 'notification: ')" "mounted another file system"
+	eq "$id: that notice was sent once" "$(printf '%s\n' "$new" | grep -F 'notification: ' | grep -cF 'mounted another file system')" 1
+	check "$id: no 'was not mounted' notice next to it" \
+		lacks "$(printf '%s\n' "$new" | grep -F 'notification: ')" "was not mounted"
+	eq "$id: the journal entry of the rw attach stays" "$(journal_count)" 1
+	victim_free || sudo -n /sbin/umount -f "$victim" # a failed check above must not decide the next part
+	detach_image "$bsd"
+}
+
+echo "== start the job"
+start_daemon
+vols0=$(ls -A /Volumes)
+img=$(fresh_image clean-64m-4k)
+
+echo "== I-SBX-13 a: the worker mounts on the user's directory and ends before its own mount"
+stray_case "I-SBX-13 a" "$img" standin-ends 60
+
+echo "== I-SBX-13 b: the next attach; the worker mounts there again and stays until the mount wait ends"
+stray_case "I-SBX-13 b" "$img" standin-stays 60
+rm -f "$img"
+reset_journal
+
+echo "== I-SBX-13 c: the real worker mounts a fresh image"
+use_worker "$HOME/ntfsmac/deps/bin/ntfs-3g"
+img=$(fresh_image clean-64m-4k)
+bsd=$(attach_image "$img")
+wait_for 120 settled_row "$bsd" || true
+mount_diag "$bsd"
+eq "I-SBX-13 c: the volume mounts rw" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
+"$CLI" unmount "$bsd" >/dev/null 2>&1
+check "I-SBX-13 c: and unmounts" wait_for 60 has_state "$bsd" Appeared
+detach_image "$bsd"
+rm -f "$img"
+i=0
+while [ "$(ls -A /Volumes)" != "$vols0" ] && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
+eq "I-SBX-13: /Volumes is as before (no mount point directory left)" "$(ls -A /Volumes)" "$vols0"
+check "I-SBX-13: no macFUSE mount is left" sh -c "! mount | grep -q macfuse"
+
+echo "-- children log"
+sudo -n tail -n 20 "$CLOG" 2>/dev/null || true
+finish

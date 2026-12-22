@@ -36,7 +36,8 @@
  * ntfsmac_child_kill_group(), force-unmount the stray mount with ntfsmac_mw_force_unmount()
  * (a child process, a time bound, no path inside the mount touched), mark each affected
  * session failed in the journal, notify the user, and run ntfsmac_child_device_check() before
- * the volume is reported detached.
+ * the volume is reported detached. A worker whose start failed is judged by the same rule
+ * (T-M7-78, ntfsmac_mw_stray_action): its stray mounts are unmounted when the mount wait ends.
  *
  * Known limit: a macFUSE mount that the same user makes by hand (sshfs, for example) while an
  * NTFS volume is mounted looks the same and is treated as stray, because the table does not say
@@ -231,6 +232,27 @@ typedef enum ntfsmac_mw_nos {
 } ntfsmac_mw_nos;
 ntfsmac_mw_nos ntfsmac_mw_failed_start(ntfsmac_dmn_status st, bool mount_known, bool saw_s, size_t fuse_rows,
 				       bool exit21);
+
+/*
+ * T-M7-78: what the daemon does about the stray mounts of a volume's worker, by the state `s` and the
+ * failure reason `reason` of the volume at that moment; `npaths` stray mounts are known by path (0:
+ * the look at the table could not be judged, so there is nothing to unmount). Used by stray_run()
+ * and by the clean-up of a failed start (main.c).
+ *   Mounted, Unmounting: the volume is torn down with the kill first; the teardown unmounts the
+ *     paths, sets the reason and tells the user.
+ *   Failed: the start failed, or the watcher's request waited until it had failed. The paths are
+ *     unmounted, and the reason becomes STRAY_MOUNT with its notice, unless it is that already.
+ *   Gone: the disk went before the watcher's request had its turn: the paths are unmounted.
+ *   Any other state, or no path in Failed and Gone: nothing (the reason of a failed start stays).
+ * Pure.
+ */
+typedef struct ntfsmac_mw_stray_act {
+	bool teardown; /* tear the volume down; the other fields are then false */
+	bool unmount;  /* unmount the paths, as the worker's user */
+	bool refail;   /* the volume's reason becomes NTFSMAC_VREASON_STRAY_MOUNT */
+	bool notice;   /* tell the user (NTFSMAC_NOTIFY_STRAY_MOUNT) */
+} ntfsmac_mw_stray_act;
+ntfsmac_mw_stray_act ntfsmac_mw_stray_action(ntfsmac_vol_state s, ntfsmac_vol_reason reason, size_t npaths);
 
 /*
  * T-M7-31: the mount table right after the mount wait took the worker's mount (`id`, owned by

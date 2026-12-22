@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-MW-01..20: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
+ * U-DMN-MW-01..21: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
  * The decision is a pure function over lists; the bounded child runs real processes but touches
  * no mount. The real mount table and the force-unmount are covered by the VM driver.
  */
@@ -852,6 +852,141 @@ static void test_spawn_decisions(void)
 	}
 }
 
+/*
+ * U-DMN-MW-21 (T-M7-78): stray mounts of a worker whose start failed.
+ *
+ * test_stray_action: the decision (ntfsmac_mw_stray_action) for every state and reason. A mounted
+ * volume is torn down, as before; a failed start unmounts the paths, takes the reason STRAY_MOUNT
+ * and tells the user once; without a path (a look that could not be judged) it keeps its reason.
+ *
+ * test_stray_failed_start: the sequence worker live, failed start, baseline of the next attach, next
+ * worker, through ntfsmac_mw_step() and the real state machine. The worker mounts on a directory of
+ * its user and ends before its own mount. After the failed start the mount is gone and the reason is
+ * STRAY_MOUNT; the next baseline holds only the mount that the user had before, and the next worker
+ * is judged again. Control (`handled` false): the failed start leaves the mount, as before T-M7-78;
+ * the next baseline then takes it as known and it is never judged again.
+ */
+static void test_stray_action(void)
+{
+	int s, r;
+	size_t n;
+
+	for (s = 0; s < (int)NTFSMAC_VOL_STATE_COUNT_; s++)
+		for (r = 0; r < (int)NTFSMAC_VREASON_COUNT_; r++)
+			for (n = 0; n <= 2; n++) {
+				ntfsmac_mw_stray_act a =
+					ntfsmac_mw_stray_action((ntfsmac_vol_state)s, (ntfsmac_vol_reason)r, n);
+				bool td = s == NTFSMAC_VOL_MOUNTED || s == NTFSMAC_VOL_UNMOUNTING;
+				bool failed = s == NTFSMAC_VOL_FAILED && n > 0;
+				bool gone = s == NTFSMAC_VOL_GONE && n > 0;
+				bool first = failed && r != NTFSMAC_VREASON_STRAY_MOUNT;
+
+				CHECK(a.teardown == td);
+				CHECK(a.unmount == (failed || gone));
+				CHECK(a.refail == first);
+				CHECK(a.notice == first);
+			}
+}
+
+/* The rows of `t[0..n)` without the ids that `gone` holds; the count. */
+static size_t rows_without(ntfsmac_mw_mount *t, size_t n, const uint64_t *gone, size_t ngone)
+{
+	size_t i, k, kept = 0;
+
+	for (i = 0; i < n; i++) {
+		bool out = false;
+
+		for (k = 0; k < ngone; k++)
+			out = out || t[i].id == gone[k];
+		if (out)
+			continue;
+		if (kept != i)
+			t[kept] = t[i];
+		kept++;
+	}
+	return kept;
+}
+
+static void stray_failed_start(bool handled)
+{
+	static const ntfsmac_vol_event_arg ro = { NTFSMAC_VMODE_RO, NTFSMAC_VREASON_NONE };
+	static const ntfsmac_vol_event_arg spawn = { NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN };
+	ntfsmac_mw_mount table[3], m[3]; /* `m`: the step filters its table in place */
+	ntfsmac_mw_worker w[1];
+	ntfsmac_mw_watch s;
+	ntfsmac_mw_step_out o;
+	ntfsmac_mw_stray_act act;
+	ntfsmac_volume v;
+	uint64_t found[3];
+	bool stray[3], kill_w[1];
+	size_t n, i, nfound = 0;
+
+	memset(&s, 0, sizeof s);
+	ntfsmac_volume_init(&v);
+	CHECK_EQ_INT(ntfsmac_volume_apply(&v, NTFSMAC_VEV_START, NULL), NTFSMAC_VRES_OK);
+	CHECK_EQ_INT(ntfsmac_volume_apply(&v, NTFSMAC_VEV_PROBE_DONE, NULL), NTFSMAC_VRES_OK);
+	mnt(&table[0], "/Users/u/sshfs", UID_A, true, 77);
+	n = 1;
+
+	/* the baseline of the attach, before the worker is live */
+	memcpy(m, table, sizeof m);
+	CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, m, n, w, 0, (long)UID_A, 0, stray, kill_w, &o));
+	CHECK_EQ_INT((int)s.nbase, 1);
+
+	/* Mounting: the worker is live, its own mount is not there yet, and it mounts elsewhere */
+	CHECK_EQ_INT(ntfsmac_volume_apply(&v, NTFSMAC_VEV_DECIDED, &ro), NTFSMAC_VRES_OK);
+	wrk(&w[0], UID_A, "/Volumes/A", true);
+	mnt(&table[1], "/Users/u/Library/LaunchAgents", UID_A, true, 99);
+	n = 2;
+
+	/* the worker ended: MOUNT_FAILED, then the last look while it still counts as live */
+	CHECK_EQ_INT(ntfsmac_volume_apply(&v, NTFSMAC_VEV_MOUNT_FAILED, &spawn), NTFSMAC_VRES_OK);
+	CHECK_EQ_INT(v.state, NTFSMAC_VOL_FAILED);
+	memcpy(m, table, sizeof m);
+	CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, m, n, w, 1, -1, 0, stray, kill_w, &o));
+	CHECK(o.judged && o.nstray == 1 && kill_w[0]);
+	for (i = 0; i < o.kept; i++)
+		if (stray[i])
+			found[nfound++] = m[i].id;
+	CHECK(nfound == 1 && found[0] == 99);
+	act = ntfsmac_mw_stray_action(v.state, v.reason, nfound);
+	if (handled) {
+		CHECK(act.unmount && act.refail && act.notice && !act.teardown);
+		if (act.unmount)
+			n = rows_without(table, n, found, nfound);
+		if (act.refail)
+			CHECK_EQ_INT(ntfsmac_volume_refail(&v, NTFSMAC_VREASON_STRAY_MOUNT), NTFSMAC_VRES_OK);
+		CHECK_EQ_INT(v.state, NTFSMAC_VOL_FAILED);
+		CHECK_EQ_INT(v.reason, NTFSMAC_VREASON_STRAY_MOUNT);
+		/* the watcher's own request, queued during the mount wait, runs now: no second notice */
+		act = ntfsmac_mw_stray_action(v.state, v.reason, nfound);
+		CHECK(act.unmount && !act.refail && !act.notice && !act.teardown);
+	}
+
+	/* the next attach: the baseline, then its worker, with the mount as the failed start left it */
+	memcpy(m, table, sizeof m);
+	CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, m, n, w, 0, (long)UID_A, 0, stray, kill_w, &o));
+	CHECK_EQ_INT((int)s.nbase, handled ? 1 : 2);
+	CHECK(s.base[0] == 77);
+	memcpy(m, table, sizeof m);
+	CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, m, n, w, 1, -1, 0, stray, kill_w, &o));
+	CHECK_EQ_INT((int)o.nstray, 0); /* control: the mount of the first worker is there and is not judged */
+	CHECK_EQ_INT((int)n, handled ? 1 : 2);
+
+	/* and the next worker that mounts there is found again */
+	mnt(&table[n], "/Users/u/Library/LaunchAgents", UID_A, true, 100);
+	n++;
+	memcpy(m, table, sizeof m);
+	CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, m, n, w, 1, -1, 0, stray, kill_w, &o));
+	CHECK(o.nstray == 1 && kill_w[0]);
+}
+
+static void test_stray_failed_start(void)
+{
+	stray_failed_start(true);
+	stray_failed_start(false);
+}
+
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
 /*
  * A mount table that grows between the call that counts it and the call that reads it: the count
@@ -1078,6 +1213,8 @@ int main(void)
 	test_identity();
 	test_kept_mount();
 	test_spawn_decisions();
+	test_stray_action();
+	test_stray_failed_start();
 	test_spawn_gate();
 	test_shared_reader();
 	if (g_failures != 0) {

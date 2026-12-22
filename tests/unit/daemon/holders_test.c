@@ -90,7 +90,7 @@ static bool kid_start(kid *k, int (*hold)(const char *dir), const char *dir)
 static void kid_stop(kid *k)
 {
 	if (k->pid > 0) {
-		(void)kill(k->pid, SIGKILL);
+		(void)test_kill(k->pid, SIGKILL);
 		while (waitpid(k->pid, NULL, 0) < 0 && errno == EINTR)
 			;
 	}

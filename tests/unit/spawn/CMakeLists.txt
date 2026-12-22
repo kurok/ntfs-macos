@@ -53,7 +53,8 @@ add_dependencies(test_spawn spawn_stub)
 add_test(NAME daemon.spawn COMMAND test_spawn)
 # Alone in a parallel run (T-M7-84): the cases measure how long a stop or a deadline takes, with upper limits of
 # 2 to 4 s, and wait 2 s for the reports of the stand-in. Other tests on the same processors would use up that time.
-set_tests_properties(daemon.spawn PROPERTIES RUN_SERIAL TRUE)
+# TIMEOUT: a wait without a limit of its own (T-M7-79) must end as a failure; the test needs about 60 s.
+set_tests_properties(daemon.spawn PROPERTIES RUN_SERIAL TRUE TIMEOUT 600)
 
 # T-M4-06: how the spawn module applies the sandbox profiles (U-SBX-01..07, 10..12), with a shell script
 # in place of sandbox-exec, and the rules the profile files must keep (U-SBX-08). What the

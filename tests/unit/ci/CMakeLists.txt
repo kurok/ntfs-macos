@@ -38,6 +38,11 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.dmn_all
     COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/test_dmn_all.py)
   set_tests_properties(ci.dmn_all PROPERTIES TIMEOUT 180 LABELS ci)
+  # the waits and the questions to the daemon of the VM suites (dmn_waits.sh) with stand-in tools: no answer is not
+  # "gone", every copy list with dmn_lib.sh has the file, --kill-daemon is refused in a criterion run (T-M7-82)
+  add_test(NAME ci.dmn_waits
+    COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/test_dmn_waits.py)
+  set_tests_properties(ci.dmn_waits PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS ci)
   # deps-tar and fixtures keys, seals and stamps, with fake tars and a temp git repository (M5-F07)
   add_test(NAME ci.run_inputs
     COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_run_inputs.sh)

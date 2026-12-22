@@ -64,45 +64,8 @@ $*"
 		fail=$((fail + 1))
 	fi
 }
-# ---- a wait on the wall clock: the lib's wait_for counts iterations, so a slow check would stretch it
-wait_for() {
-	_wt=$1
-	shift
-	_wend=$(($(date +%s) + _wt))
-	while :; do
-		if "$@" >/dev/null 2>&1; then return 0; fi
-		[ "$(date +%s)" -ge "$_wend" ] && return 1
-		sleep 1
-	done
-}
-# ---- every command that can block gets a deadline (the lib's versions have none)
-sget() { tmo 20 "$CLI" status "$1" 2>&1 | sed -n "s/^  $2: //p" | head -1; }
-list() { tmo 20 "$CLI" list 2>&1; }
-answers() { tmo 20 "$CLI" list >/dev/null 2>&1; }
-# the CLI must answer: an empty answer is not "gone" and not "left Mounted"
-gone() { answers && [ -z "$(row "$1")" ]; }
-left_mounted() { _s=$(state_of "$1"); [ -n "$_s" ] && [ "$_s" != Mounted ]; }
-no_volmark() { ! ps -axo comm= | grep -q ntfsmac-volmark; }
-# the session has ended for the daemon: the volume is gone or in a state that is not transient, no volmark runs
-settled_after() {
-	answers || return 1
-	no_volmark || return 1
-	[ -z "$(row "$1")" ] && return 0
-	_s=$(state_of "$1")
-	[ -n "$_s" ] && ! transient "$_s"
-}
-no_fuse_mounts() { [ "$(mount | grep -cF macfuse)" = 0 ]; }
-no_workers() { [ "$(workers)" = 0 ]; }
-same_daemon() { [ "$(daemon_pid)" = "$1" ] && answers; }
+# ---- the waits (on the wall clock) and the questions to the daemon, each with a deadline, are in dmn_waits.sh
 nothing_left() { no_workers && no_fuse_mounts; }
-none_alive() { for _p in $1; do kill -0 "$_p" 2>/dev/null && return 1; done; return 0; }
-path_gone() { tmo 10 test ! -e "$1"; }
-mount_is_ro() { [ "$(mount_of "$1")" = ro ]; }
-new_daemon() { _p=$(daemon_pid); [ -n "$_p" ] && [ "$_p" != "$1" ]; }
-attach_b() { # attach_b FILE: attach without the system's mount; prints the BSD name
-	_o=$(tmo 120 hdiutil attach -nomount -imagekey diskimage-class=CRawDiskImage "$1" 2>&1) || { echo "hdiutil: $_o" >&2; return 1; }
-	printf '%s\n' "$_o" | awk '/^\/dev\/disk/ && !done { sub("^/dev/", "", $1); print $1; done = 1 }'
-}
 flags_of() { "$work/bin/setvolflags" "$1" --show 2>&1; }
 # the volume's dirty flag is set on the (detached) image
 image_dirty() { contains "$(flags_of "$1")" "flags_after=0x0001"; }
@@ -156,13 +119,6 @@ modules_idle() {
 	done
 	[ "$(module_all | wc -w | tr -d ' ')" -le 1 ]
 }
-rw_up() { # rw_up IMG: attach, wait for the end state; prints the BSD name
-	_bsd=$(attach_b "$1") || return 1
-	wait_for "$step" settled_row "$_bsd" || true
-	sleep 1
-	mount_diag "$_bsd" >&2
-	echo "$_bsd"
-}
 hide_journal() { mkdir -p "$work/jsave" && sudo -n sh -c "mv $JDIR/* $work/jsave/" 2>/dev/null; }
 restore_journal() { sudo -n sh -c "mv $work/jsave/* $JDIR/" 2>/dev/null; }
 
@@ -192,7 +148,7 @@ measure_read() {
 attach_ro() {
 	id=$1 img=$2 f=$3 want=$4 hook=${5:-}
 	h0=$(sha "$img")
-	bsd2=$(attach_b "$img") || { failf "$id next attach: hdiutil attach failed"; return 1; }
+	bsd2=$(attach_image "$img") || { failf "$id next attach: hdiutil attach failed"; return 1; }
 	wait_for "$step" settled_row "$bsd2" || true
 	sleep 2
 	echo "-- $id next attach ($bsd2): $(row "$bsd2")"
@@ -236,7 +192,7 @@ module_outcome() {
 		return 0
 	fi
 	failf "$id: module death reported as a clean session: the journal entry is gone (removed by the clean-session path: $(clean_removals) removal(s) in the log, now $(journal_count) entries), the volume was closed as clean (flags: $fl)"
-	bsd2=$(attach_b "$img") || { failf "$id next attach: hdiutil attach failed"; return 1; }
+	bsd2=$(attach_image "$img") || { failf "$id next attach: hdiutil attach failed"; return 1; }
 	wait_for "$step" settled_row "$bsd2" || true
 	sleep 2
 	echo "-- $id next attach ($bsd2): $(row "$bsd2")"
@@ -266,7 +222,7 @@ rep() {
 		dp0=$(daemon_pid)
 	fi
 	img=$(fresh_image clean-64m-4k) || { failf "$id: no image"; return 1; }
-	bsd=$(rw_up "$img") || { failf "$id: attach failed"; return 1; }
+	bsd=$(rw_mount "$img" "$step") || { failf "$id: attach failed"; return 1; }
 	eq "$id: the volume mounts rw" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
 	mp=$(mpoint_of "$bsd")
 	tok="synced-before-$tgt-$n-$$"
@@ -342,7 +298,7 @@ rep() {
 		check "$id: no worker is left within ${step} s" wait_for "$step" no_workers
 		check "$id: no macfuse mount is left within ${step} s" wait_for "$step" no_fuse_mounts
 		check "$id: the mount point directory is gone" wait_for 30 path_gone "$mp"
-		check "$id: the daemon is still the same process and answers" same_daemon "$dp0"
+		check_same_daemon "$id" "$dp0"
 		# nothing may hold the disk (an ntfsmacd child that inherited the session's descriptor and is still
 		# blocked in the kernel's unmount would make the eject of the volume fail with "Resource busy")
 		check_no_device_holder "$id" "$bsd" "$step"

@@ -160,7 +160,7 @@ plant_watch() {
 	' "$1"
 }
 if [ -z "${DMN_ONLY:-}" ] || contains " $DMN_ONLY " " I-DMN-33 "; then
-	# The cycle counter has a name of its own: wait_for (dmn_lib.sh) uses `i`, so a loop on `i` restarted after every
+	# The cycle counter has a name of its own: the wait_for of that time used `i`, so a loop on `i` restarted after every
 	# wait (the 507caa8 run). Bounded by DMN33_CYCLES cycles, DMN33_MINUTES minutes in all and a floor of free space.
 	DMN33_CYCLES=20 DMN33_MINUTES=20 DMN33_FREE_MB=2048
 	echo "== I-DMN-33 (T-M7-32): a file in the mount point directory, $DMN33_CYCLES cycles; the daemon's directory descriptors must not grow"

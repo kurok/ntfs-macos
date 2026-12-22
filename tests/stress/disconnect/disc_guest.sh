@@ -15,7 +15,8 @@
 # (diskimages-helper) is killed (yank_image of dmn_lib.sh) while the workload is writing.
 #
 # After every yank (the checks of docs/TEST_STRATEGY.md section 6): the volume leaves Mounted, no worker
-# and no macfuse mount is left, the mount point is gone, the journal entry stays; `ntfsfix -n` exits 0
+# and no macfuse mount is left, the mount point is gone, the daemon is the process it was before the yank and
+# answers (T-M7-82: without this a daemon that crashes at each yank passes), the journal entry stays; `ntfsfix -n` exits 0
 # and the dirty flag is set in the image; the next attach is read-only with the documented reason, every
 # file recorded as synced (file and directory fsync) before the yank has its hash, the read-only session
 # leaves the image hash unchanged.
@@ -43,22 +44,8 @@ prepare
 t0=$(date +%s)
 : >"$out/reps.tsv"
 
-gone() { [ -z "$(row "$1")" ]; }
-no_fuse_mounts() { [ "$(mount | grep -cF macfuse)" = 0 ]; }
-# attach_image FILE with a deadline (the lib's version has none): prints the BSD name
-attach_image() {
-	_o=$(tmo 120 hdiutil attach -nomount -imagekey diskimage-class=CRawDiskImage "$1" 2>&1) || { echo "hdiutil: $_o" >&2; return 1; }
-	printf '%s\n' "$_o" | awk '/^\/dev\/disk/ && !done { sub("^/dev/", "", $1); print $1; done = 1 }'
-}
 # proc_gone PID: the process does not exist or is a zombie waiting to be reaped
 proc_gone() { _s=$(ps -o stat= -p "$1" 2>/dev/null); case $_s in '' | Z*) return 0 ;; esac; return 1; }
-rw_mount() { # rw_mount IMG: attach, wait, print the BSD name
-	_bsd=$(attach_image "$1")
-	wait_for 120 settled_row "$_bsd" || true
-	sleep 1
-	mount_diag "$_bsd" >&2
-	echo "$_bsd"
-}
 case_of() { # workload -> case id
 	case $1 in seq) echo S-DISC-01 ;; small) echo S-DISC-02 ;; churn) echo S-DISC-03 ;; fsync) echo S-DISC-04 ;; esac
 }
@@ -91,6 +78,7 @@ corrupt_sentinel() {
 # one_rep CASE REP MODE INJECT: a full yank cycle; the checks print PASS: / FAIL: lines
 one_rep() {
 	id=$1 n=$2 mode=$3 inject=${4:-${DISC_FAULT:-}}
+	dp0=$(daemon_pid)
 	delay=$(delay_of "$mode" "$n")
 	echo "== $id rep $n: workload $mode, yank at $delay${inject:+, injected fault: $inject}"
 	img=$work/$id.$n.img # one image file per repetition
@@ -133,10 +121,11 @@ one_rep() {
 	kill -9 "$wpid" >/dev/null 2>&1
 	check "$id.$n the writer is gone after the kill" wait_for 10 proc_gone "$wpid"
 	wait "$wpid" 2>/dev/null
-	check "$id.$n no worker is left" wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(workers)\" = 0 ]"
+	check "$id.$n no worker is left" wait_for 60 no_workers
 	check "$id.$n no macfuse mount is left" wait_for 60 no_fuse_mounts
-	check "$id.$n the mount point directory is gone" wait_for 30 sh -c "[ ! -e '$mp' ]"
+	check "$id.$n the mount point directory is gone" wait_for 30 path_gone "$mp"
 	check_no_device_holder "$id.$n" "$bsd" 60
+	check_same_daemon "$id.$n" "$dp0"
 	check "$id.$n the journal entry stays" [ "$(journal_count)" = 1 ]
 	if [ "$inject" = hash ]; then corrupt_sentinel "$img" && note "injected: one byte of base/sentinel.bin flipped in the image"; fi
 	if [ "$inject" = dirty ]; then "$work/bin/setvolflags" "$img" --clear DIRTY >/dev/null && note "injected: the dirty flag cleared in the image"; fi

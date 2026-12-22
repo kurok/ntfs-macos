@@ -1,0 +1,118 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# T-M7-82: what the VM suites ask the daemon and the system, and how they wait. Sourced by dmn_lib.sh, never run.
+# It is a file of its own, without the "guest only" check of dmn_lib.sh, so that a host test can source it with
+# stand-ins (tests/unit/ci/test_dmn_waits.py). It only defines functions; nothing here mounts or installs.
+#
+# The caller sets CLI (the command-line tool), INSTALL (the directory of the installed programs) and LABEL (the
+# launchd job) before a function is called.
+#
+# The rule of this file: no answer is no state. When the daemon has crashed, `ntfsmac list` and `ntfsmac status`
+# print no row and no state, exactly as for a volume that is gone; a wait for "gone" or "not Mounted" that looks at
+# the text only is then true at once, and the crash counts as a pass. So gone() and left_mounted() need an answer,
+# and a suite whose event must not stop the daemon compares its process id afterwards (same_daemon): launchd starts
+# a crashed daemon again after some seconds, and the new one answers too.
+#
+# POSIX sh has no local variables: every variable here has a prefix of its own function, because the callers use
+# short names (a wait_for on `i` and `t` once restarted the loops of its callers: 3,627 runs instead of 20).
+
+# seconds for one question to the daemon, and for one attach
+DMN_ASK_S=${DMN_ASK_S:-20}
+DMN_ATTACH_S=${DMN_ATTACH_S:-120}
+
+# tmo SECONDS CMD...: run with a time limit (a dead mount can block for good)
+tmo() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; }
+
+# wait_for SECONDS CMD...: until CMD succeeds, for SECONDS on the wall clock. A count of rounds would make the wait
+# longer than its number when CMD is slow (a question to a daemon that hangs takes DMN_ASK_S). CMD is always tried
+# once more after the last sleep, and the wait is never shorter than SECONDS (`date` drops the fraction, hence -gt).
+# CMD must not call wait_for.
+wait_for() {
+	_wf_end=$(($(date +%s) + $1))
+	shift
+	while :; do
+		if "$@" >/dev/null 2>&1; then return 0; fi
+		[ "$(date +%s)" -gt "$_wf_end" ] && return 1
+		sleep 1
+	done
+}
+
+# ---- what the daemon says ----
+list() { tmo "$DMN_ASK_S" "$CLI" list 2>&1; }
+# answers: the daemon answers the command-line tool
+answers() { list >/dev/null 2>&1; }
+# `ntfsmac status BSD`, asked again (up to 10 times, 1 s apart) while the daemon answers that the
+# session journal is busy (reason journal_busy, T-M7-14: status waits at most 1 s for the journal).
+status_of() {
+	_so_n=0
+	while :; do
+		_so=$(tmo "$DMN_ASK_S" "$CLI" status "$1" 2>&1) || true
+		case $_so in
+		*"busy with the session journal"*) ;;
+		*) printf '%s\n' "$_so"; return 0 ;;
+		esac
+		_so_n=$((_so_n + 1))
+		[ "$_so_n" -lt 10 ] || { printf '%s\n' "$_so"; return 0; }
+		sleep 1
+	done
+}
+_row_in() { awk -v b="$1" '$1 == b { print }'; }
+row() { list | _row_in "$1"; } # BSD LABEL STATE MOUNT MOUNTPOINT REASON
+# the fields come from `ntfsmac status` (a label or a mount point with a space breaks the columns of list)
+sget() { status_of "$1" | sed -n "s/^  $2: //p" | head -1; } # sget BSD state|mount|mountpoint|reason
+state_of() { sget "$1" state; }
+mount_of() { sget "$1" mount; }
+mpoint_of() { sget "$1" mountpoint; }
+# the token alone: `status` prints "reason: <token>: <text>" (T-M7-77)
+reason_of() { sget "$1" reason | cut -d: -f1; }
+has_state() { [ "$(state_of "$1")" = "$2" ]; }
+mount_is_ro() { [ "$(mount_of "$1")" = ro ]; }
+transient() { case $1 in Probing | Deciding | Mounting | Unmounting) return 0 ;; esac; return 1; }
+# the volume reached an end state of the attach: Mounted, or Failed (refused or failed)
+settled_row() { _sr=$(state_of "$1"); [ "$_sr" = Mounted ] || [ "$_sr" = Failed ]; }
+settled_s() { settled_row "$1"; }
+# gone BSD: the daemon answered, and that same answer has no row for the volume (two questions would leave a gap
+# in which the daemon can die)
+gone() {
+	_go=$(list) || return 1
+	[ -z "$(printf '%s\n' "$_go" | _row_in "$1")" ]
+}
+# left_mounted BSD: the daemon knows the volume, in another state than Mounted (a volume that is gone has none: gone)
+left_mounted() { _lm=$(state_of "$1"); [ -n "$_lm" ] && [ "$_lm" != Mounted ]; }
+no_volmark() { ! ps -axo comm= | grep -q ntfsmac-volmark; }
+# settled_after BSD: the session has ended for the daemon: no volmark runs, and the volume is gone or in a state that
+# is not transient
+settled_after() {
+	no_volmark || return 1
+	gone "$1" && return 0
+	_sa=$(state_of "$1")
+	[ -n "$_sa" ] && ! transient "$_sa"
+}
+
+# ---- the processes, the mounts ----
+daemon_pid() { sudo -n launchctl print "system/$LABEL" 2>/dev/null | sed -n 's/^[[:space:]]*pid = //p'; }
+# same_daemon PID: the daemon is still the process PID (read with daemon_pid before the event) and answers
+same_daemon() { [ -n "$1" ] && [ "$(daemon_pid)" = "$1" ] && answers; }
+# new_daemon PID: launchd runs another process than PID
+new_daemon() { _nd=$(daemon_pid); [ -n "$_nd" ] && [ "$_nd" != "$1" ]; }
+worker_pids() { ps -axo pid=,comm= | awk -v c="$INSTALL/ntfsmac-worker" '$2 == c { print $1 }'; }
+workers() { worker_pids | wc -l | tr -d ' '; }
+no_workers() { [ "$(workers)" = 0 ]; }
+# none_alive "PID...": none of the processes runs
+none_alive() { for _na in $1; do kill -0 "$_na" 2>/dev/null && return 1; done; return 0; }
+no_fuse_mounts() { [ "$(mount | grep -cF macfuse)" = 0 ]; }
+# path_gone PATH: nothing is there; an empty PATH (a mount point that was never known) is not "gone"
+path_gone() { [ -n "$1" ] && tmo 10 test ! -e "$1"; }
+
+# ---- images as virtual disks ----
+_attach() { # _attach HDIUTIL-ARGS...: prints the BSD name (disk7)
+	_at=$(tmo "$DMN_ATTACH_S" hdiutil attach "$@" 2>&1) || { echo "hdiutil: $_at" >&2; return 1; }
+	printf '%s\n' "$_at" | awk '/^\/dev\/disk/ && !done { sub("^/dev/", "", $1); print $1; done = 1 }'
+}
+# attach_image FILE: attach without the system's mount (-nomount): the daemon sees the Disk
+# Arbitration event and does the rest. Prints the BSD name (disk7).
+attach_image() { _attach -nomount -imagekey diskimage-class=CRawDiskImage "$1"; }
+# attach_image_auto FILE: attach with the system's automount allowed (the race with Apple's
+# read-only driver that the dissenter of T-M4-02 closes). Prints the BSD name.
+attach_image_auto() { _attach -imagekey diskimage-class=CRawDiskImage "$1"; }

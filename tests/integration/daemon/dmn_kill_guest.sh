@@ -37,8 +37,6 @@ d=${1:?directory}
 . "$d/tests/integration/daemon/dmn_lib.sh"
 prepare
 
-gone() { [ -z "$(row "$1")" ]; }
-no_fuse_mounts() { [ "$(mount | grep -cF macfuse)" = 0 ]; }
 # the dirty flag as the probe sees it: `ntfsmac status` of the volume shows the probe state
 probe_state() { "$CLI" status "$1" 2>&1 | sed -n 's/^  state: //p' | tail -1; }
 # mount_ro_check BSD IMG FILE EXPECTED: the next attach is read-only, with a reason, the synced
@@ -62,13 +60,6 @@ next_attach_ro() {
 	detach_image "$bsd"
 	eq "$id next attach: the read-only session left the image unchanged" "$(sha "$img")" "$h0"
 }
-rw_mount() { # rw_mount IMG: attach, wait, print the BSD name; the volume must be Mounted rw
-	_bsd=$(attach_image "$1")
-	wait_for 120 settled_row "$_bsd" || true
-	sleep 1
-	mount_diag "$_bsd" >&2
-	echo "$_bsd"
-}
 
 echo "== start the job"
 start_daemon
@@ -82,15 +73,17 @@ mp=$(mpoint_of "$bsd")
 durable_write "$mp/keep.txt" synced-before-the-kill
 check "the journal holds the entry of the rw session" [ "$(journal_count)" = 1 ]
 wp=$(worker_pids | head -1)
-note "worker pid $wp, killed with SIGKILL"
+dp14=$(daemon_pid)
+note "worker pid $wp, killed with SIGKILL; daemon pid $dp14"
 sudo -n kill -9 "$wp"
-check "the volume leaves Mounted within 60 s" wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(state_of $bsd)\" != Mounted ]"
+check "the volume leaves Mounted within 60 s" wait_for 60 left_mounted "$bsd"
 sleep 3
 echo "-- after the kill: $(row "$bsd")"
 check "no worker is left" [ "$(workers)" = 0 ]
 check "the mount of the dead worker is gone from the mount table" wait_for 60 no_fuse_mounts
-check "the mount point directory is gone" sh -c "[ ! -e '$mp' ]"
+check "the mount point directory is gone" path_gone "$mp"
 check_no_device_holder "I-DMN-14 a" "$bsd" 60
+check_same_daemon "I-DMN-14 a" "$dp14"
 check "the journal entry stays (the session is not reported clean)" [ "$(journal_count)" = 1 ]
 check "the daemon told the user that the session did not end cleanly" sh -c "sudo -n grep -q 'notification: ' $LOG"
 logcat | grep -i "notification" | tail -3
@@ -119,8 +112,8 @@ oldw=$(worker_pids | tr '\n' ' ')
 note "daemon pid $dp, killed with SIGKILL; worker pids: $oldw"
 sudo -n kill -9 "$dp"
 # launchd (KeepAlive, ThrottleInterval 10) starts it again
-check "launchd starts the daemon again (new pid)" wait_for 90 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; p=\$(daemon_pid); [ -n \"\$p\" ] && [ \"\$p\" != '$dp' ]"
-check "the control socket answers again" wait_for 60 sh -c "'$CLI' list >/dev/null 2>&1"
+check "launchd starts the daemon again (new pid)" wait_for 90 new_daemon "$dp"
+check "the control socket answers again" wait_for 60 answers
 sleep 5
 echo "-- after the restart: list"
 list
@@ -129,9 +122,7 @@ mount | grep -F macfuse || echo "(no macfuse mount)"
 echo "-- workers: $(worker_pids | tr '\n' ' ')"
 # the restarted daemon mounts the disk again (read-only), with a worker of its own, so the
 # assertion is about the workers of the dead daemon: none of them may be alive
-none_alive() { for _p in $1; do kill -0 "$_p" 2>/dev/null && return 1; done; return 0; }
 check "after the restart no worker of the dead daemon is alive (pids: ${oldw:-none})" wait_for 60 none_alive "$oldw"
-mount_is_ro() { [ "$(mount_of "$1")" = ro ]; }
 check "the restarted daemon holds no read/write mount: its volume is ro" wait_for 90 mount_is_ro "$bsd"
 check "the journal entry is still there" [ "$(journal_count)" = 1 ]
 rwleft=$(mount | grep -F macfuse | grep -vc read-only)
@@ -188,8 +179,8 @@ if seam_started; then
 	l15=$(logcat | wc -l | tr -d ' ')
 	note "I-DMN-15 c: daemon pid $dp gets SIGKILL; the earlier worker (--exec-as step): ${ew15:-none}; mount table now: $(mount | grep -F macfuse | tr '\n' '|')"
 	sudo -n kill -9 "$dp"
-	check "I-DMN-15 c: launchd starts the daemon again (new pid)" wait_for 90 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; p=\$(daemon_pid); [ -n \"\$p\" ] && [ \"\$p\" != '$dp' ]"
-	check "I-DMN-15 c: the control socket answers again" wait_for 60 sh -c "'$CLI' list >/dev/null 2>&1"
+	check "I-DMN-15 c: launchd starts the daemon again (new pid)" wait_for 90 new_daemon "$dp"
+	check "I-DMN-15 c: the control socket answers again" wait_for 60 answers
 	check "I-DMN-15 c: the restarted daemon plans a second look in 35 s" wait_for 30 sh -c "sudo -n grep -q 'may still get a mount; second look in 35 s' $LOG"
 	check "I-DMN-15 c: the second look ran" wait_for 120 sh -c "sudo -n grep -q 'restart reconciliation, second look:' $LOG"
 	sleep 2
@@ -288,7 +279,8 @@ perl -MFcntl -e 'sysopen(my $h, $ARGV[0], O_WRONLY) or exit 200; my $b = "\0" x 
 			$n == 65536 or exit 203; } }' "$mp/big.bin" &
 wpid=$!
 sleep 1
-note "writer pid $wpid is running; force-detach of /dev/$bsd now"
+dp16=$(daemon_pid)
+note "writer pid $wpid is running, daemon pid $dp16; force-detach of /dev/$bsd now"
 # `hdiutil detach -force` and `diskutil eject force` both answer "Resource busy" while the worker
 # holds the device open, so the image is yanked the way an unplug would take it: the process that
 # serves the virtual disk (diskimages-helper) is killed and the disk vanishes under the open files
@@ -302,9 +294,10 @@ check "the volume row goes away within 120 s" wait_for 120 gone "$bsd"
 echo "-- after the force-detach: row '$(row "$bsd")'"
 sleep 2
 kill -9 "$wpid" >/dev/null 2>&1
-check "no worker is left" wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(workers)\" = 0 ]"
+check "no worker is left" wait_for 60 no_workers
 check "no macfuse mount is left" wait_for 60 no_fuse_mounts
-check "the mount point directory is gone" wait_for 30 sh -c "[ ! -e '$mp' ]"
+check "the mount point directory is gone" wait_for 30 path_gone "$mp"
+check_same_daemon "I-DMN-16" "$dp16"
 check "the journal entry stays" [ "$(journal_count)" = 1 ]
 logcat | grep -i "notification" | tail -3
 echo "-- ntfsfix -n of the image after the force-detach (read-only check)"
@@ -318,7 +311,7 @@ next_attach_ro "I-DMN-16" "$img" keep.txt synced-before-the-detach
 rm -f "$img"
 
 # ---------------------------------------------------------------- I-DMN-30a (T-M7-27, observation)
-# The run counter has a name of its own: wait_for (dmn_lib.sh) uses `i` and `t`, and rw_mount calls it, so a loop on
+# The run counter has a name of its own: the wait_for of that time used `i` and `t`, and rw_mount calls it, so a loop on
 # `i` restarted after every wait (the 507caa8 run made 3,627 runs and filled the guest's disk). Bounded by
 # DMN30A_RUNS runs, DMN30A_MINUTES minutes in all, and a floor of free space on the system volume.
 DMN30A_RUNS=20 DMN30A_MINUTES=15 DMN30A_FREE_MB=2048
@@ -349,8 +342,8 @@ if cc -std=c17 -Wall -Wextra -O2 -o "$work/bin/dmn_umount_time" tests/integratio
 			r=$(tmo 30 sudo -n "$work/bin/dmn_umount_time" "$mp" "${wp:-0}" 2>&1)
 			echo "EVIDENCE I-DMN-30a: run $r30: $r"
 			case $r in UMT\ *) echo "$r" >>"$work/umt.txt" ;; esac
-			wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(state_of $bsd)\" != Mounted ]" || note "I-DMN-30a run $r30: the volume is still Mounted after 60 s"
-			wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(workers)\" = 0 ]" || note "I-DMN-30a run $r30: a worker is left after 60 s"
+			wait_for 60 left_mounted "$bsd" || note "I-DMN-30a run $r30: the volume is still Mounted after 60 s"
+			wait_for 60 no_workers || note "I-DMN-30a run $r30: a worker is left after 60 s"
 			wait_for 60 no_fuse_mounts || note "I-DMN-30a run $r30: a macfuse mount is left after 60 s"
 			echo "EVIDENCE I-DMN-30a: run $r30: the daemon's line: $(logcat | grep -i 'forced unmount' | tail -1)"
 		else
@@ -420,7 +413,7 @@ if [ -n "$wa30" ] && [ -n "$wb30" ] && [ "$wa30" != "$wb30" ]; then
 	printf '%s\n' "$ba30" >"$fufile"
 	l30=$(logcat | wc -l | tr -d ' ')
 	sudo -n kill -9 "$wa30"
-	check "I-DMN-30: A leaves Mounted within 60 s" wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(state_of $ba30)\" != Mounted ]"
+	check "I-DMN-30: A leaves Mounted within 60 s" wait_for 60 left_mounted "$ba30"
 	sleep 10
 	new30=$(logcat | tail -n +"$((l30 + 1))")
 	echo "-- I-DMN-30 after the kill: A: $(row "$ba30"); B: $(row "$bb30")"
@@ -484,7 +477,7 @@ if [ -n "$wa30c" ] && [ -n "$wb30c" ] && [ "$wa30c" != "$wb30c" ]; then
 	printf '%s\n' "$ba30c" >"$mlfile"
 	l30c=$(logcat | wc -l | tr -d ' ')
 	sudo -n kill -9 "$wa30c"
-	check "I-DMN-30b: A leaves Mounted within 60 s" wait_for 60 sh -c ". '$d/tests/integration/daemon/dmn_lib.sh' >/dev/null 2>&1; [ \"\$(state_of $ba30c)\" != Mounted ]"
+	check "I-DMN-30b: A leaves Mounted within 60 s" wait_for 60 left_mounted "$ba30c"
 	sleep 10
 	new30c=$(logcat | tail -n +"$((l30c + 1))")
 	echo "-- I-DMN-30b after the kill: A: $(row "$ba30c"); B: $(row "$bb30c")"

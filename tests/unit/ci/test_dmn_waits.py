@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""tests/integration/daemon/dmn_waits.sh, the questions and waits of the VM suites, with stand-ins: no VM (T-M7-82).
+
+A wait for "the volume is gone" or "the volume left Mounted" must not end because the daemon did not answer: a crash
+at the event that a case tests would then count as a pass. The helper file is sourced in a shell whose PATH starts
+with stand-ins for sudo, launchctl, hdiutil, ps and mount, and $CLI is a stand-in for the command-line tool: one that
+prints an error and exits 1, one that hangs, one with an empty list, and some with a volume. Checked:
+  - Answers: the helpers with each of these stand-ins; the definitions that the suites had before (OLD_FORMS) are run
+    with the same ones, and must be wrong there, else the stand-ins do not show the fault;
+  - Waits: wait_for ends at its number of seconds although the check is slow, and leaves the caller's variables alone;
+  - Suites: no script that sources dmn_lib.sh has a definition of its own of these helpers, no wait is built on an
+    empty answer, I-DMN-14, I-DMN-16 and each S-DISC repetition compare the daemon's process id;
+  - CopyLists: every tar list that sends dmn_lib.sh to a guest sends the helper file too;
+  - KillDaemon: tests/stress/disconnect/run.sh refuses --kill-daemon (the negative proof) in a criterion run.
+Usage: tests/unit/ci/test_dmn_waits.py   (exit 0 = all pass, 77 = no perl)
+  DMN_WAITS=FILE tests the helpers of FILE instead, for a mutation check.
+"""
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+LIB = "tests/integration/daemon/dmn_lib.sh"
+WAITS = "tests/integration/daemon/dmn_waits.sh"
+WAITS_FILE = os.environ.get("DMN_WAITS") or os.path.join(REPO, WAITS)
+DISC_RUN = "tests/stress/disconnect/run.sh"
+
+sys.path.insert(0, HERE)
+import check_guest_sources  # noqa: E402  (logical_lines, covered: the tar lists of the VM scripts)
+
+# the stand-ins for the command-line tool: $1 is list or status
+HEAD = "BSD    LABEL  STATE  MOUNT  MOUNTPOINT  REASON"
+CLIS = {
+    "error": 'echo "ntfsmac: the daemon does not answer" >&2; exit 1',
+    "hang": "exec sleep 25",
+    "empty": 'case $1 in list) echo "No NTFS volumes." ;; *) echo "The daemon does not know this volume." >&2; exit 1 ;; esac',
+    # the first question is answered, then the daemon is gone
+    "dies": 'n=$(cat "$T/asked" 2>/dev/null || echo 0); echo $((n + 1)) >"$T/asked"\n'
+            '[ "$n" -eq 0 ] || { echo "ntfsmac: the daemon does not answer" >&2; exit 1; }\n'
+            'echo "%s"; echo "disk9  VOL  Mounted  rw  /Volumes/VOL  -"' % HEAD,
+    # the session journal is busy for the first two questions
+    "busy": 'n=$(cat "$T/asked" 2>/dev/null || echo 0); echo $((n + 1)) >"$T/asked"\n'
+            '[ "$n" -ge 2 ] || { echo "The daemon is busy with the session journal (a repair or a mount is running)."; exit 1; }\n'
+            'echo "disk9:"; echo "  state: Mounted"; echo "  mount: rw"',
+}
+for _state in ("Mounted", "Unmounting", "Failed", "Appeared"):
+    CLIS[_state] = ('case $1 in list) echo "%s"; echo "disk9  VOL  %s  rw  /Volumes/VOL  -" ;; '
+                    'status) echo "$2:"; echo "  state: %s"; echo "  mount: rw" ;; esac' % (HEAD, _state, _state))
+STUBS = {
+    "sudo": '[ "$1" = -n ] && shift; exec "$@"',
+    "launchctl": '[ -z "${FAKE_PID:-}" ] || printf "\\tstate = running\\n\\tpid = %s\\n" "$FAKE_PID"',
+    "ps": 'printf "%s\\n" "${FAKE_PS:-}"',
+    "mount": 'printf "%s\\n" "${FAKE_MOUNT:-}"',
+    "hdiutil": '[ "${FAKE_HDIUTIL:-}" != hang ] || exec sleep 25\n[ "${FAKE_HDIUTIL:-}" != fail ] || { echo "attach failed"; exit 1; }\n'
+               'echo "$*" >"$T/hdiutil.args"; echo "/dev/disk9   "; echo "/dev/disk9s1  "',
+}
+# what the suites had before T-M7-82 (dmn_lib.sh, disc_guest.sh, dmn_kill_guest.sh at e9f5529)
+OLD_FORMS = '''
+list() { "$CLI" list 2>&1; }
+row() { list | awk -v b="$1" '$1 == b { print }'; }
+sget() { "$CLI" status "$1" 2>&1 | sed -n "s/^  $2: //p" | head -1; }
+state_of() { sget "$1" state; }
+gone() { [ -z "$(row "$1")" ]; }
+left_mounted() { [ "$(state_of "$1")" != Mounted ]; }
+'''
+
+
+def read(rel):
+    with open(os.path.join(REPO, rel), encoding="utf-8") as f:
+        return f.read()
+
+
+def functions(text):
+    """names of the functions that a shell text defines (also `name() {` inside another line, as `if x; then f() {`)"""
+    return set(re.findall(r"^[ \t]*([A-Za-z_]\w*)\(\)", text, re.M))
+
+
+class Helpers(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.t = self.tmp.name
+        self.bin = os.path.join(self.t, "bin")
+        os.mkdir(self.bin)
+        for name, body in list(STUBS.items()) + [("cli-" + k, v) for k, v in CLIS.items()]:
+            p = os.path.join(self.bin, name)
+            with open(p, "w") as f:
+                f.write("#!/bin/sh\n" + body + "\n")
+            os.chmod(p, os.stat(p).st_mode | stat.S_IXUSR)
+
+    def sh(self, cli, code, source=None, **env):
+        """run CODE in a shell that has sourced the helpers, with the stand-in CLI -> (exit status, stdout)"""
+        asked = os.path.join(self.t, "asked")
+        if os.path.exists(asked):
+            os.unlink(asked)
+        e = dict(os.environ, PATH=self.bin + ":" + os.environ.get("PATH", "/usr/bin:/bin"), T=self.t, DMN_ASK_S="1", DMN_ATTACH_S="1",
+                 CLI=os.path.join(self.bin, "cli-" + cli), INSTALL="/opt/x", LABEL="org.example.job")
+        e.update(env)
+        pre = 'set -u\n. "$0" || exit 99\n' if source is None else source
+        r = subprocess.run(["sh", "-c", pre + "\n" + code, WAITS_FILE], env=e, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(r.returncode, 99, "%s cannot be sourced: %s" % (WAITS_FILE, r.stderr))
+        self.assertNotIn("not found", r.stderr, r.stderr)
+        return r.returncode, r.stdout
+
+    def true(self, cli, code, **env):
+        self.assertEqual(self.sh(cli, code, **env)[0], 0, "with the stand-in '%s' this must be true: %s" % (cli, code))
+
+    def false(self, cli, code, **env):
+        self.assertNotEqual(self.sh(cli, code, **env)[0], 0, "with the stand-in '%s' this must be false: %s" % (cli, code))
+
+
+class Answers(Helpers):
+    def test_no_answer_is_not_gone_and_not_left_mounted(self):
+        for cli in ("error", "hang"):
+            for code in ("gone disk9", "left_mounted disk9", "settled_after disk9", "answers", "same_daemon 42"):
+                with self.subTest(cli=cli, code=code):
+                    t0 = time.time()
+                    self.false(cli, code, FAKE_PID="42")
+                    self.assertLess(time.time() - t0, 20, "a question has a deadline of its own")
+
+    def test_an_empty_list_is_an_answer(self):
+        self.true("empty", "answers")
+        self.true("empty", "gone disk9")
+        self.true("empty", "settled_after disk9")
+        self.false("empty", "left_mounted disk9")  # a volume that is gone has no state
+
+    def test_a_volume_that_is_there(self):
+        self.false("Mounted", "gone disk9")
+        self.true("Mounted", "gone disk8")
+        self.false("Mounted", "left_mounted disk9")
+        for s in ("Unmounting", "Failed", "Appeared"):
+            self.true(s, "left_mounted disk9")
+            self.false(s, "gone disk9")
+        self.false("Unmounting", "settled_after disk9")
+        self.true("Failed", "settled_after disk9")
+        self.false("Failed", "settled_after disk9", FAKE_PS="/opt/x/ntfsmac-volmark")
+
+    def test_a_daemon_that_dies_between_two_questions(self):
+        # "it answers" and "there is no row" must come from ONE answer: here the first answer has the row
+        self.false("dies", "gone disk9")
+
+    def test_the_old_forms_fail_with_these_stand_ins(self):
+        for cli in ("error", "hang"):
+            old = OLD_FORMS if cli == "error" else OLD_FORMS.replace('"$CLI"', 'perl -e "alarm 1; exec @ARGV" "$CLI"')
+            for code in ("gone disk9", "left_mounted disk9"):
+                self.assertEqual(self.sh(cli, code, source=old)[0], 0, "the stand-in '%s' does not show the fault: %s" % (cli, code))
+
+    def test_same_daemon(self):
+        self.true("empty", "same_daemon 42", FAKE_PID="42")
+        self.false("empty", "same_daemon 42", FAKE_PID="43")
+        self.false("empty", "same_daemon 42", FAKE_PID="")
+        self.false("empty", "same_daemon ''", FAKE_PID="")  # a pid that was never recorded proves nothing
+        self.true("empty", "new_daemon 42", FAKE_PID="43")
+        self.false("empty", "new_daemon 42", FAKE_PID="42")
+        self.false("empty", "new_daemon 42", FAKE_PID="")
+
+    def test_a_busy_journal_is_asked_again(self):
+        self.assertEqual(self.sh("busy", "sget disk9 state")[1], "Mounted\n")
+        self.true("busy", "has_state disk9 Mounted")
+
+    def test_processes_mounts_and_paths(self):
+        self.true("empty", "no_workers", FAKE_PS="1 /sbin/launchd")
+        self.false("empty", "no_workers", FAKE_PS="77 /opt/x/ntfsmac-worker")
+        self.true("empty", "no_fuse_mounts", FAKE_MOUNT="/dev/disk3s1 on / (apfs)")
+        self.false("empty", "no_fuse_mounts", FAKE_MOUNT="/dev/disk7s1 on /Volumes/V (macfuse, local)")
+        self.true("empty", 'path_gone "$T/none"')
+        self.false("empty", 'path_gone "$T/bin"')
+        self.false("empty", "path_gone ''")  # an unknown mount point is not a removed one
+
+    def test_attach_image(self):
+        self.assertEqual(self.sh("empty", 'attach_image "$T/a.img"'), (0, "disk9\n"))
+        with open(os.path.join(self.t, "hdiutil.args")) as f:
+            self.assertIn("attach -nomount", f.read())
+        self.assertEqual(self.sh("empty", 'attach_image_auto "$T/a.img"'), (0, "disk9\n"))
+        with open(os.path.join(self.t, "hdiutil.args")) as f:
+            self.assertNotIn("-nomount", f.read())
+        for how in ("fail", "hang"):
+            t0 = time.time()
+            rc, out = self.sh("empty", 'attach_image "$T/a.img"', FAKE_HDIUTIL=how)
+            self.assertEqual((rc != 0, out), (True, ""), how)
+            self.assertLess(time.time() - t0, 20)
+
+
+class Waits(Helpers):
+    def test_the_number_is_seconds_not_rounds(self):
+        t0 = time.time()
+        self.false("empty", "slow() { sleep 2; return 1; }; wait_for 3 slow")
+        self.assertLess(time.time() - t0, 9, "3 rounds of a check of 2 s would take 9 s")
+        t0 = time.time()
+        self.false("empty", "wait_for 2 false")
+        self.assertGreaterEqual(time.time() - t0, 2, "a wait is never shorter than its number")
+
+    def test_a_check_with_a_deadline_does_not_change_the_wait(self):
+        # tmo and wait_for in one shell: with a shared variable the 1 s of the question became the end of the wait
+        t0 = time.time()
+        self.false("error", "wait_for 4 gone disk9")
+        dt = time.time() - t0
+        self.assertTrue(4 <= dt < 15, dt)
+
+    def test_the_callers_variables_stay(self):
+        rc, out = self.sh("empty", "i=7 t=8 s=9 n=10 p=11; wait_for 1 false; wait_for 1 gone disk9; tmo 5 true; settled_row disk9; "
+                                   "same_daemon 1; attach_image x >/dev/null; echo $i $t $s $n $p")
+        self.assertEqual(out, "7 8 9 10 11\n")
+
+    def test_tmo(self):
+        self.true("empty", "tmo 5 true")
+        self.false("empty", "tmo 5 false")
+        t0 = time.time()
+        self.false("empty", "tmo 1 sleep 30")
+        self.assertLess(time.time() - t0, 10)
+
+
+def suites():
+    """the shell scripts that source dmn_lib.sh, and dmn_lib.sh itself (relative paths)"""
+    out = [LIB]
+    for top, dirs, files in os.walk(os.path.join(REPO, "tests")):
+        dirs[:] = [d for d in dirs if d not in ("results", "__pycache__")]
+        for f in files:
+            rel = os.path.relpath(os.path.join(top, f), REPO)
+            if f.endswith(".sh") and re.search(r'^\. "\$d/%s"' % re.escape(LIB), read(rel), re.M):
+                out.append(rel)
+    return sorted(out)
+
+
+# A guest that is only files, for the real case code: the daemon is a pid in a file and answers through the stand-ins. A
+# SIGKILL of it (or, with CRASH=1, the event itself: the yank or the kill of the worker) makes it silent for 3 s; then
+# "launchd" has a new one, which mounts an image that is still attached again, read-only. $T/vol is the volume.
+SIM_TICK = """now=$(date +%s)
+if [ -f "$T/down" ] && [ "$now" -ge "$(cat "$T/down")" ]; then
+	rm "$T/down"; echo $(($(cat "$T/pids") + 1)) >"$T/pids"; cp "$T/pids" "$T/pid"
+	[ ! -f "$T/vol" ] || { echo "Mounted ro" >"$T/vol"; mkdir -p "$T/mp"; }
+fi
+crash() { : >"$T/pid"; echo $(($(date +%s) + 3)) >"$T/down"; }
+"""
+SIM = {
+    "cli": SIM_TICK + """[ ! -f "$T/down" ] || { echo "ntfsmac: the daemon does not answer" >&2; exit 1; }
+read -r state mount 2>/dev/null <"$T/vol" || state=
+case $1 in
+list) echo "%s"; [ -z "$state" ] || echo "disk9  VOL  $state  $mount  $T/mp  dirty_flag_journal" ;;
+status) [ -n "$state" ] || { echo "The daemon does not know this volume." >&2; exit 1; }
+	printf 'disk9:\\n  state: %%s\\n  mount: %%s\\n  mountpoint: %%s\\n  reason: dirty_flag_journal\\n' "$state" "$mount" "$T/mp" ;;
+unmount) echo "Appeared none" >"$T/vol" ;;
+esac""" % HEAD,
+    "launchctl": SIM_TICK + 'p=$(cat "$T/pid"); [ -z "$p" ] || printf "\\tpid = %s\\n" "$p"',
+    "sudo": SIM_TICK + """[ "$1" = -n ] && shift
+case $* in
+"kill -9 5555") rm -rf "$T/worker" "$T/mp.dead"; mv "$T/mp" "$T/mp.dead"; echo "Appeared none" >"$T/vol"; [ -z "${CRASH:-}" ] || crash ;;
+"kill -9 $(cat "$T/pid")") crash ;;
+*) exec "$@" ;;
+esac""",
+    "ps": 'case $* in *-p*) exec /bin/ps "$@" ;; esac; [ ! -f "$T/worker" ] || echo "5555 $INSTALL/ntfsmac-worker"',
+    "mount": ":",
+    "sleep": "exec /bin/sleep 0.1",  # the waits are on the wall clock, so shorter pauses change no result
+    "hdiutil": """case $1 in
+attach) m=ro; [ -d "$T/mp.dead" ] || { m=rw; : >"$T/worker"; }
+	mkdir -p "$T/mp"; [ $m = rw ] || cp -R "$T/mp.dead/." "$T/mp/"
+	echo "Mounted $m" >"$T/vol"; echo "/dev/disk9" ;;
+detach) ! grep -q Mounted "$T/vol" 2>/dev/null || exit 16; rm -f "$T/vol" ;;
+esac""",
+}
+SIM_LIB = """
+INSTALL=$T/inst CLI=$T/bin/cli LOG=$T/log CLOG=$T/clog JDIR=$T/journal
+prepare() { work=$T/work; mkdir -p "$work/bin"; printf '#!/bin/sh\\necho flags_after=0x0001\\n' >"$work/bin/setvolflags"; chmod +x "$work/bin/setvolflags"; }
+start_daemon() { echo 4242 >"$T/pid"; echo 4242 >"$T/pids"; echo "notification: x" >"$LOG"; }
+finish() { echo "result: $fail check(s) failed"; [ "$fail" -eq 0 ]; }
+journal_count() { echo 1; }
+reset_journal() { rm -rf "$T/mp" "$T/mp.dead"; }
+dev_holders() { :; }
+yank_image() { rm -rf "$T/worker" "$T/vol"; mv "$T/mp" "$T/mp.dead"; [ -z "${CRASH:-}" ] || { : >"$T/pid"; echo $(($(date +%s) + 3)) >"$T/down"; }; }
+"""
+
+
+@unittest.skipUnless(sys.platform == "darwin", "the guest scripts are written for macOS")
+class Simulation(unittest.TestCase):
+    """the case code of the suites in the simulated guest: what they report when the daemon crashes at the event"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.t = os.path.realpath(self.tmp.name)
+        self.d = os.path.join(self.t, "d")
+        for p in ("bin", "inst", "journal", "home/ntfsmac/deps/bin", "d/fixtures", "d/tests/integration/daemon", "d/tests/stress"):
+            os.makedirs(os.path.join(self.t, p))
+        for name, body in SIM.items():
+            self.write("bin/" + name, "#!/bin/sh\n" + body + "\n")
+        self.write("home/ntfsmac/deps/bin/ntfsfix", "#!/bin/sh\nexit 0\n")
+        self.write("d/fixtures/clean-64m-4k.img", "image")
+        lib = read(LIB)
+        # neither the "guest only" check nor the system's own PATH: every tool that changes something is a stand-in
+        for cut in (r"(?m)^\[ .*hv_vmm_present.*\n", r"(?m)^PATH=/sbin.*\n"):
+            lib, n = re.subn(cut, "", lib)
+            self.assertEqual(n, 1, cut)
+        self.write("d/" + LIB, lib + SIM_LIB)
+        shutil.copy(os.path.join(REPO, WAITS), os.path.join(self.d, WAITS))
+
+    def write(self, rel, text):
+        with open(os.path.join(self.t, rel), "w") as f:
+            f.write(text)
+        os.chmod(os.path.join(self.t, rel), 0o755)
+
+    def run_script(self, text, *args, **env):
+        text, n = re.subn(r"(?m)^\[ .*hv_vmm_present.*\n", "", text)
+        self.assertEqual(n, 1)
+        self.write("suite.sh", text)
+        e = dict(os.environ, PATH=os.path.join(self.t, "bin") + ":/usr/bin:/bin:/usr/sbin:/sbin", T=self.t, HOME=os.path.join(self.t, "home"),
+                 INSTALL=os.path.join(self.t, "inst"), **env)
+        r = subprocess.run(["sh", os.path.join(self.t, "suite.sh"), self.d] + list(args), env=e, capture_output=True, text=True, timeout=150)
+        self.assertNotRegex(r.stderr, r"unbound variable|command not found|syntax error")
+        return r.stdout, [ln for ln in r.stdout.split("\n") if ln.startswith("FAIL:")]
+
+    def disc(self, **env):
+        shutil.copytree(os.path.join(REPO, "tests/stress/disconnect"), os.path.join(self.d, "tests/stress/disconnect"))
+        out = os.path.join(self.t, "out")
+        _, fails = self.run_script(read("tests/stress/disconnect/disc_guest.sh"), out, DISC_REPS="2", DISC_WORKLOADS="fsync",
+                                   DISC_CONTROLS="", **env)
+        with open(os.path.join(out, "reps.tsv")) as f:
+            return fails, [(c[0] + "." + c[1], c[4]) for c in (ln.split("\t") for ln in f.read().splitlines())]
+
+    def test_disconnect_passes_with_a_daemon_that_stays(self):
+        self.assertEqual(self.disc(), ([], [("S-DISC-04.1", "pass"), ("S-DISC-04.2", "pass")]))
+
+    def test_disconnect_kill_daemon_fails_that_repetition_only(self):
+        self.assertEqual(self.disc(DISC_KILL_DAEMON="1"), (["FAIL: S-DISC-04.1: the daemon is still the same process and answers"],
+                                                           [("S-DISC-04.1", "fail"), ("S-DISC-04.2", "pass")]))
+
+    def test_disconnect_a_crash_at_every_yank_fails_every_repetition(self):
+        fails, reps = self.disc(CRASH="1")
+        self.assertEqual([len(fails)] + reps, [2, ("S-DISC-04.1", "fail"), ("S-DISC-04.2", "fail")])
+
+    def dmn(self, start, **env):
+        """one case, from its line to the next of the `# ----- I-DMN-NN` lines of dmn_kill_guest.sh"""
+        text = read("tests/integration/daemon/dmn_kill_guest.sh")
+        parts = re.split(r"(?m)^# -{60,} ", text)
+        head = [p for p in parts if p.startswith("#!")]
+        case = [p for p in parts if p.startswith(start)]
+        self.assertEqual((len(head), len(case)), (1, 1), start)
+        # after a crash the volume is Mounted (ro) again, so this wait runs to its end: 6 s show the same as 60 s
+        return self.run_script(head[0] + "# " + case[0].replace("wait_for 60 left_mounted", "wait_for 6 left_mounted") + "finish\n", **env)[1]
+
+    def test_dmn_14_and_16(self):
+        for start, cid in (("I-DMN-14 a: ", "I-DMN-14 a"), ("I-DMN-16: ", "I-DMN-16")):
+            for crash in ("", "1"):
+                with self.subTest(case=cid, crash=crash):
+                    fails = self.dmn(start, CRASH=crash)
+                    self.reset()
+                    self.assertEqual("FAIL: %s: the daemon is still the same process and answers" % cid in fails, crash == "1", fails)
+                    if not crash:
+                        self.assertEqual(fails, [])
+
+    def reset(self):
+        for n in ("vol", "worker", "down", "pid", "pids"):
+            if os.path.exists(os.path.join(self.t, n)):
+                os.unlink(os.path.join(self.t, n))
+        for n in ("mp", "mp.dead", "work"):
+            shutil.rmtree(os.path.join(self.t, n), ignore_errors=True)
+
+
+class Suites(unittest.TestCase):
+    def test_no_definition_twice(self):
+        shared = functions(read(WAITS))
+        for need in ("answers", "gone", "left_mounted", "settled_after", "same_daemon", "no_workers", "no_fuse_mounts",
+                     "path_gone", "sget", "list", "attach_image", "wait_for", "tmo"):
+            self.assertIn(need, shared)
+        found = suites()
+        for need in ("tests/stress/disconnect/disc_guest.sh", "tests/stress/kill/kill_guest.sh", "tests/stress/soak/mix_guest.sh",
+                     "tests/integration/daemon/dmn_kill_guest.sh"):
+            self.assertIn(need, found)
+        for rel in found:
+            self.assertEqual(functions(read(rel)) & shared, set(), "%s defines helpers of %s again" % (rel, WAITS))
+
+    def test_no_wait_on_an_empty_answer(self):
+        for rel in suites():
+            for ln in read(rel).split("\n"):
+                if "wait_for" in ln and not ln.lstrip().startswith("#"):
+                    self.assertNotRegex(ln, r"!= Mounted|-z .*\$\(row|sh -c .*dmn_lib\.sh", rel)
+
+    def test_the_library_sources_the_helpers(self):
+        self.assertRegex(read(LIB), r'(?m)^\. "\$d/%s"' % re.escape(WAITS))
+
+    def test_the_daemon_process_is_compared(self):
+        """the pid is read before the event, and compared after the wait for its end"""
+        kill = read("tests/integration/daemon/dmn_kill_guest.sh")
+        for cid, start, event in (("I-DMN-14 a", '\necho "== I-DMN-14 a', 'sudo -n kill -9 "$wp"'),
+                                  ("I-DMN-16", '\necho "== I-DMN-16', 'yank_image "$img"')):
+            part = kill[kill.index(start):]
+            part = part[:part.index("next_attach_ro")]
+            pid, ev, chk = part.index("=$(daemon_pid)"), part.index(event), part.index('check_same_daemon "%s"' % cid)
+            self.assertTrue(pid < ev < chk, cid)
+            self.assertLess(part.index("wait_for", ev), chk, cid)
+        disc = read("tests/stress/disconnect/disc_guest.sh")
+        rep = disc[disc.index("\none_rep() {"):disc.index("\nrun_rep() {")]
+        self.assertTrue(rep.index("=$(daemon_pid)") < rep.index('yank_image "$img"') < rep.index("wait_for 120 gone")
+                        < rep.index('check_same_daemon "$id.$n"'))
+
+
+class CopyLists(unittest.TestCase):
+    TAR_RE = re.compile(r'\(cd "\$root" && tar -cf - ([^)|]*)\)\s*\|')
+
+    def lists(self, text):
+        return [m.group(1).split() for ln in check_guest_sources.logical_lines(text) if not ln.lstrip().startswith("#")
+                for m in [self.TAR_RE.search(ln)] if m]
+
+    def gaps(self, text):
+        """(lists with dmn_lib.sh, those of them without the helper file)"""
+        with_lib = [t for t in self.lists(text) if check_guest_sources.covered(LIB, t)]
+        return with_lib, [t for t in with_lib if not check_guest_sources.covered(WAITS, t)]
+
+    def test_every_list_with_the_library_has_the_helpers(self):
+        senders = []
+        for top in ("tests", "vm", "scripts", "packaging"):
+            for d, dirs, files in os.walk(os.path.join(REPO, top)):
+                dirs[:] = [x for x in dirs if x not in ("results", "__pycache__")]
+                for f in files:
+                    if not f.endswith(".sh"):
+                        continue
+                    rel = os.path.relpath(os.path.join(d, f), REPO)
+                    text = read(rel)
+                    with_lib, missing = self.gaps(text)
+                    self.assertEqual(missing, [], "%s sends %s to a guest without %s" % (rel, LIB, WAITS))
+                    if with_lib:
+                        senders.append(rel)
+                        # what the list really packs, not only what it names
+                        for t in with_lib:
+                            tar = subprocess.run(["tar", "-cf", "-"] + t, cwd=REPO, stdout=subprocess.PIPE, check=True).stdout
+                            names = subprocess.run(["tar", "-tf", "-"], input=tar, stdout=subprocess.PIPE, check=True).stdout.decode().split("\n")
+                            self.assertIn(LIB, names)
+                            self.assertIn(WAITS, names)
+        self.assertIn("tests/integration/daemon/dmn_vm.sh", senders)
+
+    def test_a_list_without_the_helpers_is_found(self):
+        line = '(cd "$root" && tar -cf - include %s src) |\n\ttart exec -i "$name" /bin/sh -c \'tar -xf -\'\n'
+        self.assertEqual([len(x) for x in self.gaps(line % LIB)], [1, 1])
+        self.assertEqual([len(x) for x in self.gaps(line % (LIB + " \\\n\t" + WAITS))], [1, 0])
+        self.assertEqual([len(x) for x in self.gaps(line % "tests/integration/daemon")], [1, 0])
+        self.assertEqual([len(x) for x in self.gaps(line % "tests/stress/kill")], [0, 0])
+
+
+class KillDaemon(unittest.TestCase):
+    def run_sh(self, *args):
+        with tempfile.TemporaryDirectory() as t:
+            out = os.path.join(t, "out")
+            # PYTHON=false: should the refusal ever be missing, the script stops at its first step and no guest is made
+            r = subprocess.run(["sh", os.path.join(REPO, DISC_RUN), "--out", out] + list(args), capture_output=True, text=True,
+                               timeout=60, env=dict(os.environ, PYTHON="false"))
+            self.assertFalse(os.path.exists(out), "refused before anything is made")
+            return r
+
+    def test_refused_in_a_criterion_run_and_with_a_fault(self):
+        for args in (["--full", "--kill-daemon"], ["--kill-daemon", "--full"], ["--reps", "20", "--kill-daemon"],
+                     ["--reps", "020", "--kill-daemon"], ["--fault", "hash", "--kill-daemon"]):
+            r = self.run_sh(*args)
+            self.assertEqual(r.returncode, 2, args)
+            self.assertIn("--kill-daemon", r.stderr)
+            self.assertNotIn("unknown option", r.stderr)
+
+    def test_off_by_default_and_in_the_plan(self):
+        s = read(DISC_RUN)
+        self.assertRegex(s, r"(?m)^kill_daemon=$")
+        self.assertIn('echo "kill_daemon=$kill_daemon"', s)
+        for rel in ("vm/macos/run-suite.sh", "scripts/test-all.sh", "scripts/ci-local.sh"):
+            self.assertNotIn("kill-daemon", read(rel))
+
+
+if __name__ == "__main__":
+    if not shutil.which("perl"):
+        print("SKIP: perl is not installed (the deadlines of the helpers use it)")
+        sys.exit(77)
+    unittest.main(verbosity=2)

@@ -470,8 +470,9 @@ static void worker_forget(vol *v)
  * The memory is reused in place and never freed, so a pointer that a block or a request still
  * holds stays valid. A record is taken only when nothing can act on it any more (no live worker,
  * no appearance or stray action queued, no request holding it); a block queued for the old name
- * before this point runs before the new appearance (same serial queue) and sees state Gone, which
- * every block treats as "nothing to do". The record is found by the new name at once; the name
+ * before this point runs before the new appearance (same serial queue) and sees state Gone, in which
+ * no block does anything with the volume. (stray_run() still unmounts the stray mounts it was given,
+ * T-M7-78; it takes them from its own argument.) The record is found by the new name at once; the name
  * itself (`bsd`, read by the queue's blocks without the lock) and the fields the queue owns are
  * changed by appeared_run(), on that queue (vol_recycled_reset). The queue keeps its first label.
  * Caller holds g_mu.
@@ -1904,6 +1905,9 @@ static bool other_volume_mount_point(const vol *v, const char *path)
  * point of another volume: stray_for_uid() gives one of those, that volume unmounts it itself, and by
  * now its own mount may be there. The table is read before the registry: a volume's mount point is
  * published before its worker starts, so its mount is never taken for another's.
+ *
+ * And outside a teardown not once the daemon stops, as the last look: each unmount can take
+ * FORCE_UNMOUNT_MS, and all of them together more than the stop allows for all volumes.
  */
 static void stray_unmount(const vol *v, const stray_arg *sa, bool teardown)
 {
@@ -1912,14 +1916,18 @@ static void stray_unmount(const vol *v, const stray_arg *sa, bool teardown)
 	for (i = 0; i < sa->npaths; i++) {
 		ntfsmac_mw_mount *m = NULL;
 		size_t n = 0;
-		ntfsmac_mw_read rd = ntfsmac_mw_list(&m, &n) == NTFSMAC_DMN_OK ? NTFSMAC_MW_READ_OK
-									       : NTFSMAC_MW_READ_FAILED;
-		ntfsmac_mw_stray_um um =
-			ntfsmac_mw_stray_unmount_ok(rd, m, n, sa->uid, sa->paths[i],
-						    (const char (*)[NTFSMAC_MW_PATH_MAX])sa->paths, sa->ids,
-						    sa->npaths);
+		ntfsmac_mw_read rd;
+		ntfsmac_mw_stray_um um;
 		ntfsmac_dmn_status st;
 
+		if (!teardown && stopping()) {
+			NTFSMAC_LOGW("%s: the daemon is stopping: up to %zu stray mount(s) are not unmounted", v->bsd,
+				     sa->npaths - i);
+			return;
+		}
+		rd = ntfsmac_mw_list(&m, &n) == NTFSMAC_DMN_OK ? NTFSMAC_MW_READ_OK : NTFSMAC_MW_READ_FAILED;
+		um = ntfsmac_mw_stray_unmount_ok(rd, m, n, sa->uid, sa->paths[i],
+						 (const char (*)[NTFSMAC_MW_PATH_MAX])sa->paths, sa->ids, sa->npaths);
 		free(m);
 		if (um == NTFSMAC_MW_SU_UNREADABLE)
 			NTFSMAC_LOGE("%s: the mount table cannot be read: a stray mount is left, because what is "

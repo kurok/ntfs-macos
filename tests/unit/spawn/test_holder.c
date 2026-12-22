@@ -3,8 +3,9 @@
  * U-HLD-01..: the decision of the device sweep (src/daemon/spawn_holder.c, issue 1, audit M4 F-02),
  * driven with a fake holder list: no device, no mount, no process. U-HLD-06 checks that the macFUSE
  * helper path of spawn_config.h is the one process-exec rule of the worker sandbox profile.
+ * U-SPN-51 and U-SPN-52 (T-M7-79): how long the device check looks, and which holder is new.
  *
- * usage: test_holder <integration/sandbox directory>
+ * usage: test_holder <integration/sandbox directory> <docs/ARCHITECTURE.md>
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,6 +64,86 @@ static void test_profile(const char *dir)
 			found = true;
 	fclose(f);
 	CHECK(found);
+}
+
+/* The text of the file `path` with a final NUL, or NULL. */
+static char *read_all(const char *path)
+{
+	FILE *f = fopen(path, "r");
+	char *s = NULL;
+	long n;
+
+	if (f == NULL)
+		return NULL;
+	if (fseek(f, 0, SEEK_END) == 0 && (n = ftell(f)) > 0 && fseek(f, 0, SEEK_SET) == 0 &&
+	    (s = malloc((size_t)n + 1u)) != NULL)
+		s[fread(s, 1, (size_t)n, f)] = '\0';
+	fclose(f);
+	return s;
+}
+
+/*
+ * U-SPN-51: the check before "detached" takes at least two looks and starts no other one after its
+ * limit, and the limit in ARCHITECTURE.md section 4.5 is the number in internal.h.
+ */
+static void test_wait_limit(const char *architecture)
+{
+	char want[96], *doc = read_all(architecture);
+
+	CHECK(ntfsmac_holder_look_again(1, 0));
+	CHECK(ntfsmac_holder_look_again(1, 60000)); /* one slow look is not enough */
+	CHECK(ntfsmac_holder_look_again(2, NTFSMAC_DEVICE_CHECK_WAIT_MS - 1u));
+	CHECK(!ntfsmac_holder_look_again(2, NTFSMAC_DEVICE_CHECK_WAIT_MS));
+	CHECK(ntfsmac_holder_look_again(1000, NTFSMAC_DEVICE_CHECK_WAIT_MS - 1u)); /* no limit in looks */
+	CHECK(!ntfsmac_holder_look_again(1000, 60000));
+
+	snprintf(want, sizeof(want), "for at most %u ms (`NTFSMAC_DEVICE_CHECK_WAIT_MS`", NTFSMAC_DEVICE_CHECK_WAIT_MS);
+	CHECK(doc != NULL);
+	if (doc != NULL) {
+		if (strstr(doc, want) == NULL)
+			fprintf(stderr, "not in %s: %s\n", architecture, want);
+		CHECK(strstr(doc, want) != NULL);
+	}
+	free(doc);
+}
+
+/* U-SPN-52: a holder is new once for each worker, by its pid and its executable. */
+static void test_note(void)
+{
+	const ntfsmac_exe_id none = { 0, 0 }, other = { 7, 3003 }, third = { 7, 4004 };
+	ntfsmac_child c;
+	ntfsmac_holder h;
+	unsigned i;
+
+	memset(&c, 0, sizeof(c));
+	h = holder(500, "/usr/sbin/lsof", true, other, 0, 0, 0);
+	CHECK(ntfsmac_holder_note(&c, &h, false));
+	CHECK(!ntfsmac_holder_note(&c, &h, false));
+	h.pid = 501; /* another process of the same program */
+	CHECK(ntfsmac_holder_note(&c, &h, false));
+	h = holder(500, "/usr/sbin/diskutil", true, third, 0, 0, 0); /* the pid is another program now */
+	CHECK(ntfsmac_holder_note(&c, &h, false));
+	h = holder(500, "/w", true, WORKER, 0, 0, 0); /* and now a leftover */
+	CHECK(ntfsmac_holder_note(&c, &h, true));
+	CHECK(!ntfsmac_holder_note(&c, &h, true));
+	h = holder(500, NULL, false, none, 0, 0, 0); /* killed, and its executable cannot be read any more */
+	CHECK(!ntfsmac_holder_note(&c, &h, false));
+	h.pid = 502; /* never killed: one line, although the program is unknown */
+	CHECK(ntfsmac_holder_note(&c, &h, false));
+	CHECK(!ntfsmac_holder_note(&c, &h, false));
+	CHECK_EQ_INT(c.ntold, 5);
+
+	/* a full list: no more lines for a holder that is left alone, but a killed one is always counted */
+	for (i = c.ntold; i < NTFSMAC_HOLDERS_TOLD_MAX; i++) {
+		h = holder((pid_t)(1000u + i), "/usr/sbin/lsof", true, other, 0, 0, 0);
+		CHECK(ntfsmac_holder_note(&c, &h, false));
+	}
+	h.pid = 2000;
+	CHECK(!ntfsmac_holder_note(&c, &h, false));
+	h = holder(2001, "/w", true, WORKER, 0, 0, 0);
+	CHECK(ntfsmac_holder_note(&c, &h, true));
+	CHECK(ntfsmac_holder_note(&c, &h, true));
+	CHECK_EQ_INT(c.ntold, NTFSMAC_HOLDERS_TOLD_MAX);
 }
 
 int main(int argc, char **argv)
@@ -128,9 +209,12 @@ int main(int argc, char **argv)
 	}
 
 	/* U-HLD-06: the helper the sweep may kill is the program the sandbox lets the worker exec. */
-	CHECK(argc == 2);
-	if (argc == 2)
+	CHECK(argc == 3);
+	if (argc == 3) {
 		test_profile(argv[1]);
+		test_wait_limit(argv[2]);
+	}
+	test_note();
 
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);

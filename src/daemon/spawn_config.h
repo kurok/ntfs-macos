@@ -97,9 +97,10 @@
  * Teardown of a worker (audit M1): every kill of a worker (the failures above,
  * ntfsmac_child_kill_group()) also kills its descendants that left the process
  * group, found by walking the process tree; and when the worker is gone
- * (ntfsmac_child_poll() reports the exit, or a spawn fails) every process of the
- * worker's user that still holds the device is killed. The daemon asks once more
- * with ntfsmac_child_device_check() before it reports a volume detached.
+ * (ntfsmac_child_poll() reports the exit, or a spawn fails) one look, without a
+ * wait, kills each leftover of the worker that still holds the device. The daemon
+ * asks once more with ntfsmac_child_device_check(), which waits for at most
+ * NTFSMAC_DEVICE_CHECK_WAIT_MS, before it reports a volume detached.
  */
 
 #include <stdbool.h>

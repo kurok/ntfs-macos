@@ -173,7 +173,8 @@ fixtures_for() {
 	stress-mix) echo "clean-256m-4k" ;; # soak and parallel (tests/stress/soak/mix_host.sh), with --keep only
 	perf) echo "perf-ntfs" ;;
 	priv) echo "clean-64m-4k dirty-flag dirty-chkdsk-flag unclean-log hiber-lower log-init mirror-split" ;;
-	unmount | finder) echo "clean-64m-4k" ;;
+	unmount) echo "clean-64m-4k clean-256m-4k" ;; # the second one for I-DMN-37 to I-DMN-39
+	finder) echo "clean-64m-4k" ;;
 	slow | stray) echo "clean-64m-4k" ;;
 	labels) ls "$fx" | sed -n 's/^\(label-.*\)\.img$/\1/p' ;;
 	u15) echo "clean-64m-4k vmk-split vmk-split-clear mirror-split" ;;

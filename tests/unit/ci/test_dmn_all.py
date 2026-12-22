@@ -601,12 +601,16 @@ class DriverStopTest(unittest.TestCase):
                     time.sleep(0.02)
                 if p.poll() is None:
                     os.killpg(p.pid, signal.SIGTERM)
+        missing = []
         for script, p, guests in runs:
             err = p.communicate(timeout=60)[1].decode()
-            if "is missing" in err:
-                self.skipTest(err.strip())
+            if "is missing" in err:  # a download that this driver needs; the other drivers are still checked
+                missing.append("%s: %s" % (script, err.strip()))
+                continue
             self.assertNotEqual(p.returncode, 0, script)
             self.assertEqual(os.listdir(guests), [], "%s left its guest\n%s" % (script, err))
+        if missing:
+            self.skipTest("; ".join(missing))
 
 
 if __name__ == "__main__":

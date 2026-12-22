@@ -4,6 +4,8 @@
  * src/daemon/unmount.c) with real processes. A temporary directory stands for the volume: the
  * search only compares paths, so no mount and no root are needed. Each case starts a child that
  * holds the directory in one way only, and the child's pid must be in the result, or must not be.
+ * U-DMN-HOLD-02 (T-M7-80): a process with more memory regions than the old limit of 4096 before its mapped
+ * file. U-DMN-HOLD-03 (T-M7-80): a kernel that does not know the value that returns only the regions with a file.
  */
 #if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
 #define _DARWIN_C_SOURCE 1
@@ -24,8 +26,15 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#if defined(__APPLE__)
+#include <libproc.h>
+#include <sys/proc_info.h>
+#include <time.h>
+#endif
+
 #include "check.h"
 #include "internal.h"
+#include "unmount_impl.h"
 
 static char g_dir[PATH_MAX];  /* the "volume" */
 static char g_near[PATH_MAX]; /* a directory beside it whose name starts with the same letters */
@@ -129,6 +138,41 @@ static int hold_all(const char *dir)
 	return hold_cwd(dir) == 0 && hold_open(dir) == 0 && hold_map(dir) == 0 ? 0 : -1;
 }
 
+#define FAR_REGIONS 5000
+
+/*
+ * Only a mapped file, after FAR_REGIONS regions without a file: anonymous pages with two kinds of access
+ * in turn, which the kernel cannot join. Fails when the kernel shows fewer regions than that before the file.
+ */
+static int hold_map_far(const char *dir)
+{
+	size_t page = (size_t)getpagesize(), i, n = 0;
+	int fd = open_data(dir);
+	char *m = mmap(NULL, FAR_REGIONS * page + FILE_BYTES, PROT_READ, MAP_ANON | MAP_PRIVATE, -1, 0);
+	uint64_t addr;
+	void *f;
+
+	if (fd < 0 || m == MAP_FAILED)
+		return -1;
+	for (i = 0; i < FAR_REGIONS; i += 2) {
+		if (mprotect(m + i * page, page, PROT_READ | PROT_WRITE) != 0)
+			return -1;
+	}
+	f = mmap(m + FAR_REGIONS * page, FILE_BYTES, PROT_READ, MAP_SHARED | MAP_FIXED, fd, 0);
+	close(fd);
+	if (f == MAP_FAILED)
+		return -1;
+	for (addr = (uint64_t)(uintptr_t)m; addr < (uint64_t)(uintptr_t)f; n++) {
+		struct proc_regioninfo ri;
+
+		if (proc_pidinfo(getpid(), PROC_PIDREGIONINFO, addr, &ri, sizeof ri) != (int)sizeof ri ||
+		    ri.pri_size == 0)
+			return -1;
+		addr = ri.pri_address + ri.pri_size;
+	}
+	return n >= FAR_REGIONS ? 0 : -1;
+}
+
 /* Is `pid` in the result of a search for `path`? */
 static bool found(const char *path, pid_t pid)
 {
@@ -171,6 +215,103 @@ static void test_holders(void)
 		}
 		kid_stop(&k);
 	}
+}
+
+/* U-DMN-HOLD-02: the mapped file is found after 5000 regions without a file. */
+static void test_many_regions(void)
+{
+	kid k;
+
+	CHECK(kid_start(&k, hold_map_far, g_dir));
+	CHECK(found(g_dir, k.pid));
+	kid_stop(&k);
+}
+
+#if defined(NTFSMAC_TEST_SEAMS)
+
+#define ALL_REGIONS PROC_PIDREGIONPATHINFO /* the value of the SDK */
+#define FILE_REGIONS 22                    /* PROC_PIDREGIONPATHINFO2 */
+
+static int fk_errno;          /* what a call with FILE_REGIONS fails with; 0: it goes to the kernel */
+static pid_t fk_only;         /* the only other process that the search can read, so that it is short */
+static unsigned fk_self;      /* calls with FILE_REGIONS for this process: the tests of the value */
+static unsigned fk_files, fk_all; /* calls for `fk_only` with each value */
+
+static int fake_pidinfo(int pid, int flavor, uint64_t arg, void *buf, int size)
+{
+	if (flavor == FILE_REGIONS && pid == getpid())
+		fk_self++;
+	else if (flavor == FILE_REGIONS && pid == fk_only)
+		fk_files++;
+	else if (flavor == ALL_REGIONS && pid == fk_only)
+		fk_all++;
+	if (pid != getpid() && pid != fk_only) {
+		errno = EPERM;
+		return 0;
+	}
+	if (flavor == FILE_REGIONS && fk_errno != 0) {
+		errno = fk_errno;
+		return 0;
+	}
+	return proc_pidinfo(pid, flavor, arg, buf, size);
+}
+
+static void fk_reset(int err)
+{
+	fk_errno = err;
+	fk_self = fk_files = fk_all = 0;
+	ntfsmac_unmount_set_pidinfo(fake_pidinfo);
+}
+
+/*
+ * U-DMN-HOLD-03: the value for "only regions with a file" is tested once, on this process. A kernel that
+ * does not know it (EINVAL) gets the value of the SDK for good, and the holders are found all the same,
+ * also after more than 4096 regions. Another error says nothing about the value: it is tested again.
+ */
+static void test_unknown_value(void)
+{
+	kid k;
+
+	CHECK(kid_start(&k, hold_map_far, g_dir));
+	fk_only = k.pid;
+
+	fk_reset(0); /* the kernel of this host */
+	CHECK(found(g_dir, k.pid) && found(g_dir, k.pid));
+	CHECK_EQ_INT(fk_self, 1);
+	CHECK(fk_files > 0 && fk_all == 0);
+
+	fk_reset(EINVAL); /* a kernel without the value */
+	CHECK(found(g_dir, k.pid) && found(g_dir, k.pid));
+	CHECK_EQ_INT(fk_self, 1);
+	CHECK(fk_files == 0 && fk_all > FAR_REGIONS);
+
+	fk_reset(ENOMEM); /* no answer about the value */
+	CHECK(found(g_dir, k.pid));
+	CHECK(fk_self == 1 && fk_files == 0 && fk_all > FAR_REGIONS);
+	fk_errno = 0;
+	fk_all = 0;
+	CHECK(found(g_dir, k.pid));
+	CHECK(fk_self == 2 && fk_files > 0 && fk_all == 0);
+
+	ntfsmac_unmount_set_pidinfo(NULL);
+	kid_stop(&k);
+}
+
+#endif
+
+/* Not a check (the time depends on the host and its load): how long one search takes here. */
+static void note_time(void)
+{
+	struct timespec a, b;
+	pid_t none[1];
+	int n = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);
+
+	clock_gettime(CLOCK_MONOTONIC, &a);
+	(void)ntfsmac_unmount_holders("/ntfsmac-nobody-holds-this", none, 1);
+	clock_gettime(CLOCK_MONOTONIC, &b);
+	printf("NOTE: a search that finds nobody took %ld ms (a list of about %d processes)\n",
+	       (long)((b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000),
+	       n / (int)sizeof(pid_t));
 }
 
 /* A slash at the end of the path changes nothing; `cap` is kept; the hold ends with the process. */
@@ -231,6 +372,13 @@ int main(void)
 #if defined(__APPLE__)
 	test_holders();
 	test_path_and_cap();
+	test_many_regions();
+#if defined(NTFSMAC_TEST_SEAMS)
+	test_unknown_value();
+#else
+	fprintf(stderr, "U-DMN-HOLD-03: NOTE: no test seams in this build; skipped\n");
+#endif
+	note_time();
 #endif
 	/* a path that does not exist has no holder; off macOS no holder is ever known */
 	snprintf(none, sizeof none, "%s/none", g_dir);

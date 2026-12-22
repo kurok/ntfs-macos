@@ -32,6 +32,7 @@
 
 #if defined(__APPLE__)
 #include <libproc.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <sys/proc_info.h>
 #endif
@@ -70,30 +71,93 @@ static bool path_in_mount(const char *p, const char *mp, size_t mplen)
 }
 
 /*
- * Ask the kernel which process has the volume as working directory or root,
- * an open file, or a mapped file. proc_pidinfo() and proc_pidfdinfo() read
- * the path from the kernel's name cache; they do not call the file system,
- * so a stuck worker does not block them [A: U20, checked in I-DMN-10..13].
+ * The search asks the kernel, for each process, for its working directory and root, its open files and
+ * its mapped files. For the mapped files it uses a value of proc_pidinfo() that returns only the regions
+ * with a file. PROC_PIDREGIONPATHINFO, the value in the SDK, returns every region; a process can have many
+ * thousands of them without a file, and they took almost all the time of a search.
+ *
+ * REGION_FILES (PROC_PIDREGIONPATHINFO2 in the kernel's source) is not in the SDK's sys/proc_info.h. It
+ * fills the same structure. A kernel that does not know a value answers 0 with EINVAL, which is also the
+ * answer after the last region, so the value is tested once on this process, which always has a mapped
+ * file (its own program). When it is not supported, the search uses PROC_PIDREGIONPATHINFO (ADR-028,
+ * amendment of 2026-12-22).
  */
+#define REGION_FILES 22
+/* Only stops an endless loop. The most regions with a file that a process had was 671 (macOS 27.2). */
+#define REGIONS_MAX (1u << 20)
+/* A step past a region of which the kernel says that it has no size: one page. */
+#define REGION_STEP 0x4000u
+
+static ntfsmac_pidinfo_fn g_pidinfo = proc_pidinfo;
+static _Atomic int g_region_value; /* the value to use; 0: not tested yet (several queues may test at once) */
+
+#if defined(NTFSMAC_TEST_SEAMS)
+void ntfsmac_unmount_set_pidinfo(ntfsmac_pidinfo_fn fn)
+{
+	g_pidinfo = fn != NULL ? fn : proc_pidinfo;
+	atomic_store(&g_region_value, 0);
+}
+#endif
+
+static int region_value(void)
+{
+	struct proc_regionwithpathinfo rpi;
+	int v = atomic_load(&g_region_value);
+
+	if (v != 0)
+		return v;
+	errno = 0;
+	if (g_pidinfo(getpid(), REGION_FILES, 0, &rpi, sizeof rpi) == (int)sizeof rpi &&
+	    rpi.prp_vip.vip_path[0] == '/')
+		v = REGION_FILES;
+	else if (errno == EINVAL)
+		v = PROC_PIDREGIONPATHINFO;
+	else
+		return PROC_PIDREGIONPATHINFO; /* says nothing about the value: test it again at the next search */
+	atomic_store(&g_region_value, v);
+	return v;
+}
+
+/* Mapped files: the case that makes a plain unmount fail (I-MMAP-04). */
+static bool pid_maps(pid_t pid, const char *path, size_t mplen, int value)
+{
+	struct proc_regionwithpathinfo rpi;
+	uint64_t addr = 0;
+	unsigned i;
+
+	for (i = 0; i < REGIONS_MAX; i++) {
+		uint64_t next;
+
+		if (g_pidinfo(pid, value, addr, &rpi, sizeof rpi) != (int)sizeof rpi)
+			break;
+		if (path_in_mount(rpi.prp_vip.vip_path, path, mplen))
+			return true;
+		/* a region can have the size 0 (seen in processes of the graphics system); it is not the last one */
+		next = rpi.prp_prinfo.pri_address +
+		       (rpi.prp_prinfo.pri_size != 0 ? rpi.prp_prinfo.pri_size : REGION_STEP);
+		if (next <= addr)
+			break;
+		addr = next;
+	}
+	return false;
+}
+
 /* True if process `pid` has the volume as cwd or root, an open file, or a mapped file. */
-static bool pid_holds(pid_t pid, const char *path, size_t mplen)
+static bool pid_holds(pid_t pid, const char *path, size_t mplen, int value)
 {
 	struct proc_vnodepathinfo vpi;
-	struct proc_regionwithpathinfo rpi;
 	struct proc_fdinfo *fds;
 	bool found = false;
 	int fbytes;
 	int j;
-	int regions;
-	uint64_t addr;
 
-	if (proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &vpi, sizeof vpi) == (int)sizeof vpi &&
+	if (g_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &vpi, sizeof vpi) == (int)sizeof vpi &&
 	    (path_in_mount(vpi.pvi_cdir.vip_path, path, mplen) ||
 	     path_in_mount(vpi.pvi_rdir.vip_path, path, mplen)))
 		return true;
-	fbytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0);
+	fbytes = g_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0);
 	if (fbytes > 0 && (fds = malloc((size_t)fbytes)) != NULL) {
-		fbytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, fbytes);
+		fbytes = g_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, fbytes);
 		for (j = 0; j < fbytes / (int)sizeof *fds && !found; j++) {
 			struct vnode_fdinfowithpath vfi;
 
@@ -106,28 +170,15 @@ static bool pid_holds(pid_t pid, const char *path, size_t mplen)
 		}
 		free(fds);
 	}
-	if (found)
-		return true;
-	/* Mapped files: the case that makes a plain unmount fail (I-MMAP-04). */
-	addr = 0;
-	for (regions = 0; regions < 4096; regions++) {
-		if (proc_pidinfo(pid, PROC_PIDREGIONPATHINFO, addr, &rpi, sizeof rpi) != (int)sizeof rpi)
-			break;
-		if (path_in_mount(rpi.prp_vip.vip_path, path, mplen))
-			return true;
-		if (rpi.prp_prinfo.pri_size == 0)
-			break;
-		addr = rpi.prp_prinfo.pri_address + rpi.prp_prinfo.pri_size;
-	}
-	return false;
+	return found || pid_maps(pid, path, mplen, value);
 }
 
 /*
- * Ask the kernel which processes have the volume as working directory or root,
- * an open file, or a mapped file. proc_pidinfo() and proc_pidfdinfo() read
- * the path from the kernel's name cache; they do not call the file system,
- * so a stuck worker does not block them [A: U20, checked in I-DMN-10..13].
- * Every holder is collected (up to `cap`), not only the first.
+ * Every process that has the volume as working directory or root, an open file, or a mapped file (up to
+ * `cap`), not only the first. The kernel takes the path from its name cache, but the structures also
+ * carry the attributes of the file (size, mode, times), and a file on a local disk had its new size and
+ * mode at each call. So a call may ask the file system for them. Whether that can wait for a stopped
+ * worker is the question of I-DMN-38 (dmn_unmount_guest.sh).
  */
 size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap)
 {
@@ -135,6 +186,7 @@ size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap)
 	pid_t self = getpid();
 	pid_t *all;
 	size_t n = 0;
+	int value = region_value();
 	int bytes;
 	int count;
 	int i;
@@ -152,7 +204,7 @@ size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap)
 	for (i = 0; i < count && n < cap; i++) {
 		if (all[i] <= 0 || all[i] == self)
 			continue;
-		if (pid_holds(all[i], path, mplen))
+		if (pid_holds(all[i], path, mplen, value))
 			pids[n++] = all[i];
 	}
 	free(all);

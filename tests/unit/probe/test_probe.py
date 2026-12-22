@@ -29,6 +29,7 @@ import unicodedata
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import asan_reports  # noqa: E402
 from ntfsrec import (FILE_ATTR_I30_INDEX_PRESENT, FILE_ATTR_SYSTEM, add_unnamed_data,  # noqa: E402
                      damage_directory_record, damage_index_block, find_attr, geometry, mft_free_record_offset,
                      hide_index_block, mutate_record,
@@ -1176,14 +1177,13 @@ def main():
         MANIFEST_BY_NAME[e["name"]] = e
     collect(ARGS.images)
     TMP = tempfile.mkdtemp(prefix="probe-test-")
+    reports = asan_reports.own_reports("probe.run")
     print("fixtures: %d images from %s" % (len(FIX), ", ".join(ARGS.images)), file=sys.stderr)
     try:
         res = unittest.main(argv=[sys.argv[0]] + rest, verbosity=2, exit=False)
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
-    asan = "/tmp/asan"
-    if os.environ.get("NTFS_ASAN") == "1" and os.path.isdir(asan) and os.listdir(asan):
-        print("sanitizer reports in %s: %s" % (asan, os.listdir(asan)), file=sys.stderr)
+    if asan_reports.found(reports):
         return 1
     return 0 if res.result.wasSuccessful() else 1
 

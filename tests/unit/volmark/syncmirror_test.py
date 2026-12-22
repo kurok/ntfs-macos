@@ -42,6 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, os.path.join(REPO, "tests", "unit", "probe"))
 sys.path.insert(0, os.path.join(REPO, "tests", "fixtures", "gen"))
+import asan_reports  # noqa: E402
 from ntfsrec import find_attr, geometry, mutate_record, set_volume_flags, synth_split  # noqa: E402
 from vmk_make import VOLUME_IS_DIRTY, boot_ids, flags_offset, make, next_usn  # noqa: E402
 
@@ -477,6 +478,7 @@ def main():
     ARGS, rest = ap.parse_known_args()
     collect(ARGS.images)
     TMP = tempfile.mkdtemp(prefix="syncmirror-test-")
+    reports = asan_reports.own_reports("volmark.syncmirror")
     print("fixtures: %d images from %s" % (len(FIX), ", ".join(ARGS.images)), file=sys.stderr)
     try:
         res = unittest.main(argv=[sys.argv[0]] + rest, verbosity=2, exit=False)
@@ -486,9 +488,7 @@ def main():
         os.makedirs(ARGS.out, exist_ok=True)
         with open(os.path.join(ARGS.out, "syncmirror-evidence.txt"), "w", encoding="utf-8") as f:
             f.write("\n".join(EVIDENCE) + "\n")
-    asan = "/tmp/asan"
-    if os.environ.get("NTFS_ASAN") == "1" and os.path.isdir(asan) and os.listdir(asan):
-        print("sanitizer reports in %s: %s" % (asan, os.listdir(asan)), file=sys.stderr)
+    if asan_reports.found(reports):
         return 1
     return 0 if res.result.wasSuccessful() else 1
 

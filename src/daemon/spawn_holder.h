@@ -1,13 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * Which holder of a device node the sweep of spawn.c may kill (docs/ARCHITECTURE.md section 4.5).
- * A pure function, so the host tests can drive it with a fake holder list.
+ * The decisions of the device sweep of spawn.c (docs/ARCHITECTURE.md section 4.5): which holder of a
+ * device node it may kill, which one it logs, and how long it looks. No system call is made here, so
+ * the host tests can drive them with a fake holder list.
  */
 #ifndef NTFSMAC_DAEMON_SPAWN_HOLDER_H
 #define NTFSMAC_DAEMON_SPAWN_HOLDER_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <sys/types.h>
+
+#include "internal.h"
 
 #define NTFSMAC_HOLDER_ANC_MAX 16 /* ancestors that are looked at: parent, grandparent, ... */
 
@@ -39,5 +43,22 @@ typedef struct ntfsmac_holder {
  */
 bool ntfsmac_holder_is_worker_leftover(const ntfsmac_holder *h, pid_t worker_pid,
 				       const ntfsmac_exe_id *known, unsigned nknown);
+
+/*
+ * Note the holder `h` of the device of `child` as logged, `killed` or left alone. True when it is
+ * new for this worker, so the caller logs it (and counts a killed one); false when it was noted
+ * before. A process is known by its pid and its executable file, because a pid can be used again
+ * before the last check of a worker. A killed process that is seen again while it ends may have no
+ * readable executable any more: it is not new. When the list is full, a killed process is always
+ * new (it must be counted) and another one never is.
+ */
+bool ntfsmac_holder_note(ntfsmac_child *child, const ntfsmac_holder *h, bool killed);
+
+/*
+ * The wait of ntfsmac_child_device_check(): look once more, after `looks` looks that each found a
+ * holder and `waited_ms` since the first one began? Until NTFSMAC_DEVICE_CHECK_WAIT_MS have
+ * passed, and always after a single look.
+ */
+bool ntfsmac_holder_look_again(unsigned looks, uint64_t waited_ms);
 
 #endif /* NTFSMAC_DAEMON_SPAWN_HOLDER_H */

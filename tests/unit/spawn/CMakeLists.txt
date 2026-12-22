@@ -9,7 +9,9 @@
 add_executable(test_holder test_holder.c)
 target_include_directories(test_holder PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/daemon)
 target_link_libraries(test_holder PRIVATE ntfsmac_daemon ntfsmac_options)
-add_test(NAME daemon.spawn_holder COMMAND test_holder ${PROJECT_SOURCE_DIR}/integration/sandbox)
+# U-SPN-51 (T-M7-79) compares the time limit of the device check with the number in ARCHITECTURE.md.
+add_test(NAME daemon.spawn_holder COMMAND test_holder ${PROJECT_SOURCE_DIR}/integration/sandbox
+         ${PROJECT_SOURCE_DIR}/docs/ARCHITECTURE.md)
 
 # Issue 2 (audit M4 F-03, ADR-012): the grammar of the usermapping file and the decision whether
 # `usermapping=` may be enabled (U-UMP-01..06, pure), and the daemon's reading and re-check of the

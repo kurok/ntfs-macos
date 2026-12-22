@@ -24,3 +24,34 @@ bool ntfsmac_holder_is_worker_leftover(const ntfsmac_holder *h, pid_t worker_pid
 			return true;
 	return false;
 }
+
+bool ntfsmac_holder_note(ntfsmac_child *child, const ntfsmac_holder *h, bool killed)
+{
+	const dev_t dev = h->exe_known ? h->exe_id.dev : 0;
+	const ino_t ino = h->exe_known ? h->exe_id.ino : 0;
+	ntfsmac_holder_told *t;
+	unsigned i;
+
+	for (i = 0; i < child->ntold; i++) {
+		t = &child->told[i];
+		if (t->pid != h->pid)
+			continue;
+		if (t->killed && !h->exe_known)
+			return false; /* killed, and on its way out */
+		if (t->killed == killed && t->exe_dev == dev && t->exe_ino == ino)
+			return false;
+	}
+	if (child->ntold >= NTFSMAC_HOLDERS_TOLD_MAX)
+		return killed;
+	t = &child->told[child->ntold++];
+	t->pid = h->pid;
+	t->killed = killed;
+	t->exe_dev = dev;
+	t->exe_ino = ino;
+	return true;
+}
+
+bool ntfsmac_holder_look_again(unsigned looks, uint64_t waited_ms)
+{
+	return looks < 2 || waited_ms < NTFSMAC_DEVICE_CHECK_WAIT_MS;
+}

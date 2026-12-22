@@ -1187,7 +1187,7 @@ static void test_worker(void)
 	close(dev);
 }
 
-/* The log lines of the spawn module about holders of the device (U-SPN-49). */
+/* The log lines of the spawn module about holders of the device (U-SPN-49, U-SPN-50). */
 static char g_log[64][256];
 static unsigned g_nlog;
 
@@ -1316,6 +1316,87 @@ static void test_retry_guard(void)
 	CHECK_EQ_INT(g_nlog, 2);
 
 	CHECK(!ntfsmac_spawn_retry_device_ok(NULL));
+	ntfsmac_log_set_sink(NULL, NULL);
+	close(dev);
+}
+
+/*
+ * U-SPN-50 (T-M7-79): another program holds the device after the worker ended. The look at the end
+ * of the worker does not wait, and the check before "detached" waits for its written limit, so the
+ * two together stay under that limit and 1 s. The holder gets one log line for each worker, however
+ * often it is seen. A reader that ends within the limit is no holder: the check says OK.
+ */
+static void test_device_wait(void)
+{
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_child child, next;
+	pid_t t[3] = { 0, 0, 0 }, reader;
+	uint64_t t0, first = 0, waited;
+	unsigned killed = 99;
+	int dev, status = 0, i;
+	bool ro = true, exited = false;
+
+	link_as("worker-orphan-exec");
+	link_as("worker-exit21");
+	dev = open_device(O_RDWR);
+	new_err_file();
+	c.child_stderr_fd = g_err_fd;
+	c.worker_path = path_of("worker-orphan-exec");
+	ntfsmac_spawn_config_set(&c);
+	g_polls = 0;
+	g_polls_until_mount = 0;
+	run = worker_run(dev, -1, false, 5);
+	g_nlog = 0;
+	ntfsmac_log_set_sink(log_keep, NULL);
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(read_tagged(g_err_path, "orphan", t, 2), 2);
+	for (i = 0; i < 300 && !exited; i++) {
+		usleep(10000);
+		t0 = now_ms();
+		(void)ntfsmac_child_poll(&child, &exited, &status);
+		first = now_ms() - t0; /* the last one is the poll that reported the exit */
+	}
+	CHECK(exited);
+	t0 = now_ms();
+	CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_E_BUSY);
+	waited = now_ms() - t0;
+	fprintf(stderr, "U-SPN-50: the look took %llu ms, the check %llu ms\n", (unsigned long long)first,
+		(unsigned long long)waited);
+	CHECK(waited >= NTFSMAC_DEVICE_CHECK_WAIT_MS);
+	CHECK(first + waited < NTFSMAC_DEVICE_CHECK_WAIT_MS + 1000u);
+	CHECK_EQ_INT(killed, 0);
+	CHECK_EQ_INT(child.leftovers_killed, 0);
+	CHECK(!ntfsmac_spawn_retry_device_ok(&child)); /* held, though nothing was killed */
+	CHECK(test_kill(t[1], 0) == 0);
+	CHECK_EQ_INT(log_count("device holder not killed", t[1]), 1);
+	CHECK_EQ_INT(g_nlog, 1);
+
+	/* another worker: the same holder is logged for it again */
+	c.worker_path = path_of("worker-exit21");
+	ntfsmac_spawn_config_set(&c);
+	g_polls = 0;
+	g_polls_until_mount = -1;
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &next, &ro), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(log_count("device holder not killed", t[1]), 2);
+	(void)test_kill(t[1], SIGKILL);
+	CHECK(gone(t[1]));
+
+	/* a reader that needs half of the limit */
+	reader = fork();
+	if (reader < 0) {
+		perror("fork");
+		exit(2);
+	}
+	if (reader == 0) {
+		(void)poll(NULL, 0, (int)(NTFSMAC_DEVICE_CHECK_WAIT_MS / 2u));
+		_exit(0);
+	}
+	CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(killed, 0);
+	CHECK(ended(reader, &status));
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	CHECK_EQ_INT(log_count("device holder not killed", reader), 1);
 	ntfsmac_log_set_sink(NULL, NULL);
 	close(dev);
 }
@@ -1713,6 +1794,7 @@ int main(void)
 	test_worker();
 	test_no_report();
 	test_retry_guard();
+	test_device_wait();
 	test_unreaped();
 	test_start_timeout();
 	test_go_handshake();

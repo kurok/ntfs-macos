@@ -508,6 +508,15 @@ bool ntfsmac_verdict_not_ntfs(const ntfsmac_probe_verdict *pv);
 /* Process spawn and supervision (spawn.c, T-M4-01)                    */
 /* ------------------------------------------------------------------ */
 
+/* A holder of a worker's device that was logged; the numbers are the executable file's, 0 if unknown. */
+typedef struct ntfsmac_holder_told {
+	pid_t pid;
+	bool killed;
+	dev_t exe_dev;
+	ino_t exe_ino;
+} ntfsmac_holder_told;
+#define NTFSMAC_HOLDERS_TOLD_MAX 32
+
 /* Handle of one spawned child (probe, volmark or worker). */
 typedef struct ntfsmac_child {
 	pid_t pid;
@@ -560,6 +569,12 @@ typedef struct ntfsmac_child {
 	 * trace of them: with one of them the worker is not started again.
 	 */
 	unsigned leftovers_killed;
+	/*
+	 * Worker only (T-M7-79). The holders of the device that were logged for this worker, so that
+	 * each has one log line over all checks of the handle (ntfsmac_holder_note()).
+	 */
+	ntfsmac_holder_told told[NTFSMAC_HOLDERS_TOLD_MAX];
+	unsigned ntold;
 } ntfsmac_child;
 
 typedef enum ntfsmac_child_exit_kind {
@@ -589,7 +604,7 @@ bool ntfsmac_spawn_retry_wanted(ntfsmac_dmn_status st, const ntfsmac_child *chil
  * this call makes (ntfsmac_child_device_check(), with its wait). A killed leftover had the device
  * open and may have held the write end of the session channel.
  */
-bool ntfsmac_spawn_retry_device_ok(const ntfsmac_child *child);
+bool ntfsmac_spawn_retry_device_ok(ntfsmac_child *child);
 
 typedef struct ntfsmac_probe_run {
 	int device_fd;            /* descriptor A, O_RDONLY, O_CLOEXEC */
@@ -749,30 +764,42 @@ ntfsmac_dmn_status ntfsmac_child_kill_group(ntfsmac_child *child);
 bool ntfsmac_child_abandon(ntfsmac_child *child);
 
 /*
+ * How long ntfsmac_child_device_check() waits for the processes that hold the device to let go of
+ * it (T-M7-79). A look that began before the limit is finished, and there are at least two looks,
+ * so on a slow machine the check may take longer. With a shorter limit more short readers (lsof,
+ * diskutil) count as holding the device, and the session is then unclean. ARCHITECTURE.md
+ * section 4.5 names the same number (U-SPN-51 compares them).
+ */
+#define NTFSMAC_DEVICE_CHECK_WAIT_MS 2000u
+
+/*
  * To be called after the worker is gone and before the volume is reported detached: no process
  * of the worker's user may still hold the device. A descendant that left the group and lost its
  * parent cannot be found by walking the tree, but it still holds the descriptor it inherited.
- * The call scans the processes of that user (not of others) for the device and looks again, 25
- * times 20 ms at most. It sends SIGKILL only to a leftover of the worker: a process running the
- * worker binary or the macFUSE helper (same device and inode as cfg.worker_path or
- * NTFSMAC_PATH_MACFUSE_HELPER), or, while the worker is alive, the worker and its descendants.
+ * The call scans the processes of that user (not of others) for the device and looks again, 20 ms
+ * later, until none holds it, for NTFSMAC_DEVICE_CHECK_WAIT_MS at most. It sends SIGKILL only to a
+ * leftover of the worker: a process running the worker binary or the macFUSE helper (same device
+ * and inode as cfg.worker_path or NTFSMAC_PATH_MACFUSE_HELPER), or, while the worker is alive, the
+ * worker and its descendants.
  * Every other holder (lsof, diskutil, a backup agent, a process whose executable cannot be read,
- * a leftover of a worker binary that was replaced since) is not killed and is logged at warning
- * level with pid and executable path, but it still counts as holding the device. A killed process
- * is logged the same way; `*killed` (may be NULL) counts the processes this call killed.
- * ntfsmac_child_poll() does the same when it reports an exit, and ntfsmac_spawn_worker() when it
- * gives up on a worker: both ignore the status and keep the number of killed processes in the
- * handle (`leftovers_killed`). The daemon calls this once more before the volume is reported
- * detached, with the handle of the worker, and a non-OK result there makes the session unclean
- * (state write_error; the entry and the marker stay, so the next attach is read-only). The device
- * is the one of the descriptor the last ntfsmac_spawn_worker() call was given, so no new worker of
- * the same volume may be running.
+ * a leftover of a worker binary that was replaced since) is not killed, but it still counts as
+ * holding the device. Both kinds are logged at warning level with pid and executable path, each
+ * process once for each worker. `*killed` (may be NULL) counts the processes this call killed, not
+ * the ones an earlier look for the same worker had killed.
+ *
+ * ntfsmac_child_poll() takes one such look when it reports an exit, and ntfsmac_spawn_worker()
+ * when it gives up on a worker: the look kills and does not wait, its result is ignored, and the
+ * number of killed processes stays in the handle (`leftovers_killed`). The daemon calls this
+ * function before the volume is reported detached, with the handle of the worker, and a non-OK
+ * result there makes the session unclean (state write_error; the entry and the marker stay, so the
+ * next attach is read-only). The device is the one of the descriptor the last
+ * ntfsmac_spawn_worker() call was given, so no new worker of the same volume may be running.
  *   OK      no process holds the device.
- *   BUSY    a process still did after the last round (killed leftover or not).
+ *   BUSY    a process still did at the last look (killed leftover or not).
  *   STATE   the handle has no device (no worker was started with it).
  *   IO      the process table could not be read.
  */
-ntfsmac_dmn_status ntfsmac_child_device_check(const ntfsmac_child *child, unsigned *killed);
+ntfsmac_dmn_status ntfsmac_child_device_check(ntfsmac_child *child, unsigned *killed);
 
 /* ------------------------------------------------------------------ */
 /* Disk Arbitration (da.c, T-M4-02; the only module that may use it)    */

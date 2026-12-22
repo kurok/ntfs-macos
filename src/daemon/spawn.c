@@ -334,8 +334,7 @@ static bool reap_killed(const ntfsmac_spawn_config *cfg, pid_t pid, int *status)
 
 #define TREE_MAX 256    /* descendants of one child that are tracked */
 #define TREE_ROUNDS 16  /* rounds of the search for new descendants */
-#define HOLD_ROUNDS 25  /* looks for a holder of the device, 20 ms apart */
-#define HOLD_KILLED_MAX 32
+#define HOLD_LOOK_GAP_MS 20u /* between two looks for a holder of the device */
 
 /* Number of the device, as the descriptor the child was given shows it. */
 typedef struct dev_ident {
@@ -650,39 +649,42 @@ static void exe_id_add(ntfsmac_exe_id *ids, unsigned *n, const char *path)
 }
 
 /*
- * No process of `owner` may hold the device `id` after the worker is gone, and only leftovers of
- * the worker are killed. A holder is killed only if ntfsmac_holder_is_worker_leftover() says so:
- * its executable file (device and inode of stat(proc_pidpath), not the name) is the worker binary
- * cfg.worker_path or the macFUSE helper the sandbox lets the worker exec; or, while the worker is
- * alive (`worker_pid` > 1; callers pass -1 once it is reaped, its descendants are reparented and
- * the pid could be reused), the worker or a descendant of it. The match of the device is only the
- * vnode's number and libproc has no access mode of a descriptor, so every other holder (an lsof,
- * diskutil or backup agent that merely opened the device, or a process whose executable cannot
- * be read) is NOT killed. Both kinds are logged once at warning level with pid and executable path.
+ * No process of the worker's user may hold the worker's device after the worker is gone, and only
+ * leftovers of the worker are killed. A holder is killed only if ntfsmac_holder_is_worker_leftover()
+ * says so: its executable file (device and inode of stat(proc_pidpath), not the name) is the worker
+ * binary cfg.worker_path or the macFUSE helper the sandbox lets the worker exec; or, while the
+ * worker is alive (`worker_pid` > 1; callers pass -1 once it is reaped, its descendants are
+ * reparented and the pid could be reused), the worker or a descendant of it. The match of the device
+ * is only the vnode's number and libproc has no access mode of a descriptor, so every other holder
+ * (an lsof, diskutil or backup agent that merely opened the device, or a process whose executable
+ * cannot be read) is NOT killed. Both kinds are logged at warning level with pid and executable
+ * path, each process once for each worker (ntfsmac_holder_note()); a killed one is added to
+ * `*killed`.
+ *
  * One that is not killed still counts as holding the device: the sweep cannot show that it is no
- * leftover. The table is read again until a round finds no holder (HOLD_ROUNDS looks, 20 ms
- * apart, so a reader that exits meanwhile is fine), and a holder still there gives
- * NTFSMAC_DMN_E_BUSY. The caller must then not report the session clean, so the next attach is
- * read-only. A worker binary replaced by an upgrade while a leftover of the old one runs no
- * longer matches by inode: the leftover is kept, warned about and gives BUSY (fail closed). The
- * daemon itself is never touched, and only the processes of `owner` are looked at.
+ * leftover. Without `wait` there is one look: it kills and does not wait for the end of what it
+ * killed. With `wait` the table is read again, HOLD_LOOK_GAP_MS later, until a look finds no holder
+ * (so a reader that exits meanwhile is fine) or the time of ntfsmac_holder_look_again() is over. A
+ * holder at the last look gives NTFSMAC_DMN_E_BUSY. The caller must then not report the session
+ * clean, so the next attach is read-only. A worker binary replaced by an upgrade while a leftover
+ * of the old one runs no longer matches by inode: the leftover is kept, warned about and gives BUSY
+ * (fail closed). The daemon itself is never touched, and only the processes of that user are
+ * looked at.
  */
-static ntfsmac_dmn_status device_free(uid_t owner, const dev_ident *id, pid_t worker_pid,
-				      unsigned *killed)
+static ntfsmac_dmn_status device_free(ntfsmac_child *child, pid_t worker_pid, bool wait, unsigned *killed)
 {
-	pid_t done[HOLD_KILLED_MAX], warned[HOLD_KILLED_MAX];
-	unsigned ndone = 0, nwarned = 0, round, nknown = 0;
+	const dev_ident id = { .dev = child->dev_dev, .ino = child->dev_ino };
+	const uint64_t start = now_ms();
+	unsigned looks = 0, nknown = 0;
 	ntfsmac_exe_id known[2];
 	ntfsmac_spawn_config cfg;
 
 	config_get(&cfg);
 	exe_id_add(known, &nknown, cfg.worker_path);
 	exe_id_add(known, &nknown, NTFSMAC_PATH_MACFUSE_HELPER);
-	if (killed != NULL)
-		*killed = 0;
-	for (round = 0; round < HOLD_ROUNDS; round++) {
+	for (;;) {
 		int n, i;
-		pid_t *pids = proc_pids_of_uid(owner, &n);
+		pid_t *pids = proc_pids_of_uid(child->owner, &n);
 		unsigned held = 0;
 
 		if (pids == NULL)
@@ -691,37 +693,32 @@ static ntfsmac_dmn_status device_free(uid_t owner, const dev_ident *id, pid_t wo
 			ntfsmac_holder h;
 			char exe[PATH_MAX];
 
-			if (pids[i] <= 1 || pids[i] == getpid() || !proc_holds_device(pids[i], id))
+			if (pids[i] <= 1 || pids[i] == getpid() || !proc_holds_device(pids[i], &id))
 				continue;
 			holder_describe(pids[i], &h, exe, sizeof(exe));
 			held++;
 			if (!ntfsmac_holder_is_worker_leftover(&h, worker_pid, known, nknown)) {
-				if (nwarned < HOLD_KILLED_MAX && !pid_listed(warned, nwarned, pids[i])) {
-					warned[nwarned++] = pids[i];
+				if (ntfsmac_holder_note(child, &h, false))
 					NTFSMAC_LOGW("device holder not killed (not the worker or its leftover): "
 						     "pid %d, executable %s", (int)pids[i],
 						     h.exe != NULL ? h.exe : "(unreadable)");
-				}
 				continue;
 			}
 			(void)kill(pids[i], SIGKILL);
-			if (ndone < HOLD_KILLED_MAX && !pid_listed(done, ndone, pids[i])) {
-				done[ndone++] = pids[i];
+			if (ntfsmac_holder_note(child, &h, true)) {
+				(*killed)++;
 				NTFSMAC_LOGW("device holder killed (the worker or its leftover): pid %d, "
 					     "executable %s", (int)pids[i], h.exe != NULL ? h.exe : "(unreadable)");
 			}
 		}
 		free(pids);
-		if (held == 0) {
-			if (killed != NULL)
-				*killed = ndone;
+		if (held == 0)
 			return NTFSMAC_DMN_OK;
-		}
-		sleep_ms(20);
+		looks++;
+		if (!wait || !ntfsmac_holder_look_again(looks, now_ms() - start))
+			return NTFSMAC_DMN_E_BUSY;
+		sleep_ms(HOLD_LOOK_GAP_MS);
 	}
-	if (killed != NULL)
-		*killed = ndone;
-	return NTFSMAC_DMN_E_BUSY;
 }
 
 static int exit_code_of(int status)
@@ -1967,7 +1964,7 @@ bool ntfsmac_spawn_retry_wanted(ntfsmac_dmn_status st, const ntfsmac_child *chil
 	       && child->exit_code == NTFSMAC_WORKER_EXIT_FUSE_REFUSED;
 }
 
-bool ntfsmac_spawn_retry_device_ok(const ntfsmac_child *child)
+bool ntfsmac_spawn_retry_device_ok(ntfsmac_child *child)
 {
 	unsigned killed = 0;
 
@@ -1977,20 +1974,14 @@ bool ntfsmac_spawn_retry_device_ok(const ntfsmac_child *child)
 }
 
 /*
- * The worker is gone: nothing of the user may keep its device. The status is for the later check;
- * the number of killed leftovers stays in the handle, because the later check cannot see them.
+ * The worker is gone: its leftovers may not keep the device. One look, no wait: only the check
+ * before the volume is reported detached waits, and it gives the status. The number of killed
+ * leftovers stays in the handle, because that check cannot see them any more.
  */
 static void worker_gone(ntfsmac_child *child, pid_t worker_pid)
 {
-	if (child->dev_known) {
-		dev_ident id;
-		unsigned killed = 0;
-
-		id.dev = child->dev_dev;
-		id.ino = child->dev_ino;
-		(void)device_free(child->owner, &id, worker_pid, &killed);
-		child->leftovers_killed += killed;
-	}
+	if (child->dev_known)
+		(void)device_free(child, worker_pid, false, &child->leftovers_killed);
 }
 
 /* The checks of a worker run that need no process: the fields, then the mount point's leaf. */
@@ -2159,6 +2150,7 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	child->start_unreaped = false;
 	child->start_unreaped_pid = -1;
 	child->leftovers_killed = 0;
+	child->ntold = 0;
 	child->mount_id = 0;
 	*mounted_ro = false;
 	if (!worker_run_ok(run, &leaf))
@@ -2411,17 +2403,16 @@ bool ntfsmac_child_abandon(ntfsmac_child *child)
 	return taken;
 }
 
-ntfsmac_dmn_status ntfsmac_child_device_check(const ntfsmac_child *child, unsigned *killed)
+ntfsmac_dmn_status ntfsmac_child_device_check(ntfsmac_child *child, unsigned *killed)
 {
-	dev_ident id;
+	unsigned n = 0;
 
-	if (killed != NULL)
-		*killed = 0;
+	if (killed == NULL)
+		killed = &n;
+	*killed = 0;
 	if (child == NULL)
 		return NTFSMAC_DMN_E_INVAL;
 	if (!child->dev_known)
 		return NTFSMAC_DMN_E_STATE;
-	id.dev = child->dev_dev;
-	id.ino = child->dev_ino;
-	return device_free(child->owner, &id, child->pid, killed);
+	return device_free(child, child->pid, true, killed);
 }

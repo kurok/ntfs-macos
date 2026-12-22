@@ -59,6 +59,7 @@ case "$case_name" in
 esac
 
 cleanup() {
+	trap '' INT TERM HUP # a second signal (dmn_all.sh sends one) must not stop the delete of the guest
 	"$tart_sh" delete "$name" >&2 || echo "sandbox_vm: WARNING: could not delete $name" >&2
 }
 trap cleanup EXIT

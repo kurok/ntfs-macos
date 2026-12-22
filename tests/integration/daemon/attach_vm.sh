@@ -51,6 +51,7 @@ done
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/attach_vm.XXXXXX")
 cleanup() {
+	trap '' INT TERM HUP # a second signal (dmn_all.sh sends one) must not stop the delete of the guest
 	"$tart_sh" delete "$name" >&2 || echo "attach_vm: WARNING: could not delete $name" >&2
 	rm -rf "$tmp"
 }

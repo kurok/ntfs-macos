@@ -34,6 +34,7 @@ while [ $# -gt 0 ]; do
 done
 
 cleanup() {
+	trap '' INT TERM HUP # a second signal (dmn_all.sh sends one) must not stop the delete of the guest
 	"$tart_sh" delete "$name" >&2 || echo "xpc_vm: WARNING: could not delete $name" >&2
 }
 trap cleanup EXIT

@@ -255,6 +255,27 @@ typedef struct ntfsmac_mw_stray_act {
 ntfsmac_mw_stray_act ntfsmac_mw_stray_action(ntfsmac_vol_state s, ntfsmac_vol_reason reason, size_t npaths);
 
 /*
+ * T-M7-78: may the mount at `path` be unmounted now, for the stray mounts of `uid` that a look found
+ * (`paths[i]` with the f_fsid `ids[i]`, 0 <= i < n_known)? Asked right before every such unmount, with
+ * a table read just then (`rd` and `m[0..n)`). The unmount goes by path and takes the mount on top, so
+ * the path alone is not enough: the user's own mount can be below the stray one, and is at the path
+ * when the stray one is gone already.
+ *   UNMOUNT     one of the known stray mounts of `path` is still listed there. Any of them counts, not
+ *               one certain: two can be stacked at one path, and each unmount takes the upper one.
+ *   GONE        none is: what is at the path now, if anything, is not the daemon's to unmount.
+ *   UNREADABLE  the table was not read, so nobody knows what is there: nothing is unmounted.
+ * Pure.
+ */
+typedef enum ntfsmac_mw_stray_um {
+	NTFSMAC_MW_SU_UNMOUNT = 0,
+	NTFSMAC_MW_SU_GONE,
+	NTFSMAC_MW_SU_UNREADABLE
+} ntfsmac_mw_stray_um;
+ntfsmac_mw_stray_um ntfsmac_mw_stray_unmount_ok(ntfsmac_mw_read rd, const ntfsmac_mw_mount *m, size_t n, uid_t uid,
+						const char *path, const char (*paths)[NTFSMAC_MW_PATH_MAX],
+						const uint64_t *ids, size_t n_known);
+
+/*
  * T-M7-31: the mount table right after the mount wait took the worker's mount (`id`, owned by
  * `uid`) at `path`. OK: exactly one FUSE row there and it is that one (`*hit` its index). STRAY:
  * FUSE rows there, but not exactly that one alone (a mount stacked on it, or another in its place).

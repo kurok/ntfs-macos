@@ -207,6 +207,24 @@ ntfsmac_mw_stray_act ntfsmac_mw_stray_action(ntfsmac_vol_state s, ntfsmac_vol_re
 	return a;
 }
 
+ntfsmac_mw_stray_um ntfsmac_mw_stray_unmount_ok(ntfsmac_mw_read rd, const ntfsmac_mw_mount *m, size_t n, uid_t uid,
+						const char *path, const char (*paths)[NTFSMAC_MW_PATH_MAX],
+						const uint64_t *ids, size_t n_known)
+{
+	size_t i, k;
+
+	if (rd != NTFSMAC_MW_READ_OK)
+		return NTFSMAC_MW_SU_UNREADABLE;
+	for (i = 0; i < n; i++) {
+		if (!m[i].fuse || m[i].owner != uid || strcmp(m[i].path, path) != 0)
+			continue;
+		for (k = 0; k < n_known; k++)
+			if (m[i].id == ids[k] && strcmp(paths[k], path) == 0)
+				return NTFSMAC_MW_SU_UNMOUNT;
+	}
+	return NTFSMAC_MW_SU_GONE;
+}
+
 ntfsmac_mw_identity ntfsmac_mw_identity_at(const ntfsmac_mw_mount *m, size_t n, const char *path, uid_t uid,
 					   uint64_t id, size_t *hit)
 {

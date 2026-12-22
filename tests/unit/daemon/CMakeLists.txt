@@ -10,7 +10,9 @@ foreach(t transitions invalid stubs)
 endforeach()
 
 # T-M4-03: mount point and unmount modules. T-M4-13: session channel (errwatch).
-foreach(t mountpoint unmount unmount_ev unmount_verify errwatch session privops mountwatch notify startup qbounded volreuse)
+# T-M7-76: the result codes of volmark (volmark_result, and the table in session and privops).
+foreach(t mountpoint unmount unmount_ev unmount_verify errwatch session mountwatch notify startup qbounded volreuse
+        volmark_result)
   add_executable(${t}_test ${t}_test.c)
   target_include_directories(${t}_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(${t}_test PRIVATE ntfsmac_daemon ntfsmac_options)
@@ -22,6 +24,12 @@ add_executable(check_test check_test.c)
 target_include_directories(check_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(check_test PRIVATE ntfsmac_options)
 add_test(NAME daemon.check_h COMMAND check_test)
+
+# T-M4-14: the privileged operations; the CLI library for the text it shows for their replies (T-M7-76).
+add_executable(privops_test privops_test.c)
+target_include_directories(privops_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(privops_test PRIVATE ntfsmac_cli ntfsmac_daemon ntfsmac_options)
+add_test(NAME daemon.privops COMMAND privops_test)
 
 # T-M7-16: what a volume record keeps of one disk; the status reply built from it.
 add_executable(volrec_test volrec_test.c)

@@ -24,8 +24,9 @@
  *             of a session is neither read nor changed; nothing is mounted; the next probe says clean
  *             and the policy decides rw. mirror-split-dirty: accepted, the reply says dirty_flag and
  *             the policy decides ro. A second request is refused (nothing differs any more).
- *   volmark   volmark replaced by a program that exits 1, and by one that changes sector 0: the
- *             request fails or is refused with a fixed word, no mirror byte changed
+ *   volmark   volmark replaced by a program that exits 1 before `w` (refused with volmark_refused:
+ *             nothing was written, T-M7-76), and by one that changes sector 0 (volmark_failed): no
+ *             mirror byte changed
  */
 #define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
@@ -469,10 +470,12 @@ static void case_volmark(void)
 		      "%s: the request does not succeed (status %d, %s)", stubs[i], (int)st, reply);
 		CHECK(strstr(reply, "\"state\":\"") != NULL, "%s: the reply carries the state of a fresh probe", stubs[i]);
 		if (i == 0) {
-			CHECK(strstr(reply, "volmark_failed") != NULL && same_sha(sha), "%s: a fixed word, the image is unchanged",
-			      stubs[i]);
+			CHECK(st == NTFSMAC_DMN_E_DENIED && strstr(reply, "\"reason\":\"volmark_refused\"") != NULL && same_sha(sha),
+			      "%s: volmark_refused (no go byte, so nothing was written), the image is unchanged", stubs[i]);
 		} else {
-			/* sector 0 changed under the binding: denied or failed, and the mirror was not written */
+			CHECK(strstr(reply, "\"reason\":\"volmark_failed\"") != NULL,
+			      "%s: volmark_failed (sector 0 changed under an exit 0)", stubs[i]);
+			/* sector 0 changed under the binding: the mirror was not written */
 			CHECK(diff_report(&changed, &outside, &eq0) && changed == 1 && !eq0,
 			      "%s: the mirror record was not written (changed %ld, only the byte the stub changed)",
 			      stubs[i], changed);

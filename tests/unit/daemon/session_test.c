@@ -13,6 +13,7 @@
  *   05 ro sessions                              11 write error record
  *   06 binding failures (I-DMN-25 a, b)        12-18 end of a session
  *                                               19 end of a session whose worker never started
+ * and U-DMN-VMK-01 (T-M7-76): the result table of volmark_table.h for `set` and `clear`.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -24,6 +25,7 @@
 #include "check.h"
 #include "internal.h"
 #include "report.h"
+#include "volmark_table.h"
 
 #define SERIAL UINT64_C(0x1122334455667788)
 #define NOW0 INT64_C(1700000000)
@@ -952,6 +954,8 @@ static void test_binding(void)
 	fake_done(&f);
 }
 
+static begun rw_session(fake *f, const ntfsmac_session_config *c);
+
 /* ---------------- 06b ---------------- */
 
 /* repair --clear-dirty: the bound marker write against what was captured before the probe */
@@ -980,6 +984,7 @@ static void test_marker_write(void)
 	snprintf(in.media_path, sizeof in.media_path, "IODeviceTree:/pci/usb@9");
 	open_a(&f);
 	CHECK_EQ_INT(ntfsmac_session_marker_write(&g_sys, &in, NTFSMAC_VOLMARK_CLEAR_REPAIR, 20, &ec), NTFSMAC_DMN_E_DENIED);
+	CHECK_EQ_INT(ec, 15); /* a failed binding, not a volmark that did not start (-3, T-M7-76) */
 	CHECK_EQ_INT(f.open_rw_calls + f.vm_calls, 0);
 	CHECK_EQ_INT(count_open(&f), 0);
 	fake_done(&f);
@@ -991,6 +996,7 @@ static void test_marker_write(void)
 	snprintf(f.disk.volume_kind, sizeof f.disk.volume_kind, "ntfs");
 	open_a(&f);
 	CHECK_EQ_INT(ntfsmac_session_marker_write(&g_sys, &in, NTFSMAC_VOLMARK_CLEAR_REPAIR, 20, &ec), NTFSMAC_DMN_E_DENIED);
+	CHECK_EQ_INT(ec, 15);
 	CHECK_EQ_INT(f.open_rw_calls + f.vm_calls, 0);
 	CHECK_EQ_INT(count_open(&f), 0);
 	fake_done(&f);
@@ -998,7 +1004,9 @@ static void test_marker_write(void)
 	in = begin_in(&v, NTFSMAC_POLICY_RW);
 	f.id_rw = (ntfsmac_dev_id){0x2000, 1};
 	open_a(&f);
+	ec = 99;
 	CHECK_EQ_INT(ntfsmac_session_marker_write(&g_sys, &in, NTFSMAC_VOLMARK_CLEAR_REPAIR, 20, &ec), NTFSMAC_DMN_E_DENIED);
+	CHECK_EQ_INT(ec, 15);
 	CHECK_EQ_INT(f.vm_calls, 0);
 	CHECK_EQ_INT(count_open(&f), 0);
 	fake_done(&f);
@@ -1006,7 +1014,9 @@ static void test_marker_write(void)
 	in = begin_in(&v, NTFSMAC_POLICY_RW);
 	f.rw_block_variant = 2;
 	open_a(&f);
+	ec = 99;
 	CHECK_EQ_INT(ntfsmac_session_marker_write(&g_sys, &in, NTFSMAC_VOLMARK_CLEAR_REPAIR, 20, &ec), NTFSMAC_DMN_E_DENIED);
+	CHECK_EQ_INT(ec, 15);
 	CHECK_EQ_INT(f.vm_calls, 0);
 	CHECK_EQ_INT(count_open(&f), 0);
 	fake_done(&f);
@@ -1017,8 +1027,86 @@ static void test_marker_write(void)
 	f.after_volmark_variant = 3;
 	open_a(&f);
 	CHECK_EQ_INT(ntfsmac_session_marker_write(&g_sys, &in, NTFSMAC_VOLMARK_CLEAR_REPAIR, 20, &ec), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(ec, 0);
 	CHECK_EQ_INT(count_open(&f), 0);
 	fake_done(&f);
+}
+
+/*
+ * U-DMN-VMK-01 (T-M7-76), session part: every row of the table for `set`, for `clear` (at the end of
+ * a session and at the end of one whose worker never started) and for the bound write of a repair,
+ * which passes the code on.
+ */
+static void test_volmark_table(void)
+{
+	size_t i;
+	int k;
+
+	for (i = 0; i < VMK_NROWS; i++) {
+		const vmk_row *r = &vmk_rows[i];
+		const bool held = r->st == NTFSMAC_DMN_E_BUSY;
+		const bool maybe = r->effect == VMK_MAYBE;
+		ntfsmac_session_config c = cfg0();
+		ntfsmac_session_end_result er;
+		ntfsmac_probe_verdict v = clean_verdict();
+		ntfsmac_session_begin_in in;
+		ntfsmac_errwatch w;
+		int before = g_failures, ec = 99;
+		begun b;
+		fake f;
+
+		/* set: the entry is `failed` only when nothing was written, else it stays `pending` */
+		fake_init(&f);
+		f.vm_status[0] = r->st;
+		f.vm_exit[0] = vmk_code(r);
+		b = do_begin(&f, &c, NTFSMAC_POLICY_RW);
+		CHECK_EQ_INT(b.st, held ? NTFSMAC_DMN_E_DENIED : NTFSMAC_DMN_OK);
+		CHECK_EQ_INT(b.res.mode, held ? NTFSMAC_VMODE_NONE : NTFSMAC_VMODE_RO); /* never rw */
+		CHECK(b.res.device_held == held);
+		if (!held)
+			CHECK_EQ_INT(b.res.reason,
+				     maybe ? NTFSMAC_SREASON_MARKER_INTERRUPTED : NTFSMAC_SREASON_MARKER_FAILED);
+		CHECK(entry_is(&f, maybe ? NTFSMAC_JOURNAL_MARKER_PENDING : NTFSMAC_JOURNAL_MARKER_FAILED,
+			       NTFSMAC_JOURNAL_STATE_OPEN));
+		ntfsmac_session_free(b.s);
+		fake_done(&f);
+		VMK_NAME_ROW(before, r, "set");
+
+		/* clear: the entry stays; the interrupted text only when a write may have been cut */
+		for (k = 0; k < 2; k++) {
+			before = g_failures;
+			fake_init(&f);
+			b = rw_session(&f, &c);
+			w = channel("S rw\nU 0\n", true);
+			f.vm_status[1] = r->st;
+			f.vm_exit[1] = vmk_code(r);
+			if (k == 0)
+				CHECK_EQ_INT(ntfsmac_session_end(b.s, &w, true, 0, false, &er), NTFSMAC_DMN_OK);
+			else
+				CHECK_EQ_INT(ntfsmac_session_abort_unstarted(b.s, &er), NTFSMAC_DMN_OK);
+			CHECK_EQ_INT(er.report, NTFSMAC_SREPORT_CLEAR_FAILED);
+			CHECK(er.device_held == held);
+			CHECK(er.clear_interrupted == (maybe && !held));
+			CHECK(!er.entry_removed);
+			CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN));
+			ntfsmac_session_free(b.s);
+			fake_done(&f);
+			VMK_NAME_ROW(before, r, k == 0 ? "clear" : "clear, no worker");
+		}
+
+		/* the bound write of a repair: status and code as they came */
+		before = g_failures;
+		fake_init(&f);
+		in = begin_in(&v, NTFSMAC_POLICY_RW);
+		open_a(&f);
+		f.vm_status[0] = r->st;
+		f.vm_exit[0] = vmk_code(r);
+		CHECK_EQ_INT(ntfsmac_session_marker_write(&g_sys, &in, NTFSMAC_VOLMARK_SYNC_MIRROR, 20, &ec), r->st);
+		CHECK_EQ_INT(ec, r->want);
+		CHECK_EQ_INT(count_open(&f), 0);
+		fake_done(&f);
+		VMK_NAME_ROW(before, r, "the bound write");
+	}
 }
 
 /* ---------------- 07 ---------------- */
@@ -1045,7 +1133,8 @@ static void test_volmark_failures(void)
 		{NTFSMAC_DMN_E_IO, 14, NTFSMAC_SREASON_MARKER_INTERRUPTED, NTFSMAC_JOURNAL_MARKER_PENDING, "exit 14: read-back"},
 		{NTFSMAC_DMN_E_IO, 137, NTFSMAC_SREASON_MARKER_INTERRUPTED, NTFSMAC_JOURNAL_MARKER_PENDING, "killed by a signal"},
 		{NTFSMAC_DMN_E_IO, 15, NTFSMAC_SREASON_MARKER_FAILED, NTFSMAC_JOURNAL_MARKER_FAILED, "exit 15: boot sector disagrees"},
-		{NTFSMAC_DMN_E_IO, 1, NTFSMAC_SREASON_MARKER_FAILED, NTFSMAC_JOURNAL_MARKER_FAILED, "exit 1: a test binary"},
+		/* the spawn module passes such a code on only after the go byte; before it: -1 (T-M7-76) */
+		{NTFSMAC_DMN_E_IO, 1, NTFSMAC_SREASON_MARKER_INTERRUPTED, NTFSMAC_JOURNAL_MARKER_PENDING, "exit 1: not volmark's code"},
 		{NTFSMAC_DMN_E_TIMEOUT, -1, NTFSMAC_SREASON_MARKER_FAILED, NTFSMAC_JOURNAL_MARKER_FAILED, "timeout before the go byte"},
 		{NTFSMAC_DMN_E_TIMEOUT, -2, NTFSMAC_SREASON_MARKER_INTERRUPTED, NTFSMAC_JOURNAL_MARKER_PENDING, "timeout after the go byte"},
 		{NTFSMAC_DMN_E_IO, -2, NTFSMAC_SREASON_MARKER_INTERRUPTED, NTFSMAC_JOURNAL_MARKER_PENDING, "read error after the go byte"},
@@ -1982,6 +2071,7 @@ int main(void)
 	test_ro();
 	test_binding();
 	test_marker_write();
+	test_volmark_table();
 	test_volmark_failures();
 	test_sector0_after_volmark();
 	test_volmark_held();

@@ -423,12 +423,6 @@ static void entry_mark_failed(ntfsmac_session *s)
 		(void)entry_change(s, NTFSMAC_JOURNAL_MARKER_FAILED, s->entry.state);
 }
 
-bool ntfsmac_volmark_may_have_written(int exit_code)
-{
-	return exit_code == -2 || exit_code == -4 || exit_code == 12 || exit_code == 14 ||
-	       exit_code >= 128;
-}
-
 static bool config_ok_sys(const ntfsmac_session_sys *sys)
 {
 	return sys != NULL && sys->open_device != NULL && sys->close_fd != NULL &&
@@ -668,7 +662,7 @@ ntfsmac_dmn_status ntfsmac_session_begin(const ntfsmac_session_sys *sys,
 			 * `set` that did not exit 0 records `failed` only when volmark wrote nothing (the
 			 * two failures after exit 0 below record it too, with the flag on the disk).
 			 */
-			bool cut = ntfsmac_volmark_may_have_written(exit_code);
+			bool cut = ntfsmac_volmark_classify(exit_code) == NTFSMAC_VOLMARK_MAY_HAVE_WRITTEN;
 
 			if (!cut)
 				entry_mark_failed(s);
@@ -789,7 +783,8 @@ static ntfsmac_dmn_status end_settle(ntfsmac_session *s, bool saw_w, ntfsmac_ses
 			/* T-M7-30: killed and not reaped, it may still hold the device: the caller keeps the claim */
 			res->device_held = st == NTFSMAC_DMN_E_BUSY && exit_code == -4;
 			/* stopped or failed after the go byte: a record may be partly written (M7-F09) */
-			res->clear_interrupted = !res->device_held && ntfsmac_volmark_may_have_written(exit_code);
+			res->clear_interrupted = !res->device_held && ntfsmac_volmark_classify(exit_code) ==
+									      NTFSMAC_VOLMARK_MAY_HAVE_WRITTEN;
 			sess_close(s);
 			return NTFSMAC_DMN_OK;
 		}
@@ -911,13 +906,15 @@ ntfsmac_dmn_status ntfsmac_session_marker_write(const ntfsmac_session_sys *sys,
 	 * The binding of section 4.1 step 6, against what was captured before the gate probe ran on
 	 * this same descriptor A: the disk is the same object (BSD name, DAMediaPath), nobody has it
 	 * mounted (Apple's driver included: the gate needs it unmounted), B is the same device, and
-	 * the first 4096 bytes through B are the bytes read before the probe.
+	 * the first 4096 bytes through B are the bytes read before the probe. A failure gets volmark's
+	 * own code for it: a volmark that could not be started is E_DENIED too, with -3 (T-M7-76).
 	 */
 	memset(&di, 0, sizeof di);
 	ds = sys->describe(sys->ctx, in->bsd, &di);
 	if (ntfsmac_bind_check_disk(in->bsd, in->media_path, &di, ds) != NTFSMAC_BIND_OK ||
 	    sys->dev_identity(sys->ctx, in->probe_fd, &id_a) != 0) {
 		sys->close_fd(sys->ctx, in->probe_fd);
+		*exit_code = NTFSMAC_VOLMARK_EXIT_BINDING;
 		return NTFSMAC_DMN_E_DENIED;
 	}
 	b = sys->open_device(sys->ctx, in->bsd, true);
@@ -927,6 +924,7 @@ ntfsmac_dmn_status ntfsmac_session_marker_write(const ntfsmac_session_sys *sys,
 		sys->close_fd(sys->ctx, in->probe_fd);
 		if (b >= 0)
 			sys->close_fd(sys->ctx, b);
+		*exit_code = NTFSMAC_VOLMARK_EXIT_BINDING;
 		return NTFSMAC_DMN_E_DENIED;
 	}
 	sys->close_fd(sys->ctx, in->probe_fd);

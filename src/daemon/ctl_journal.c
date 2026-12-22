@@ -75,6 +75,19 @@ void ntfsmac_priv_note_write(const ntfsmac_priv *p, const char *bsd, ntfsmac_dmn
 		p->sys->volmark_held(p->sys->ctx, bsd);
 }
 
+const char *ntfsmac_priv_write_reason(ntfsmac_volmark_effect e)
+{
+	switch (e) {
+	case NTFSMAC_VOLMARK_WROTE_NOTHING:
+		return "volmark_refused";
+	case NTFSMAC_VOLMARK_WRONG_DEVICE:
+		return "binding";
+	case NTFSMAC_VOLMARK_MAY_HAVE_WRITTEN:
+		break;
+	}
+	return "volmark_failed";
+}
+
 ntfsmac_dmn_status ntfsmac_priv_refuse(char *reply, size_t cap, const char *reason)
 {
 	snprintf(reply, cap, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"%s\"}", reason);
@@ -300,12 +313,13 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 	ws = p->sys->clear_dirty(p->sys->ctx, bsd, v, &bind, &vexit);
 	bind.fd = -1; /* taken over and closed by the write, whatever it returned */
 	ntfsmac_priv_note_write(p, bsd, ws, vexit);
-	if (ws == NTFSMAC_DMN_E_DENIED) {
-		st = ntfsmac_priv_refuse(reply, cap, "binding");
-		goto out;
-	}
 	if (ws != NTFSMAC_DMN_OK) {
-		st = ntfsmac_priv_failed(reply, cap, ws, "volmark_failed");
+		/* The entry stays in every case. No new probe here: the reply carries no state. */
+		ntfsmac_volmark_effect effect = ntfsmac_volmark_classify(vexit);
+		const char *reason = ntfsmac_priv_write_reason(effect);
+
+		st = effect == NTFSMAC_VOLMARK_MAY_HAVE_WRITTEN ? ntfsmac_priv_failed(reply, cap, ws, reason)
+								: ntfsmac_priv_refuse(reply, cap, reason);
 		goto out;
 	}
 	if (present) {

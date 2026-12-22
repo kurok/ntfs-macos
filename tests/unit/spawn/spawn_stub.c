@@ -269,6 +269,8 @@ static int do_volmark(int argc, char **argv, const char *mode)
 	}
 	if (!strcmp(mode, "volmark-exit11"))
 		return 11;
+	if (!strcmp(mode, "volmark-exit1")) /* not a code of volmark, before `w` */
+		return 1;
 	if (argc != 10 || strcmp(argv[2], "--fd") != 0 || strcmp(argv[4], "--expect-serial") != 0
 	    || strcmp(argv[5], "00000000000012AB") != 0 || strcmp(argv[6], "--expect-sectors") != 0
 	    || strcmp(argv[7], "2048") != 0 || strcmp(argv[8], "--go-fd") != 0)
@@ -300,6 +302,10 @@ static int do_volmark(int argc, char **argv, const char *mode)
 	}
 	if (!strcmp(mode, "volmark-dieaftergo"))
 		raise(SIGTERM);
+	if (!strcmp(mode, "volmark-exit1aftergo"))
+		return 1;
+	if (!strcmp(mode, "volmark-exit13aftergo")) /* "nothing written", but it had the go byte */
+		return 13;
 	if (!strcmp(mode, "volmark-hangafterw")) {
 		for (;;)
 			sleep(60);

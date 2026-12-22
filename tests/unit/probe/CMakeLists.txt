@@ -104,6 +104,16 @@ if(NTFSMAC_PYTHON3)
     COMMAND ${CMAKE_COMMAND} -E env PYTHONDONTWRITEBYTECODE=1
             ${_nfc_py} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/test_nfc_utf8.py --tool $<TARGET_FILE:test_nfc_utf8>)
   set_tests_properties(probe.nfc_utf8_python PROPERTIES SKIP_RETURN_CODE 77)
+  # T-M7-84: a test finds the sanitizer reports of its own child processes only (asan_reports.py). An
+  # AddressSanitizer build has a program with a real defect for it; other builds use a stand-in.
+  set(_bad)
+  if(NTFSMAC_SANITIZE MATCHES "address")
+    add_executable(asan_bad asan_bad.c)
+    target_link_libraries(asan_bad PRIVATE ntfsmac_options)
+    set(_bad --bad $<TARGET_FILE:asan_bad>)
+  endif()
+  add_test(NAME probe.asan_reports
+    COMMAND ${NTFSMAC_PYTHON3} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_asan_reports.py ${_bad})
   # T-M7-24: nfc_data.h and label_cp_data.h name the same Unicode version, not behind ADR-023.
   add_test(NAME probe.unicode_version
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/test_unicode_version.py ${PROJECT_SOURCE_DIR})

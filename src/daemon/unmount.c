@@ -309,8 +309,12 @@ ntfsmac_umw_action ntfsmac_unmount_wait_decide(const ntfsmac_umw_in *in)
 	/* Force wins, a daemon that stops, a volume that is gone: the wait ends, nothing is reported as busy. */
 	if (in->force || in->stopping || in->gone)
 		return NTFSMAC_UMW_ABORT;
-	/* No holder found, or at least one that is not an indexer: that one is reported at once. */
-	if (in->nholders == 0 || in->nindexers < in->nholders)
+	/* At least one holder that is not an indexer: that one is reported at once. */
+	if (in->nindexers < in->nholders)
+		return NTFSMAC_UMW_BUSY;
+	/* No holder found: busy at the first look. In a running wait the indexer is gone since the call was
+	 * refused, so the next try may work. */
+	if (in->nholders == 0 && !in->running)
 		return NTFSMAC_UMW_BUSY;
 	/* The bound is wall clock (a monotonic deadline), not a sum of sleeps. */
 	if (in->now_ms >= in->deadline_ms)
@@ -339,26 +343,15 @@ size_t ntfsmac_unmount_classify(const pid_t *pids, size_t n, bool (*is_indexer)(
 	return n;
 }
 
-/* One look: is the wait to go on? Fills *report. */
-static bool umwait_look(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, pid_t first_busy, bool starting,
-			pid_t *report)
+/* One look, with the only search of this step: is the wait to go on? Fills *report. */
+static bool umwait_look(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, bool starting, pid_t *report)
 {
 	pid_t pids[64];
 	size_t n, ind = 0, i;
 	ntfsmac_umw_in in;
 
-	*report = first_busy;
-	/* The pid the unmount call found: when it is no indexer, the answer is busy and the full scan is skipped. */
-	if (first_busy > 0 && !o->is_indexer(o->ctx, first_busy))
-		return false;
 	n = o->holders(o->ctx, pids, sizeof pids / sizeof pids[0]);
-	if (n == 0 && first_busy > 0) {
-		/* the indexer that the call found is gone from the scan: one more try, not "busy" */
-		pids[0] = first_busy;
-		n = 1;
-	}
-	if (n > 0)
-		*report = pids[0];
+	*report = n > 0 ? pids[0] : 0;
 	for (i = 0; i < n; i++) {
 		if (o->is_indexer(o->ctx, pids[i]))
 			ind++;
@@ -371,6 +364,7 @@ static bool umwait_look(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, pid_t fi
 	}
 	memset(&in, 0, sizeof in);
 	in.stopping = o->stopping(o->ctx);
+	in.running = !starting;
 	in.nholders = n;
 	in.nindexers = ind;
 	in.now_ms = o->now_ms(o->ctx);
@@ -380,9 +374,9 @@ static bool umwait_look(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, pid_t fi
 	return ntfsmac_unmount_wait_decide(&in) == NTFSMAC_UMW_WAIT;
 }
 
-bool ntfsmac_umwait_start(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, pid_t first_busy, pid_t *report)
+bool ntfsmac_umwait_start(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, pid_t *report)
 {
-	if (!umwait_look(w, o, first_busy, true, report))
+	if (!umwait_look(w, o, true, report))
 		return false;
 	w->waiting = true;
 	w->gen++;
@@ -410,9 +404,9 @@ ntfsmac_umw_retry ntfsmac_umwait_retry(ntfsmac_umwait *w, const ntfsmac_umwait_o
 }
 
 ntfsmac_umw_after ntfsmac_umwait_after(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, ntfsmac_dmn_status st,
-				       pid_t first_busy, pid_t *report)
+				       pid_t *report)
 {
-	*report = first_busy;
+	*report = 0;
 	if (!w->waiting)
 		return NTFSMAC_UMA_DONE; /* cancelled while the unmount call ran */
 	if (st == NTFSMAC_DMN_OK) {
@@ -423,7 +417,7 @@ ntfsmac_umw_after ntfsmac_umwait_after(ntfsmac_umwait *w, const ntfsmac_umwait_o
 		w->waiting = false;
 		return NTFSMAC_UMA_FAILED;
 	}
-	if (umwait_look(w, o, first_busy, false, report)) {
+	if (umwait_look(w, o, false, report)) {
 		o->schedule(o->ctx, w->gen);
 		return NTFSMAC_UMA_AGAIN;
 	}

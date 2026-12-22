@@ -878,7 +878,8 @@ bool ntfsmac_unmount_seen(bool mount_gone, bool daemon_requested, bool da_volume
  * else the first holder.
  * wait_decide (pure): WAIT while all holders are indexers and the deadline is ahead; ABORT at once on force,
  * a stopping daemon or a volume that is gone; BUSY (report the holder) when any holder is not an indexer,
- * when no holder is known, or at the deadline.
+ * when no holder is known at the first look, or at the deadline. In a wait that already runs, no known
+ * holder means WAIT: the indexer that held the volume a moment ago has let go of it, so one more try.
  */
 bool ntfsmac_unmount_holder_is_indexer(const char *name);
 bool ntfsmac_unmount_pid_is_indexer(pid_t pid);
@@ -896,6 +897,7 @@ typedef struct ntfsmac_umw_in {
 	bool force;                /* a forced unmount was asked for */
 	bool stopping;             /* the daemon is shutting down */
 	bool gone;                 /* the disk is gone, the worker ended, or the volume left Unmounting */
+	bool running;              /* the wait already runs (false: the first look, which may start it) */
 	size_t nholders, nindexers;
 	uint64_t now_ms, deadline_ms; /* monotonic */
 } ntfsmac_umw_in;
@@ -914,7 +916,7 @@ typedef struct ntfsmac_umwait {
 } ntfsmac_umwait;
 
 typedef struct ntfsmac_umwait_ops {
-	size_t (*holders)(void *ctx, pid_t *pids, size_t cap); /* every holder of the volume */
+	size_t (*holders)(void *ctx, pid_t *pids, size_t cap); /* every holder of the volume: the one search of a step */
 	bool (*is_indexer)(void *ctx, pid_t pid);
 	uint64_t (*now_ms)(void *ctx);
 	bool (*stopping)(void *ctx);
@@ -936,14 +938,18 @@ typedef enum ntfsmac_umw_after {
 	NTFSMAC_UMA_FAILED    /* another error: the wait is over; log the status, not "busy" */
 } ntfsmac_umw_after;
 
-/* The first refusal. `first_busy` is the pid the unmount call found (0: none). A first holder that is not an
- * indexer is reported at once with no further scan. Returns true when the wait started. */
-bool ntfsmac_umwait_start(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, pid_t first_busy, pid_t *report);
+/*
+ * The first refusal (start) and each later one (after). Both ask `holders` once for the full list and decide
+ * from it; the unmount call before them must be made without a search of its own, so that a step has one.
+ * `*report` is the process to name: the first holder that is not an indexer, else the first, 0 when none is
+ * known. start returns true when the wait started.
+ */
+bool ntfsmac_umwait_start(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, pid_t *report);
 void ntfsmac_umwait_cancel(ntfsmac_umwait *w); /* force, shutdown, teardown */
 ntfsmac_umw_retry ntfsmac_umwait_retry(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, unsigned gen,
 				       bool volume_ok);
 ntfsmac_umw_after ntfsmac_umwait_after(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, ntfsmac_dmn_status st,
-				       pid_t first_busy, pid_t *report);
+				       pid_t *report);
 
 /*
  * What one session knows about its unmount (unmount_ev.c, pure; the caller locks). `requested`:

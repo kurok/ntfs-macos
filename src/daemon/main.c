@@ -3642,7 +3642,7 @@ static void um_retry(void *arg)
 	vol *v = j->v;
 	unsigned gen = j->gen;
 	ntfsmac_umwait_ops o = um_ops(v);
-	pid_t busy = 0, report = 0;
+	pid_t report = 0;
 	ntfsmac_dmn_status st;
 	ntfsmac_umw_after how;
 
@@ -3660,10 +3660,11 @@ static void um_retry(void *arg)
 					 ntfsmac_volrec_may_be_mounted(mount_look(v))) != /* T-M7-67 */
 	    NTFSMAC_UMR_TRY)
 		return;
-	st = unmount_checked(v, "cli", false, 4u, PLAIN_UNMOUNT_MS, &busy);
+	/* NULL: ntfsmac_umwait_after() makes the one search of this step, for every holder */
+	st = unmount_checked(v, "cli", false, 4u, PLAIN_UNMOUNT_MS, NULL);
 	if (gen != v->um.gen)
 		return; /* cancelled or restarted while the call ran */
-	how = ntfsmac_umwait_after(&v->um, &o, st, busy, &report);
+	how = ntfsmac_umwait_after(&v->um, &o, st, &report);
 	if (how == NTFSMAC_UMA_BUSY || how == NTFSMAC_UMA_FAILED)
 		um_wait_end(v, how, st, report);
 }
@@ -3702,9 +3703,10 @@ static void unmount_run(void *arg)
 		goto out;
 	}
 	(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
-	/* 4 retries: the transient EBUSY of T-M2-04 (section 4.5 step 1); a bound on the whole call. */
+	/* 4 retries: the transient EBUSY of T-M2-04 (section 4.5 step 1); a bound on the whole call. After a
+	 * refused plain unmount ntfsmac_umwait_start() below makes the one search for the holders. */
 	u->st = unmount_checked(v, "cli", u->force, u->force ? 0u : 4u,
-				u->force ? FORCE_UNMOUNT_MS : PLAIN_UNMOUNT_MS, &u->busy);
+				u->force ? FORCE_UNMOUNT_MS : PLAIN_UNMOUNT_MS, u->force ? &u->busy : NULL);
 	/* T-M7-60: no answer in time (or another failure), but the mount is gone: the unmount is still
 	 * running, so the volume stays Unmounting and the request answers "unmounting". No indexer wait
 	 * either: there is no mount left to ask again. */
@@ -3714,20 +3716,17 @@ static void unmount_run(void *arg)
 	}
 	/* Spotlight / Quick Look are allowed on the volume (ADR-028): when every holder is one of them, the
 	 * unmount is asked again by short jobs on this queue (um_retry), so the queue is free in between.
-	 * A holder that is not an indexer is reported at once, as before, without a second scan. */
+	 * A holder that is not an indexer is reported at once, from the same search. */
 	if (!u->force && u->st == NTFSMAC_DMN_E_BUSY) {
 		ntfsmac_umwait_ops o = um_ops(v);
-		pid_t report = u->busy;
 
-		if (ntfsmac_umwait_start(&v->um, &o, u->busy, &report)) {
+		if (ntfsmac_umwait_start(&v->um, &o, &u->busy)) {
 			NTFSMAC_LOGI("%s: unmount held only by Spotlight or Quick Look, asking again for up to %u s",
 				     v->bsd, INDEXER_WAIT_MS / 1000u);
 			u->waiting = true;
 			u->st = NTFSMAC_DMN_OK; /* the volume stays Unmounting; the request answers "started" */
 			goto out;
 		}
-		if (report != 0)
-			u->busy = report;
 	}
 	/* OK also covers "not a mount any more" with the mount really gone: the worker is ending. A mount
 	 * that went since the look above also keeps the volume Unmounting (T-M7-60). */

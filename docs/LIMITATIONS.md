@@ -166,7 +166,7 @@ These are recorded in the repository and are not part of the table above.
   copies of one image): the second one is mounted read-only with the reason `same_serial`, because a
   live session owns that serial. Remedy: detach one of the disks, or give one of them a new serial
   number on Windows. Source: `src/daemon/session.c` (`ntfsmac_session_serial_token`) and the reason
-  text in `src/daemon/report.c`.
+  text in `src/daemon/reason_text.c`.
 - **Source.** `docs/ARCHITECTURE.md` section 3.5 (key collisions, `journal-clear` gate).
 
 ### A drive connected before login is attached at login (T-M7-23)

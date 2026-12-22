@@ -14,6 +14,7 @@
 #include <stddef.h>
 
 #include "internal.h"
+#include "reason_text.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -88,8 +89,7 @@ size_t ntfsmac_report_doctor(const ntfsmac_doctor_finding *f, size_t n, char *bu
 const char *ntfsmac_report_vreason_token(ntfsmac_vol_reason r);
 const char *ntfsmac_report_policy_note_token(ntfsmac_policy_note n);
 const char *ntfsmac_report_session_reason_token(ntfsmac_session_reason r);
-/* The fixed text of a token of the three functions above, for a notification; "" if none. */
-const char *ntfsmac_report_reason_text(const char *token);
+/* The text of these tokens: ntfsmac_report_reason_text() in reason_text.h. */
 
 #ifdef __cplusplus
 }

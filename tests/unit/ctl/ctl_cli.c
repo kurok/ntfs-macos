@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * U-CTL-CLI-01..05: the `ntfsmac` CLI library. U-CTL-CLI-08 (T-M7-60): `unmount_running`.
+ * U-CTL-CLI-09 (T-M7-77): every volume reason has a sentence in a failed `mount` and in `status`.
  *   01 reason, refusal and error text tables cover every code
  *   02 request builder: escaping and the size limit
  *   03 safe printing of strings that are not trustworthy
@@ -26,6 +27,7 @@
 #include "json.h"
 #include "ntfsmac/probe.h"
 #include "internal.h"
+#include "report.h"
 
 /* the doctor codes and the oldest macFUSE of the CLI are those of the daemon (M6) */
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_MACFUSE_INSTALLED == (int)NTFSMAC_DOCTOR_MACFUSE_INSTALLED, "doctor code");
@@ -118,6 +120,7 @@ static void test_tables(void)
 #undef IS_STATUS_REASON
 #undef IS_STATUS_STATUS
 		};
+		char buf[NTFSMAC_CLI_TEXT_MAX];
 		size_t k;
 
 		CHECK(sizeof words / sizeof words[0] >= 10);
@@ -127,7 +130,7 @@ static void test_tables(void)
 						: ntfsmac_cli_gate_text_cmd(words[k].cmd, words[k].word);
 
 			if (t == NULL && !words[k].is_status)
-				t = ntfsmac_cli_vreason_text(words[k].word);
+				t = ntfsmac_cli_vreason_text(words[k].word, buf, sizeof buf);
 			if (t == NULL)
 				fprintf(stderr, "no text for %s of %s\n", words[k].word,
 					ntfsmac_ctl_cmd_name(words[k].cmd));
@@ -541,7 +544,7 @@ static void test_render(void)
 	CHECK(strstr(c.out, "ok:") == NULL);
 	cap_free(&c);
 
-	/* T-M7-23: a volume that waits for a user at the console says so; other tokens stay bare */
+	/* T-M7-23: a volume that waits for a user at the console says so; T-M7-77: every reason does */
 	cap_open(&c);
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_STATUS,
 		"{\"ok\":true,\"volume\":{\"bsd\":\"disk4s1\",\"state\":\"Failed\",\"reason\":\"no_console_user\"}}");
@@ -554,11 +557,30 @@ static void test_render(void)
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_STATUS,
 		"{\"ok\":true,\"volume\":{\"bsd\":\"disk4s1\",\"state\":\"Failed\",\"reason\":\"macfuse\"}}");
 	cap_close(&c);
-	CHECK(strstr(c.out, "  reason: macfuse\n") != NULL);
+	/* the product's name keeps its small letter at the start of the sentence */
+	CHECK(strstr(c.out, "  reason: macfuse: macFUSE is missing, too old, or its file system extension is "
+			    "not approved; run ntfsmac doctor.\n") != NULL);
 	cap_free(&c);
-	CHECK(ntfsmac_cli_vreason_text(NULL) == NULL && ntfsmac_cli_vreason_text("probe_failed") == NULL);
-	CHECK(ntfsmac_cli_vreason_text("passive_mode") == NULL); /* promises nothing at login */
-	CHECK(ntfsmac_cli_vreason_text("stopping") != NULL);     /* T-M7-28: a wait, no action */
+	/* a word that no table knows stays bare, and is printed safely */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_STATUS,
+		"{\"ok\":true,\"volume\":{\"bsd\":\"disk4s1\",\"state\":\"Failed\",\"reason\":\"odd\\u001bword\"}}");
+	cap_close(&c);
+	CHECK(strstr(c.out, "  reason: odd\\x1Bword\n") != NULL);
+	cap_free(&c);
+	{
+		char buf[NTFSMAC_CLI_TEXT_MAX];
+
+		CHECK(ntfsmac_cli_vreason_text(NULL, buf, sizeof buf) == NULL);
+		CHECK(ntfsmac_cli_vreason_text("", buf, sizeof buf) == NULL);
+		CHECK(ntfsmac_cli_vreason_text("nope", buf, sizeof buf) == NULL);
+	}
+	/* the reasons that `list` explains under its table: a wait, no action */
+	CHECK(ntfsmac_report_reason_waits("no_console_user") && ntfsmac_report_reason_waits("unmount_running"));
+	CHECK(ntfsmac_report_reason_waits("stopping")); /* T-M7-28 */
+	CHECK(!ntfsmac_report_reason_waits("passive_mode")); /* promises nothing at login */
+	CHECK(!ntfsmac_report_reason_waits("probe_failed") && !ntfsmac_report_reason_waits("macfuse"));
+	CHECK(!ntfsmac_report_reason_waits(NULL) && !ntfsmac_report_reason_waits("nope"));
 
 	/* T-M7-23 review: list keeps its columns and adds one note per such reason, under the table */
 	cap_open(&c);
@@ -655,7 +677,7 @@ static void test_render(void)
 				"{\"ok\":false,\"error\":\"failed\",\"reason\":\"stopping\"}");
 	cap_close(&c);
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
-	CHECK(strstr(c.err, "stopping: The daemon is stopping; try again after it starts.") != NULL);
+	CHECK(strcmp(c.err, "ntfsmac: The daemon is stopping; try again after it starts. (reason: stopping)\n") == 0);
 	CHECK_EQ_INT(c.outlen, 0);
 	cap_free(&c);
 
@@ -707,6 +729,29 @@ static void test_render(void)
 	CHECK(strstr(c.err, "ntfsmac doctor") != NULL);
 	CHECK(strstr(c.err, "was refused") == NULL);
 	CHECK_EQ_INT(c.outlen, 0);
+	cap_free(&c);
+	/* T-M7-77: a likely first failure names macFUSE and the command that says more */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,
+				"{\"ok\":false,\"error\":\"failed\",\"reason\":\"macfuse\"}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strcmp(c.err, "ntfsmac: macFUSE is missing, too old, or its file system extension is not approved; "
+			    "run ntfsmac doctor. (reason: macfuse)\n") == 0);
+	cap_free(&c);
+	/* `binding` is about the mount here, and about the device of the request in a refused repair */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,
+				"{\"ok\":false,\"error\":\"failed\",\"reason\":\"binding\"}");
+	cap_close(&c);
+	CHECK(strcmp(c.err, "ntfsmac: The disk changed while it was being checked. (reason: binding)\n") == 0);
+	cap_free(&c);
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_REPAIR,
+				"{\"ok\":false,\"error\":\"denied\",\"reason\":\"binding\"}");
+	cap_close(&c);
+	CHECK(strcmp(c.err, "ntfsmac: The device is not the volume that was checked (or another driver has it "
+			    "mounted).\n") == 0);
 	cap_free(&c);
 	/*
 	 * T-M7-37: a failed mount whose first line is a gate text keeps the token, once; the volume
@@ -833,6 +878,59 @@ static void test_render(void)
 	}
 }
 
+/* ---------------- 09 ---------------- */
+
+/*
+ * U-CTL-CLI-09 (T-M7-77): walk the reasons of a Failed volume. The first line of a failed `mount`
+ * is a sentence that tells the reason, then the token in brackets; `status` has the token, a colon
+ * and a sentence. A new reason without a text fails here.
+ */
+static void test_vreasons(void)
+{
+	int i;
+
+	for (i = 1; i < (int)NTFSMAC_VREASON_COUNT_; i++) {
+		const char *t = ntfsmac_report_vreason_token((ntfsmac_vol_reason)i);
+		char reply[256], tail[80], head[80];
+		const char *nl, *at;
+		cap c;
+		int rc;
+
+		CHECK(t[0] != '\0');
+		snprintf(reply, sizeof reply, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"%s\"}", t);
+		snprintf(tail, sizeof tail, ". (reason: %s)\n", t);
+		cap_open(&c);
+		rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT, reply);
+		cap_close(&c);
+		CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+		CHECK_EQ_INT(c.outlen, 0);
+		nl = strchr(c.err, '\n');
+		at = strstr(c.err, tail);
+		/* one line: "ntfsmac: <sentence>. (reason: <token>)" */
+		if (strstr(c.err, "The request failed") != NULL || at == NULL || nl != at + strlen(tail) - 1 ||
+		    nl[1] != '\0')
+			fprintf(stderr, "mount, reason %s: %s", t, c.err);
+		CHECK(strncmp(c.err, "ntfsmac: ", 9) == 0 && strstr(c.err, "The request failed") == NULL);
+		CHECK(at != NULL && nl == at + strlen(tail) - 1 && nl[1] == '\0');
+		CHECK(at != NULL && memchr(c.err + 9, ' ', (size_t)(at - c.err) - 9) != NULL);
+		cap_free(&c);
+
+		snprintf(reply, sizeof reply,
+			 "{\"ok\":true,\"volume\":{\"bsd\":\"disk4s1\",\"state\":\"Failed\",\"reason\":\"%s\"}}", t);
+		snprintf(head, sizeof head, "\n  reason: %s: ", t);
+		cap_open(&c);
+		rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_STATUS, reply);
+		cap_close(&c);
+		CHECK_EQ_INT(rc, 0);
+		at = strstr(c.out, head);
+		if (at == NULL)
+			fprintf(stderr, "status, reason %s: no text\n", t);
+		CHECK(at != NULL && strchr(at + strlen(head), ' ') != NULL);
+		CHECK(c.outlen > 2 && strcmp(c.out + c.outlen - 2, ".\n") == 0);
+		cap_free(&c);
+	}
+}
+
 /* ---------------- 05 ---------------- */
 
 static long long cli_mono_ms(void)
@@ -950,7 +1048,8 @@ static void test_end_to_end(void)
 	RUN("mount", "disk4s1");
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
 	CHECK_EQ_INT(c.outlen, 0);
-	CHECK(strstr(c.err, "ntfsmac: The request failed. (reason: hibernated)\n") != NULL);
+	CHECK(strstr(c.err, "ntfsmac: Windows hibernation or fast startup is on; boot Windows, run powercfg /h "
+			    "off, shut down fully. (reason: hibernated)\n") != NULL); /* T-M7-77 */
 	CHECK(strstr(c.err, "\nvolume:\n  bsd: disk4s1\n") != NULL);
 	CHECK(strstr(c.err, "  state: Failed\n") != NULL);
 	CHECK(strstr(c.err, "  reason:") == NULL); /* the reason is in the first line, once */
@@ -960,7 +1059,7 @@ static void test_end_to_end(void)
 		  "\"reason\":\"spawn\"}}";
 	RUN("mount", "disk4s1");
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
-	CHECK(strstr(c.err, "  reason: spawn\n") != NULL);
+	CHECK(strstr(c.err, "  reason: spawn: The file system program did not start.\n") != NULL);
 	cap_free(&c);
 	/* a reason with a text of its own keeps it (T-M7-23: nobody at the console) */
 	o.reply = "{\"ok\":false,\"error\":\"failed\",\"reason\":\"no_console_user\",\"volume\":{\"bsd\":\"disk4s1\","
@@ -1652,6 +1751,7 @@ int main(void)
 	test_req();
 	test_safe();
 	test_render();
+	test_vreasons();
 	test_end_to_end();
 	test_server_uid();
 	test_privileged();

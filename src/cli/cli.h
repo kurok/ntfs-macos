@@ -87,18 +87,23 @@ const char *ntfsmac_cli_gate_text(const char *id);
  * one for `unmount` (NULL for another command); every other id is ntfsmac_cli_gate_text().
  */
 const char *ntfsmac_cli_gate_text_cmd(ntfsmac_ctl_cmd cmd, const char *id);
+/* Room for any text that the two functions below write into `buf`. */
+#define NTFSMAC_CLI_TEXT_MAX 512
 /*
- * Headline for a `mount` that ended Failed with this volume reason token, when the token has one
- * ("no_console_user": nothing is wrong, the attach waits for a login; T-M7-37), or NULL.
+ * First line of a `mount` that failed with the reason `token`: the text that `mount` has of its own
+ * ("no_console_user": nothing is wrong, the attach waits for a login, T-M7-37; "wrong_state",
+ * "unmount_running", "probe_failed"), else that of the volume reason, else the gate text; NULL if
+ * there is none. `buf` is used for a volume reason.
  */
-const char *ntfsmac_cli_mount_failed_text(const char *token);
+const char *ntfsmac_cli_mount_failed_text(const char *token, char *buf, size_t cap);
 /* Text for the `status` word of a failed reply of `cmd` ("busy" of `unmount`), or NULL. */
 const char *ntfsmac_cli_status_text(ntfsmac_ctl_cmd cmd, const char *status);
 /*
- * Text for the reason of a volume in `list`, `status` and the `mount` reply when the token alone
- * does not tell the user what happens next ("no_console_user", T-M7-23), or NULL.
+ * The reason of a volume as a sentence, written to `buf`, from the table that the notifications use
+ * (src/daemon/reason_text.h, T-M7-77), or NULL if the token has no text. `list` prints it only for
+ * a reason that needs a wait (ntfsmac_report_reason_waits(), "no_console_user", T-M7-23).
  */
-const char *ntfsmac_cli_vreason_text(const char *token);
+const char *ntfsmac_cli_vreason_text(const char *token, char *buf, size_t cap);
 /* Text for an error code such as "bad_json", or NULL. */
 const char *ntfsmac_cli_error_text(const char *code);
 /*

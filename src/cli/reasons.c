@@ -5,10 +5,13 @@
  * the list without a text shows up as a NULL entry, which the test
  * U-CTL-CLI-01 reports.
  */
+#include <ctype.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "cli.h"
 #include "ntfsmac/probe.h"
+#include "reason_text.h"
 
 static const char *const reason_text[NTFSMAC_PROBE_REASON_COUNT_] = {
 	[NTFSMAC_PROBE_REASON_NOT_NTFS] = "The volume is not NTFS.",
@@ -120,38 +123,30 @@ const char *ntfsmac_cli_error_text(const char *code)
 }
 
 /*
- * Text for the reason of a volume (the `reason` member of a volume in `status` and in the `mount`
- * reply). Most volume reasons are shown as their token alone; one that needs no action from the
- * user, only a wait, says so.
+ * The text itself is in the daemon's table, which the notifications use too (T-M7-77). There it is a
+ * part of a sentence; here it stands alone, so it gets a full stop and a capital letter, but not
+ * when the first word is a name with a capital letter inside (macFUSE).
  */
-static const struct {
-	const char *token;
-	const char *text;
-} vreason_text[] = {
-	{"no_console_user", "No user is logged in, so the volume is left to the system; it is attached "
-			    "when a user logs in."},
-	{NTFSMAC_CTL_REASON_STOPPING, "The daemon is stopping; try again after it starts."},
-	{NTFSMAC_CTL_REASON_UNMOUNT_RUNNING,
-	 "The volume is being unmounted, and its data may still be being written to the disk. Do not "
-	 "unplug the disk until `ntfsmac list` no longer shows the volume as Unmounting; after heavy "
-	 "writes this can take several minutes."},
-};
-
-const char *ntfsmac_cli_vreason_text(const char *token)
+const char *ntfsmac_cli_vreason_text(const char *token, char *buf, size_t cap)
 {
-	size_t i;
+	const char *t = ntfsmac_report_reason_text(token);
+	size_t i = 0;
 
-	if (token == NULL)
+	if (t[0] == '\0' || cap == 0)
 		return NULL;
-	for (i = 0; i < sizeof vreason_text / sizeof vreason_text[0]; i++)
-		if (strcmp(token, vreason_text[i].token) == 0)
-			return vreason_text[i].text;
-	return NULL;
+	snprintf(buf, cap, "%s.", t);
+	while (islower((unsigned char)buf[i]))
+		i++;
+	if (!isupper((unsigned char)buf[i]))
+		buf[0] = (char)toupper((unsigned char)buf[0]);
+	return buf;
 }
 
 /*
  * Text for the reason of a refused journal_clear or repair: the gate of docs/ARCHITECTURE.md
  * section 3.2 that failed, or a step before it (ctl_journal.c, ntfsmac_priv_gate_name()).
+ * `probe_failed`, `binding` and `journal` are also reasons of a volume, with another text in the
+ * daemon's table: here they are about the command that was refused.
  */
 static const struct {
 	const char *id;
@@ -161,8 +156,6 @@ static const struct {
 	{NTFSMAC_CTL_REASON_JOURNAL_BUSY,
 	 "The daemon is busy with the session journal (a repair or a mount is running). Try again in a "
 	 "moment."},
-	{NTFSMAC_CTL_REASON_NOT_NTFS,
-	 "The volume is not NTFS (the system's own driver handles it), so ntfsmac does not mount it."},
 	{"probe_failed", "The volume could not be checked just now (is it mounted by another driver?)."},
 	{"invalid_input", "The request was not valid."},
 	{"no_entry", "There is no session journal entry for this volume, so there is nothing to clear."},
@@ -201,9 +194,6 @@ static const struct {
 	{"journal", "The journal entry could not be moved. Nothing else was changed."},
 	{"entry_changed", "The journal entry changed while the request was handled (another session started), so it was not touched."},
 	{"binding", "The device is not the volume that was checked (or another driver has it mounted)."},
-	{NTFSMAC_CTL_REASON_PASSIVE_MODE,
-	 "Another NTFS driver is installed, so ntfsmac does not mount volumes. `ntfsmac doctor` names "
-	 "it."},
 	{NTFSMAC_CTL_REASON_DEVICE_BUSY,
 	 "The disk may still be in use after an earlier session or repair: a program has it open, its "
 	 "last mount is not gone yet, or a process of ntfsmac has not ended. Nothing was repaired. "
@@ -248,12 +238,22 @@ const char *ntfsmac_cli_gate_text_cmd(ntfsmac_ctl_cmd cmd, const char *id)
 	return ntfsmac_cli_gate_text(id);
 }
 
-const char *ntfsmac_cli_mount_failed_text(const char *token)
+const char *ntfsmac_cli_mount_failed_text(const char *token, char *buf, size_t cap)
 {
-	if (token != NULL && strcmp(token, "no_console_user") == 0)
+	const char *text;
+
+	if (token == NULL)
+		return NULL;
+	if (strcmp(token, "no_console_user") == 0)
 		return "Nobody is logged in at the console, so the volume was not mounted now; it is "
 		       "attached when a user logs in.";
-	return NULL;
+	/* the words with a text written for `mount`, and probe_failed, whose gate text names a likely cause */
+	if (strcmp(token, NTFSMAC_CTL_REASON_WRONG_STATE) == 0 ||
+	    strcmp(token, NTFSMAC_CTL_REASON_UNMOUNT_RUNNING) == 0 || strcmp(token, "probe_failed") == 0)
+		return ntfsmac_cli_gate_text_cmd(NTFSMAC_CTL_CMD_MOUNT, token);
+	/* before the gates: their `binding` and `journal` are about a repair and journal-clear */
+	text = ntfsmac_cli_vreason_text(token, buf, cap);
+	return text != NULL ? text : ntfsmac_cli_gate_text_cmd(NTFSMAC_CTL_CMD_MOUNT, token);
 }
 
 const char *ntfsmac_cli_status_text(ntfsmac_ctl_cmd cmd, const char *status)

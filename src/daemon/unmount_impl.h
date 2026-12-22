@@ -30,4 +30,16 @@ extern const ntfsmac_unmount_hooks ntfsmac_unmount_system_hooks;
 ntfsmac_dmn_status ntfsmac_unmount_run(const char *mount_point, const ntfsmac_unmount_opts *opts,
 				       pid_t *busy_pid, const ntfsmac_unmount_hooks *hooks);
 
+#if defined(__APPLE__)
+/* The proc_pidinfo() of the search for holders (same arguments and result). */
+typedef int (*ntfsmac_pidinfo_fn)(int pid, int flavor, uint64_t arg, void *buffer, int buffersize);
+#if defined(NTFSMAC_TEST_SEAMS)
+/*
+ * Test seam: replace proc_pidinfo() for ntfsmac_unmount_holders() (NULL: the system's again) and forget
+ * which value for mapped files the kernel supports.
+ */
+void ntfsmac_unmount_set_pidinfo(ntfsmac_pidinfo_fn fn);
+#endif
+#endif
+
 #endif

@@ -8,8 +8,8 @@ Environment B. `sh tests/stress/kill/run.sh --out DIR [--reps N] [--targets LIST
 One guest (`ntfsmac-kill-PID`, always deleted: by the driver, and by `run.sh` by name as a last resort) runs every
 repetition of every target (`kill_guest.sh`, started through `tests/integration/daemon/dmn_vm.sh --name NAME stress-kill`,
 which also installs the daemon, probe, volmark, sandbox and worker exactly as the I-DMN suites do). The helpers of
-`tests/integration/daemon/dmn_lib.sh` are reused; `wait_for` is replaced by a wall-clock version (the lib's counts
-iterations, so a slow check would stretch it), and the helpers that can block are wrapped with a deadline.
+`tests/integration/daemon/dmn_lib.sh` are used, with the waits (on the wall clock) and the questions to the daemon (each
+with a deadline; no answer is not "gone") of `dmn_waits.sh`, which that library sources for every suite (T-M7-82).
 
 | Case | Target | What is killed |
 |---|---|---|
@@ -68,7 +68,7 @@ makes the control FAIL:
   image unchanged" must fail;
 * `inject-flags`: the dirty flag is cleared on the image before the check "the dirty flag is still set";
 * `hang`: `tmo 3 sleep 60`, `wait_for 3 false` and `wait_for 6` of a check that takes 4 s and never succeeds
-  must each fail, the slow one within 12 s (the iteration-counting wait would need 30 s).
+  must each fail, the slow one within 12 s (a wait that counts its rounds would need 30 s).
 
 `KILL_CONTROL=0` / `--no-control` skips them.
 

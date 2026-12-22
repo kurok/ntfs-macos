@@ -43,17 +43,6 @@ prepare
 t0=$(date +%s)
 : >"$out/runs.tsv"
 
-attach_image() {
-	_o=$(tmo 120 hdiutil attach -nomount -imagekey diskimage-class=CRawDiskImage "$1" 2>&1) || { echo "hdiutil: $_o" >&2; return 1; }
-	printf '%s\n' "$_o" | awk '/^\/dev\/disk/ && !done { sub("^/dev/", "", $1); print $1; done = 1 }'
-}
-rw_mount() { # rw_mount IMG: attach, wait for the daemon, print the BSD name
-	_bsd=$(attach_image "$1")
-	wait_for 120 settled_row "$_bsd" || true
-	sleep 1
-	mount_diag "$_bsd" >&2
-	echo "$_bsd"
-}
 # unmount_diag BSD MP: what the evidence needs when a volume stays in Unmounting (called once per volume): samples
 # of the daemon and of the worker, the mount table, the volume list, the daemon's children, the holders of the
 # device and the daemon log. The raw output goes to $out/stuck-BSD/, each file is summarised as NOTE lines.

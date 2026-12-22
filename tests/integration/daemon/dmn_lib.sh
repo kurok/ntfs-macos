@@ -6,6 +6,8 @@
 # manifest paths, root-owned, the shipped launchd plist), and has the helpers to attach image
 # FILES as virtual disks (hdiutil, inside the guest) and to read what the daemon says.
 #
+# The questions to the daemon and the waits are in dmn_waits.sh, which this file sources (T-M7-82).
+#
 # The caller sets `d` (the directory with include/, integration/, src/, tests/, bin/ntfsmacd,
 # bin/ntfsmac and fixtures/*.img) before sourcing. Nothing here touches a host disk: every image
 # is a file in the guest and every mount is inside the guest, with norecover.
@@ -31,6 +33,10 @@ JDIR=/var/db/ntfs-macos/journal
 # ("UID GID MODE") before it gives the directory to the guest user, and removes it after a
 # verified restore; prepare() restores from it after a run that died in between
 LIB_RECORD=/var/db/ntfsmac-test-usr-local-lib
+
+# list, status_of, sget, gone, left_mounted, same_daemon, wait_for, tmo, attach_image, ...
+# shellcheck source=dmn_waits.sh
+. "$d/tests/integration/daemon/dmn_waits.sh" || { echo "$0: no dmn_waits.sh in $d" >&2; exit 2; }
 
 pass() { echo "PASS: $*"; }
 failf() { echo "FAIL: $*"; fail=$((fail + 1)); }
@@ -66,55 +72,9 @@ check() { desc=$1; shift; if "$@"; then pass "$desc"; else failf "$desc"; fi; }
 # eq DESCRIPTION ACTUAL EXPECTED
 eq() { if [ "$2" = "$3" ]; then pass "$1 ($2)"; else failf "$1: got '$2', expected '$3'"; fi; }
 
-# wait_for SECONDS CMD...
-wait_for() {
-	t=$1
-	shift
-	i=0
-	while [ "$i" -lt "$t" ]; do
-		if "$@" >/dev/null 2>&1; then return 0; fi
-		sleep 1
-		i=$((i + 1))
-	done
-	return 1
-}
-# tmo SECONDS CMD...: run with a time limit (a dead mount can block for good)
-tmo() {
-	t=$1
-	shift
-	perl -e 'alarm shift; exec @ARGV or exit 127' "$t" "$@"
-}
-
 sha() { shasum -a 256 "$1" | awk '{ print $1 }'; }
 
 # ---- what the daemon says ----
-list() { "$CLI" list 2>&1; }
-# `ntfsmac status BSD`, asked again (up to 10 times, 1 s apart) while the daemon answers that the
-# session journal is busy (reason journal_busy, T-M7-14: status waits at most 1 s for the journal).
-status_of() {
-	_n=0
-	while :; do
-		_o=$("$CLI" status "$1" 2>&1) || true
-		case $_o in
-		*"busy with the session journal"*) ;;
-		*) printf '%s\n' "$_o"; return 0 ;;
-		esac
-		_n=$((_n + 1))
-		[ "$_n" -lt 10 ] || { printf '%s\n' "$_o"; return 0; }
-		sleep 1
-	done
-}
-row() { list | awk -v b="$1" '$1 == b { print }'; } # BSD LABEL STATE MOUNT MOUNTPOINT REASON
-# the fields come from `ntfsmac status` (a label or a mount point with a space breaks the columns of list)
-state_of() { sget "$1" state; }
-mount_of() { sget "$1" mount; }
-mpoint_of() { sget "$1" mountpoint; }
-# the token alone: `status` prints "reason: <token>: <text>" (T-M7-77)
-reason_of() { sget "$1" reason | cut -d: -f1; }
-has_state() { [ "$(state_of "$1")" = "$2" ]; }
-transient() { case $1 in Probing | Deciding | Mounting | Unmounting) return 0 ;; esac; return 1; }
-# the volume reached an end state of the attach: Mounted, or Failed (refused or failed)
-settled_row() { s=$(state_of "$1"); [ "$s" = Mounted ] || [ "$s" = Failed ]; }
 logcat() { sudo -n cat "$LOG" 2>/dev/null; }
 # Each fixture has a volume serial of its own (tests/fixtures/gen/setserial.py), which is the journal key,
 # but a case that leaves an entry (a refused marker, a kill) must still not decide the next case on the
@@ -122,23 +82,29 @@ logcat() { sudo -n cat "$LOG" 2>/dev/null; }
 reset_journal() { sudo -n sh -c "rm -f $JDIR/* $JDIR/cleared/* 2>/dev/null"; }
 # entries of format 2 (<serial>-<total_sectors>, T-M7-13) and of format 1 (<serial>)
 journal_count() { sudo -n sh -c "ls $JDIR 2>/dev/null | grep -cE '^[0-9A-F]{16}(-[0-9A-F]{16})?\$'" || true; }
-worker_pids() { ps -axo pid=,comm= | awk -v c="$INSTALL/ntfsmac-worker" '$2 == c { print $1 }'; }
-workers() { worker_pids | wc -l | tr -d ' '; }
-daemon_pid() { sudo -n launchctl print system/$LABEL 2>/dev/null | sed -n 's/^[[:space:]]*pid = //p'; }
 kernel_mount_of() { mount | grep -F " on /Volumes/" | grep -F "$1" || true; }
+# check_same_daemon ID PID: the daemon is still the process PID (daemon_pid before the event) and answers. launchd starts a
+# crashed daemon again, and the new one passes every other check of a volume that is gone (T-M7-82).
+check_same_daemon() {
+	if same_daemon "$2"; then
+		pass "$1: the daemon is still the same process and answers"
+		note "$1: daemon pid $2 before and after"
+		return 0
+	fi
+	failf "$1: the daemon is still the same process and answers"
+	note "$1: daemon pid before '$2', now '$(daemon_pid)'; $(answers && echo "it answers" || echo "no answer")"
+	return 1
+}
 
 # ---- images as virtual disks ----
-# attach_image FILE: attach without the system's mount (-nomount): the daemon sees the Disk
-# Arbitration event and does the rest. Prints the BSD name (disk7).
-attach_image() {
-	_o=$(hdiutil attach -nomount -imagekey diskimage-class=CRawDiskImage "$1" 2>&1) || { echo "hdiutil: $_o" >&2; return 1; }
-	printf '%s\n' "$_o" | awk '/^\/dev\/disk/ && !done { sub("^/dev/", "", $1); print $1; done = 1 }'
-}
-# attach_image_auto FILE: attach with the system's automount allowed (the race with Apple's
-# read-only driver that the dissenter of T-M4-02 closes). Prints the BSD name.
-attach_image_auto() {
-	_o=$(hdiutil attach -imagekey diskimage-class=CRawDiskImage "$1" 2>&1) || { echo "hdiutil: $_o" >&2; return 1; }
-	printf '%s\n' "$_o" | awk '/^\/dev\/disk/ && !done { sub("^/dev/", "", $1); print $1; done = 1 }'
+# rw_mount IMG [SECONDS]: attach, wait until the daemon has settled the volume (default 120 s), print the BSD name; the
+# caller checks that it is Mounted rw
+rw_mount() {
+	_rm=$(attach_image "$1") || return 1
+	wait_for "${2:-120}" settled_row "$_rm" || true
+	sleep 1
+	mount_diag "$_rm" >&2
+	echo "$_rm"
 }
 # durable_write FILE TEXT: write TEXT to FILE and fsync the file and its directory, which is what an
 # application does to be sure that data has reached the device (`sync(1)` is not that)
@@ -375,7 +341,3 @@ finish() {
 fresh_image() {
 	cp "$d/fixtures/$1.img" "$work/$1.img" && echo "$work/$1.img"
 }
-
-# ---- the same facts through `ntfsmac status`, for labels with spaces (list is column text) ----
-sget() { "$CLI" status "$1" 2>&1 | sed -n "s/^  $2: //p" | head -1; } # sget BSD state|mount|mountpoint|reason
-settled_s() { s=$(sget "$1" state); [ "$s" = Mounted ] || [ "$s" = Failed ]; }

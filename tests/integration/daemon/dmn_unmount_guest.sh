@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # T-M4-11: I-DMN-10..13 (the four unmount paths) and I-DMN-17 (passive mode) with the real daemon;
-# T-M7-60: I-DMN-34 (a late unmount answer with the mount gone, simulated).
+# T-M7-60: I-DMN-34 (a late unmount answer with the mount gone, simulated); T-M7-80: I-DMN-37 and
+# I-DMN-38 (a volume that a process holds, with the worker running and with the worker stopped).
 #   I-DMN-10  `ntfsmac unmount`
 #   I-DMN-11  `diskutil unmount`
 #   I-DMN-12  `umount` (plain)
@@ -18,6 +19,11 @@
 #             minutes after heavy writes) cannot be made to happen on demand. I-DMN-34 b: a `umount`
 #             that the daemon did not make, with the worker held by SIGSTOP (shown only if the kernel
 #             removes the mount before the worker answers)
+#   I-DMN-37  (T-M7-80) `ntfsmac unmount` while a process has the volume as its working directory, has a
+#             file open or has a file mapped: the answer is "in use" with the pid, not "started"
+#   I-DMN-38  (T-M7-80) the worker stopped with SIGSTOP while a process holds the volume. a: does the
+#             search for the holders (the daemon's code, in dmn_holders.c with a time limit) still answer?
+#             b: does the control socket of the daemon still answer after an `ntfsmac unmount`?
 #   I-DMN-17  a dummy third-party NTFS bundle (/Library/Filesystems/ufsd_NTFS.fs, an empty
 #             directory in the disposable guest) is present: no dissent, no automount, and
 #             `ntfsmac doctor` names the bundle
@@ -209,6 +215,147 @@ fi
 detach_image "$bsd"
 rm -f "$img"
 stop_daemon
+
+# I-DMN-37 and I-DMN-38 (T-M7-80): one process holds the volume in one way at a time.
+hpid=
+# start_holder cwd|open|map PATH: sets hpid
+start_holder() {
+	: >"$work/holder.out"
+	"$work/bin/dmn_holders" hold "$1" "$2" >"$work/holder.out" 2>&1 &
+	hpid=$!
+	wait_for 10 grep -q '^ready ' "$work/holder.out" || failf "the holder ($1) did not start: $(cat "$work/holder.out")"
+}
+stop_holder() {
+	[ -z "$hpid" ] || { kill -9 "$hpid" 2>/dev/null; wait "$hpid" 2>/dev/null; }
+	hpid=
+}
+now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
+worker_of() { ps -axww -o pid=,args= | awk -v m=" $1 -o " -v c="$INSTALL/ntfsmac-worker" 'index($0, c) && index($0, m) { print $1; exit }'; }
+# search_as_root: one search for the holders of $mp, with a limit of 20 s
+search_as_root() { sudo -n "$work/bin/dmn_holders" search "$mp" 20 2>&1; }
+not_unmounting() { [ "$(state_of "$1")" != Unmounting ]; }
+# finds TEXT PID: the answer of a search names PID
+finds() { case "$1 " in "SEARCH n="*" pids=$2 "* | "SEARCH n="*" pids="*" $2 "*) return 0 ;; esac; return 1; }
+
+echo "== I-DMN-37 (T-M7-80): ntfsmac unmount of a volume that a process holds"
+if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_holders" \
+	tests/integration/daemon/dmn_holders.c src/daemon/unmount.c src/common/log.c; then
+	start_daemon
+	img=$(fresh_image clean-64m-4k)
+	bsd=$(attach_image "$img")
+	wait_for 120 settled_row "$bsd" || true
+	mp=$(mpoint_of "$bsd")
+	mount_diag "$bsd"
+	eq "I-DMN-37: the volume mounts rw" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
+	echo "held" >"$mp/held.txt" && sync
+	note "I-DMN-37: $(ps -ax | wc -l | tr -d ' ') processes in the guest"
+	for how in cwd open map; do
+		target=$mp/held.txt
+		[ "$how" != cwd ] || target=$mp
+		start_holder "$how" "$target"
+		l37=$(logcat | wc -l | tr -d ' ')
+		t0=$(now_ms)
+		out=$("$CLI" unmount "$bsd" 2>&1)
+		rc=$?
+		ms=$(($(now_ms) - t0))
+		echo "$out"
+		echo "EVIDENCE I-DMN-37 $how: ntfsmac unmount rc $rc after $ms ms, holder $hpid"
+		check "I-DMN-37 $how: the request fails and says that the volume is in use" \
+			sh -c '[ "$1" -ne 0 ] && case $2 in *"The volume is in use"*) true ;; *) false ;; esac' _ "$rc" "$out"
+		check "I-DMN-37 $how: the answer names the process $hpid" contains "$out" "Process $hpid has"
+		check "I-DMN-37 $how: the volume goes back to Mounted" wait_for 10 has_state "$bsd" Mounted
+		# the duration in this line is that of the unmount call alone (4 retries: about 1.2 s)
+		logcat | tail -n +"$((l37 + 1))" | grep -F -e "$bsd: unmount by cli" -e "the search for the processes" |
+			sed "s/^/EVIDENCE I-DMN-37 $how log: /"
+		stop_holder
+	done
+
+	# I-DMN-38 a: the structures that the search reads carry the attributes of each file, so the kernel may
+	# ask the file system for them. Whether that waits for a stopped worker was not known. For each way to
+	# hold the volume: a search with the worker running (it must find the process, else the case shows
+	# nothing), then 1 s and 11 s after SIGSTOP (attributes that the kernel keeps for a time can hide a
+	# wait). To compare, an lstat of the held file (are its attributes still kept?) and of a name that
+	# nobody has asked for (it must ask the worker, so it shows that the worker really does not answer).
+	# A FAIL "the search answers" means: the search can block the volume's queue in the daemon, and has to
+	# move to a child with a time limit (issue #123, step 6; the comment at ntfsmac_unmount_holders()).
+	echo "== I-DMN-38 a (T-M7-80): the search for the holders with the worker stopped"
+	wpid=$(worker_of "$mp")
+	if [ -n "$wpid" ]; then
+		# the worker must not stay stopped if the script ends between STOP and CONT
+		trap 'sudo -n kill -CONT "$wpid" 2>/dev/null; stop_holder' EXIT
+		trap 'sudo -n kill -CONT "$wpid" 2>/dev/null; stop_holder; exit 130' INT TERM
+		for how in cwd open map; do
+			target=$mp/held.txt
+			[ "$how" != cwd ] || target=$mp
+			start_holder "$how" "$target"
+			r=$(search_as_root)
+			echo "EVIDENCE I-DMN-38 a $how: worker running: $r (holder $hpid)"
+			check "I-DMN-38 a $how: with the worker running the search finds the process" finds "$r" "$hpid"
+			sudo -n kill -STOP "$wpid"
+			sleep 1
+			r1=$(search_as_root)
+			echo "EVIDENCE I-DMN-38 a $how: worker stopped for 1 s: $r1"
+			sleep 10
+			r2=$(search_as_root)
+			echo "EVIDENCE I-DMN-38 a $how: worker stopped for 11 s or more: $r2"
+			echo "EVIDENCE I-DMN-38 a $how: worker state: $(ps -o stat= -p "$wpid")"
+			echo "EVIDENCE I-DMN-38 a $how: lstat of the held file: $("$work/bin/dmn_holders" stat "$target" 5)"
+			echo "EVIDENCE I-DMN-38 a $how: lstat of a new name: $("$work/bin/dmn_holders" stat "$mp/new-$how" 5)"
+			sudo -n kill -CONT "$wpid" 2>/dev/null
+			check "I-DMN-38 a $how: the search answers with the worker stopped" lacks "$r1 $r2" blocked
+			check "I-DMN-38 a $how: and it finds the process" sh -c '[ "$1$2" = 00 ]' _ \
+				"$(finds "$r1" "$hpid"; echo $?)" "$(finds "$r2" "$hpid"; echo $?)"
+			sleep 2
+			stop_holder
+			sudo -n kill -0 "$wpid" 2>/dev/null || { failf "I-DMN-38 a $how: the worker is gone after SIGCONT"; break; }
+		done
+
+		# I-DMN-38 b: the request, and then the daemon itself, must answer whatever unmount(2) and the search
+		# do. What the volume's queue does meanwhile is recorded, not checked: unmount(2) may run into its
+		# bound of 6 s (then there is no search) or answer EBUSY (then there is one).
+		echo "== I-DMN-38 b (T-M7-80): ntfsmac unmount of a held volume with the worker stopped"
+		start_holder open "$mp/held.txt"
+		l38=$(logcat | wc -l | tr -d ' ')
+		sudo -n kill -STOP "$wpid"
+		sleep 2
+		t0=$(now_ms)
+		out=$(tmo 20 "$CLI" unmount "$bsd" 2>&1)
+		rc=$?
+		ms=$(($(now_ms) - t0))
+		echo "$out"
+		echo "EVIDENCE I-DMN-38 b: ntfsmac unmount rc $rc after $ms ms"
+		check "I-DMN-38 b: the request is answered within 6 s ($ms ms)" [ "$ms" -lt 6000 ]
+		for i in 1 2 3 4; do
+			t0=$(now_ms)
+			lo=$(tmo 20 "$CLI" list 2>&1)
+			ms=$(($(now_ms) - t0))
+			echo "EVIDENCE I-DMN-38 b: list $i after $ms ms: $(printf '%s\n' "$lo" | awk -v b="$bsd" '$1 == b')"
+			check "I-DMN-38 b: the control socket answers list $i within 5 s and shows the volume" \
+				sh -c '[ "$1" -lt 5000 ] && case $2 in *"$3"*) true ;; *) false ;; esac' _ "$ms" "$lo" "$bsd"
+			sleep 4
+		done
+		logcat | tail -n +"$((l38 + 1))" | grep -F -e "$bsd" -e "the search for the processes" | head -n 40 |
+			sed 's/^/EVIDENCE I-DMN-38 b log: /'
+		sudo -n kill -0 "$wpid" 2>/dev/null || note "I-DMN-38 b: the stopped worker was gone before SIGCONT"
+		sudo -n kill -CONT "$wpid" 2>/dev/null || true
+		stop_holder
+		trap - EXIT INT TERM
+	else
+		failf "I-DMN-38: the worker of '$mp' was not found"
+	fi
+	# The volume is free again: it is unmounted, or it was already (an unmount call that came through late)
+	wait_for 40 not_unmounting "$bsd" || true
+	note "I-DMN-38: state after the holder ended: $(state_of "$bsd")"
+	[ "$(state_of "$bsd")" != Mounted ] || "$CLI" unmount "$bsd" 2>&1
+	check "I-DMN-38: the volume returns to Appeared once nobody holds it" wait_for 90 has_state "$bsd" Appeared
+	check "I-DMN-38: no worker is left" [ "$(workers)" = 0 ]
+	detach_image "$bsd"
+	rm -f "$img"
+	stop_daemon
+	reset_journal # a session whose worker was stopped may have ended not clean
+else
+	failf "I-DMN-37: dmn_holders did not build"
+fi
 
 echo "== I-DMN-17: passive mode with a dummy third-party NTFS bundle"
 sudo -n mkdir -p /Library/Filesystems/ufsd_NTFS.fs

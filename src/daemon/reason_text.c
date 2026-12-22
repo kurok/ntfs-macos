@@ -13,12 +13,12 @@ static const struct reason_row {
 	const char *text;
 } rows[] = {
 	{"probe_failed", false, "the volume could not be checked"},
-	{"policy_refused", false, "the volume is damaged or not supported"},
+	{"policy_refused", false, "the daemon could not decide if the volume is safe to mount"},
 	{"binding", false, "the disk changed while it was being checked"},
 	{"session_binding", false, "the disk changed while it was being checked"},
-	{"mount_point", false, "no mount point could be created"},
+	{"mount_point", false, "the mount point could not be created, or another mount is there"},
 	{"argv_rejected", false, "a safety check refused the mount"},
-	{"spawn", false, "the file system program did not start"},
+	{"spawn", false, "the file system program was not started, or it did not give a working mount"},
 	{"mount_timeout", false, "the mount did not appear in time"},
 	{"mode_mismatch", false, "the mount did not have the mode that was decided"},
 	{"unmount", false, "the volume could not be unmounted"},

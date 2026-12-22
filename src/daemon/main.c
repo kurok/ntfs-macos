@@ -1952,9 +1952,11 @@ static void stray_unmount(const vol *v, const stray_arg *sa, bool teardown)
  * Section 6 rule 2, one helper for the two ends of a worker: the teardown (`td`) and, with `td` NULL,
  * a failed start (T-M7-78). A worker that mounted something and then ended before the next look at
  * the table would escape: look once more while it still counts as live (review item 5), then
- * unmount the stray mounts. In a teardown that stray_run() asked for, those are the ones it was
- * given. `late` is what the look found; `late->found` with no path is a look that could not be
- * judged. The caller has killed and reaped the worker. On the volume's queue.
+ * unmount the stray mounts. In a teardown that stray_run() asked for, the ones it was given go first
+ * and then those of this look: until the kill the worker could mount again, at the same path too,
+ * and nobody looks for that worker's mounts any more. `late` is what the look found; `late->found`
+ * with no path is a look that could not be judged. The caller has killed and reaped the worker. On
+ * the volume's queue.
  *
  * The teardown stops counting the worker as live before the unmounts. A failed start does so only
  * at its end (settle_failed_spawn()): what a process that outlived the worker mounts until then is
@@ -1962,17 +1964,15 @@ static void stray_unmount(const vol *v, const stray_arg *sa, bool teardown)
  */
 static void stray_last_look(vol *v, const td_args *td, stray_arg *late)
 {
-	const stray_arg *sa = late;
+	bool given = td != NULL && td->stray != NULL; /* logged by the look that found them */
 
 	memset(late, 0, sizeof *late);
 	if (!stopping())
 		(void)mw_check(-1, v, late);
 	late->gid = v->wk_gid; /* mw_check() has set the uid */
-	if (td != NULL && td->stray != NULL)
-		sa = td->stray; /* logged by the look that found them */
-	else if (late->found && (td != NULL || late->npaths > 0))
+	if (!given && late->found && (td != NULL || late->npaths > 0))
 		NTFSMAC_LOGE("%s: the worker ended, and a FUSE mount of its user is not a volume of this daemon", v->bsd);
-	else if (late->found)
+	else if (!given && late->found)
 		NTFSMAC_LOGW("%s: the worker ended, and its user's FUSE mounts could not be judged: the reason of "
 			     "the failed start stays", v->bsd);
 	if (td != NULL) {
@@ -1980,7 +1980,9 @@ static void stray_last_look(vol *v, const td_args *td, stray_arg *late)
 		v->wk_live = false;
 		pthread_mutex_unlock(&g_mu);
 	}
-	stray_unmount(v, sa, td != NULL);
+	if (given)
+		stray_unmount(v, td->stray, true);
+	stray_unmount(v, late, td != NULL);
 }
 
 /*

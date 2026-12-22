@@ -993,6 +993,10 @@ static void test_stray_failed_start(void)
  * baseline: only a listed f_fsid of a known stray mount allows an unmount, and once the stray one is
  * gone, a second request for the same path leaves 77 alone. A table that cannot be read allows none.
  * unmount_top() is the kernel: it takes the upper mount at the path.
+ *
+ * test_stray_second_mount: between the watcher's look (99) and the kill the worker mounts again (100),
+ * in the place of 99, over it, or at another path. The watcher's request alone leaves one of them for
+ * the next baseline (control); the last look of the teardown knows it, and its request takes it.
  */
 static const char g_sshfs[] = "/Users/u/sshfs";
 
@@ -1083,6 +1087,43 @@ static void test_stray_unmount_ok(void)
 	CHECK(n == 1 && t[0].id == 77);
 	n = stray_request(t, n, p, ids, 2);
 	CHECK(n == 1 && t[0].id == 77);
+}
+
+static void test_stray_second_mount(void)
+{
+	static char given[1][NTFSMAC_MW_PATH_MAX], late[2][NTFSMAC_MW_PATH_MAX];
+	const uint64_t given_id[1] = { 99 };
+	uint64_t late_id[2];
+	ntfsmac_mw_mount t[3];
+	ntfsmac_mw_worker w[1];
+	ntfsmac_mw_watch s;
+	ntfsmac_mw_step_out o;
+	bool stray[3], kill_w[1];
+	size_t n, nlate, i, k;
+
+	snprintf(given[0], sizeof given[0], "%s", g_sshfs);
+	for (k = 0; k < 6; k++) {
+		bool both = k < 3; /* else the control: the watcher's request alone */
+
+		n = nlate = 0;
+		mnt(&t[n++], g_sshfs, UID_A, true, 77);
+		if (k % 3 != 0) /* 0: the worker has unmounted 99 itself */
+			mnt(&t[n++], g_sshfs, UID_A, true, 99);
+		mnt(&t[n++], k % 3 == 2 ? "/Users/u/x" : g_sshfs, UID_A, true, 100);
+		for (i = 1; i < n; i++) { /* the last look, after the kill: all but the user's 77 */
+			snprintf(late[nlate], sizeof late[nlate], "%s", t[i].path);
+			late_id[nlate++] = t[i].id;
+		}
+		n = stray_request(t, n, (const char (*)[NTFSMAC_MW_PATH_MAX])given, given_id, 1);
+		if (both)
+			n = stray_request(t, n, (const char (*)[NTFSMAC_MW_PATH_MAX])late, late_id, nlate);
+		CHECK_EQ_INT((int)n, both ? 1 : 2);
+		CHECK(t[0].id == 77);
+		/* what the next attach takes as the user's own */
+		memset(&s, 0, sizeof s);
+		CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, t, n, w, 0, (long)UID_A, 0, stray, kill_w, &o));
+		CHECK_EQ_INT((int)s.nbase, both ? 1 : 2);
+	}
 }
 
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
@@ -1314,6 +1355,7 @@ int main(void)
 	test_stray_action();
 	test_stray_failed_start();
 	test_stray_unmount_ok();
+	test_stray_second_mount();
 	test_spawn_gate();
 	test_shared_reader();
 	if (g_failures != 0) {

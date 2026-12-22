@@ -730,7 +730,19 @@ typedef struct um_arg {
 enum { UM_OK = 0, UM_STATE = 10, UM_DENIED = 11, UM_BUSY = 12, UM_IO = 13, UM_NODROP = 14,
        UM_ERRNO = 128 /* UM_ERRNO + errno: any other failure of unmount(2); errno is below 128 */ };
 
-/* In the child. Only unmount(2), nanosleep and the credential calls: no allocation. */
+/* The unmount(2) of the child, and the search for a holder in the daemon. Tests replace them. */
+#if defined(NTFSMAC_TEST_SEAMS)
+static const ntfsmac_unmount_hooks *g_um_hooks = &ntfsmac_unmount_system_hooks;
+
+void ntfsmac_mw_set_unmount_hooks(const ntfsmac_unmount_hooks *hooks)
+{
+	g_um_hooks = hooks != NULL ? hooks : &ntfsmac_unmount_system_hooks;
+}
+#else
+static const ntfsmac_unmount_hooks *const g_um_hooks = &ntfsmac_unmount_system_hooks;
+#endif
+
+/* In the child. Only unmount(2), nanosleep and the credential calls: no allocation, no search. */
 static int do_unmount(void *p)
 {
 	const um_arg *a = p;
@@ -750,7 +762,7 @@ static int do_unmount(void *p)
 	for (attempt = 0;; attempt++) {
 		int e;
 
-		if (unmount(a->path, a->force ? MNT_FORCE : 0) == 0)
+		if (g_um_hooks->unmount(g_um_hooks->ctx, a->path, a->force) == 0)
 			return UM_OK;
 		e = errno;
 		if (e == EINTR && attempt < a->retries)
@@ -820,13 +832,13 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_bounded_ex(const char *path, bool force, u
 	a.retries = retries > NTFSMAC_UNMOUNT_RETRIES_MAX ? NTFSMAC_UNMOUNT_RETRIES_MAX : retries;
 	rs = run_bounded_code(do_unmount, &a, timeout_ms, &code);
 	st = um_map(rs, code);
-	if (st == NTFSMAC_DMN_E_BUSY && busy_pid != NULL && ntfsmac_unmount_system_hooks.find_busy != NULL)
-		*busy_pid = ntfsmac_unmount_system_hooks.find_busy(NULL, path);
 	if (info != NULL) {
 		info->child_code = rs == NTFSMAC_DMN_OK ? code : -1;
 		info->err = rs == NTFSMAC_DMN_OK && code >= UM_ERRNO ? code - UM_ERRNO : 0;
-		info->ms = (unsigned)(mw_now_ms() - t0);
+		info->ms = (unsigned)(mw_now_ms() - t0); /* before the search: the unmount call alone */
 	}
+	if (st == NTFSMAC_DMN_E_BUSY && busy_pid != NULL && g_um_hooks->find_busy != NULL)
+		*busy_pid = g_um_hooks->find_busy(g_um_hooks->ctx, path);
 	return st;
 }
 

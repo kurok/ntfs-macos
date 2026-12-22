@@ -6,6 +6,7 @@
  * holds the directory in one way only, and the child's pid must be in the result, or must not be.
  * U-DMN-HOLD-02 (T-M7-80): a process with more memory regions than the old limit of 4096 before its mapped
  * file. U-DMN-HOLD-03 (T-M7-80): a kernel that does not know the value that returns only the regions with a file.
+ * U-DMN-HOLD-04 (T-M7-80): a slow search is logged with its time.
  */
 #if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
 #define _DARWIN_C_SOURCE 1
@@ -34,6 +35,7 @@
 
 #include "check.h"
 #include "internal.h"
+#include "ntfsmac/log.h"
 #include "unmount_impl.h"
 
 static char g_dir[PATH_MAX];  /* the "volume" */
@@ -236,9 +238,17 @@ static int fk_errno;          /* what a call with FILE_REGIONS fails with; 0: it
 static pid_t fk_only;         /* the only other process that the search can read, so that it is short */
 static unsigned fk_self;      /* calls with FILE_REGIONS for this process: the tests of the value */
 static unsigned fk_files, fk_all; /* calls for `fk_only` with each value */
+static unsigned fk_slow_ms;   /* how long the next call takes; then 0 again */
 
 static int fake_pidinfo(int pid, int flavor, uint64_t arg, void *buf, int size)
 {
+	if (fk_slow_ms != 0) {
+		struct timespec ts = { (time_t)(fk_slow_ms / 1000u), (long)(fk_slow_ms % 1000u) * 1000000L };
+
+		fk_slow_ms = 0;
+		while (nanosleep(&ts, &ts) != 0 && errno == EINTR)
+			;
+	}
 	if (flavor == FILE_REGIONS && pid == getpid())
 		fk_self++;
 	else if (flavor == FILE_REGIONS && pid == fk_only)
@@ -295,6 +305,44 @@ static void test_unknown_value(void)
 
 	ntfsmac_unmount_set_pidinfo(NULL);
 	kid_stop(&k);
+}
+
+static unsigned g_lines; /* log lines about the time of a search */
+static char g_line[512];
+
+static void log_sink(ntfsmac_log_level level, const char *msg, void *ctx)
+{
+	(void)level;
+	(void)ctx;
+	if (strstr(msg, "the search for the processes that hold") != NULL) {
+		g_lines++;
+		snprintf(g_line, sizeof g_line, "%s", msg);
+	}
+}
+
+/* U-DMN-HOLD-04: a search of more than 1 s leaves one log line with the path and its time; a short one none. */
+static void test_slow_search(void)
+{
+	pid_t one[1];
+	const char *took;
+	long ms = 0;
+
+	ntfsmac_log_set_sink(log_sink, NULL);
+	fk_only = 0; /* no other process can be read: the search is short */
+	fk_reset(0);
+	CHECK_EQ_INT(ntfsmac_unmount_holders(g_dir, one, 1), 0);
+	CHECK_EQ_INT(g_lines, 0);
+	fk_slow_ms = NTFSMAC_UNMOUNT_SEARCH_LOG_MS + 100u;
+	fk_reset(0);
+	CHECK_EQ_INT(ntfsmac_unmount_holders(g_dir, one, 1), 0);
+	CHECK_EQ_INT(g_lines, 1);
+	CHECK(strstr(g_line, g_dir) != NULL);
+	took = strstr(g_line, " took ");
+	if (took != NULL)
+		ms = strtol(took + strlen(" took "), NULL, 10);
+	CHECK(ms >= (long)NTFSMAC_UNMOUNT_SEARCH_LOG_MS + 100);
+	ntfsmac_unmount_set_pidinfo(NULL);
+	ntfsmac_log_set_sink(NULL, NULL);
 }
 
 #endif
@@ -375,8 +423,9 @@ int main(void)
 	test_many_regions();
 #if defined(NTFSMAC_TEST_SEAMS)
 	test_unknown_value();
+	test_slow_search();
 #else
-	fprintf(stderr, "U-DMN-HOLD-03: NOTE: no test seams in this build; skipped\n");
+	fprintf(stderr, "U-DMN-HOLD-03, -04: NOTE: no test seams in this build; skipped\n");
 #endif
 	note_time();
 #endif

@@ -2,12 +2,16 @@
 /*
  * U-DMN-UM-01..05: unmount retry logic (src/daemon/unmount.c) driven through
  * the hooks. No mount is made and nothing sleeps.
+ * U-DMN-UM-09 (T-M7-80): when the bounded unmount call of the daemon (src/daemon/mountwatch.c)
+ * searches for a holder, and what it reports as its duration.
  */
 #include <errno.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "check.h"
+#include "mountwatch.h"
 #include "unmount_impl.h"
 
 typedef struct fake {
@@ -185,6 +189,86 @@ static void test_umwait(void)
 	CHECK(!w.waiting);
 }
 
+#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
+
+static int g_um_errno;        /* what the unmount(2) of the bounded child fails with; 0: it works */
+static unsigned g_searches;   /* searches for holders, whoever asks for them */
+static unsigned g_search_ms;  /* how long each takes */
+
+static void nap_ms(unsigned ms)
+{
+	struct timespec ts = { (time_t)(ms / 1000u), (long)(ms % 1000u) * 1000000L };
+
+	while (nanosleep(&ts, &ts) != 0 && errno == EINTR)
+		;
+}
+
+static uint64_t mono_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static int b_unmount(void *ctx, const char *path, bool force)
+{
+	(void)ctx;
+	(void)path;
+	(void)force;
+	errno = g_um_errno;
+	return g_um_errno == 0 ? 0 : -1;
+}
+
+static pid_t b_find(void *ctx, const char *path)
+{
+	(void)ctx;
+	(void)path;
+	g_searches++;
+	nap_ms(g_search_ms);
+	return 4242;
+}
+
+static const ntfsmac_unmount_hooks b_hooks = { b_unmount, b_find, NULL, NULL };
+
+/*
+ * U-DMN-UM-09: the call that the daemon makes. It searches for a holder only after EBUSY and only for
+ * a caller that gave a place for the pid (the retries after a device error and the stop of the daemon
+ * give none), and the duration it reports does not contain the search.
+ */
+static void test_bounded_search(void)
+{
+	ntfsmac_mw_um_info info;
+	pid_t busy = 7;
+	uint64_t t0;
+
+	ntfsmac_mw_set_unmount_hooks(&b_hooks);
+	g_um_errno = EBUSY;
+	g_searches = 0;
+	g_search_ms = 0;
+	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 0, 10000, NULL, &info), NTFSMAC_DMN_E_BUSY);
+	CHECK_EQ_INT(g_searches, 0);
+	CHECK_EQ_INT(info.err, 0);
+
+	g_search_ms = 400;
+	t0 = mono_ms();
+	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 0, 10000, &busy, &info), NTFSMAC_DMN_E_BUSY);
+	CHECK(mono_ms() - t0 >= info.ms + 400u); /* the call and the search are counted apart */
+	CHECK_EQ_INT(g_searches, 1);
+	CHECK_EQ_INT(busy, 4242);
+
+	g_um_errno = EPERM; /* not busy: nobody to search for */
+	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 0, 10000, &busy, &info), NTFSMAC_DMN_E_DENIED);
+	CHECK_EQ_INT(info.err, EPERM);
+	g_um_errno = 0;
+	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 0, 10000, &busy, &info), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(g_searches, 1);
+	CHECK_EQ_INT(busy, 0);
+	ntfsmac_mw_set_unmount_hooks(NULL);
+}
+
+#endif
+
 int main(void)
 {
 	fake f;
@@ -312,6 +396,13 @@ int main(void)
 
 	/* U-DMN-UM-08: the wait state machine with fakes. */
 	test_umwait();
+
+	/* U-DMN-UM-09: the daemon's bounded call and its search. */
+#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
+	test_bounded_search();
+#elif defined(__APPLE__)
+	fprintf(stderr, "U-DMN-UM-09: NOTE: no test seams in this build; skipped\n");
+#endif
 
 	/* U-DMN-UM-04: forced unmount passes the flag on every attempt, and only then. */
 	memset(&f, 0, sizeof f);

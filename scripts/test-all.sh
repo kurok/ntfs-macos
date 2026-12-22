@@ -374,17 +374,20 @@ else
 fi
 
 plan_host() {
+	# ctest runs the tests in parallel; the tests that check times still run alone (RUN_SERIAL)
+	# shellcheck source=lib/jobs.sh
+	ctest_jobs=$(. "$here/lib/jobs.sh" && ntfsmac_ctest_jobs) || die "cannot tell the number of ctest jobs"
 	light build-release "cmake --preset release; cmake --build --preset release" \
 		sh -c 'cmake --preset release && cmake --build --preset release'
 	note_re='tests passed|tests failed'
 	light unit-release "ctest --preset release (every unit test, harness.unit included)" \
-		ctest --preset release
+		ctest --preset release -j "$ctest_jobs"
 	light product-build "preset product (no test seams): the daemon must build" \
 		sh -c 'cmake --preset product && cmake --build --preset product --target ntfsmac_daemon'
 	heavy build-asan "cmake --preset asan; cmake --build --preset asan (ASan + UBSan)" \
 		sh -c 'cmake --preset asan && cmake --build --preset asan'
 	note_re='tests passed|tests failed'
-	heavy unit-asan "ctest --preset asan" ctest --preset asan
+	heavy unit-asan "ctest --preset asan" ctest --preset asan -j "$ctest_jobs"
 	skip harness "harness cases of env host" "they drive the VM and the container: they run in --env B"
 	stress_stages host
 }

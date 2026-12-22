@@ -656,6 +656,19 @@ class TestAllStubbedTest(unittest.TestCase):
         self.assertEqual(by["STAGE-HOST-BUILD-ASAN"]["status"], "skip")
         self.assertEqual(self.leftovers(), [])  # the work directory is removed after a good run
 
+    def test_unit_stages_run_ctest_in_parallel(self):
+        """T-M7-84: both unit stages give ctest -j with the number of processors, at most 12, and keep the preset
+        (its outputOnFailure names a failed test with its output)."""
+        log = os.path.join(self.d, "ctest.log")
+        for cpus, jobs in (("5", "5"), ("64", "12")):
+            put(log, "")
+            stubs = dict(HOST_STUBS, nproc="echo " + cpus, ctest='echo "$*" >>"%s"; %s' % (log, HOST_STUBS["ctest"]))
+            r = self.run_all(stubs, "--env", "host", "--out", os.path.join(self.d, "r%s.json" % cpus))
+            self.assertEqual(r.returncode, 0, r.stderr.decode())
+            with open(log) as f:
+                calls = f.read().splitlines()
+            self.assertEqual(calls, ["--preset release -j " + jobs, "--preset asan -j " + jobs])
+
     def test_mode_record_full_quick_cases(self):
         """STAGE-HOST-MODE says which kind of run wrote the file (ci-local --verify-result accepts only full)."""
         for name, args, want in (("full.json", (), "full"), ("quick.json", ("--quick",), "quick"),

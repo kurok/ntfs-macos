@@ -69,8 +69,9 @@ if [ $rc -eq 2 ]; then r=0; else r=1; fi; check "missing --preset value exits 2"
 
 # 1b. quick mode: each failing stage fails the run (fake cmake and ctest on PATH, no build). A quick run that
 # ignored a failed stage would pass here.
-mkdir -p "$work/q/scripts" "$work/fakebin"
+mkdir -p "$work/q/scripts/lib" "$work/fakebin"
 cp "$repo/scripts/ci-local.sh" "$work/q/scripts/"
+cp "$repo/scripts/lib/"*.sh "$work/q/scripts/lib/"
 printf '#!/bin/sh\n[ ! -e "$FAKE_DIR/boot-fail" ] || exit 1\nexit 0\n' >"$work/q/scripts/bootstrap.sh"
 cat >"$work/fakebin/cmake" <<'FAKE'
 #!/bin/sh
@@ -89,7 +90,9 @@ echo "ctest $*" >>"$FAKE_DIR/calls"
 [ "ctest" != "${FAKE_FAIL:-}" ] || { echo "fake ctest: tests fail"; exit 1; }
 exit 0
 FAKE
-chmod +x "$work/q/scripts/"*.sh "$work/fakebin/cmake" "$work/fakebin/ctest"
+# the processors that the number of ctest jobs is taken from (scripts/lib/jobs.sh asks nproc first)
+printf '#!/bin/sh\necho "${FAKE_NPROC:-5}"\n' >"$work/fakebin/nproc"
+chmod +x "$work/q/scripts/"*.sh "$work/fakebin/"*
 FAKE_DIR=$work
 export FAKE_DIR
 quick() { # FAIL-STAGE ("" = none)
@@ -100,6 +103,15 @@ quick() { # FAIL-STAGE ("" = none)
 quick ""
 if [ $rc -eq 0 ] && grep -q 'ci-local --quick: PASSED' "$work/out" && [ "$(grep -c '^ctest ' "$work/calls")" -eq 1 ]; then r=0; else r=1; tail -12 "$work/out"; fi
 check "quick mode with passing stages exits 0 and runs all stages (fake cmake and ctest)" "$r"
+# the tests run in parallel: one job for each processor, at most 12 (T-M7-84)
+if grep -q '^ctest .*--output-on-failure.* -j 5$' "$work/calls"; then r=0; else r=1; grep '^ctest ' "$work/calls" || true; fi
+check "quick mode: ctest gets -j with the number of processors" "$r"
+FAKE_NPROC=64
+export FAKE_NPROC
+quick ""
+unset FAKE_NPROC
+if [ $rc -eq 0 ] && grep -q '^ctest .* -j 12$' "$work/calls"; then r=0; else r=1; grep '^ctest ' "$work/calls" || true; fi
+check "quick mode: ctest gets at most 12 jobs" "$r"
 for st in configure build product ctest; do
 	quick "$st"
 	if [ $rc -eq 1 ] && grep -q "^$st  *FAIL " "$work/out" && grep -q 'ci-local --quick: FAILED' "$work/out"; then r=0; else r=1; tail -12 "$work/out"; fi

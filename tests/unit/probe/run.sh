@@ -36,6 +36,9 @@ mkdir -p "$out"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/probe-tests.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
+# the processor cap goes to inner.sh as an option: nproc in the container does not see it, and the tests of
+# ci-local.sh, which run in the container too, must not find NTFS_LINUX_CPUS in their environment
+[ -z "${NTFS_LINUX_CPUS:-}" ] || args="$args --cpus=$NTFS_LINUX_CPUS"
 rc=0
 # shellcheck disable=SC2086
 sh "$repo/vm/linux/run.sh" run -- sh /work/tests/unit/probe/inner.sh $args >"$tmp/out.tgz" 2>"$out/run.log" || rc=$?

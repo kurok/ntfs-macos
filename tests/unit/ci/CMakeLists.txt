@@ -68,6 +68,10 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.test_kill
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_test_kill.py --self-test ${PROJECT_SOURCE_DIR})
   set_tests_properties(ci.test_kill PROPERTIES TIMEOUT 60 LABELS ci)
+  # the number of jobs of each ctest call of the runners (T-M7-84), with stubs: no build, no container
+  add_test(NAME ci.ctest_jobs
+    COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_ctest_jobs.sh)
+  set_tests_properties(ci.ctest_jobs PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60 LABELS ci)
   # the tests that measure time have RUN_SERIAL in what CMake generated. daemon.spawn is built on macOS with the
   # test seams only, and ci.local_build is off by default: `?` means "when it is registered"
   set(_serial perf.result stress.soak_mixlib ci.local_build?)

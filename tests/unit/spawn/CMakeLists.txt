@@ -44,7 +44,7 @@ endif()
 add_executable(spawn_stub spawn_stub.c)
 target_compile_options(spawn_stub PRIVATE -Wall -Wextra -Werror)
 
-# proc_hook.c takes the place of the system's functions that list processes (U-SPN-50).
+# proc_hook.c takes the place of the system's functions that list processes (U-SPN-50, 53..55).
 add_executable(test_spawn test_spawn.c proc_hook.c)
 target_include_directories(test_spawn PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/daemon)
 target_compile_definitions(test_spawn PRIVATE SPAWN_STUB_PATH="$<TARGET_FILE:spawn_stub>")

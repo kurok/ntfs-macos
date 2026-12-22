@@ -1994,7 +1994,7 @@ static void test_volmark_signal(void)
 }
 
 /*
- * U-SPN-51 (T-M7-76): a volmark that exits with a code that is not its own (a stand-in, or
+ * U-SPN-56 (T-M7-76): a volmark that exits with a code that is not its own (a stand-in, or
  * sandbox-exec when it did not start the tool). Without the go byte nothing was written: -1. After it
  * the code is passed on, and a code of volmark for "nothing written" becomes -2: the byte was sent.
  */

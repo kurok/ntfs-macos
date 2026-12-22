@@ -103,18 +103,31 @@ class SuperviseTest(unittest.TestCase):
             for f in ("ready", "terms"):
                 if os.path.exists(self.path(f)):
                     os.remove(self.path(f))
-            p = subprocess.Popen(self.argv(60, 'exec 2>/dev/null; trap "echo t >>\\"$1/terms\\"; sleep 1; exit 143" TERM\n'
-                                               'echo $$ >"$1/ready"; while :; do sleep 0.1; done'))
+            # the trap only counts; the command ends about a second after the first TERM, so a second one is seen as well
+            p = subprocess.Popen(self.argv(60, 'exec 2>/dev/null; trap "echo t >>\\"$1/terms\\"" TERM\necho $$ >"$1/ready"\n'
+                                               'while [ ! -e "$1/terms" ]; do sleep 0.1; done\n'
+                                               'i=0; while [ $i -lt 10 ]; do sleep 0.1; i=$((i + 1)); done'),
+                                 preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_DFL))  # this test can run under nohup
             self.addCleanup(p.wait)
             self.addCleanup(p.kill)
             wait_for(self.path("ready"))
             p.send_signal(sig)
             wait_for(self.path("terms"))
-            p.send_signal(sig)  # a second one must not break off the clean-up of the command
+            p.send_signal(sig)  # a second TERM would break off the clean-up of the command
             self.assertEqual(p.wait(timeout=30), 130)
             with open(self.path("terms")) as f:
                 self.assertEqual(f.read(), "t\n")
             self.assert_gone("ready")
+
+    def test_an_ignored_hup_stays_ignored(self):
+        # a run started with nohup goes on when its terminal is closed
+        p = subprocess.Popen(self.argv(30, 'echo $$ >"$1/ready"; kill -HUP $$; sleep 1; exit 5'),
+                             preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        wait_for(self.path("ready"))
+        p.send_signal(signal.SIGHUP)
+        self.assertEqual(p.wait(timeout=30), 5)
 
     def test_a_command_that_cannot_start_and_wrong_arguments(self):
         def run(*args, **env):
@@ -122,7 +135,7 @@ class SuperviseTest(unittest.TestCase):
                                   env=dict(os.environ, **env)).returncode
 
         self.assertEqual(run("5", self.path("no-such-command")), 127)
-        for a in ((), ("5",), ("x", "true"), ("0", "true"), ("-5", "true")):
+        for a in ((), ("5",), ("x", "true"), ("0", "true"), ("-5", "true"), ("9" * 20, "true")):
             self.assertEqual(run(*a), 2, a)
         self.assertEqual(run("5", "true", NTFSMAC_KILL_WAIT="x"), 2)
 

@@ -8,7 +8,7 @@
 # CMD runs in a process group of its own and keeps the stdin, stdout and stderr of this program. At the limit, or when
 # this program gets INT, TERM or HUP, the group gets SIGTERM once, so that the trap of a driver can delete its guest (a
 # second one would break off that clean-up). SIGKILL follows when the command has not ended NTFSMAC_KILL_WAIT seconds
-# later (default 180).
+# later (default 180). A HUP that was ignored at the start (nohup) stays ignored, here and in CMD.
 # Exit: the status of CMD (128 + N when signal N ended it), 124 at the limit, 130 on a signal to this program, 127 when CMD
 # could not be started, 2 usage error.
 use strict;
@@ -16,7 +16,7 @@ use warnings;
 
 my ($limit, @cmd) = @ARGV;
 my $grace = $ENV{NTFSMAC_KILL_WAIT} || 180;
-if (!@cmd || grep { !/^[0-9]+$/ || $_ == 0 } $limit, $grace) {
+if (!@cmd || grep { !/^[0-9]{1,7}$/ || $_ == 0 } $limit, $grace) {
 	print STDERR "usage: supervise.pl SECONDS CMD [ARG...] (NTFSMAC_KILL_WAIT: seconds)\n";
 	exit 2;
 }
@@ -29,12 +29,13 @@ sub stop {
 }
 # the handlers and the alarm come before the fork: a signal that arrives in between is seen below, when $pid is known
 $SIG{ALRM} = sub { if ($why) { kill "KILL", -$pid if $pid } else { stop(124) } };
-$SIG{$_} = sub { stop(130) } for qw(INT TERM HUP);
+my @stop = ("INT", "TERM", ($SIG{HUP} || "") eq "IGNORE" ? () : "HUP");
+$SIG{$_} = sub { stop(130) } for @stop;
 alarm $limit;
 $pid = fork();
 defined $pid or exit 127;
 if (!$pid) {
-	$SIG{$_} = "DEFAULT" for qw(ALRM INT TERM HUP);
+	$SIG{$_} = "DEFAULT" for "ALRM", @stop;
 	setpgrp(0, 0);
 	{ exec { $cmd[0] } @cmd } # perl itself prints the reason when it fails
 	exit 127;

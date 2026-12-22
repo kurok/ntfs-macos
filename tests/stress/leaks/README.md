@@ -57,7 +57,8 @@ Every call into the guest runs under `scripts/lib/supervise.pl` on the host. The
 iteration (480 s for the default of 3, measured about 20 s; 3300 s for 50, measured about 6 minutes), `--deadline SECONDS`
 changes that. At a limit the run says which step did not end, fetches what the guest wrote before (for the guest script),
 deletes the guest and exits 2: a hang is a setup error, never a result. The stage of `test-all.sh --env B` has a limit of
-900 s above all this.
+900 s. A single step that hangs ends before that, so the message above comes first; the limits of all steps together are
+about 2740 s, so several steps that are all very slow are ended by the stage.
 
 ## Can it fail?
 

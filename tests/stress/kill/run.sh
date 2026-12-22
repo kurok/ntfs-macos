@@ -63,7 +63,7 @@ done
 [ -n "$out" ] || { echo "kill: --out is required" >&2; exit 2; }
 case $reps in '' | *[!0-9]* | 0) echo "kill: --reps must be a positive number" >&2; exit 2 ;; esac
 case $step in '' | *[!0-9]* | 0) echo "kill: --step must be a positive number" >&2; exit 2 ;; esac
-case $deadline in *[!0-9]*) echo "kill: --deadline must be a positive number" >&2; exit 2 ;; esac
+case $deadline in *[!0-9]* | 0) echo "kill: --deadline must be a positive number" >&2; exit 2 ;; esac
 for t in $targets; do
 	case $t in worker | daemon | module | detach) ;; *) echo "kill: unknown target $t (worker daemon module detach)" >&2; exit 2 ;; esac
 done
@@ -118,25 +118,11 @@ fi
 echo "kill: $reps repetition(s) of: $targets; guest $name; step deadline ${step} s; host deadline ${deadline} s" >&2
 rm -f "$out/kill.log"
 rc=0
-# the host deadline: perl is a supervisor. The driver runs in a process group of its own; on the deadline or on
-# INT/TERM/HUP the group gets SIGTERM (the driver's trap deletes the guest), SIGKILL after 180 s more.
-# Exit status: the driver's, 124 on the deadline, 130 on a signal.
+# the host deadline (scripts/lib/supervise.pl): on the deadline or on INT/TERM/HUP the driver's process group gets
+# SIGTERM (the driver's trap deletes the guest), SIGKILL after 180 s more. Exit status: the driver's, 124 on the
+# deadline, 130 on a signal.
 KILL_REPS=$reps KILL_TARGETS=$targets KILL_STEP=$step KILL_CONTROL=$control \
-	perl -e '
-my ($t, @cmd) = @ARGV;
-my $pid = fork();
-defined $pid or exit 127;
-if (!$pid) { setpgrp(0, 0); exec @cmd; exit 127 }
-my $why = 0;
-$SIG{ALRM} = sub { if ($why) { kill "KILL", -$pid } else { $why = 124; kill "TERM", -$pid; alarm 180 } };
-for my $s (qw(INT TERM HUP)) { $SIG{$s} = sub { $why ||= 130; kill "TERM", -$pid; alarm 180 } }
-alarm $t;
-my $r;
-do { $r = waitpid($pid, 0) } while ($r == -1 && $!{EINTR});
-exit($why) if $why;
-exit($? >> 8) if ($? & 127) == 0;
-exit(128 + ($? & 127));
-' "$deadline" \
+	perl "$root/scripts/lib/supervise.pl" "$deadline" \
 	sh "$root/tests/integration/daemon/dmn_vm.sh" --name "$name" --build-dir "$build" --fixtures "$fx" ${deps_tar:+--deps-tar "$deps_tar"} \
 	--out "$out/kill.log" stress-kill >"$out/driver.log" 2>&1 &
 sup=$!

@@ -218,21 +218,7 @@ else
 	echo "perf: B: $bench_args; guest $name; host deadline ${deadline} s" >&2
 	rc=0
 	PERF_ARGS=$bench_args PERF_LABEL="B: this product in a macOS guest" \
-		perl -e '
-my ($t, @cmd) = @ARGV;
-my $pid = fork();
-defined $pid or exit 127;
-if (!$pid) { setpgrp(0, 0); exec @cmd; exit 127 }
-my $why = 0;
-$SIG{ALRM} = sub { if ($why) { kill "KILL", -$pid } else { $why = 124; kill "TERM", -$pid; alarm 180 } };
-for my $s (qw(INT TERM HUP)) { $SIG{$s} = sub { $why ||= 130; kill "TERM", -$pid; alarm 180 } }
-alarm $t;
-my $r;
-do { $r = waitpid($pid, 0) } while ($r == -1 && $!{EINTR});
-exit($why) if $why;
-exit($? >> 8) if ($? & 127) == 0;
-exit(128 + ($? & 127));
-' "$deadline" \
+		perl "$root/scripts/lib/supervise.pl" "$deadline" \
 		sh "$root/tests/integration/daemon/dmn_vm.sh" --name "$name" --build-dir "$build" --fixtures "$tmp/fx" --fixtures-unkeyed ${deps_tar:+--deps-tar "$deps_tar"} \
 		--out "$out/guest.log" perf >"$out/driver.log" 2>&1 || rc=$?
 	tail -n 3 "$out/driver.log" >&2 || true

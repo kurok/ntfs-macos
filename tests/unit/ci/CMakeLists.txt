@@ -45,6 +45,10 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.dmn_waits
     COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/test_dmn_waits.py)
   set_tests_properties(ci.dmn_waits PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS ci)
+  # the time limits of the guest runs (T-M7-83): scripts/lib/supervise.pl, leaks/run.sh with a stub guest that hangs
+  add_test(NAME ci.time_limits
+    COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/test_time_limits.py)
+  set_tests_properties(ci.time_limits PROPERTIES TIMEOUT 180 LABELS ci)
   # deps-tar and fixtures keys, seals and stamps, with fake tars and a temp git repository (M5-F07)
   add_test(NAME ci.run_inputs
     COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_run_inputs.sh)

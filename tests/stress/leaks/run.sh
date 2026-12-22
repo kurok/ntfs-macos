@@ -4,7 +4,7 @@
 # run.sh - leak detection run on the NTFS-3G worker (T-M5-03, criterion 5.4, S-LEAK-01). Environment B.
 #
 # Usage: tests/stress/leaks/run.sh --out DIR [--fixtures DIR] [--iterations N] [--deps-tar FILE]
-#                                  [--project-image NAME]... [--keep]
+#                                  [--project-image NAME]... [--deadline SECONDS] [--keep]
 #   --out DIR         result directory: result.json (ntfsmac-test-result/1: S-LEAK-01, S-LEAK-01-CONTROL),
 #                     summary.txt, classification.json, the raw `leaks` output of every scan, the
 #                     control scan, the workload log, the patched-line map
@@ -15,10 +15,14 @@
 #                     source lines through them), used instead of building NTFS-3G when the file exists;
 #                     when it does not, the build is made and saved there. Not the tar of dmn_vm.sh.
 #   --project-image NAME  test of the FAIL path: every frame of the image NAME counts as project code
+#   --deadline SECONDS  the host's limit of the guest script (default 300 s + 60 s per iteration; measured: about
+#                     20 s for 3 iterations, 6 minutes for 50); a test knob
 #   --keep            keep the guest (delete it yourself with vm/macos/tart.sh delete NAME)
 # One guest is cloned from ntfsmac-golden and deleted at the end. This script takes no VM slot: the
 # caller holds it (scripts/test-all.sh and vm/macos/run-suite.sh do; a standalone run takes none: with two
 # other guests running, wait or take a slot-N directory yourself). Nothing is mounted on the host.
+# Every call into the guest has a time limit on the host (scripts/lib/supervise.pl): a guest that hangs, for example in
+# an unmount that never returns, ends the run as a setup error, and the guest is deleted.
 #
 # What it checks (docs/TEST_STRATEGY.md S-LEAK-01): the worker, the guest-built NTFS-3G with the
 # patch series, serves a fixture mounted with the daemon's argument vector; after the functional
@@ -38,6 +42,7 @@ fx=
 iter=3
 deps_tar=
 keep=0
+deadline=
 proj=
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -46,13 +51,16 @@ while [ $# -gt 0 ]; do
 	--iterations) [ $# -ge 2 ] || { echo "leaks: --iterations needs a number" >&2; exit 2; }; iter=$2; shift 2 ;;
 	--deps-tar) [ $# -ge 2 ] || { echo "leaks: --deps-tar needs a file" >&2; exit 2; }; deps_tar=$2; shift 2 ;;
 	--project-image) [ $# -ge 2 ] || { echo "leaks: --project-image needs a name" >&2; exit 2; }; proj="$proj --project-image $2"; shift 2 ;;
+	--deadline) [ $# -ge 2 ] || { echo "leaks: --deadline needs a number" >&2; exit 2; }; deadline=$2; shift 2 ;;
 	--keep) keep=1; shift ;;
-	-h | --help) sed -n '4,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '4,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "leaks: unknown option $1" >&2; exit 2 ;;
 	esac
 done
 [ -n "$out" ] || { echo "leaks: --out is required" >&2; exit 2; }
 case $iter in '' | *[!0-9]* | 0) echo "leaks: --iterations must be a positive number" >&2; exit 2 ;; esac
+case $deadline in *[!0-9]* | 0) echo "leaks: --deadline must be a positive number" >&2; exit 2 ;; esac
+[ -n "$deadline" ] || deadline=$((300 + 60 * iter))
 case $out in /*) ;; *) out=$(pwd)/$out ;; esac
 case $deps_tar in '' | /*) ;; *) deps_tar=$(pwd)/$deps_tar ;; esac
 mkdir -p "$out"
@@ -79,6 +87,18 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 
+# lim SECONDS WHAT CMD...: CMD under a time limit; the limit is a setup error (exit 2), any other failure is returned
+lim() {
+	lim_s=$1
+	lim_w=$2
+	shift 2
+	lim_rc=0
+	perl "$root/scripts/lib/supervise.pl" "$lim_s" "$@" || lim_rc=$?
+	[ "$lim_rc" -ne 124 ] || { echo "leaks: $lim_w did not end within $lim_s s" >&2; exit 2; }
+	[ "$lim_rc" -ne 130 ] || exit 130
+	return "$lim_rc"
+}
+
 # the patched-line map needs only the pinned tarball and the patches (host side, nothing is built)
 tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
 [ -n "$tarball" ] || { echo "leaks: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }
@@ -104,15 +124,16 @@ fi
 sh "$root/scripts/run-inputs.sh" record "$out/inputs.txt" --snapshot "$out/provenance.txt" --deps-tar-seed "$deps_tar" --fixtures "$fx" --names clean-64m-4k >&2 ||
 	{ echo "leaks: the inputs check failed" >&2; exit 2; }
 vm_up=1
-"$tart_sh" clone "$name" --from golden >&2
-"$tart_sh" run "$name" >&2
+lim 300 "cloning the guest" "$tart_sh" clone "$name" --from golden >&2
+# the wait for the guest's boot is tart.sh's own (SSH_WAIT); this limit is above it
+lim 400 "starting the guest" "$tart_sh" run "$name" >&2
 
 # A saved tar only seeds the build; the build always runs with the current patch series and tarball
 # (build-ntfs3g.sh keeps a stamp of both, so it does nothing when the tar is current and rebuilds when
 # it is stale: a stale build would misalign the source lines of the patched-line map).
 if [ -n "$deps_tar" ] && [ -f "$deps_tar" ]; then
 	echo "leaks: seeding the guest build from $deps_tar" >&2
-	tart exec -i "$name" /bin/sh -c 'mkdir -p ~/ntfsmac && tar -xf - -C ~/ntfsmac' <"$deps_tar"
+	lim 300 "copying $deps_tar" tart exec -i "$name" /bin/sh -c 'mkdir -p ~/ntfsmac && tar -xf - -C ~/ntfsmac' <"$deps_tar"
 	saved=1
 else
 	saved=0
@@ -120,11 +141,11 @@ fi
 echo "leaks: build-ntfs3g.sh in the guest (a no-op when the seed is current)" >&2
 (cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock \
 	third_party/patches src/probe "third_party/cache/$tarball") |
-	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree'
-"$tart_sh" exec "$name" -- 'cd ~/ntfsmac/tree && sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build 2>&1' >&2 ||
+	lim 120 "copying the build inputs" tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree'
+lim 600 "the NTFS-3G build in the guest" "$tart_sh" exec "$name" -- 'cd ~/ntfsmac/tree && sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build 2>&1' >&2 ||
 	{ echo "leaks: guest build failed" >&2; exit 2; }
 if [ -n "$deps_tar" ]; then
-	tart exec "$name" /bin/sh -c 'cd ~/ntfsmac && tar -cf - deps build' >"$tmp/deps.tar" &&
+	lim 300 "saving $deps_tar" tart exec "$name" /bin/sh -c 'cd ~/ntfsmac && tar -cf - deps build' >"$tmp/deps.tar" &&
 		cp "$tmp/deps.tar" "$deps_tar" || echo "leaks: WARNING: could not save $deps_tar" >&2
 fi
 
@@ -132,16 +153,21 @@ echo "leaks: copying the workload and the fixture" >&2
 mkdir -p "$tmp/pkg/fixtures"
 cp "$fx/clean-64m-4k.img" "$tmp/pkg/fixtures/"
 (cd "$root" && tar -cf - tests/stress/leaks) | (cd "$tmp/pkg" && tar -xf -)
-(cd "$tmp/pkg" && tar -cf - .) | tart exec -i "$name" /bin/sh -c 'mkdir -p ~/leakd && tar -xf - -C ~/leakd'
+(cd "$tmp/pkg" && tar -cf - .) |
+	lim 120 "copying the workload" tart exec -i "$name" /bin/sh -c 'mkdir -p ~/leakd && tar -xf - -C ~/leakd'
 
-echo "leaks: running in the guest" >&2
+echo "leaks: running in the guest (limit $deadline s)" >&2
 grc=0
-"$tart_sh" exec "$name" -- "LEAK_ITER=$iter sh ~/leakd/tests/stress/leaks/leaks_guest.sh ~/leakd ~/leakout 2>&1" >"$out/guest.log" || grc=$?
+perl "$root/scripts/lib/supervise.pl" "$deadline" "$tart_sh" exec "$name" -- "LEAK_ITER=$iter sh ~/leakd/tests/stress/leaks/leaks_guest.sh ~/leakd ~/leakout 2>&1" >"$out/guest.log" || grc=$?
 cat "$out/guest.log" >&2
+[ "$grc" -ne 130 ] || exit 130
+# what the guest wrote before the limit is fetched as well
+[ "$grc" -ne 124 ] || echo "leaks: the guest script did not end within $deadline s: a step in the guest hangs (the last line above names it)" >&2
 # the start records (provenance.txt with the input keys, inputs.txt) are the host's: the guest output must not replace them
 cp "$out/provenance.txt" "$tmp/provenance.keep"
 cp "$out/inputs.txt" "$tmp/inputs.keep"
-tart exec "$name" /bin/sh -c 'cd ~/leakout 2>/dev/null && tar -cf - .' | tar -xf - --exclude ./provenance.txt --exclude provenance.txt --exclude ./inputs.txt --exclude inputs.txt -C "$out" ||
+lim 120 "fetching the evidence" tart exec "$name" /bin/sh -c 'cd ~/leakout 2>/dev/null && tar -cf - .' >"$tmp/evidence.tar" || true
+tar -xf "$tmp/evidence.tar" --exclude ./provenance.txt --exclude provenance.txt --exclude ./inputs.txt --exclude inputs.txt -C "$out" ||
 	{ echo "leaks: could not fetch the evidence from the guest" >&2; exit 2; }
 cmp -s "$out/provenance.txt" "$tmp/provenance.keep" || { echo "leaks: the start record provenance.txt was changed by the guest output" >&2; exit 2; }
 cmp -s "$out/inputs.txt" "$tmp/inputs.keep" || { echo "leaks: the record inputs.txt was changed by the guest output" >&2; exit 2; }

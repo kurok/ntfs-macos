@@ -51,6 +51,14 @@ Known engine leaks (macOS 27.2, macFUSE 5.5.0, NTFS-3G 2026.9.28): 1 block of 16
 scans of the idle worker can also show libfuse request buffers from `fuse_session_loop` (1.4 KiB to
 22 KB, engine).
 
+## Time limits
+
+Every call into the guest runs under `scripts/lib/supervise.pl` on the host. The guest script has 300 s and 60 s more per
+iteration (480 s for the default of 3, measured about 20 s; 3300 s for 50, measured about 6 minutes), `--deadline SECONDS`
+changes that. At a limit the run says which step did not end, fetches what the guest wrote before (for the guest script),
+deletes the guest and exits 2: a hang is a setup error, never a result. The stage of `test-all.sh --env B` has a limit of
+900 s above all this.
+
 ## Can it fail?
 
 * `classify.py selftest`: synthetic stacks for each class and for the no-stack case.

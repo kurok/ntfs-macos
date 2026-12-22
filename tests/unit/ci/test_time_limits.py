@@ -4,7 +4,8 @@
 
 Checked: scripts/lib/supervise.pl (the exit status of the command, 124 at the limit, 130 on a signal, KILL after the
 grace time); tests/stress/leaks/run.sh with a stub guest that hangs, fails or passes (it ends by itself and deletes the
-guest); the supervisor exists once.
+guest); every stage limit of vm/macos/run-suite.sh is above the limit that the stage has itself; the supervisor exists
+once. The stage limits themselves: RunSuiteLanesTest in tests/unit/harness/test_aggregate.py.
 Usage: tests/unit/ci/test_time_limits.py   (exit 0 = all pass)
 """
 import os
@@ -243,7 +244,67 @@ class LeaksRunTest(unittest.TestCase):
             self.assertRegex(ln, r'^\s*(lim [0-9]+ "|perl "\$root/scripts/lib/supervise\.pl" "\$deadline" )', ln)
 
 
-class SharedTest(unittest.TestCase):
+class StageLimitsTest(unittest.TestCase):
+    """Every stage limit is above the limits inside the stage, so that their own message and clean-up come first."""
+
+    def limit(self, name, **env):
+        text = read("vm", "macos", "run-suite.sh")
+        func = re.search(r"^limit_of\(\) \{\n.*?^\}\n", text, re.M | re.S)
+        self.assertIsNotNone(func, "limit_of() not found in run-suite.sh")
+        e = {k: v for k, v in os.environ.items() if not k.startswith(("KILL_", "NTFSMAC_"))}
+        e.update(env)
+        r = subprocess.run(["sh", "-eu", "-c", func.group(0) + 'limit_of "$1"; echo "$lo_s"', "x", name], env=e,
+                           stdout=subprocess.PIPE, check=True)
+        return int(r.stdout)
+
+    def shell_sum(self, rel, var, **values):
+        """The value of the arithmetic that `rel` assigns to `var`, with these values of its variables."""
+        m = re.search(r"\b%s=\$\(\((.*)\)\)" % var, read(*rel.split("/")))
+        self.assertIsNotNone(m, "%s: no %s=$((...))" % (rel, var))
+        expr = m.group(1)
+        self.assertRegex(expr, r"^[\w\s+*()-]+$")
+        return eval(expr, {"__builtins__": {}}, values)  # +, * and names only
+
+    def test_the_measured_stages(self):
+        # the longest times of the full run of 2026-12-16 (docs/TEST_STRATEGY.md section 9)
+        for name, longest in (("guest-build", 74), ("integration", 1873), ("compat", 231), ("daemon", 2779),
+                              ("stress-disconnect", 308), ("stress-kill", 269), ("stress-leaks", 77),
+                              ("stress-parallel", 450), ("stress-soak", 725)):
+            self.assertGreaterEqual(self.limit(name), max(900, 3 * longest), name)
+
+    def test_the_stage_limit_is_above_the_limit_of_the_suite(self):
+        room = 600  # the setup of the guest and the clean-up
+        kill = "tests/stress/kill/run.sh"
+        for env, reps, step, n in (({}, 2, 90, 4), ({"KILL_REPS": "25"}, 25, 90, 4),
+                                   ({"KILL_STEP": "200", "KILL_TARGETS": "worker daemon"}, 2, 200, 2),
+                                   ({"KILL_REPS": "x"}, 2, 90, 4), ({"KILL_STEP": "010"}, 2, 90, 4)):
+            own = self.shell_sum(kill, "deadline", build_s=900, reps=reps, ntargets=n, step=step, control=1)
+            self.assertGreaterEqual(self.limit("stress-kill", **env), own + room, env)
+        own = self.shell_sum("tests/stress/disconnect/run.sh", "budget", nrep=14)
+        self.assertGreaterEqual(self.limit("stress-disconnect"), own + 180 + room)
+        for name, duration, ncyc in (("stress-soak", 600, 2), ("stress-parallel", 300, 3)):
+            own = self.shell_sum("tests/stress/soak/mix_host.sh", "budget", duration=duration, ncyc=ncyc)
+            self.assertGreaterEqual(self.limit(name), own + 300 + room, name)
+
+    def test_the_limit_of_the_harness_is_below_the_stage(self):
+        text = read("tests", "harness", "run.py")
+        cases = int(re.search(r'^TIME_LIMIT = \{.*"B": (\d+)', text, re.M).group(1))
+        back = int(re.search(r"^SEND_BACK = (\d+)", text, re.M).group(1))
+        self.assertGreaterEqual(self.limit("integration"), cases + back + 500)
+
+    def test_the_limit_of_the_leak_run_is_below_the_stage(self):
+        text = read("tests", "stress", "leaks", "run.sh")
+        default = int(re.search(r"^iter=(\d+)$", text, re.M).group(1))
+        own = self.shell_sum("tests/stress/leaks/run.sh", "deadline", iter=default)
+        self.assertGreaterEqual(self.limit("stress-leaks"), own + 300)
+
+    def test_a_variable_changes_a_limit(self):
+        v = {"NTFSMAC_STAGE_LIMITS": "daemon=10000,stress-soak=50"}
+        self.assertEqual(self.limit("daemon", **v), 10000)
+        self.assertEqual(self.limit("stress-soak", **v), 50)
+        self.assertEqual(self.limit("compat", **v), self.limit("compat"))
+        self.assertGreaterEqual(self.limit("stress-of-tomorrow"), 900)
+
     def test_the_supervisor_exists_once(self):
         found = []
         for top in ("scripts", "tests", "vm"):

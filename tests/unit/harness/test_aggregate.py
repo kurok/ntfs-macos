@@ -916,7 +916,9 @@ class RunSuiteTest(unittest.TestCase):
 
 
 STAGE_STUB = r'''# a fake stage: one "guest" (a directory) for its whole run, an event log with times, and the exit status and the
-# duration the test asks for (STUB_SLEEP="name=seconds,..." and STUB_RC="name=status,...")
+# duration the test asks for (STUB_SLEEP="name=seconds,..." and STUB_RC="name=status,..."). STUB_MODE="name=mode,...":
+# stubborn: ignores TERM (with STUB_SLOT_DIR it also holds slot-2, as dmn_all.sh can); slow: needs 2 s to delete its guest
+# and counts the TERMs it gets; orphan: ends, but leaves a process behind that holds its output
 name=$1
 val() { printf '%s\n' "$1" | tr ',' '\n' | sed -n "s/^$2=//p" | tail -n 1; }
 g=$STUB_DIR/guests
@@ -924,12 +926,25 @@ mkdir -p "$g"
 mkdir "$g/$name-$$"
 trap 'rmdir "$g/$name-$$"' EXIT
 trap 'exit 143' TERM
+mode=$(val "${STUB_MODE:-}" "$name")
+case $mode in
+slow) trap 'echo "$name" >>"$STUB_DIR/terms"; [ -z "${gone:-}" ] || exit 1; gone=1; sleep 1; sleep 1; exit 143' TERM ;;
+stubborn)
+	trap '' TERM
+	if [ -n "${STUB_SLOT_DIR:-}" ]; then mkdir "$STUB_SLOT_DIR/slot-2" && echo $$ >"$STUB_SLOT_DIR/slot-2/pid"; fi ;;
+orphan) sh -c 'sleep 40 & echo $! >"$STUB_DIR/orphan"' ;;
+esac
 ls "$g" | wc -l | tr -d ' ' >>"$STUB_DIR/counts"
 now() { perl -MTime::HiRes=time -e 'printf "%.3f\n", time'; }
 echo "$name start $(now)" >>"$STUB_DIR/events"
 echo "$name $*" >>"$STUB_DIR/args"
 s=$(val "${STUB_SLEEP:-}" "$name")
-if [ -n "$s" ]; then sleep "$s" & wait $!; fi
+if [ "$mode" = stubborn ]; then
+	i=0
+	while [ $i -lt 300 ]; do sleep 0.2; i=$((i + 1)); done # a minute: it ends by itself when nothing kills it
+elif [ -n "$s" ]; then
+	sleep "$s" >/dev/null 2>&1 & wait $! # (it must not hold the log when only this script is stopped)
+fi
 echo "$name end $(now)" >>"$STUB_DIR/events"
 rc=$(val "${STUB_RC:-}" "$name")
 exit "${rc:-0}"
@@ -970,7 +985,12 @@ class RunSuiteLanesTest(unittest.TestCase):
         os.makedirs(self.fx)
         self.work = os.path.join(d, "work")
         self.slots = os.path.join(d, "slots")
-        self.stubs = {"tart": "echo ntfsmac-golden", "docker": "exit 0"}
+        # `tart list` shows the golden VM, the guests of the stubs as ntfsmac-NAME-PID and the names in STUB_DIR/foreign (the
+        # guests of somebody else); the stand-in of tart.sh only knows `delete`
+        self.stubs = {"tart": 'echo ntfsmac-golden; ls "$STUB_DIR/guests" 2>/dev/null | sed "s/^/ntfsmac-/"; '
+                              'cat "$STUB_DIR/foreign" 2>/dev/null; exit 0', "docker": "exit 0"}
+        put(os.path.join(self.fake, "vm", "macos", "tart.sh"),
+            '[ "$1" = delete ] || exit 2\necho "$2" >>"$STUB_DIR/deleted"\nrmdir "$STUB_DIR/guests/${2#ntfsmac-}"\n')
 
     def env(self, **env):
         bindir = make_stubs(self.tmp.name, self.stubs)
@@ -1219,6 +1239,149 @@ class RunSuiteLanesTest(unittest.TestCase):
             self.assertEqual(st[n][1], "pass", n)
         with open(os.path.join(self.work, "suite.rc")) as f:
             self.assertEqual(f.read().strip(), "1")
+
+    # ---- time limits (T-M7-83)
+
+    def lines(self, name):
+        try:
+            with open(os.path.join(self.sd, name)) as f:
+                return f.read().split()
+        except FileNotFoundError:
+            return []
+
+    def assert_nothing_left(self):
+        self.assertEqual(os.listdir(os.path.join(self.sd, "guests")), [])
+        self.assertEqual(os.listdir(self.slots), [])
+        self.assertEqual(os.listdir(os.path.join(self.work, "pid")), [])
+
+    def test_a_stage_that_does_not_end_is_stopped_and_the_other_lane_goes_on(self):
+        t0 = time.time()
+        r = self.run_suite(STUB_SLEEP=self.SLEEP + ",integration=100", NTFSMAC_STAGE_LIMITS="integration=2")
+        self.assertEqual(r.returncode, 1, r.stderr.decode())
+        self.assertLess(time.time() - t0, 60)
+        self.assertEqual([p[0] for p in self.stages()], PLAN)  # recorded in plan order
+        st = {p[0]: p for p in self.stages()}
+        self.assertEqual(st["integration"][1], "fail")
+        self.assertTrue(st["integration"][3].startswith("time limit of 2 s; exit 143"), st["integration"][3])
+        for n in PLAN:
+            if n != "integration":
+                self.assertEqual(st[n][1], "pass", n)  # the other lane, the next stage of this lane and the later phases
+        self.assertGreaterEqual(self.times()["compat"][0], self.times()["integration"][0] + 2)
+        self.assertEqual(self.max_guests(), 2)
+        self.assertEqual(self.lines("deleted"), [])  # the stage's own trap deleted its guest
+        self.assertIn("stage integration did not end in its time limit of 2 s", r.stderr.decode())
+        self.assert_nothing_left()
+
+    def test_a_stage_that_ignores_term_is_killed_and_its_guest_and_slot_are_removed(self):
+        # one lane: slot-2 is free, and the stage takes it, as dmn_all.sh does for its second guest
+        with open(os.path.join(self.sd, "foreign"), "w") as f:
+            f.write("ntfsmac-dmn-1\nntfsmac-golden-finder\n")
+        r = self.run_suite("--lanes", "1", STUB_MODE="daemon=stubborn", STUB_SLOT_DIR=self.slots,
+                           NTFSMAC_STAGE_LIMITS="daemon=2", NTFSMAC_TERM_WAIT="2")
+        self.assertEqual(r.returncode, 1, r.stderr.decode())
+        st = {p[0]: p for p in self.stages()}
+        self.assertEqual([p[0] for p in self.stages()], PLAN)
+        self.assertEqual(st["daemon"][1], "fail")
+        self.assertTrue(st["daemon"][3].startswith("time limit of 2 s; exit 137"), st["daemon"][3])
+        for n in PLAN:
+            if n != "daemon":
+                self.assertEqual(st[n][1], "pass", n)
+        self.assertEqual(len(self.lines("deleted")), 1, self.lines("deleted"))
+        self.assertRegex(self.lines("deleted")[0], r"^ntfsmac-daemon-[0-9]+$")  # and none of the guests of others
+        self.assertEqual(self.max_guests(), 1)  # the guest was gone before the next stage made one
+        self.assert_nothing_left()
+
+    def test_the_limit_never_deletes_the_guest_of_the_other_lane_or_one_that_was_there_before(self):
+        # A PID is used again after a while: the guest that somebody keeps is named after PID N, and N is now a process of the
+        # stage. The stand-in of pgrep makes N (a sleep of this test) a child of the stage.
+        reused = subprocess.Popen(["sleep", "100"])
+        self.addCleanup(reused.wait)
+        self.addCleanup(reused.kill)
+        with open(os.path.join(self.sd, "foreign"), "w") as f:
+            f.write("ntfsmac-dmn-%d\n" % reused.pid)
+        self.stubs["pgrep"] = ('for p in $(cat "$STUB_DIR"/guests.pid 2>/dev/null); do [ "$2" != "$p" ] || echo %d; done'
+                               % reused.pid)
+        put(os.path.join(self.fake, "tests", "harness", "run-env-b.sh"),
+            'case " $* " in *" --orchestrate "*) n=compat ;; *) n=integration; echo $$ >"$STUB_DIR/guests.pid" ;; esac\n'
+            'exec sh "%s/vm/macos/stage.sh" $n "$@"\n' % self.fake)
+        r = self.run_suite(STUB_MODE="integration=stubborn", STUB_SLEEP="daemon=9",
+                           NTFSMAC_STAGE_LIMITS="integration=2", NTFSMAC_TERM_WAIT="2")
+        self.assertEqual(r.returncode, 1, r.stderr.decode())
+        self.assertIsNotNone(reused.poll())  # it was in the tree of the stage
+        st = {p[0]: p for p in self.stages()}
+        self.assertIn("time limit of 2 s", st["integration"][3])
+        self.assertEqual(st["daemon"][1], "pass")
+        gone = self.lines("deleted")
+        self.assertEqual(len(gone), 1, gone)
+        self.assertRegex(gone[0], r"^ntfsmac-integration-[0-9]+$")
+        self.assertIn("ntfsmac-dmn-%d was there before this stage" % reused.pid, r.stderr.decode())
+        self.assert_nothing_left()
+
+    def test_without_a_list_of_the_guests_before_the_stage_none_is_deleted(self):
+        # tart does not answer when the stage starts: no guest can be told from ours, and the record says that one may be left
+        self.stubs["tart"] = ('[ ! -e "$STUB_DIR/slow-list" ] || [ -d "$STUB_DIR/guests" ] || exit 1\n' + self.stubs["tart"])
+        self.stubs["docker"] = ': >"$STUB_DIR/slow-list"'  # from the end of the preflight to the first guest
+        self.stubs["sleep"] = '[ "$1" != 1 ] || exit 0\nexec /bin/sleep "$@"'
+        r = self.run_suite("--lanes", "1", STUB_MODE="guest-build=stubborn", NTFSMAC_STAGE_LIMITS="guest-build=2",
+                           NTFSMAC_TERM_WAIT="2")
+        self.assertEqual(r.returncode, 1, r.stderr.decode())
+        st = {p[0]: p for p in self.stages()}
+        self.assertIn("time limit of 2 s; a guest may be left", st["guest-build"][3])
+        self.assertEqual(self.lines("deleted"), [])
+        self.assertEqual(len(os.listdir(os.path.join(self.sd, "guests"))), 1)
+        self.assertEqual(os.listdir(self.slots), [])
+
+    def test_a_signal_during_the_clean_up_of_a_limit_does_not_break_it_off(self):
+        for lanes in ("2", "1"):
+            with self.subTest(lanes=lanes):
+                p = subprocess.Popen(self.argv("--lanes", lanes),
+                                     env=self.env(STUB_SLEEP="integration=100,daemon=100", STUB_MODE="integration=slow",
+                                                  NTFSMAC_STAGE_LIMITS="integration=3"),
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.addCleanup(p.wait)
+                self.addCleanup(p.kill)
+                deadline = time.time() + 30
+                while time.time() < deadline and not self.lines("terms"):
+                    time.sleep(0.05)
+                self.assertEqual(self.lines("terms"), ["integration"])  # the limit's TERM; the stage deletes its guest
+                p.send_signal(signal.SIGTERM)
+                out, err = p.communicate(timeout=60)
+                self.assertEqual(p.returncode, 130, err.decode())
+                self.assertEqual(self.lines("terms"), ["integration"])  # no second TERM
+                self.assertEqual(self.lines("deleted"), [])
+                st = {x[0]: x for x in self.stages()}
+                self.assertIn("time limit of 3 s", st["integration"][3])
+                self.assert_nothing_left()
+                shutil.rmtree(self.work)
+                os.remove(os.path.join(self.sd, "terms"))
+
+    @unittest.skipUnless(shutil.which("pgrep"), "needs pgrep to find the filter of the stage")
+    def test_a_process_that_holds_the_output_of_a_stage_does_not_hold_the_run(self):
+        # the command of the stage has ended, but the filter that writes its log waits for a process it left behind
+        t0 = time.time()
+        r = self.run_suite("--lanes", "1", STUB_MODE="compat=orphan", NTFSMAC_STAGE_LIMITS="compat=2")
+        self.addCleanup(subprocess.run, ["kill"] + self.lines("orphan"), stderr=subprocess.DEVNULL)
+        self.assertLess(time.time() - t0, 35)
+        self.assertEqual(r.returncode, 1, r.stderr.decode())
+        st = {p[0]: p for p in self.stages()}
+        self.assertEqual(st["compat"][1], "fail")
+        self.assertIn("time limit of 2 s", st["compat"][3])
+        self.assertEqual(st["daemon"][1], "pass")
+        self.assert_nothing_left()
+
+    def test_a_stage_that_ends_in_its_limit_leaves_no_timer(self):
+        r = self.run_suite(STUB_SLEEP="integration=0.3", NTFSMAC_STAGE_LIMITS="integration=3")
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        self.assertNotIn("time limit", r.stderr.decode())
+        self.assertNotIn("Terminated", r.stderr.decode())
+        self.assertEqual({p[1] for p in self.stages()}, {"pass"})
+        self.assertEqual({p[3] for p in self.stages()}, {""})
+
+    def test_wrong_limits_are_refused(self):
+        for bad in ("nosuch=5", "daemon", "daemon=", "daemon=0", "daemon=1m", "integration=5,daemon=x"):
+            r = self.run_suite(NTFSMAC_STAGE_LIMITS=bad)
+            self.assertEqual(r.returncode, 2, bad)
+            self.assertIn("NTFSMAC_STAGE_LIMITS", r.stderr.decode())
 
     def test_a_signal_to_test_all_reaches_run_suite_and_the_guests_are_gone(self):
         """scripts/test-all.sh --env B (quick, in a fake tree): TERM stops the stage, deletes its guest, writes a result."""

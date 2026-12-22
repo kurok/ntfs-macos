@@ -190,13 +190,14 @@ static const struct {
 	{"peer", "The request did not pass the checks for who may send it."},
 	{"confirmation", "The label or the serial you typed does not match the volume."},
 	{"volmark_refused",
-	 "The repair tool looked at the volume and refused (it does not show exactly the damage it can "
-	 "repair, or it changed since the check). Nothing was changed."},
+	 "The repair tool wrote nothing: it did not start, it was stopped before it could write, or it "
+	 "refused the volume (which does not show exactly the damage it can repair, or changed since the "
+	 "check). Nothing was changed."},
 	{"volmark_failed",
-	 "The tool that writes to the volume refused or failed. For repair --sync-mirror: it was "
-	 "interrupted or failed after it began to write, so the mirror may be partly written; run "
-	 "`ntfsmac status` for the volume's state now, Windows chkdsk is strongly preferred. For "
-	 "repair --clear-dirty: the volume was probably not changed; if in doubt, run Windows chkdsk."},
+	 "The repair tool was interrupted or failed after it was allowed to write, so its change may be "
+	 "partly written and the volume may not mount. Run Windows chkdsk before you use the volume "
+	 "again. To see its state on this Mac, eject the disk and attach it again, then run "
+	 "`ntfsmac status`."},
 	{"journal", "The journal entry could not be moved. Nothing else was changed."},
 	{"entry_changed", "The journal entry changed while the request was handled (another session started), so it was not touched."},
 	{"binding", "The device is not the volume that was checked (or another driver has it mounted)."},

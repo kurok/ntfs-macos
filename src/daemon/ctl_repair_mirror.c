@@ -21,19 +21,6 @@
 #include "internal.h"
 #include "ntfsmac/ctl_proto.h"
 
-/*
- * Did volmark stop before its first write? Its exits 10 (refused), 13 (flags), 2 and 3 (usage,
- * descriptor, no go byte), -1 (stopped or died by a signal before the go byte, also a start that
- * timed out: M7-F05, M7-F08) and -3 (not run) all leave the volume as it was. Everything else (the
- * write timeout -2, exits 12 and 14, E_IO after exit 0 where sector 0 changed, E_BUSY with -4,
- * 128 + n for a signal after the go byte, an unknown exit code) may have written: the mirror may be
- * partly written.
- */
-static bool nothing_written(int vexit)
-{
-	return vexit == 10 || vexit == 13 || vexit == 2 || vexit == 3 || vexit == -1 || vexit == -3;
-}
-
 /* State of a fresh probe, as a fixed word; "unknown" if it cannot be run. */
 static const char *fresh_state(const ntfsmac_priv *p, const char *bsd)
 {
@@ -62,6 +49,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 	ntfsmac_policy_repair_input in;
 	ntfsmac_policy_gate gate;
 	ntfsmac_probe_verdict *v;
+	ntfsmac_volmark_effect effect;
 	ntfsmac_dmn_status ws;
 	const char *state, *reason;
 	int vexit = -3;
@@ -115,22 +103,18 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 		return NTFSMAC_DMN_OK;
 	}
 	/*
-	 * Not repaired. Say whether volmark stopped before the go byte (nothing was written) or
-	 * after it (a mirror record may be torn), and what a fresh probe shows now.
+	 * Not repaired. Say whether nothing was written or a mirror record may be torn, and what a
+	 * fresh probe shows now.
 	 */
-	if (ws == NTFSMAC_DMN_E_DENIED || vexit == 15)
-		reason = "binding";
-	else if (nothing_written(vexit))
-		reason = "volmark_refused";
-	else
-		reason = NULL;
-	if (reason != NULL) {
+	effect = ntfsmac_volmark_classify(vexit);
+	reason = ntfsmac_priv_write_reason(effect);
+	if (effect != NTFSMAC_VOLMARK_MAY_HAVE_WRITTEN) {
 		snprintf(reply, cap, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"%s\",\"state\":\"%s\"}",
 			 reason, state);
 		return NTFSMAC_DMN_E_DENIED;
 	}
 	snprintf(reply, cap,
-		 "{\"ok\":false,\"error\":\"failed\",\"status\":\"%s\",\"reason\":\"volmark_failed\",\"state\":\"%s\"}",
-		 ntfsmac_dmn_status_name(ws), state);
+		 "{\"ok\":false,\"error\":\"failed\",\"status\":\"%s\",\"reason\":\"%s\",\"state\":\"%s\"}",
+		 ntfsmac_dmn_status_name(ws), reason, state);
 	return ws;
 }

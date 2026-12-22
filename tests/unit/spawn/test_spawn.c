@@ -1522,6 +1522,41 @@ static void test_volmark_signal(void)
 	close(run.device_fd);
 }
 
+/*
+ * U-SPN-51 (T-M7-76): a volmark that exits with a code that is not its own (a stand-in, or
+ * sandbox-exec when it did not start the tool). Without the go byte nothing was written: -1. After it
+ * the code is passed on, and a code of volmark for "nothing written" becomes -2: the byte was sent.
+ */
+static void test_volmark_foreign_exit(void)
+{
+	static const struct {
+		const char *mode;
+		int code;
+	} cases[] = { { "volmark-exit1", -1 }, { "volmark-exit1aftergo", 1 }, { "volmark-exit13aftergo", -2 } };
+	static const ntfsmac_volmark_op ops[] = { NTFSMAC_VOLMARK_CLEAR_REPAIR, NTFSMAC_VOLMARK_SYNC_MIRROR };
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_volmark_run run;
+	size_t i, k;
+	int code;
+
+	memset(&run, 0, sizeof run);
+	run.device_fd = open_device(O_RDWR);
+	run.serial = 0x12AB;
+	run.total_sectors = 2048;
+	run.timeout_s = 5;
+	for (i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		link_as(cases[i].mode);
+		c.volmark_path = path_of(cases[i].mode);
+		ntfsmac_spawn_config_set(&c);
+		for (k = 0; k < sizeof ops / sizeof ops[0]; k++) {
+			code = 99;
+			CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, ops[k], &code), NTFSMAC_DMN_E_IO);
+			CHECK_EQ_INT(code, cases[i].code);
+		}
+	}
+	close(run.device_fd);
+}
+
 int main(void)
 {
 	const char *tmp = getenv("TMPDIR");
@@ -1547,6 +1582,7 @@ int main(void)
 	test_start_timeout();
 	test_go_handshake();
 	test_volmark_signal();
+	test_volmark_foreign_exit();
 
 	snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_dir);
 	if (system(cmd) != 0)

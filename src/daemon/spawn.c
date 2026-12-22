@@ -1562,6 +1562,33 @@ static void volmark_progress(char c, uint64_t *deadline, void *arg)
 	}
 }
 
+ntfsmac_volmark_effect ntfsmac_volmark_classify(int exit_code)
+{
+	switch (exit_code) {
+	case -1: /* stopped before the go byte */
+	case -3: /* not run */
+	case 2:  /* usage */
+	case 3:  /* the descriptor, no memory, or no go byte */
+	case 10: /* the volume was refused */
+	case 11: /* flags, `set` */
+	case 13: /* flags, the other commands */
+		return NTFSMAC_VOLMARK_WROTE_NOTHING;
+	case NTFSMAC_VOLMARK_EXIT_BINDING:
+		return NTFSMAC_VOLMARK_WRONG_DEVICE;
+	default: /* also a code that nobody knows: in doubt it may have written */
+		return NTFSMAC_VOLMARK_MAY_HAVE_WRITTEN;
+	}
+}
+
+int ntfsmac_volmark_result(int code, bool go_sent)
+{
+	if (code == 0 || code == 12 || code == 14) /* volmark's own codes for a run that got to its write */
+		return code;
+	if (ntfsmac_volmark_classify(code) == NTFSMAC_VOLMARK_MAY_HAVE_WRITTEN)
+		return go_sent ? code : -1; /* not a code of volmark: only the go byte decides */
+	return go_sent ? -2 : code;
+}
+
 ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 					    ntfsmac_volmark_op op, int *exit_code)
 {
@@ -1682,14 +1709,14 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 
 			if (e == 1) {
 				close_fd(&w.go_fd);
-				*exit_code = exit_code_of(wst);
-				if (WIFSIGNALED(wst)) {
+				/* The log keeps the real code: the result may be -1 or -2 in its place. */
+				*exit_code = ntfsmac_volmark_result(exit_code_of(wst), w.go_sent);
+				if (WIFSIGNALED(wst))
 					NTFSMAC_LOGW("volmark died by signal %d %s the go byte", WTERMSIG(wst),
 						     w.go_sent ? "after" : "before");
-					/* Without the go byte it wrote nothing: 128 + n is only for after it. */
-					if (!w.go_sent)
-						*exit_code = -1;
-				}
+				else if (*exit_code != 0)
+					NTFSMAC_LOGW("volmark exited with status %d %s the go byte", WEXITSTATUS(wst),
+						     w.go_sent ? "after" : "before");
 				return *exit_code == 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 			}
 			if (e < 0) {

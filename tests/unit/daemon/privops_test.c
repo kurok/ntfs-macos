@@ -12,6 +12,8 @@
  *   U-CTL-PRIV-BEGUN (M7-D03): a begun session refuses them whatever the volume's state;
  *   U-CTL-PRIV-HELD-1/2 (M7-F06): a device that may still be held refuses both repair actions;
  *   a repair volmark killed and not reaped is reported to the registry
+ *   U-DMN-VMK-01 (T-M7-76): the result table of volmark_table.h for both repair actions, with the
+ *   text that the CLI shows for the reply
  */
 #include <errno.h>
 #include <stdlib.h>
@@ -20,8 +22,10 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "cli.h"
 #include "internal.h"
 #include "ntfsmac/ctl_proto.h"
+#include "volmark_table.h"
 
 #define SERIAL UINT64_C(0x1122334455667788)
 #define NOW0 INT64_C(1700000000)
@@ -611,16 +615,19 @@ static void test_repair(void)
 	r.f.verdict = dirty_verdict();
 	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
 	r.f.clear_status = NTFSMAC_DMN_E_DENIED;
+	r.f.clear_exit = 15;
 	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "binding");
 	CHECK(entry_exists(&r));
-	/* volmark failed (exit 13 or 15, timeout): failed, entry kept */
+	/* volmark refused (exit 13): nothing was written, so it is a denial; the entry is kept */
 	r.f.clear_status = NTFSMAC_DMN_E_IO;
 	r.f.clear_exit = 13;
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_IO);
-	CHECK(has(&r, "\"error\":\"failed\"") && has(&r, "\"reason\":\"volmark_failed\""));
+	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "volmark_refused");
 	CHECK(entry_exists(&r));
+	/* a time-out after the go byte: failed, the entry is kept (every other code: test_volmark_table) */
 	r.f.clear_status = NTFSMAC_DMN_E_TIMEOUT;
+	r.f.clear_exit = -2;
 	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK(has(&r, "\"error\":\"failed\"") && has(&r, "\"reason\":\"volmark_failed\""));
 	CHECK(entry_exists(&r));
 	rig_done(&r);
 }
@@ -805,8 +812,11 @@ static void test_sync_mirror(void)
 	CHECK(has(&r, "\"state\":"));
 	r.f.syncs = 0;
 	r.f.sync_status = NTFSMAC_DMN_E_DENIED;
-	r.f.sync_exit = -3;
 	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "binding");
+	/* E_DENIED without that code: volmark could not be started, which says nothing about the device */
+	r.f.syncs = 0;
+	r.f.sync_exit = -3;
+	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "volmark_refused");
 	rig_done(&r);
 
 	/* interrupted or failed after the go byte (timeout -2, exits 12 and 14, signal 143, sector 0 changed, busy): failed, may be torn */
@@ -845,6 +855,60 @@ static void test_sync_mirror(void)
 	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_NOTIMPL);
 	CHECK_EQ_INT(r.f.probes, 0);
 	rig_done(&r);
+}
+
+/*
+ * U-DMN-VMK-01 (T-M7-76), repair part: every row of the table for `clear_dirty` and `sync_mirror`. The
+ * reply, and the text the CLI shows for it, must say "nothing was changed" exactly when nothing was
+ * written. The entry stays in every case, and an unreaped volmark (-4) gets no new probe.
+ */
+static void test_volmark_table(void)
+{
+	static const char *const actions[] = {"clear_dirty", "sync_mirror"};
+	size_t i, k;
+
+	for (i = 0; i < VMK_NROWS; i++)
+		for (k = 0; k < 2; k++) {
+			const vmk_row *row = &vmk_rows[i];
+			const bool held = row->st == NTFSMAC_DMN_E_BUSY;
+			const char *word = row->effect == VMK_NOTHING	? "volmark_refused"
+					   : row->effect == VMK_BINDING ? "binding"
+									: "volmark_failed";
+			const char *text;
+			ntfsmac_dmn_status st;
+			int before = g_failures;
+			char want[64];
+			rig r;
+
+			rig_init(&r);
+			r.f.verdict = k == 0 ? dirty_verdict() : split_verdict();
+			make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
+			r.f.clear_status = r.f.sync_status = row->st;
+			r.f.clear_exit = r.f.sync_exit = vmk_code(row);
+			st = rp(&r, actions[k], GOOD_LABEL, GOOD_SERIAL);
+			snprintf(want, sizeof want, "\"reason\":\"%s\"", word);
+			CHECK(has(&r, "\"ok\":false") && has(&r, want));
+			CHECK_EQ_INT(st, row->effect == VMK_MAYBE ? row->st : NTFSMAC_DMN_E_DENIED);
+			CHECK(has(&r, row->effect == VMK_MAYBE ? "\"error\":\"failed\"" : "\"error\":\"denied\""));
+			CHECK_EQ_INT(r.f.clears + r.f.syncs, 1);
+			CHECK_EQ_INT(r.f.held_calls, held ? 1 : 0);
+			CHECK_EQ_INT(r.f.probes, k == 1 && !held ? 2 : 1);
+			CHECK(entry_exists(&r) && tombstones(&r) == 0);
+			rig_done(&r);
+
+			/* what the user reads */
+			text = ntfsmac_cli_gate_text_cmd(NTFSMAC_CTL_CMD_REPAIR, word);
+			CHECK(text != NULL);
+			if (text == NULL)
+				continue;
+			CHECK(strstr(text, "probably not changed") == NULL);
+			CHECK((strstr(text, "Nothing was changed") != NULL) == (row->effect == VMK_NOTHING));
+			CHECK((strstr(text, "not the volume that was checked") != NULL) == (row->effect == VMK_BINDING));
+			CHECK((strstr(text, "partly written") != NULL) == (row->effect == VMK_MAYBE));
+			if (row->effect == VMK_MAYBE)
+				CHECK(strstr(text, "`ntfsmac status`") != NULL && strstr(text, "Windows chkdsk") != NULL);
+			VMK_NAME_ROW(before, row, actions[k]);
+		}
 }
 
 static void test_names_and_args(void)
@@ -1099,6 +1163,7 @@ int main(void)
 	test_entry_race();
 	test_repair();
 	test_sync_mirror();
+	test_volmark_table();
 	test_held();
 	test_begun_session();
 	test_confirmation();

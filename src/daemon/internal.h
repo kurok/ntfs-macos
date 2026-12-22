@@ -598,25 +598,48 @@ typedef struct ntfsmac_volmark_run {
 /*
  * `set` or `clear` of the on-disk marker; the result is volmark's exit code mapped.
  * `*exit_code` is volmark's exit code, or 128 + n (died by signal n after the go byte), -1
- * (stopped, or died by a signal, before the go byte was sent: nothing was written), -2 (stopped
- * after it: a write may have been cut, ARCHITECTURE.md section 3.6, M7-F08), -3 (not run) or -4
- * (status E_BUSY: SIGKILL was sent and the child could not be reaped, so it may still hold the
- * device: the caller must not go on with this descriptor).
+ * (stopped, died by a signal, or ended with a code that is not volmark's own, before the go byte was
+ * sent: nothing was written), -2 (stopped after it: a write may have been cut, ARCHITECTURE.md
+ * section 3.6, M7-F08), -3 (not run) or -4 (status E_BUSY: SIGKILL was sent and the child could not
+ * be reaped, so it may still hold the device: the caller must not go on with this descriptor).
+ * ntfsmac_volmark_classify() says what a code means for the disk; no caller judges the number itself.
  */
 ntfsmac_dmn_status ntfsmac_spawn_volmark(const ntfsmac_volmark_run *run,
 					 bool set, int *exit_code);
 
 /*
- * May a volmark run that did not succeed have cut its write (M7-F09)? True for -2 (stopped after
- * the go byte), -4 (killed and not reaped; it may have had the go byte), exits 12 and 14 (the write,
- * the unmount sync or the read-back failed, all after the go byte) and a death by a signal after
- * the go byte (128 + n; before it the spawn module gives -1). Then a record may be partly written,
- * and the journal entry of a `set` stays `pending`, as after a crash at the same point
- * (ARCHITECTURE.md section 3.6). False for every other code: the exits 2, 3, 10, 11, 13 and 15 come
- * before the go byte, -1 and -3 had none, and another code is not volmark's own (it never got as
- * far as `w`).
+ * The `*exit_code` for a volmark that ended by itself: `code` is its exit code, or 128 + n for a death
+ * by signal n, and `go_sent` says whether it had the go byte (M7-F08), without which it writes
+ * nothing. Volmark's own codes are passed on. A code that is not its own (a signal; 65 and 71 of
+ * sandbox-exec, which did not start it) becomes -1 without the go byte and stays as it is after it.
+ * A code of volmark for "nothing written" after the go byte contradicts the byte: -2, because in
+ * doubt a write may have been cut. Pure.
  */
-bool ntfsmac_volmark_may_have_written(int exit_code);
+int ntfsmac_volmark_result(int code, bool go_sent);
+
+/* Exit code of volmark for a failed binding (VOLMARK_EXIT_BINDING in src/volmark/volmark.h). */
+#define NTFSMAC_VOLMARK_EXIT_BINDING 15
+
+/*
+ * What a volmark run that did not succeed did to the disk (T-M7-76), from the `*exit_code` of
+ * ntfsmac_spawn_volmark_op() or ntfsmac_session_marker_write(). The one rule for `set`, `clear`,
+ * `clear-repair` and `sync-mirror`:
+ *   WROTE_NOTHING     -1, -3 and the exits 2, 3, 10, 11 and 13, which all come before the go byte;
+ *   WRONG_DEVICE      exit 15, from volmark or from the daemon's own binding: nothing was written,
+ *                     because the device is not the volume that was checked;
+ *   MAY_HAVE_WRITTEN  every other code, so a new one is never called harmless by mistake: -2, -4 (it
+ *                     may have had the go byte), exits 12 and 14 (the write, the sync or the read-back
+ *                     failed), 128 + n, a code that is not volmark's own (the spawn module passes it
+ *                     on only after the go byte), and 0 (volmark succeeded, but sector 0 changed).
+ *                     A record may be partly written, and the journal entry of a `set` stays
+ *                     `pending`, as after a crash at the same point (section 3.6, M7-F09).
+ */
+typedef enum ntfsmac_volmark_effect {
+	NTFSMAC_VOLMARK_WROTE_NOTHING = 0,
+	NTFSMAC_VOLMARK_WRONG_DEVICE,
+	NTFSMAC_VOLMARK_MAY_HAVE_WRITTEN
+} ntfsmac_volmark_effect;
+ntfsmac_volmark_effect ntfsmac_volmark_classify(int exit_code);
 
 /*
  * The volmark commands: the three marker commands of section 3.6 (T-M4-14 adds `clear-repair`,
@@ -1409,9 +1432,11 @@ void ntfsmac_session_test_set_marker(ntfsmac_session *s, ntfsmac_journal_marker 
  * with the same first 4096 bytes as before the probe, A is closed, volmark `op` runs on B with
  * the serial and sector count of the verdict, the first 4096 bytes are compared again and B is
  * closed. Volmark itself checks serial, sector count and flags (exits 15, 13) as well.
- * OK: volmark exited 0. E_DENIED: binding failed, nothing was written. E_IO or E_TIMEOUT:
- * volmark failed, `*exit_code` as in ntfsmac_spawn_volmark_op(). E_IO with exit code 0: sector 0
- * changed during the run.
+ * OK: volmark exited 0. Every failure: `*exit_code` says what happened to the disk
+ * (ntfsmac_volmark_classify()). It is NTFSMAC_VOLMARK_EXIT_BINDING, with E_DENIED, when the binding
+ * failed here (volmark was not started), else as in ntfsmac_spawn_volmark_op(): E_DENIED with -3 is a
+ * volmark that could not be started (its sandbox profile, for example), not a wrong device. E_IO with
+ * exit code 0: sector 0 changed during the run.
  */
 ntfsmac_dmn_status ntfsmac_session_marker_write(const ntfsmac_session_sys *sys,
 						const ntfsmac_session_begin_in *in,
@@ -2098,6 +2123,11 @@ bool ntfsmac_priv_confirmation_ok(const ntfsmac_probe_verdict *v, const char *la
 void ntfsmac_priv_release_bind(const ntfsmac_priv *p, ntfsmac_priv_bind *bind);
 /* M7-F06: after a repair write, tell the registry of a volmark that may still hold the device. */
 void ntfsmac_priv_note_write(const ntfsmac_priv *p, const char *bsd, ntfsmac_dmn_status ws, int vexit);
+/*
+ * The `reason` of a repair whose write did not succeed: `volmark_refused` or `binding` (nothing was
+ * written; the reply is a denial) or `volmark_failed` (a write may have been cut; `failed`).
+ */
+const char *ntfsmac_priv_write_reason(ntfsmac_volmark_effect e);
 
 /*
  * The real system facts: the fresh probe is open A (O_RDONLY), ntfsmac_spawn_probe(), close A;

@@ -44,10 +44,11 @@ endif()
 add_executable(spawn_stub spawn_stub.c)
 target_compile_options(spawn_stub PRIVATE -Wall -Wextra -Werror)
 
-add_executable(test_spawn test_spawn.c)
+# proc_hook.c takes the place of the system's functions that list processes (U-SPN-50).
+add_executable(test_spawn test_spawn.c proc_hook.c)
 target_include_directories(test_spawn PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/daemon)
 target_compile_definitions(test_spawn PRIVATE SPAWN_STUB_PATH="$<TARGET_FILE:spawn_stub>")
-target_link_libraries(test_spawn PRIVATE ntfsmac_daemon ntfsmac_options)
+target_link_libraries(test_spawn PRIVATE ntfsmac_daemon ntfsmac_options ${CMAKE_DL_LIBS})
 add_dependencies(test_spawn spawn_stub)
 add_test(NAME daemon.spawn COMMAND test_spawn)
 # Alone in a parallel run (T-M7-84): the cases measure how long a stop or a deadline takes, with upper limits of

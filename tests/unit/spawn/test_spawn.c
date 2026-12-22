@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "proc_hook.h"
 #include "unreaped.h"
 #include "spawn_config.h"
 #include "ntfsmac/log.h"
@@ -1321,10 +1322,39 @@ static void test_retry_guard(void)
 }
 
 /*
+ * The looks of the device sweep, counted by the first question about the descriptors of g_watch,
+ * which holds the device: one for each look. Each look then takes SLOW_LOOK_MS at least, as on a
+ * Mac with many processes. At the second look a reader that waits for the end of g_reader_go is
+ * let go and has ended before the look goes on.
+ */
+#define SLOW_LOOK_MS 300u
+static pid_t g_watch = -1;
+static unsigned g_looks;
+static int g_reader_go = -1;
+static int g_reader_status;
+
+static int count_looks(proc_ask what, pid_t pid)
+{
+	if (what != PROC_ASK_FDS_SIZE || pid != g_watch)
+		return 0;
+	g_looks++;
+	(void)poll(NULL, 0, (int)SLOW_LOOK_MS);
+	if (g_reader_go >= 0 && g_looks == 2) {
+		close(g_reader_go);
+		g_reader_go = -1;
+		while (waitpid(pid, &g_reader_status, 0) < 0 && errno == EINTR)
+			;
+	}
+	return 0;
+}
+
+/*
  * U-SPN-50 (T-M7-79): another program holds the device after the worker ended. The look at the end
- * of the worker does not wait, and the check before "detached" waits for its written limit, so the
- * two together stay under that limit and 1 s. The holder gets one log line for each worker, however
- * often it is seen. A reader that ends within the limit is no holder: the check says OK.
+ * of the worker is one look, so it does not wait; the check before "detached" looks until its
+ * written limit is over. Both are shown by the number of looks, not by the time they took: a look
+ * takes SLOW_LOOK_MS at least, so only so many fit into the limit on any Mac, and a slower one
+ * has fewer. The holder gets one log line for each worker, however often it is seen. A reader that
+ * ends within the limit is no holder: the check says OK.
  */
 static void test_device_wait(void)
 {
@@ -1332,9 +1362,9 @@ static void test_device_wait(void)
 	ntfsmac_worker_run run;
 	ntfsmac_child child, next;
 	pid_t t[3] = { 0, 0, 0 }, reader;
-	uint64_t t0, first = 0, waited;
+	uint64_t t0, waited;
 	unsigned killed = 99;
-	int dev, status = 0, i;
+	int dev, status = 0, i, go[2];
 	bool ro = true, exited = false;
 
 	link_as("worker-orphan-exec");
@@ -1351,20 +1381,25 @@ static void test_device_wait(void)
 	ntfsmac_log_set_sink(log_keep, NULL);
 	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(read_tagged(g_err_path, "orphan", t, 2), 2);
+	g_watch = t[1];
+	g_looks = 0;
+	g_proc_hook = count_looks;
 	for (i = 0; i < 300 && !exited; i++) {
 		usleep(10000);
-		t0 = now_ms();
 		(void)ntfsmac_child_poll(&child, &exited, &status);
-		first = now_ms() - t0; /* the last one is the poll that reported the exit */
 	}
 	CHECK(exited);
+	CHECK_EQ_INT(g_looks, 1);
+	g_looks = 0;
 	t0 = now_ms();
 	CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_E_BUSY);
 	waited = now_ms() - t0;
-	fprintf(stderr, "U-SPN-50: the look took %llu ms, the check %llu ms\n", (unsigned long long)first,
-		(unsigned long long)waited);
+	fprintf(stderr, "U-SPN-50: the check took %llu ms, %u looks\n", (unsigned long long)waited, g_looks);
 	CHECK(waited >= NTFSMAC_DEVICE_CHECK_WAIT_MS);
-	CHECK(first + waited < NTFSMAC_DEVICE_CHECK_WAIT_MS + 1000u);
+	CHECK(g_looks >= 2);
+	/* the last look begins within the limit; one more for the rounding of the clock */
+	CHECK(g_looks <= NTFSMAC_DEVICE_CHECK_WAIT_MS / SLOW_LOOK_MS + 2u);
+	g_proc_hook = NULL;
 	CHECK_EQ_INT(killed, 0);
 	CHECK_EQ_INT(child.leftovers_killed, 0);
 	CHECK(!ntfsmac_spawn_retry_device_ok(&child)); /* held, though nothing was killed */
@@ -1381,22 +1416,40 @@ static void test_device_wait(void)
 	CHECK_EQ_INT(log_count("device holder not killed", t[1]), 2);
 	(void)test_kill(t[1], SIGKILL);
 	CHECK(gone(t[1]));
+	/* it was seen, it is known to be another program, and it is gone: no reason against the retry */
+	CHECK(ntfsmac_spawn_retry_device_ok(&next));
 
-	/* a reader that needs half of the limit */
+	/* a reader that ends between the first look and the second */
+	if (pipe(go) != 0)
+		exit(2);
 	reader = fork();
 	if (reader < 0) {
 		perror("fork");
 		exit(2);
 	}
 	if (reader == 0) {
-		(void)poll(NULL, 0, (int)(NTFSMAC_DEVICE_CHECK_WAIT_MS / 2u));
-		_exit(0);
+		char b;
+
+		close(go[1]);
+		_exit(read(go[0], &b, 1) == 0 ? 0 : 1);
 	}
+	close(go[0]);
+	g_reader_go = go[1];
+	g_reader_status = -1;
+	g_watch = reader;
+	g_looks = 0;
+	g_proc_hook = count_looks;
 	CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_OK);
+	g_proc_hook = NULL;
+	CHECK_EQ_INT(g_looks, 2);
 	CHECK_EQ_INT(killed, 0);
-	CHECK(ended(reader, &status));
-	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	CHECK(WIFEXITED(g_reader_status) && WEXITSTATUS(g_reader_status) == 0);
 	CHECK_EQ_INT(log_count("device holder not killed", reader), 1);
+	if (g_reader_go >= 0) { /* reported above: there was no second look */
+		close(g_reader_go);
+		g_reader_go = -1;
+		(void)ended(reader, &status);
+	}
 	ntfsmac_log_set_sink(NULL, NULL);
 	close(dev);
 }

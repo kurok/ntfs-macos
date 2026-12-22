@@ -38,9 +38,11 @@
 # Time limits: a stage that does not end in its limit is stopped as on a signal (TERM to its whole process tree, so that
 # its own traps delete its guest; KILL after NTFSMAC_TERM_WAIT seconds, default 300; then a guest or a slot that is left
 # is removed) and recorded as failed with the note "time limit of N s"; the other lane and the later stages go on. Only a
-# guest that is named after a process of the stage and was not there when the stage started is deleted. The defaults are
+# guest that is named after a process of the stage, is of a kind that the stage makes and was not there when the stage
+# started is deleted, and none whose number a process of somebody else has got since. The defaults are
 # about three times the longest measured time and at least 900 s (docs/TEST_STRATEGY.md section 9), and above the limit
-# that a stress suite has itself, so that its own message and clean-up come first. To change some of them:
+# that a stress suite has itself, so that its own message and clean-up come first. To change some of them (the note of
+# such a stage says so):
 #   NTFSMAC_STAGE_LIMITS="daemon=10000,stress-soak=6000"   (stage=seconds, comma-separated)
 #
 # Usage: vm/macos/run-suite.sh --work DIR [--quick] [--cases GLOB] [--fixtures DIR] [--lanes 1|2]
@@ -274,34 +276,73 @@ record() { # NAME STATUS SECONDS NOTE [LOG]
 }
 
 # ---- stopping stages (a signal: every stage; a time limit: one stage) -----------------------------------------
-# tree_of PID...: tree_all = the PIDs and all their descendants
-tree_of() {
-	tree_all=$*
-	tree_new=$*
-	while [ -n "$tree_new" ]; do
-		tree_next=
-		for tree_p in $tree_new; do
-			tree_next="$tree_next $(pgrep -P "$tree_p" 2>/dev/null | tr '\n' ' ')"
-		done
-		tree_next=$(echo $tree_next)
-		tree_all="$tree_all $tree_next"
-		tree_new=$tree_next
+# A process is named by its ID here, PID@START-TIME: a stage gets up to NTFSMAC_TERM_WAIT seconds to stop, and under load the
+# PIDs of this Mac come round again in less than two minutes. A PID alone could then be a process of somebody else.
+# procs: pr_table = one line "ID PARENT-PID" for every process, all of one moment. A process whose start time cannot be read
+# has no line, so it is never stopped. 1 when there is no list at all.
+procs() {
+	if command -v ps >/dev/null 2>&1; then
+		pr_table=$(LC_ALL=C TZ=UTC0 ps -axo pid=,ppid=,lstart= 2>/dev/null | awk 'NF == 7 { print $1 "@" $4 $5 "_" $6 "_" $7, $2 }')
+	else # Linux without ps: the container that runs the unit tests of this script
+		pr_table=$(cat /proc/[0-9]*/stat 2>/dev/null | sed 's/^\([0-9]*\) (.*) /\1 /' | awk 'NF > 20 { print $1 "@" $21, $3 }')
+	fi
+	[ -n "$pr_table" ]
+}
+# procs_try: procs, asked up to 5 times one second apart
+procs_try() {
+	pt_i=1
+	until procs; do
+		[ "$pt_i" -lt 5 ] || return 1
+		sleep 1
+		pt_i=$((pt_i + 1))
 	done
 }
-# gone_wait SECONDS PID...: 0 when none of the PIDs is alive any more, 1 after SECONDS
+# id_of PID: id_out = the ID of the process that has this PID in pr_table, empty when there is none
+id_of() { id_out=$(printf '%s\n' "$pr_table" | awk -v p="$1@" 'index($1, p) == 1 { print $1; exit }'); }
+# pids_of ID...: pi_out = their PIDs
+pids_of() {
+	pi_out=
+	for pi_i in "$@"; do pi_out="$pi_out ${pi_i%%@*}"; done
+}
+# living ID...: lv_out = those of the processes that are in pr_table: the same process, not one that has got its PID
+living() {
+	lv_out=$(printf '%s\n' "$pr_table" | awk -v want="$*" '
+		BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) own[w[i]] = 1 }
+		$1 in own { printf "%s ", $1 }')
+}
+# tree_of ID...: tree_all = those of the processes that are in pr_table, and all their descendants there
+tree_of() {
+	tree_all=$(printf '%s\n' "$pr_table" | awk -v want="$*" '
+		BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) own[w[i]] = 1 }
+		{ id[NR] = $1; parent[NR] = $2; pid[NR] = $1; sub(/@.*/, "", pid[NR]); if ($1 in own) tree[pid[NR]] = 1 }
+		END {
+			do {
+				more = 0
+				for (i = 1; i <= NR; i++) if (!(pid[i] in tree) && (parent[i] in tree)) { tree[pid[i]] = 1; more = 1 }
+			} while (more)
+			for (i = 1; i <= NR; i++) if (pid[i] in tree) printf "%s ", id[i]
+		}')
+}
+# gone_wait SECONDS ID...: 0 when none of the processes is alive any more, 1 after SECONDS
 gone_wait() {
 	gw_max=$1
 	shift
+	pids_of "$@"
 	gw_i=0
 	while [ "$gw_i" -lt "$gw_max" ]; do
 		gw_any=0
-		for gw_p in "$@"; do
+		for gw_p in $pi_out; do
 			if kill -0 "$gw_p" 2>/dev/null; then
 				gw_any=1
 				break
 			fi
 		done
 		[ "$gw_any" -eq 1 ] || return 0
+		# there is a process with one of the PIDs: is it still the same one?
+		if procs; then
+			living "$@"
+			[ -n "$lv_out" ] || return 0
+		fi
 		sleep 1
 		gw_i=$((gw_i + 1))
 	done
@@ -317,37 +358,73 @@ list_guests() {
 		lg_i=$((lg_i + 1))
 	done
 }
-# sweep_clones FILE PID...: delete the guests named ntfsmac-*-PID of the given processes (every script names its guest after
-# its own PID): a last resort when a script was killed before its own cleanup ran. Golden VMs never match. FILE lists the
-# guests that were there before the processes started: a PID is used again after a while, so a guest that somebody keeps can
-# have the PID of one of our processes in its name. Such a guest is not ours and is never deleted; without FILE nothing is.
-# Returns 1 when a guest may be left.
+# kinds_of NAME: ki_out = the kinds of guest that the scripts of a stage make, as in ntfsmac-KIND-PID (a pattern of grep -E).
+# The test ci.time_limits compares this list with the scripts.
+kinds_of() {
+	case $1 in
+	guest-build) ki_out=gbuild ;;
+	integration | compat) ki_out=harness ;;
+	daemon) ki_out='dmn|spawn|sandbox|errwatch|journal|xpc|m408|m416|share[0-9]+' ;;
+	stress-disconnect) ki_out=disc ;;
+	stress-kill) ki_out='kill' ;;
+	stress-leaks) ki_out=leaks ;;
+	stress-parallel) ki_out=par ;;
+	stress-soak) ki_out=soak ;;
+	*) ki_out='[a-z0-9-]+' ;; # a stage that is not in this list yet
+	esac
+}
+# left NAME TEXT: a guest or a process of the stage may be left: for the console and for the note of the stage
+left() {
+	echo "run-suite: WARNING: $2" >&2
+	echo "$2" >>"$work/left/$1"
+}
+# sweep_clones NAME ID...: delete the guests that these processes of the stage made (every script names its guest after its
+# own PID) and left: a last resort when a script was killed before its own cleanup ran. Golden VMs never match. PIDs are used
+# again, so a guest with one of the numbers can be somebody else's. It is not deleted
+# - when it was there before the stage started (guests/NAME; without that list nothing is deleted), or
+# - when the number belongs to another process now: the guest can be the one that this process works with.
+# What this cannot see: a guest of the same kind that a script of somebody else made after the stage had started and kept
+# (--keep), when that script has ended and had the PID of a process of the stage.
 sweep_clones() {
 	command -v tart >/dev/null 2>&1 || return 0
-	sw_before=$1
+	sw_name=$1
 	shift
-	if [ ! -f "$sw_before" ]; then
-		echo "run-suite: WARNING: the guests at the start of the stage are not known: a guest of PID $* could be left" >&2
-		return 1
+	[ $# -gt 0 ] || return 0
+	kinds_of "$sw_name"
+	pids_of "$@"
+	if [ ! -f "$work/guests/$sw_name" ]; then
+		left "$sw_name" "a guest may be left: the guests at the start of the stage are not known (PID$pi_out)"
+		return 0
 	fi
 	if ! list_guests; then
-		echo "run-suite: WARNING: tart list failed: the guests of PID $* could not be checked" >&2
-		return 1
+		left "$sw_name" "a guest may be left: tart list failed (PID$pi_out)"
+		return 0
 	fi
-	sw_rc=0
-	for sw_p in "$@"; do
-		for sw_v in $(printf '%s\n' "$lg_out" | grep -E "^ntfsmac-[a-z0-9-]+-$sw_p\$" | grep -v golden || true); do
-			if grep -qxF -- "$sw_v" "$sw_before"; then
+	for sw_i in "$@"; do
+		sw_p=${sw_i%%@*}
+		for sw_v in $(printf '%s\n' "$lg_out" | grep -E "^ntfsmac-($ki_out)-$sw_p\$" | grep -v golden || true); do
+			if grep -qxF -- "$sw_v" "$work/guests/$sw_name"; then
 				echo "run-suite: the guest $sw_v was there before this stage: it is left alone" >&2
 				continue
 			fi
+			# asked again for each guest: deleting one takes up to some minutes
+			if ! procs_try; then
+				left "$sw_name" "the guest $sw_v may be left: the list of processes cannot be read"
+				continue
+			fi
+			id_of "$sw_p"
+			if [ -n "$id_out" ] && [ "$id_out" != "$sw_i" ]; then
+				left "$sw_name" "the guest $sw_v is left alone: its number is that of a process that is not of this stage"
+				continue
+			fi
 			echo "run-suite: deleting the guest $sw_v that its script left behind" >&2
-			perl -e 'alarm shift; exec @ARGV or exit 127' 240 bash "$here/tart.sh" delete "$sw_v" >&2 || { echo "run-suite: WARNING: could not delete $sw_v" >&2; sw_rc=1; }
+			perl -e 'alarm shift; exec @ARGV or exit 127' 240 bash "$here/tart.sh" delete "$sw_v" >&2 ||
+				left "$sw_name" "the guest $sw_v may be left: it could not be deleted"
 		done
 	done
-	return "$sw_rc"
 }
-# drop_slots PID...: give back the slots that those processes held and could not release (dmn_all.sh takes one of its own)
+# drop_slots PID...: give back the slots that those processes held and could not release (dmn_all.sh takes one of its own). A
+# PID that somebody else has got since counts as alive, as everywhere in the slot protocol: that slot is free when it ends.
 drop_slots() {
 	for ds_s in ${NTFSMAC_VM_SLOTS:-1 2}; do
 		ds_h=$(cat "$slot_dir/slot-$ds_s/pid" 2>/dev/null || true)
@@ -360,19 +437,23 @@ drop_slots() {
 # claim_end NAME: 0 for the first that asks. A stage is ended once: by its own end, its time limit or a signal. A second TERM
 # would break off the clean-up that the first one began, and a stage that has ended must not be stopped.
 claim_end() { mkdir "$work/end/$1" 2>/dev/null; }
-# term_stage NAME: TERM to the command of the stage and all its descendants (their own traps delete their guests); their PIDs
-# go to tree/NAME. 1 when the stage has no command yet or is not ours to end.
+# term_stage NAME: TERM to the command of the stage and all its descendants (their own traps delete their guests); their IDs
+# go to tree/NAME. 1 when the stage has no command yet, is not ours to end, or the list of processes cannot be read.
 term_stage() {
-	[ -s "$work/pid/$1" ] && claim_end "$1" || return 1
+	[ -s "$work/pid/$1" ] && [ ! -d "$work/end/$1" ] || return 1
+	procs_try || { echo "run-suite: WARNING: the list of processes cannot be read: stage $1 is not stopped" >&2; return 1; }
+	claim_end "$1" || return 1
 	tree_all=
-	# a command that has ended (its status is there) has no processes: its PID can be somebody else's by now
+	# a command that has ended (its status is there) has no processes
 	[ -e "$work/rc/$1" ] || tree_of "$(cat "$work/pid/$1")"
 	echo "$tree_all" >"$work/tree/$1"
 	# shellcheck disable=SC2086
-	kill -TERM $tree_all 2>/dev/null || true
+	pids_of $tree_all
+	# shellcheck disable=SC2086
+	kill -TERM $pi_out 2>/dev/null || true
 }
 # finish_stages NAME...: wait for the processes of these stages (after term_stage) to be gone, KILL those that are not, then
-# remove the guests and the slots that they left. Returns 1 when a guest may be left.
+# remove the guests and the slots that they left
 finish_stages() {
 	fs_all=
 	for fs_n in "$@"; do fs_all="$fs_all $(cat "$work/tree/$fs_n")"; done
@@ -382,29 +463,31 @@ finish_stages() {
 		fs_all=
 		for fs_n in "$@"; do
 			fs_old=$(cat "$work/tree/$fs_n")
-			fs_live=
-			for fs_p in $fs_old; do
-				if kill -0 "$fs_p" 2>/dev/null; then fs_live="$fs_live $fs_p"; fi
-			done
-			# with what they started since the TERM: a clean-up that hangs must not go on next to the one below
-			# shellcheck disable=SC2086
-			tree_of $fs_live
-			# shellcheck disable=SC2086
-			kill -KILL $tree_all 2>/dev/null || true
-			echo "$fs_old $tree_all" | tr -s ' ' '\n' | sort -u >"$work/tree/$fs_n"
+			if procs_try; then
+				# with what they started since the TERM: a clean-up that hangs must not go on next to the one below
+				# shellcheck disable=SC2086
+				tree_of $fs_old
+				# shellcheck disable=SC2086
+				pids_of $tree_all
+				# shellcheck disable=SC2086
+				kill -KILL $pi_out 2>/dev/null || true
+				echo "$fs_old $tree_all" | tr -s ' ' '\n' | sort -u >"$work/tree/$fs_n"
+			else
+				left "$fs_n" "processes may be left: the list of processes cannot be read, nothing was killed"
+			fi
 			fs_all="$fs_all $(cat "$work/tree/$fs_n")"
 		done
 		# shellcheck disable=SC2086
 		gone_wait 10 $fs_all || true
 	fi
-	fs_rc=0
 	for fs_n in "$@"; do
 		# shellcheck disable=SC2046
-		sweep_clones "$work/guests/$fs_n" $(cat "$work/tree/$fs_n") || fs_rc=1
+		sweep_clones "$fs_n" $(cat "$work/tree/$fs_n")
 	done
 	# shellcheck disable=SC2086
-	drop_slots $fs_all
-	return "$fs_rc"
+	pids_of $fs_all
+	# shellcheck disable=SC2086
+	drop_slots $pi_out
 }
 # stop_stages: end every running stage, and only then return; the lane subshells see the stop file and start nothing more
 stop_stages() {
@@ -419,7 +502,7 @@ stop_stages() {
 		[ "$ss_round" -eq 2 ] || sleep 1
 	done
 	# shellcheck disable=SC2086
-	finish_stages $ss_names || true
+	finish_stages $ss_names
 	# the time limit of a stage of this shell ends too (it ignores this while it stops the stage: then it is waited for)
 	[ -z "$stg_wd" ] || kill -TERM "$stg_wd" 2>/dev/null || true
 	wait || true
@@ -429,6 +512,11 @@ stop_stages() {
 # the background job of the stage. Short sleeps, because the one that runs outlives this shell when it is ended; and the
 # claim is looked at after each, because a TERM that comes before this subshell has reset the traps would be lost.
 stage_limit() {
+	sl_job=
+	if procs_try; then
+		id_of "$3"
+		sl_job=$id_out
+	fi
 	sl_i=0
 	while [ "$sl_i" -lt "$2" ] || [ ! -s "$work/pid/$1" ]; do
 		[ ! -d "$work/end/$1" ] || return 0
@@ -439,15 +527,20 @@ stage_limit() {
 		sl_i=$((sl_i + sl_n))
 	done
 	trap '' INT TERM HUP
-	term_stage "$1" || return 0
+	until term_stage "$1"; do
+		[ ! -d "$work/end/$1" ] || return 0
+		sleep 5
+	done
 	echo "time limit of $2 s" >"$work/limit/$1"
 	echo "run-suite: stage $1 did not end in its time limit of $2 s: stopping it" >&2
-	finish_stages "$1" || echo "a guest may be left: see vm/macos/tart.sh and 'tart list'" >>"$work/limit/$1"
+	finish_stages "$1"
 	# a process that left the tree before (its parent ended) can still hold the output of the stage: then its filter never ends
-	if ! gone_wait 5 "$3"; then
-		tree_of "$3"
+	if [ -n "$sl_job" ] && ! gone_wait 5 "$sl_job" && procs_try; then
+		tree_of "$sl_job"
 		# shellcheck disable=SC2086
-		kill -KILL $tree_all 2>/dev/null || true
+		pids_of $tree_all
+		# shellcheck disable=SC2086
+		kill -KILL $pi_out 2>/dev/null || true
 	fi
 }
 
@@ -488,12 +581,15 @@ fail_stage() { # NAME NOTE: a stage that could not even start
 	failed=1
 }
 
-# stage_block CMD...: runs in the background of the stage: the command's PID and exit status go to files (the PID is how
-# a signal finds the command, see stop_stages)
+# stage_block CMD...: runs in the background of the stage: the command's ID (see procs) and exit status go to files (the ID
+# is how a signal finds the command, see stop_stages)
 stage_block() {
 	"$@" 2>&1 </dev/null &
 	sb_pid=$!
-	echo "$sb_pid" >"$stg_pidf"
+	# it is not reaped before the wait below, so it is in the list even when it has ended
+	id_out=
+	if procs_try; then id_of "$sb_pid"; fi
+	echo "${id_out:-$sb_pid@}" >"$stg_pidf"
 	# a signal that came before the pid file existed has not seen this command: stop it here
 	if [ -e "$work/stop" ]; then kill -TERM "$sb_pid" 2>/dev/null || true; fi
 	sb_rc=0
@@ -501,10 +597,11 @@ stage_block() {
 	echo "$sb_rc" >"$stg_rcf"
 }
 
-# limit_of NAME: lo_s = the time limit of a stage in seconds (the measured times and the reasons: docs/TEST_STRATEGY.md section 9)
+# limit_of NAME: lo_s = the time limit of a stage in seconds (the measured times and the reasons: docs/TEST_STRATEGY.md section
+# 9); lo_note = a text for the note of the stage when NTFSMAC_STAGE_LIMITS has changed it, so that such a run can be recognised
 limit_of() {
-	lo_s=$(printf '%s\n' "${NTFSMAC_STAGE_LIMITS:-}" | tr ',' '\n' | sed -n "s/^$1=//p" | tail -n 1)
-	[ -z "$lo_s" ] || return 0
+	lo_set=$(printf '%s\n' "${NTFSMAC_STAGE_LIMITS:-}" | tr ',' '\n' | sed -n "s/^$1=//p" | tail -n 1)
+	lo_note=
 	case $1 in
 	integration) lo_s=5700 ;; # longest 1873 s; above the limit of the harness run in it (tests/harness/run.py)
 	daemon) lo_s=8400 ;;      # longest 2779 s
@@ -524,6 +621,9 @@ limit_of() {
 		;;
 	*) lo_s=8400 ;; # a stress suite that is not measured yet
 	esac
+	[ -n "$lo_set" ] || return 0
+	lo_note="stage limit set to $lo_set s (default $lo_s s)"
+	lo_s=$lo_set
 }
 
 stage() { # NAME DESCRIPTION CMD...   (NOTE_FILE, when set, names a file whose content becomes the note)
@@ -543,7 +643,7 @@ stage() { # NAME DESCRIPTION CMD...   (NOTE_FILE, when set, names a file whose c
 	stg_log=$work/logs/$stg_name.log
 	stg_rcf=$work/rc/$stg_name
 	stg_pidf=$work/pid/$stg_name
-	rm -rf "$stg_rcf" "$stg_pidf" "$work/end/$stg_name" "$work/limit/$stg_name" "$work/guests/$stg_name"
+	rm -rf "$stg_rcf" "$stg_pidf" "$work/end/$stg_name" "$work/limit/$stg_name" "$work/guests/$stg_name" "$work/left/$stg_name"
 	limit_of "$stg_name"
 	if list_guests; then printf '%s\n' "$lg_out" >"$work/guests/$stg_name"; fi
 	stg_t0=$(date +%s)
@@ -580,15 +680,17 @@ stage() { # NAME DESCRIPTION CMD...   (NOTE_FILE, when set, names a file whose c
 	stg_note=
 	if [ -n "${NOTE_FILE:-}" ] && [ -f "$NOTE_FILE" ]; then stg_note=$(tr '\n' ';' <"$NOTE_FILE" | sed 's/;$//; s/;/; /g'); fi
 	NOTE_FILE=
-	stg_lim=
-	if [ -f "$work/limit/$stg_name" ]; then stg_lim=$(tr '\n' ';' <"$work/limit/$stg_name" | sed 's/;$//; s/;/; /g'); fi
+	stg_lim=$(cat "$work/limit/$stg_name" 2>/dev/null || true)
+	# what else the note says: a changed limit, and what could not be cleaned up
+	stg_more=$({ echo "$lo_note"; cat "$work/left/$stg_name" 2>/dev/null; } | grep . | tr '\n' ';' | sed 's/;$//; s/;/; /g' || true)
 	if [ "$stg_rc" -eq 0 ] && [ -z "$stg_lim" ]; then
+		stg_note=$stg_note${stg_note:+${stg_more:+; }}$stg_more
 		record "$stg_name" pass "$((stg_t1 - stg_t0))" "$stg_note" "logs/$stg_name.log"
 		printf '== [%s] stage %s: pass in %s s ==\n' "$(date +%H:%M:%S)" "$stg_name" "$((stg_t1 - stg_t0))" >&2
 	else
 		failed=1
 		stg_note=$(grep . "$stg_log" | tail -n 1 | cut -c1-300 || true)
-		record "$stg_name" fail "$((stg_t1 - stg_t0))" "${stg_lim:+$stg_lim; }exit $stg_rc${stg_note:+; $stg_note}" "logs/$stg_name.log"
+		record "$stg_name" fail "$((stg_t1 - stg_t0))" "${stg_lim:+$stg_lim; }exit $stg_rc${stg_more:+; $stg_more}${stg_note:+; $stg_note}" "logs/$stg_name.log"
 		if [ "$ph_conc" -eq 1 ]; then
 			printf -- '-- last lines of logs/%s.log:\n' "$stg_name" >&2
 			tail -n 15 "$stg_log" >&2 || true
@@ -755,7 +857,7 @@ fi
 for lv in $(echo "${NTFSMAC_STAGE_LIMITS:-}" | tr ',' ' '); do
 	case " $plan_names " in *" ${lv%%=*} "*) ;; *) die "NTFSMAC_STAGE_LIMITS: no stage ${lv%%=*} (stages: $plan_names)" ;; esac
 	case $lv in *=*) ;; *) die "NTFSMAC_STAGE_LIMITS: $lv is not STAGE=SECONDS" ;; esac
-	case ${lv#*=} in '' | 0* | *[!0-9]*) die "NTFSMAC_STAGE_LIMITS: $lv: the seconds must be a positive number" ;; esac
+	case ${lv#*=} in '' | 0* | *[!0-9]* | ????????*) die "NTFSMAC_STAGE_LIMITS: $lv: the seconds must be a positive number of at most 7 digits" ;; esac
 done
 
 # run_lane LANE NAME...: the stages of one lane, one after the other, until a signal stops the run
@@ -825,7 +927,7 @@ if [ "$dry" -eq 1 ]; then
 fi
 
 mkdir -p "$work/logs" "$work/results" "$work/artifacts" "$work/rec" "$work/rc" "$work/pid" \
-	"$work/end" "$work/tree" "$work/limit" "$work/guests"
+	"$work/end" "$work/tree" "$work/limit" "$work/guests" "$work/left"
 [ -f "$work/stages.tsv" ] || : >"$work/stages.tsv"
 rm -f "$work/suite.rc" "$work/stop"
 echo $$ >"$work/suite.pid"

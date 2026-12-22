@@ -260,15 +260,19 @@ class LeaksRunTest(unittest.TestCase):
 class StageLimitsTest(unittest.TestCase):
     """Every stage limit is above the limits inside the stage, so that their own message and clean-up come first."""
 
-    def limit(self, name, **env):
+    def ask(self, func, var, name, **env):
+        """The variable `var` after the call of a function of run-suite.sh with the name of a stage."""
         text = read("vm", "macos", "run-suite.sh")
-        func = re.search(r"^limit_of\(\) \{\n.*?^\}\n", text, re.M | re.S)
-        self.assertIsNotNone(func, "limit_of() not found in run-suite.sh")
+        m = re.search(r"^%s\(\) \{\n.*?^\}\n" % func, text, re.M | re.S)
+        self.assertIsNotNone(m, "%s() not found in run-suite.sh" % func)
         e = {k: v for k, v in os.environ.items() if not k.startswith(("KILL_", "NTFSMAC_"))}
         e.update(env)
-        r = subprocess.run(["sh", "-eu", "-c", func.group(0) + 'limit_of "$1"; echo "$lo_s"', "x", name], env=e,
+        r = subprocess.run(["sh", "-eu", "-c", '%s%s "$1"; echo "$%s"' % (m.group(0), func, var), "x", name], env=e,
                            stdout=subprocess.PIPE, check=True)
-        return int(r.stdout)
+        return r.stdout.decode().rstrip("\n")
+
+    def limit(self, name, **env):
+        return int(self.ask("limit_of", "lo_s", name, **env))
 
     def shell_sum(self, rel, var, **values):
         """The value of the arithmetic that `rel` assigns to `var`, with these values of its variables."""
@@ -316,7 +320,36 @@ class StageLimitsTest(unittest.TestCase):
         self.assertEqual(self.limit("daemon", **v), 10000)
         self.assertEqual(self.limit("stress-soak", **v), 50)
         self.assertEqual(self.limit("compat", **v), self.limit("compat"))
+        self.assertEqual(self.ask("limit_of", "lo_note", "daemon", **v), "stage limit set to 10000 s (default 8400 s)")
+        self.assertEqual(self.ask("limit_of", "lo_note", "compat", **v), "")
         self.assertGreaterEqual(self.limit("stress-of-tomorrow"), 900)
+
+    def test_the_kinds_of_guest_are_those_of_the_scripts(self):
+        # run-suite.sh deletes only a guest of a kind that the stage makes: a kind that is not in its list would be left
+        daemon = os.path.join(REPO, "tests", "integration", "daemon")
+        scripts = {"guest-build": ["vm/macos/guest-build.sh"], "integration": ["tests/harness/run-env-b.sh"],
+                   "compat": ["tests/harness/run-env-b.sh"],
+                   "daemon": ["tests/integration/daemon/" + f for f in sorted(os.listdir(daemon)) if f.endswith(".sh")]}
+        for e in sorted(os.listdir(os.path.join(REPO, "tests", "stress"))):
+            envs = os.path.join(REPO, "tests", "stress", e, "ENVS")
+            if os.path.exists(envs) and "B" in read("tests", "stress", e, "ENVS").split():
+                scripts["stress-" + e] = ["tests/stress/%s/run.sh" % e]
+        self.assertGreaterEqual(len(scripts), 9)
+        for stage, files in scripts.items():
+            kinds = []
+            for rel in files:
+                text = read(*rel.split("/"))
+                tag = re.search(r"mix_host\.sh\" (\w+)", text)
+                if tag:  # soak and parallel share a script, which takes the kind as an argument
+                    self.assertIn("name=ntfsmac-$tag-$$", read("tests", "stress", "soak", "mix_host.sh"))
+                    kinds.append(tag.group(1))
+                kinds += re.findall(r"^\s*\w+=ntfsmac-([\w$-]+)-\$\$", text, re.M)
+            self.assertTrue(kinds, stage)
+            pattern = self.ask("kinds_of", "ki_out", stage)
+            for k in kinds:
+                k = re.sub(r"\$\w+", "7", k)  # share$share_n
+                self.assertRegex(k, "^(%s)$" % pattern, "%s: add this kind to kinds_of in run-suite.sh" % stage)
+            self.assertNotRegex("pkg", "^(%s)$" % pattern, stage)
 
     def test_the_supervisor_exists_once(self):
         found = []

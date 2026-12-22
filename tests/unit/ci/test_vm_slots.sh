@@ -394,8 +394,10 @@ if [ "$rc" -eq 0 ] && [ "$lists" -eq 1 ] && ! grep -q '^delete' "$work/tart.log"
 check "tart delete: a list without the VM: exit 0, one list call, no delete" $r
 
 # ---- sweep_clones of run-suite.sh: a list that never answers is reported ------------------------------------------
-sed -n '/^list_guests() {$/,/^}$/p; /^sweep_clones() {$/,/^}$/p' "$repo/vm/macos/run-suite.sh" >"$work/sweep.sh"
-if grep -q '^sweep_clones() {' "$work/sweep.sh" && grep -q '^list_guests() {' "$work/sweep.sh"; then
+for f in list_guests pids_of kinds_of left sweep_clones; do
+	sed -n "/^$f() {\$/,/^}\$/p" "$repo/vm/macos/run-suite.sh"
+done >"$work/sweep.sh"
+if [ "$(grep -c '^[a-z_]*() {$' "$work/sweep.sh")" -eq 5 ]; then
 	rm -f "$work/tart.log" "$work/lists"
 	rc=0
 	(
@@ -403,10 +405,11 @@ if grep -q '^sweep_clones() {' "$work/sweep.sh" && grep -q '^list_guests() {' "$
 		. "$work/sweep.sh"
 		here=$work/vm STUB_DIR=$work STUB_LIST_FAILS=all NTFSMAC_STATE=$work/state
 		export STUB_DIR STUB_LIST_FAILS NTFSMAC_STATE
-		echo ntfsmac-golden >"$work/before"
-		sweep_clones "$work/before" 4242 4343
+		mkdir -p "$work/guests" "$work/left"
+		echo ntfsmac-golden >"$work/guests/daemon"
+		sweep_clones daemon 4242@start 4343@start
 	) >"$work/tout" 2>"$work/terr" || rc=$?
-	if [ "$rc" -eq 1 ] && grep -q 'WARNING: tart list failed: the guests of PID.*4242' "$work/terr" && ! grep -q '^delete' "$work/tart.log"; then r=0; else r=1; fi
+	if [ "$rc" -eq 0 ] && grep -q 'WARNING: a guest may be left: tart list failed (PID.*4242' "$work/terr" && grep -q 'tart list failed' "$work/left/daemon" && ! grep -q '^delete' "$work/tart.log"; then r=0; else r=1; fi
 else
 	echo "sweep_clones not found in run-suite.sh" >&2; r=1
 fi

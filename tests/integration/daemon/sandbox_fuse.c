@@ -18,8 +18,10 @@
  * dmn_stray_guest.sh (I-SBX-13, T-M7-78) installs it as the daemon's worker, so it cannot go by its
  * own directory or its name; it is then built with
  *   -DFUSE2_DIR='"/abs/dir"'   mount there, whatever the name and the vector say
- *   -DFUSE2_EXIT_S=N           end with status 3, N seconds after fuse_mount() returned, without an
- *                              unmount (not 21, which the daemon tries again, and not 0)
+ *   -DFUSE2_EXIT_S=N           end with status 3, N seconds after the first request, without an unmount
+ *                              (not 21, which the daemon tries again, and not 0). Not counted from the
+ *                              return of fuse_mount(): the first mount after the start of a guest can
+ *                              need longer than N to get live, and then there is no mount to find
  */
 #define FUSE_USE_VERSION 26
 #define _FILE_OFFSET_BITS 64
@@ -45,6 +47,9 @@ static int say_serving(void)
 	if (!said) {
 		said = 1;
 		fprintf(stderr, "FUSE2-SERVING\n");
+#if defined(FUSE2_EXIT_S)
+		alarm(FUSE2_EXIT_S);
+#endif
 	}
 	return 0;
 }
@@ -160,8 +165,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 #if defined(FUSE2_EXIT_S)
-	signal(SIGALRM, on_alarm);
-	alarm(FUSE2_EXIT_S);
+	signal(SIGALRM, on_alarm); /* say_serving() starts the clock */
 #endif
 	fuse = fuse_new(ch, &args, &g_ops, sizeof(g_ops), NULL);
 	if (fuse == NULL) {

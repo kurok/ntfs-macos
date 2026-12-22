@@ -2491,11 +2491,11 @@ static void log_worker_exit(const vol *v, const ntfsmac_child *child)
  * failure is settled as it always was: the start chain exited on its own with the worker's exit
  * status 21 (ntfsmac_spawn_retry_wanted: never a timeout, never a refused vector), the session
  * channel carried no S record, nothing is mounted at the mount point, no process of the user
- * holds the device, and the mount table shows no stray mount of this worker's user.
+ * holds the device and none had to be killed for that (ntfsmac_spawn_retry_device_ok), and the
+ * mount table shows no stray mount of this worker's user.
  */
 static bool worker_retry_ok(vol *v, ntfsmac_dmn_status st, ntfsmac_child *child, int rd)
 {
-	unsigned killed = 0;
 	stray_arg sa;
 
 	if (!ntfsmac_spawn_retry_wanted(st, child))
@@ -2514,8 +2514,8 @@ static bool worker_retry_ok(vol *v, ntfsmac_dmn_status st, ntfsmac_child *child,
 		return false;
 	if (v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v))) /* T-M7-67: fail closed */
 		return false;
-	/* A leftover that had to be killed may also hold the write end of the channel. */
-	if (ntfsmac_child_device_check(child, &killed) != NTFSMAC_DMN_OK || killed != 0)
+	/* T-M7-79: the device is free, and no leftover was killed, now or when the worker ended */
+	if (!ntfsmac_spawn_retry_device_ok(child))
 		return false;
 	memset(&sa, 0, sizeof sa);
 	if (!mw_check(-1, v, &sa))

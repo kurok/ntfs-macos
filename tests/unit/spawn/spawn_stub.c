@@ -171,6 +171,38 @@ static void spawn_leavers(bool deep, bool exec_other)
 	fflush(stderr);
 }
 
+/*
+ * worker-leave21 (U-SPN-49): a child in a session of its own that runs on with the descriptors it
+ * inherited. It has left the group when this returns, so the kill of the worker's group misses it.
+ * Reported: "orphan <worker> <child>"; no report when a call fails.
+ */
+static void leave_in_session(void)
+{
+	char b = 0;
+	int p[2];
+	pid_t c;
+
+	if (pipe(p) != 0)
+		exit(5);
+	c = fork();
+	if (c < 0) {
+		perror("fork");
+		exit(5);
+	}
+	if (c == 0) {
+		if (setsid() < 0 || write(p[1], "s", 1) != 1)
+			_exit(1);
+		for (;;)
+			sleep(60);
+	}
+	close(p[1]);
+	if (read(p[0], &b, 1) != 1)
+		exit(5);
+	close(p[0]);
+	fprintf(stderr, "orphan %d %d\n", (int)getpid(), (int)c);
+	fflush(stderr);
+}
+
 /* NTFSMAC_ERRFD value, NULL if absent, (const char *)-1 if the environment is wrong. */
 static const char *env_errfd(void)
 {
@@ -355,6 +387,10 @@ static int do_worker(int argc, char **argv, const char *mode)
 		return 0;
 	if (!strcmp(mode, "worker-exit21")) /* ntfs-3g when fuse_mount is refused */
 		return 21;
+	if (!strcmp(mode, "worker-leave21")) {
+		leave_in_session();
+		return 21;
+	}
 	if (!strcmp(mode, "worker-exit7"))
 		return 7;
 	if (!strcmp(mode, "worker-nos")) {
@@ -398,5 +434,9 @@ int main(int argc, char **argv)
 		return do_volmark(argc, argv, mode);
 	if (!strncmp(mode, "worker-", 7))
 		return do_worker(argc, argv, mode);
+	if (!strcmp(mode, "holder")) { /* U-SPN-49: started by the test, holds what it inherited */
+		for (;;)
+			sleep(60);
+	}
 	return 99;
 }

@@ -186,8 +186,10 @@ static uint64_t search_now_ms(void)
  * Every process that has the volume as working directory or root, an open file, or a mapped file (up to
  * `cap`), not only the first. The kernel takes the path from its name cache, but the structures also
  * carry the attributes of the file (size, mode, times), and a file on a local disk had its new size and
- * mode at each call. So a call may ask the file system for them. Whether that can wait for a stopped
- * worker is the question of I-DMN-38 (dmn_unmount_guest.sh).
+ * mode at each call. So a call can ask the file system for them. In the VM it did not wait for a stopped
+ * worker: with the worker held by SIGSTOP and an lstat() of a new name blocked, the search returned in
+ * 34 to 71 ms and found the process, for a working directory, an open file and a mapped file (I-DMN-38 a,
+ * 2026-12-22, macFUSE 5.5.0).
  */
 size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap)
 {

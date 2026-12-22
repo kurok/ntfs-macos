@@ -32,6 +32,7 @@
 #include "check.h"
 #include "unreaped.h"
 #include "spawn_config.h"
+#include "ntfsmac/log.h"
 
 static char g_dir[256];
 static int g_polls_until_mount;
@@ -815,8 +816,8 @@ static void test_worker(void)
 
 	/*
 	 * U-SPN-23b: the status of the chain is kept, and only exit 21 before the mount asks for the
-	 * one retry (attach_run itself is in main.c and has no unit seam: it applies this decision
-	 * plus facts of its own, see src/daemon/main.c worker_retry_ok).
+	 * one retry (attach_run itself is in main.c and has no unit seam: it applies this decision,
+	 * the one of U-SPN-49 and facts of its own, see src/daemon/main.c worker_retry_ok).
 	 */
 	{
 		char how[64];
@@ -1183,6 +1184,139 @@ static void test_worker(void)
 	CHECK_EQ_INT(count_open_fds(), before);
 	close(ep[0]);
 	close(ep[1]);
+	close(dev);
+}
+
+/* The log lines of the spawn module about holders of the device (U-SPN-49). */
+static char g_log[64][256];
+static unsigned g_nlog;
+
+static void log_keep(ntfsmac_log_level level, const char *msg, void *ctx)
+{
+	(void)level;
+	(void)ctx;
+	if (strncmp(msg, "device holder", 13) == 0 && g_nlog < sizeof g_log / sizeof g_log[0])
+		snprintf(g_log[g_nlog++], sizeof g_log[0], "%s", msg);
+}
+
+/* The number of these lines that begin with `text` and name the process `pid`. */
+static int log_count(const char *text, pid_t pid)
+{
+	char who[32];
+	unsigned i;
+	int n = 0;
+
+	snprintf(who, sizeof(who), "pid %d,", (int)pid);
+	for (i = 0; i < g_nlog; i++)
+		if (strncmp(g_log[i], text, strlen(text)) == 0 && strstr(g_log[i], who) != NULL)
+			n++;
+	return n;
+}
+
+/* A child of the test that holds the device and runs `prog`, which it has started when this returns. */
+static pid_t start_holder(int dev, const char *prog)
+{
+	int p[2];
+	char b;
+	pid_t pid;
+
+	if (pipe(p) != 0)
+		exit(2);
+	fcntl(p[1], F_SETFD, FD_CLOEXEC);
+	pid = fork();
+	if (pid < 0) {
+		perror("fork");
+		exit(2);
+	}
+	if (pid == 0) {
+		if (dup(dev) >= 0) /* `dev` itself is closed by the exec */
+			execl(prog, prog, (char *)NULL);
+		_exit(1);
+	}
+	close(p[1]);
+	while (read(p[0], &b, 1) < 0 && errno == EINTR) /* end of file: the exec closed it */
+		;
+	close(p[0]);
+	return pid;
+}
+
+/* Wait for the end of a child of the test: up to 2 s, then it is killed and the answer is false. */
+static bool ended(pid_t pid, int *status)
+{
+	int i;
+
+	for (i = 0; i < 200; i++) {
+		if (waitpid(pid, status, WNOHANG) == pid)
+			return true;
+		usleep(10000);
+	}
+	(void)test_kill(pid, SIGKILL);
+	(void)waitpid(pid, status, 0);
+	return false;
+}
+
+/*
+ * U-SPN-49 (T-M7-79): no second start of the worker after a leftover was killed. The worker ends
+ * with 21 and leaves a process of its own program in another session, with the device open. The
+ * look at the end of the worker kills it, so the later device check finds nothing: the number in
+ * the handle must say 1 and the answer must be "no". The same answer when only the later check
+ * finds a leftover; "yes" when there was none. Each killed leftover has one log line.
+ */
+static void test_retry_guard(void)
+{
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_child child;
+	pid_t t[3] = { 0, 0, 0 }, late;
+	unsigned killed = 99;
+	int dev, status = 0;
+	bool ro = true;
+
+	link_as("worker-exit21");
+	link_as("worker-leave21");
+	link_as("holder");
+	dev = open_device(O_RDWR);
+	new_err_file();
+	c.child_stderr_fd = g_err_fd;
+	g_polls = 0;
+	g_polls_until_mount = -1;
+	run = worker_run(dev, -1, false, 5);
+	g_nlog = 0;
+	ntfsmac_log_set_sink(log_keep, NULL);
+
+	c.worker_path = path_of("worker-leave21");
+	ntfsmac_spawn_config_set(&c);
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+	CHECK(ntfsmac_spawn_retry_wanted(NTFSMAC_DMN_E_IO, &child)); /* the exit status asks for it */
+	CHECK_EQ_INT(read_tagged(g_err_path, "orphan", t, 2), 2);
+	CHECK(gone(t[1]));
+	CHECK_EQ_INT(child.leftovers_killed, 1);
+	CHECK(!ntfsmac_spawn_retry_device_ok(&child));
+	CHECK_EQ_INT(log_count("device holder killed", t[1]), 1);
+	/* the device is free and this check kills nobody; the answer stays */
+	CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(killed, 0);
+	CHECK(!ntfsmac_spawn_retry_device_ok(&child));
+	CHECK_EQ_INT(g_nlog, 1);
+
+	/* the next start of a worker begins with 0; no leftover: yes */
+	c.worker_path = path_of("worker-exit21");
+	ntfsmac_spawn_config_set(&c);
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+	CHECK(ntfsmac_spawn_retry_wanted(NTFSMAC_DMN_E_IO, &child));
+	CHECK_EQ_INT(child.leftovers_killed, 0);
+	CHECK(ntfsmac_spawn_retry_device_ok(&child));
+
+	/* a leftover that only the later check finds */
+	late = start_holder(dev, path_of("holder"));
+	CHECK(!ntfsmac_spawn_retry_device_ok(&child));
+	CHECK(ended(late, &status));
+	CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+	CHECK_EQ_INT(log_count("device holder killed", late), 1);
+	CHECK_EQ_INT(g_nlog, 2);
+
+	CHECK(!ntfsmac_spawn_retry_device_ok(NULL));
+	ntfsmac_log_set_sink(NULL, NULL);
 	close(dev);
 }
 
@@ -1578,6 +1712,7 @@ int main(void)
 	test_volmark();
 	test_worker();
 	test_no_report();
+	test_retry_guard();
 	test_unreaped();
 	test_start_timeout();
 	test_go_handshake();

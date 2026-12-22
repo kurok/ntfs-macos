@@ -658,9 +658,9 @@ static void exe_id_add(ntfsmac_exe_id *ids, unsigned *n, const char *path)
  * the pid could be reused), the worker or a descendant of it. The match of the device is only the
  * vnode's number and libproc has no access mode of a descriptor, so every other holder (an lsof,
  * diskutil or backup agent that merely opened the device, or a process whose executable cannot
- * be read) is NOT killed: it is logged once at warning level with its pid and executable path.
- * It still counts as holding the device, because the sweep cannot show that it is not a worker
- * leftover: the table is read again until a round finds no holder (HOLD_ROUNDS looks, 20 ms
+ * be read) is NOT killed. Both kinds are logged once at warning level with pid and executable path.
+ * One that is not killed still counts as holding the device: the sweep cannot show that it is no
+ * leftover. The table is read again until a round finds no holder (HOLD_ROUNDS looks, 20 ms
  * apart, so a reader that exits meanwhile is fine), and a holder still there gives
  * NTFSMAC_DMN_E_BUSY. The caller must then not report the session clean, so the next attach is
  * read-only. A worker binary replaced by an upgrade while a leftover of the old one runs no
@@ -705,8 +705,11 @@ static ntfsmac_dmn_status device_free(uid_t owner, const dev_ident *id, pid_t wo
 				continue;
 			}
 			(void)kill(pids[i], SIGKILL);
-			if (ndone < HOLD_KILLED_MAX && !pid_listed(done, ndone, pids[i]))
+			if (ndone < HOLD_KILLED_MAX && !pid_listed(done, ndone, pids[i])) {
 				done[ndone++] = pids[i];
+				NTFSMAC_LOGW("device holder killed (the worker or its leftover): pid %d, "
+					     "executable %s", (int)pids[i], h.exe != NULL ? h.exe : "(unreadable)");
+			}
 		}
 		free(pids);
 		if (held == 0) {
@@ -1964,15 +1967,29 @@ bool ntfsmac_spawn_retry_wanted(ntfsmac_dmn_status st, const ntfsmac_child *chil
 	       && child->exit_code == NTFSMAC_WORKER_EXIT_FUSE_REFUSED;
 }
 
-/* The worker is gone: nothing of the user may keep its device (the result is for the later check). */
-static void worker_gone(const ntfsmac_child *child, pid_t worker_pid)
+bool ntfsmac_spawn_retry_device_ok(const ntfsmac_child *child)
+{
+	unsigned killed = 0;
+
+	if (child == NULL || child->leftovers_killed != 0)
+		return false;
+	return ntfsmac_child_device_check(child, &killed) == NTFSMAC_DMN_OK && killed == 0;
+}
+
+/*
+ * The worker is gone: nothing of the user may keep its device. The status is for the later check;
+ * the number of killed leftovers stays in the handle, because the later check cannot see them.
+ */
+static void worker_gone(ntfsmac_child *child, pid_t worker_pid)
 {
 	if (child->dev_known) {
 		dev_ident id;
+		unsigned killed = 0;
 
 		id.dev = child->dev_dev;
 		id.ino = child->dev_ino;
-		(void)device_free(child->owner, &id, worker_pid, NULL);
+		(void)device_free(child->owner, &id, worker_pid, &killed);
+		child->leftovers_killed += killed;
 	}
 }
 
@@ -2141,6 +2158,7 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	child->mount_known = false;
 	child->start_unreaped = false;
 	child->start_unreaped_pid = -1;
+	child->leftovers_killed = 0;
 	child->mount_id = 0;
 	*mounted_ro = false;
 	if (!worker_run_ok(run, &leaf))

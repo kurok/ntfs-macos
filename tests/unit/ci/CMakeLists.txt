@@ -55,6 +55,11 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.tests_registered
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_tests_registered.py --self-test ${PROJECT_SOURCE_DIR})
   set_tests_properties(ci.tests_registered PROPERTIES TIMEOUT 60 LABELS ci)
+  # no direct kill() in the C files of tests/unit: test_kill() of check.h refuses a process id of 1 or less, which
+  # would send to the whole test run or to every process of the user (T-M7-75); plus the lint's own self-test
+  add_test(NAME ci.test_kill
+    COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_test_kill.py --self-test ${PROJECT_SOURCE_DIR})
+  set_tests_properties(ci.test_kill PROPERTIES TIMEOUT 60 LABELS ci)
   # the short fuzz stage (ci-local.sh fuzz-short): findings classified with the campaign's matcher and known.tsv
   # (tests/fuzz/campaign/shortcheck.py), and run.sh --known-ok, on fake logs and a fake container (no Docker)
   add_test(NAME ci.fuzz_short

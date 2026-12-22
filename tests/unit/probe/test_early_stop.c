@@ -239,8 +239,9 @@ static tally compare(stop_rule stop)
 				 * on a volume that is read-only with and without the walk:
 				 * - `names_not_nfc` ranks above `unknown`, so a volume that is `unknown`
 				 *   before the walk is no longer called `names_not_nfc`;
-				 * - a hibernated volume with a damaged entry in the root was `unknown`,
-				 *   and is `hibernated` now.
+				 * - a hibernated volume with a damaged entry in the root is `hibernated`
+				 *   now; it was `dirty_flag`, `unclean_log` or `unknown`, depending on
+				 *   its flags and its log.
 				 */
 				t.notes++;
 				if (now.decision[0] != NTFSMAC_POLICY_RO ||

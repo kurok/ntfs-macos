@@ -52,6 +52,9 @@
 		} \
 	} while (0)
 
+/* The last line that the fake sandbox-exec writes. */
+#define WRAP_END "\nend of the arguments\n"
+
 /* What the profile files hold in these tests: the text sandbox-exec must be given. */
 #define PROFILE_TEXT_PROBE "(version 1)\n;; probe-profile\n"
 #define PROFILE_TEXT_VOLMARK "(version 1)\n;; volmark-profile\n"
@@ -174,6 +177,23 @@ static const char *wrapped(void)
 	return buf;
 }
 
+/*
+ * The text the fake wrote, when it is whole. ntfsmac_spawn_worker() returns once the shell script is
+ * running, and the script writes its file a moment later, one line at a time (the profile text has
+ * several): a file that is there but has no WRAP_END yet is only a part of it.
+ */
+static const char *wrapped_whole(void)
+{
+	int i;
+
+	for (i = 0; i < SBX_FILE_TRIES && strstr(wrapped(), WRAP_END) == NULL; i++) {
+		struct timespec ts = { 0, 10 * 1000000L };
+
+		nanosleep(&ts, NULL);
+	}
+	return wrapped();
+}
+
 static void forget(void)
 {
 	(void)unlink(g_log);
@@ -285,7 +305,7 @@ static void test_worker(void)
 	char want[400];
 	const char *w;
 	bool ro = true;
-	int fd = open_device(), i;
+	int fd = open_device();
 
 	link_as("worker-ok");
 	c.worker_path = path_of("worker-ok");
@@ -299,13 +319,7 @@ static void test_worker(void)
 	run.mount_wait_s = SBX_TIMEOUT_S;
 	forget();
 	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
-	/* The call returns once the shell script is running; it writes its file a moment later. */
-	for (i = 0; i < SBX_FILE_TRIES && wrapped()[0] == '\0'; i++) {
-		struct timespec ts = { 0, 10 * 1000000L };
-
-		nanosleep(&ts, NULL);
-	}
-	w = wrapped();
+	w = wrapped_whole();
 	CHECK(has(w, "-p " PROFILE_TEXT_WORKER));
 	CHECK(has(w, "-D CTL_SOCKET=" NTFSMAC_CTL_SOCKET_PATH " "));
 	CHECK(has(w, ctl_real_param()));
@@ -340,7 +354,6 @@ static void um_run(ntfsmac_spawn_config *c, int fd, const char *want_um)
 	ntfsmac_child child;
 	const char *w;
 	bool ro = true;
-	int i;
 
 	ntfsmac_spawn_config_set(c);
 	memset(&run, 0, sizeof(run));
@@ -352,12 +365,7 @@ static void um_run(ntfsmac_spawn_config *c, int fd, const char *want_um)
 	run.mount_wait_s = SBX_TIMEOUT_S;
 	forget();
 	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
-	for (i = 0; i < SBX_FILE_TRIES && wrapped()[0] == '\0'; i++) {
-		struct timespec ts = { 0, 10 * 1000000L };
-
-		nanosleep(&ts, NULL);
-	}
-	w = wrapped();
+	w = wrapped_whole();
 	if (strcmp(want_um, "yes") == 0) {
 		CHECK(has(w, "-D USERMAPPING=yes "));
 		CHECK(has(w, ",usermapping=" NTFSMAC_USERMAPPING_PATH));
@@ -609,7 +617,7 @@ int main(void)
 	}
 	PATHF(text,
 		 "#!/bin/sh\n"
-		 "printf '%%s\\n' \"$*\" > '%s'\n"
+		 "printf '%%s\\nend of the arguments\\n' \"$*\" > '%s'\n"
 		 "[ -e '%s' ] && exit 65\n"
 		 "shift 2\n"
 		 "while [ \"$1\" = -D ]; do shift 2; done\n"

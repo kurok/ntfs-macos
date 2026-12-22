@@ -4,6 +4,7 @@
  * the hooks. No mount is made and nothing sleeps.
  * U-DMN-UM-09 (T-M7-80): when the bounded unmount call of the daemon (src/daemon/mountwatch.c)
  * searches for a holder, and what it reports as its duration.
+ * U-DMN-UM-10 (T-M7-80): that call and the decision after it make one search together.
  */
 #include <errno.h>
 #include <string.h>
@@ -120,17 +121,25 @@ static void test_umwait(void)
 	pid_t rep;
 	unsigned g;
 
-	/* first try: a holder that is no indexer is reported at once, with no scan */
+	/* first try: a holder that is no indexer is reported at once, from one scan */
 	memset(&f, 0, sizeof f);
 	memset(&w, 0, sizeof w);
-	CHECK(!ntfsmac_umwait_start(&w, &o, 20, &rep));
+	f.holders[0] = 20; f.nholders = 1;
+	CHECK(!ntfsmac_umwait_start(&w, &o, &rep));
 	CHECK_EQ_INT(rep, 20);
-	CHECK_EQ_INT(f.scans, 0);
+	CHECK_EQ_INT(f.scans, 1);
+	CHECK(!w.waiting && f.scheduled == 0);
+
+	/* first try: nobody is found: busy at once, with no process to name */
+	f.nholders = 0;
+	CHECK(!ntfsmac_umwait_start(&w, &o, &rep));
+	CHECK_EQ_INT(rep, 0);
+	CHECK_EQ_INT(f.scans, 2);
 	CHECK(!w.waiting && f.scheduled == 0);
 
 	/* only indexers: the wait starts, a retry is queued with the new generation */
 	f.holders[0] = 10; f.holders[1] = 30; f.nholders = 2; f.now = 1000;
-	CHECK(ntfsmac_umwait_start(&w, &o, 10, &rep));
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
 	CHECK(w.waiting && f.scheduled == 1 && f.last_gen == w.gen);
 	g = w.gen;
 	CHECK_EQ_INT(w.deadline_ms, 61000);
@@ -138,25 +147,25 @@ static void test_umwait(void)
 	/* a retry of this generation tries; still busy with indexers: queued again, same generation */
 	CHECK_EQ_INT(ntfsmac_umwait_retry(&w, &o, g, true), NTFSMAC_UMR_TRY);
 	f.now = 5000;
-	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, 10, &rep), NTFSMAC_UMA_AGAIN);
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, &rep), NTFSMAC_UMA_AGAIN);
 	CHECK(f.scheduled == 2 && f.last_gen == g);
 
 	/* a mix appears: the non-indexer is reported */
 	f.holders[2] = 20; f.nholders = 3;
-	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, 10, &rep), NTFSMAC_UMA_BUSY);
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, &rep), NTFSMAC_UMA_BUSY);
 	CHECK_EQ_INT(rep, 20);
 	CHECK(!w.waiting);
 
 	/* force cancel: the pending retry is stale */
 	f.nholders = 2; f.now = 0;
-	CHECK(ntfsmac_umwait_start(&w, &o, 10, &rep));
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
 	g = w.gen;
 	ntfsmac_umwait_cancel(&w);
 	CHECK(!w.waiting && w.gen != g);
 	CHECK_EQ_INT(ntfsmac_umwait_retry(&w, &o, g, true), NTFSMAC_UMR_STALE);
 
 	/* a stale generation after a restart */
-	CHECK(ntfsmac_umwait_start(&w, &o, 10, &rep));
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
 	CHECK(w.gen != g);
 	CHECK_EQ_INT(ntfsmac_umwait_retry(&w, &o, g, true), NTFSMAC_UMR_STALE);
 	CHECK(w.waiting);
@@ -166,26 +175,31 @@ static void test_umwait(void)
 	CHECK_EQ_INT(ntfsmac_umwait_retry(&w, &o, w.gen, true), NTFSMAC_UMR_STOP);
 	CHECK(!w.waiting);
 	f.stopping = false;
-	CHECK(ntfsmac_umwait_start(&w, &o, 10, &rep));
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
 	CHECK_EQ_INT(ntfsmac_umwait_retry(&w, &o, w.gen, false), NTFSMAC_UMR_STOP);
 
-	/* the first pid is an indexer but the scan finds nobody: one more try, not busy */
-	f.nholders = 0; f.now = 0;
-	CHECK(ntfsmac_umwait_start(&w, &o, 10, &rep));
-	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, 10, &rep), NTFSMAC_UMA_AGAIN);
-	ntfsmac_umwait_cancel(&w);
+	/* the wait runs and the indexer is gone from the scan: one more try, not busy, up to the deadline */
+	f.now = 0;
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
+	f.nholders = 0; f.now = 59999;
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, &rep), NTFSMAC_UMA_AGAIN);
+	CHECK(w.waiting && f.last_gen == w.gen);
+	f.now = 60000;
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, &rep), NTFSMAC_UMA_BUSY);
+	CHECK_EQ_INT(rep, 0); /* nobody to name */
+	CHECK(!w.waiting);
 	f.holders[0] = 10; f.holders[1] = 30; f.nholders = 2;
 
 	/* the deadline ends it with the holder; other errors are not "busy"; OK ends it */
 	f.now = 0;
-	CHECK(ntfsmac_umwait_start(&w, &o, 10, &rep));
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
 	f.now = 60000;
-	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, 10, &rep), NTFSMAC_UMA_BUSY);
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, &rep), NTFSMAC_UMA_BUSY);
 	f.now = 0;
-	CHECK(ntfsmac_umwait_start(&w, &o, 10, &rep));
-	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_TIMEOUT, 0, &rep), NTFSMAC_UMA_FAILED);
-	CHECK(ntfsmac_umwait_start(&w, &o, 10, &rep));
-	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_OK, 0, &rep), NTFSMAC_UMA_DONE);
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_TIMEOUT, &rep), NTFSMAC_UMA_FAILED);
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_OK, &rep), NTFSMAC_UMA_DONE);
 	CHECK(!w.waiting);
 }
 
@@ -264,6 +278,56 @@ static void test_bounded_search(void)
 	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 0, 10000, &busy, &info), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(g_searches, 1);
 	CHECK_EQ_INT(busy, 0);
+	ntfsmac_mw_set_unmount_hooks(NULL);
+}
+
+static size_t b_holders(void *c, pid_t *p, size_t cap)
+{
+	g_searches++;
+	return w_holders(c, p, cap);
+}
+
+/*
+ * U-DMN-UM-10: a step of the wait as unmount_run() and um_retry() in main.c make it, the refused
+ * unmount call and then the decision, with one counter for every search. The first try and a retry
+ * have one each, also when the holder is an indexer or when nobody is found (two before T-M7-80).
+ */
+static void test_one_search_per_step(void)
+{
+	wfake f;
+	ntfsmac_umwait w;
+	ntfsmac_umwait_ops o = { b_holders, w_ind, w_now, w_stop, w_sched, 60000u, &f };
+	pid_t rep;
+
+	memset(&f, 0, sizeof f);
+	memset(&w, 0, sizeof w);
+	ntfsmac_mw_set_unmount_hooks(&b_hooks);
+	g_um_errno = EBUSY;
+	g_search_ms = 0;
+	f.holders[0] = 10; f.nholders = 1; /* an indexer */
+
+	g_searches = 0;
+	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 1, 10000, NULL, NULL), NTFSMAC_DMN_E_BUSY);
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
+	CHECK_EQ_INT(rep, 10);
+	CHECK_EQ_INT(g_searches, 1);
+
+	g_searches = 0;
+	CHECK_EQ_INT(ntfsmac_umwait_retry(&w, &o, w.gen, true), NTFSMAC_UMR_TRY);
+	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 1, 10000, NULL, NULL), NTFSMAC_DMN_E_BUSY);
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, &rep), NTFSMAC_UMA_AGAIN);
+	CHECK_EQ_INT(g_searches, 1);
+
+	g_searches = 0;
+	f.nholders = 0; /* nobody */
+	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 1, 10000, NULL, NULL), NTFSMAC_DMN_E_BUSY);
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, &rep), NTFSMAC_UMA_AGAIN);
+	CHECK_EQ_INT(g_searches, 1);
+
+	/* an unmount that worked or failed otherwise: no search */
+	g_searches = 0;
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_OK, &rep), NTFSMAC_UMA_DONE);
+	CHECK_EQ_INT(g_searches, 0);
 	ntfsmac_mw_set_unmount_hooks(NULL);
 }
 
@@ -366,6 +430,14 @@ int main(void)
 		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_BUSY);
 		in.nholders = 0; /* no holder known: busy as before */
 		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_BUSY);
+		in.running = true; /* in a wait that runs, the indexer is gone: one more try, up to the deadline */
+		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_WAIT);
+		in.now_ms = 61000;
+		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_BUSY);
+		in.now_ms = 1000;
+		in.nholders = 1; /* one that is not an indexer is reported at once, also in a wait that runs */
+		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_BUSY);
+		in.running = false;
 		in.nholders = 2;
 		in.nindexers = 2;
 		in.force = true; /* force wins */
@@ -397,11 +469,12 @@ int main(void)
 	/* U-DMN-UM-08: the wait state machine with fakes. */
 	test_umwait();
 
-	/* U-DMN-UM-09: the daemon's bounded call and its search. */
+	/* U-DMN-UM-09, -10: the daemon's bounded call and its search; one search in each step of the wait. */
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
 	test_bounded_search();
+	test_one_search_per_step();
 #elif defined(__APPLE__)
-	fprintf(stderr, "U-DMN-UM-09: NOTE: no test seams in this build; skipped\n");
+	fprintf(stderr, "U-DMN-UM-09, -10: NOTE: no test seams in this build; skipped\n");
 #endif
 
 	/* U-DMN-UM-04: forced unmount passes the flag on every attempt, and only then. */

@@ -952,8 +952,8 @@ static ntfsmac_mw_watch g_mw;
 
 typedef struct stray_arg {
 	vol *v;
-	uid_t uid;
-	gid_t gid;
+	uid_t uid; /* the worker's user and group when the mounts were found: stray_run() unmounts as them, */
+	gid_t gid; /* because the record can belong to a later worker by then (T-M7-78); `gid` only when queued */
 	char paths[MW_STRAY_PATHS_MAX][NTFSMAC_MW_PATH_MAX];
 	size_t npaths;
 	bool found; /* filled in for the volume that asked in mw_check() (`self`), nothing queued */
@@ -1877,6 +1877,58 @@ static bool worker_abandon(vol *v, ntfsmac_child *child)
 }
 
 /*
+ * A stray mount goes, with a time bound. The path is the user's to change, so root never unmounts
+ * it: the unmount is made by a child that has become the user (the kernel lets a user unmount only
+ * mounts of their own). Review item 3.
+ */
+static void stray_unmount(const vol *v, const char *path, uid_t uid, gid_t gid)
+{
+	ntfsmac_dmn_status st = ntfsmac_mw_unmount_as_user(path, uid, gid, FORCE_UNMOUNT_MS);
+
+	NTFSMAC_LOGW("%s: forced unmount of a stray mount (as the user): %s", v->bsd, ntfsmac_dmn_status_name(st));
+}
+
+/*
+ * Section 6 rule 2, one helper for the two ends of a worker: the teardown (`td`) and, with `td` NULL,
+ * a failed start (T-M7-78). A worker that mounted something and then ended before the next look at
+ * the table would escape: look once more while it still counts as live (review item 5), then
+ * unmount the stray mounts. In a teardown that stray_run() asked for, those are the ones it was
+ * given. `late` is what the look found; `late->found` with no path is a look that could not be
+ * judged. The caller has killed and reaped the worker. On the volume's queue.
+ *
+ * The teardown stops counting the worker as live before the unmounts. A failed start does so only
+ * at its end (settle_failed_spawn()): what a process that outlived the worker mounts until then is
+ * still judged, and stray_run() unmounts it.
+ */
+static void stray_last_look(vol *v, const td_args *td, stray_arg *late)
+{
+	const char (*paths)[NTFSMAC_MW_PATH_MAX] = (const char (*)[NTFSMAC_MW_PATH_MAX])late->paths;
+	bool given = td != NULL && (td->stray || td->n_extra > 0);
+	size_t n, i;
+
+	memset(late, 0, sizeof *late);
+	if (!stopping())
+		(void)mw_check(-1, v, late);
+	n = late->npaths;
+	if (given) {
+		paths = td->extra_paths;
+		n = td->n_extra;
+	} else if (late->found && (td != NULL || n > 0)) {
+		NTFSMAC_LOGE("%s: the worker ended, and a FUSE mount of its user is not a volume of this daemon", v->bsd);
+	} else if (late->found) {
+		NTFSMAC_LOGW("%s: the worker ended, and its user's FUSE mounts could not be judged: the reason of "
+			     "the failed start stays", v->bsd);
+	}
+	if (td != NULL) {
+		pthread_mutex_lock(&g_mu);
+		v->wk_live = false;
+		pthread_mutex_unlock(&g_mu);
+	}
+	for (i = 0; i < n; i++)
+		stray_unmount(v, paths[i], v->wk_uid, v->wk_gid);
+}
+
+/*
  * After the worker is gone (or is made to go): section 4.5 steps 2 to 4 and the H1 steps. On the
  * volume's queue. The volume must be Mounted or Unmounting.
  */
@@ -1888,13 +1940,9 @@ static void vol_teardown(vol *v, const td_args *a)
 	bool device_held = false, unreaped;
 	ntfsmac_dmn_status st;
 	ntfsmac_vol_state state = vol_state(v);
-	size_t i;
 	stray_arg late;
-	bool stray = a->stray;
-	const char (*extra)[NTFSMAC_MW_PATH_MAX] = a->extra_paths;
-	size_t n_extra = a->n_extra;
+	bool stray;
 
-	memset(&late, 0, sizeof late);
 	if (state != NTFSMAC_VOL_MOUNTED && state != NTFSMAC_VOL_UNMOUNTING)
 		return;
 	if (state == NTFSMAC_VOL_MOUNTED)
@@ -1912,32 +1960,11 @@ static void vol_teardown(vol *v, const td_args *a)
 		}
 	}
 	/*
-	 * A worker that mounted something and then ended before the next look at the table would
-	 * escape: look once more while it still counts as live (review item 5). A stray found here
-	 * is handled below like one that stray_run() was given.
+	 * 2. The last look, and the extra mounts of a hijacked worker: those that stray_run() was given,
+	 * or those found now. A look that could not be judged counts as found (fail closed).
 	 */
-	if (!stopping())
-		(void)mw_check(-1, v, &late);
-	if (late.found && !a->stray && a->n_extra == 0) {
-		stray = true;
-		extra = (const char (*)[NTFSMAC_MW_PATH_MAX])late.paths;
-		n_extra = late.npaths;
-		NTFSMAC_LOGE("%s: the worker ended, and a FUSE mount of its user is not a volume of this daemon", v->bsd);
-	}
-	pthread_mutex_lock(&g_mu);
-	v->wk_live = false;
-	pthread_mutex_unlock(&g_mu);
-
-	/*
-	 * 2. The extra mounts of a hijacked worker, with a time bound. The path is the user's to
-	 * change, so root never unmounts it: the unmount is made by a child that has become the user
-	 * (the kernel lets a user unmount only mounts of their own). Review item 3.
-	 */
-	for (i = 0; i < n_extra; i++) {
-		st = ntfsmac_mw_unmount_as_user(extra[i], v->wk_uid, v->wk_gid, FORCE_UNMOUNT_MS);
-		NTFSMAC_LOGW("%s: forced unmount of a stray mount (as the user): %s", v->bsd,
-			     ntfsmac_dmn_status_name(st));
-	}
+	stray_last_look(v, a, &late);
+	stray = a->stray || (late.found && a->n_extra == 0);
 
 	/* 3. The channel, to its end. */
 	if (v->errrd >= 0) {
@@ -2069,17 +2096,61 @@ static void vol_teardown(vol *v, const td_args *a)
 		(void)sm_apply(v, NTFSMAC_VEV_UNMOUNTED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
 }
 
+/* Is `path` the mount point of a volume of the daemon (being mounted, mounted or kept)? */
+static bool volume_mount_point(const char *path)
+{
+	bool found = false;
+	vol *o;
+
+	pthread_mutex_lock(&g_mu);
+	for (o = g_vols; o != NULL && !found; o = o->next)
+		found = o->mountpoint[0] != '\0' && strcmp(o->mountpoint, path) == 0;
+	pthread_mutex_unlock(&g_mu);
+	return found;
+}
+
+/*
+ * T-M7-78: the paths that the watcher gave to stray_run() while the start of the worker, which has
+ * failed since, still held the volume's queue. The failed start has looked for itself
+ * (settle_failed_spawn()), so most of the time nothing is left. They were found up to the whole mount
+ * wait ago, so only a FUSE mount of that user which is still at the path is unmounted, and never at a
+ * mount point of the daemon: stray_for_uid() gives one of those, its volume unmounts it itself, and
+ * by now that volume's own mount may be there. The table is read before the registry: a volume's
+ * mount point is published before its worker starts, so its mount is never taken for another's.
+ */
+static void stray_unmount_left(vol *v, const stray_arg *sa)
+{
+	ntfsmac_mw_mount *m = NULL;
+	size_t n = 0, i, k;
+	bool read = ntfsmac_mw_list(&m, &n) == NTFSMAC_DMN_OK;
+
+	for (i = 0; i < sa->npaths; i++) {
+		bool there = !read; /* not known: try it, as the user it can do no harm to another's mount */
+
+		for (k = 0; k < n && !there; k++)
+			there = m[k].fuse && m[k].owner == sa->uid && strcmp(m[k].path, sa->paths[i]) == 0;
+		if (there && !volume_mount_point(sa->paths[i]))
+			stray_unmount(v, sa->paths[i], sa->uid, sa->gid);
+	}
+	free(m);
+}
+
 static void stray_run(void *p)
 {
 	stray_arg *sa = p;
 	vol *v = sa->v;
 	td_args a;
-	ntfsmac_vol_state s = vol_state(v);
+	ntfsmac_vol_state s;
+	ntfsmac_vol_reason reason;
+	ntfsmac_mw_stray_act act;
 
 	pthread_mutex_lock(&g_mu);
 	v->stray_pending = false;
+	s = v->sm.state;
+	reason = v->sm.reason;
 	pthread_mutex_unlock(&g_mu);
-	if (s == NTFSMAC_VOL_MOUNTED || s == NTFSMAC_VOL_UNMOUNTING) {
+	act = ntfsmac_mw_stray_action(s, reason, sa->npaths);
+	if (act.teardown) {
 		memset(&a, 0, sizeof a);
 		a.kill_first = true;
 		a.stray = true;
@@ -2087,6 +2158,12 @@ static void stray_run(void *p)
 		a.n_extra = sa->npaths;
 		vol_teardown(v, &a);
 	}
+	if (act.unmount)
+		stray_unmount_left(v, sa);
+	if (act.refail)
+		sm_refail(v, NTFSMAC_VREASON_STRAY_MOUNT, "the watcher found a stray mount during the failed start");
+	if (act.notice)
+		notify(v, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL);
 	free(sa);
 }
 
@@ -2248,11 +2325,17 @@ static void attach_done(attach_req *rq)
  * Worker failed to start or to mount: settle what exists, in the order of section 4.5. True when
  * the device is proven free afterwards: no mount at the mount point and no process holding the
  * device (T-M7-11 review: only then may another driver have the disk).
+ *
+ * T-M7-78: a worker that ran can have made a stray mount before it failed. It is looked for and
+ * unmounted as in the teardown; `*stray` then says so, the reason becomes STRAY_MOUNT and the
+ * caller sends that notice (notify_failed_start()). The caller has applied MOUNT_FAILED before this
+ * call (T-M7-37), so the reason is changed here and not chosen by the caller.
  */
-static bool settle_failed_spawn(vol *v, int rd, int wr)
+static bool settle_failed_spawn(vol *v, int rd, int wr, bool *stray)
 {
 	unsigned killed = 0;
-	bool free_now, mount_left;
+	bool free_now, mount_left, refail;
+	stray_arg late;
 	ntfsmac_dmn_status dc;
 	jq_end_arg ea;
 	ntfsmac_errwatch ew;
@@ -2264,6 +2347,17 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
 		(void)ntfsmac_child_kill_group(&v->worker);
 		(void)reap_within(v, REAP_WAIT_MS, &es);
 	}
+	/*
+	 * Only a mount with a path counts here. A look that could not be judged has nothing to unmount,
+	 * and the entry and the marker stay in any case, so the reason of the failed start is kept.
+	 */
+	stray_last_look(v, NULL, &late);
+	*stray = late.npaths > 0;
+	pthread_mutex_lock(&g_mu);
+	refail = ntfsmac_mw_stray_action(v->sm.state, v->sm.reason, late.npaths).refail;
+	pthread_mutex_unlock(&g_mu);
+	if (refail)
+		sm_refail(v, NTFSMAC_VREASON_STRAY_MOUNT, "the worker of the failed start had made a stray mount");
 	mount_left = v->mp_valid && mount_left_after_force(v, "failed start"); /* T-M7-67 */
 	/* A holder that remains changes nothing below: this session never gets a proof of a clean end. */
 	dc = ntfsmac_child_device_check(&v->worker, &killed);
@@ -2297,6 +2391,15 @@ static bool settle_failed_spawn(vol *v, int rd, int wr)
 	pthread_mutex_unlock(&g_mu);
 	mp_finish(v, mount_left); /* T-M7-27: one rule with the teardown */
 	return free_now;
+}
+
+/* The notice of a failed start, after settle_failed_spawn(): a stray mount goes before the reason `token`. */
+static void notify_failed_start(vol *v, bool stray, const char *token)
+{
+	if (stray)
+		notify(v, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL);
+	else
+		notify_token(v, NTFSMAC_NOTIFY_REFUSED, token);
 }
 
 /*
@@ -2778,7 +2881,7 @@ static void attach_run(void *arg)
 	ntfsmac_policy_decision dec;
 	ntfsmac_vol_result vr;
 	ntfsmac_vol_reason why;
-	bool accepted, device_free = true, vm_held, kept;
+	bool accepted, device_free = true, vm_held, kept, stray = false;
 	char label[NTFSMAC_LABEL_PART_SIZE];
 
 	memset(&ba, 0, sizeof ba);
@@ -3190,8 +3293,8 @@ static void attach_run(void *arg)
 			NTFSMAC_LOGW("%s: the retry is dropped (daemon stopping or a mount appeared)", v->bsd);
 			(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
 			v->worker = child;
-			device_free = settle_failed_spawn(v, -1, -1);
-			notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+			device_free = settle_failed_spawn(v, -1, -1, &stray);
+			notify_failed_start(v, stray, ntfsmac_report_vreason_token(why));
 			goto out;
 		}
 		if (ntfsmac_errwatch_pipe_open(&rd, &wr) != NTFSMAC_DMN_OK) {
@@ -3199,8 +3302,8 @@ static void attach_run(void *arg)
 			rd = wr = -1;
 			(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
 			v->worker = child; /* the first start's device is the one to check */
-			device_free = settle_failed_spawn(v, -1, -1);
-			notify_token(v, NTFSMAC_NOTIFY_REFUSED, "spawn");
+			device_free = settle_failed_spawn(v, -1, -1, &stray);
+			notify_failed_start(v, stray, "spawn");
 			goto out;
 		}
 		ntfsmac_errwatch_init(&v->ew);
@@ -3228,8 +3331,8 @@ static void attach_run(void *arg)
 		why = marked > 0 ? NTFSMAC_VREASON_STRAY_MOUNT : NTFSMAC_VREASON_MOUNT_POINT;
 		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
 		v->worker = child;
-		device_free = settle_failed_spawn(v, rd, wr);
-		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+		device_free = settle_failed_spawn(v, rd, wr, &stray);
+		notify_failed_start(v, stray, ntfsmac_report_vreason_token(why));
 		goto out;
 	}
 	if (st != NTFSMAC_DMN_OK) {
@@ -3272,8 +3375,8 @@ static void attach_run(void *arg)
 		NTFSMAC_LOGE("%s: the worker did not mount (%s)", v->bsd, ntfsmac_dmn_status_name(st));
 		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
 		v->worker = child;
-		device_free = settle_failed_spawn(v, rd, wr);
-		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+		device_free = settle_failed_spawn(v, rd, wr, &stray);
+		notify_failed_start(v, stray, ntfsmac_report_vreason_token(why));
 		goto out;
 	}
 	close(wr);
@@ -3304,7 +3407,8 @@ static void attach_run(void *arg)
 			 * the order of the stacked mounts).
 			 */
 			(void)mw_check(-1, NULL, NULL);
-			device_free = settle_failed_spawn(v, v->errrd, -1); /* kills the worker, removes the mount */
+			/* kills the worker, removes the mount; the notice is the stray one whatever the last look finds */
+			device_free = settle_failed_spawn(v, v->errrd, -1, &stray);
 			v->errrd = -1;
 			notify(v, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL);
 			goto out;
@@ -3312,9 +3416,9 @@ static void attach_run(void *arg)
 		if (idr == NTFSMAC_MW_ID_GONE) {
 			/* the worker's mount vanished between the wait and this look: a failed start, no notice */
 			(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
-			device_free = settle_failed_spawn(v, v->errrd, -1);
+			device_free = settle_failed_spawn(v, v->errrd, -1, &stray);
 			v->errrd = -1;
-			notify_token(v, NTFSMAC_NOTIFY_REFUSED, "spawn");
+			notify_failed_start(v, stray, "spawn");
 			goto out;
 		}
 	}
@@ -3335,9 +3439,9 @@ static void attach_run(void *arg)
 	if (vr == NTFSMAC_VRES_MODE_MISMATCH) {
 		NTFSMAC_LOGE("%s: a read-only decision gave a writable mount: stopping it", v->bsd);
 		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_MODE_MISMATCH, NULL);
-		device_free = settle_failed_spawn(v, v->errrd, -1); /* kills the worker, removes the mount, settles */
+		device_free = settle_failed_spawn(v, v->errrd, -1, &stray); /* kills the worker, removes the mount, settles */
 		v->errrd = -1;
-		notify_token(v, NTFSMAC_NOTIFY_REFUSED, "mode_mismatch");
+		notify_failed_start(v, stray, "mode_mismatch");
 		goto out;
 	}
 	if (!ro_final) {

@@ -184,6 +184,29 @@ ntfsmac_mw_nos ntfsmac_mw_failed_start(ntfsmac_dmn_status st, bool mount_known, 
 	return NTFSMAC_MW_NOS_NONE;
 }
 
+ntfsmac_mw_stray_act ntfsmac_mw_stray_action(ntfsmac_vol_state s, ntfsmac_vol_reason reason, size_t npaths)
+{
+	ntfsmac_mw_stray_act a = { false, false, false, false };
+
+	switch (s) {
+	case NTFSMAC_VOL_MOUNTED:
+	case NTFSMAC_VOL_UNMOUNTING:
+		a.teardown = true;
+		break;
+	case NTFSMAC_VOL_FAILED:
+		a.unmount = npaths > 0;
+		/* STRAY_MOUNT already: the look before this one told the user */
+		a.refail = a.notice = npaths > 0 && reason != NTFSMAC_VREASON_STRAY_MOUNT;
+		break;
+	case NTFSMAC_VOL_GONE:
+		a.unmount = npaths > 0; /* no disk: no reason to change, and the record has no label any more */
+		break;
+	default:
+		break;
+	}
+	return a;
+}
+
 ntfsmac_mw_identity ntfsmac_mw_identity_at(const ntfsmac_mw_mount *m, size_t n, const char *path, uid_t uid,
 					   uint64_t id, size_t *hit)
 {

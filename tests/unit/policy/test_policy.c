@@ -561,7 +561,7 @@ static void test_gate_repair(void)
 	in = rp_ok(&v);
 	CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_FLAGS);
 
-	/* Reason codes: FLAG_DIRTY, and nothing else but NAMES_NOT_NFC. */
+	/* Reason codes: FLAG_DIRTY, and nothing else but NAMES_NOT_NFC and NAMES_TIMED_OUT. */
 	{
 		static const ntfsmac_probe_reason bad[] = {
 			NTFSMAC_PROBE_REASON_CHECK_FAILED, NTFSMAC_PROBE_REASON_VERSION_UNKNOWN,
@@ -577,6 +577,8 @@ static void test_gate_repair(void)
 			in = rp_ok(&v);
 			CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG);
 			v.reason_codes |= NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_NOT_NFC);
+			CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG);
+			v.reason_codes |= NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT);
 			CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG);
 		}
 		make_repairable(&v);
@@ -842,6 +844,116 @@ static void test_gate_sync_mirror(void)
 	CHECK_EQ_INT(ntfsmac_policy_gate_sync_mirror(&in), NTFSMAC_GATE_ALLOWED);
 }
 
+/*
+ * U-POL-TIMEOUT (T-M7-81, ADR-023 amendment of 2026-12-22): NAMES_TIMED_OUT, the name walk that only
+ * the time limit ended. Both repairs accept it beside the codes that they accept without it; alone
+ * it allows neither; beside CHECK_FAILED or any other code nothing is allowed. The mount decision is
+ * the one of CHECK_FAILED in every row: `unknown` and read-only, never read/write.
+ */
+static void test_names_timed_out(void)
+{
+	const uint32_t late = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT);
+	const uint32_t dirty = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_FLAG_DIRTY);
+	const uint32_t stale = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_MFTMIRR_STALE);
+	const uint32_t names = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_NOT_NFC);
+	ntfsmac_probe_verdict v, w;
+	ntfsmac_journal_entry e;
+	ntfsmac_policy_repair_input in;
+	ntfsmac_policy_journal_clear_input jc;
+	int s, m, j, c;
+
+	/* With the code of the damage: allowed. */
+	make_repairable(&v);
+	in = rp_ok(&v);
+	v.reason_codes = dirty | late;
+	CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_ALLOWED);
+	v.reason_codes = dirty | late | names;
+	CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_ALLOWED);
+	for (m = 0; m < 2; m++) {
+		make_splittable(&v, m);
+		v.reason_codes |= late;
+		in = rp_ok(&v);
+		CHECK_EQ_INT(ntfsmac_policy_gate_sync_mirror(&in), NTFSMAC_GATE_ALLOWED);
+		v.reason_codes |= names;
+		CHECK_EQ_INT(ntfsmac_policy_gate_sync_mirror(&in), NTFSMAC_GATE_ALLOWED);
+		/* a split is not for the other gate, with the code or without it */
+		CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG);
+	}
+
+	/* Everything else is still looked at. */
+	make_repairable(&v);
+	v.reason_codes |= late;
+	in = rp_ok(&v);
+	v.logfile = NTFSMAC_PROBE_LOGFILE_UNCLEAN;
+	CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_LOG_NOT_CLEAN);
+	v.logfile = NTFSMAC_PROBE_LOGFILE_CLEAN;
+	v.hiberfile = NTFSMAC_PROBE_HIBERFILE_UNREADABLE;
+	CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_HIBERFILE);
+	v.hiberfile = NTFSMAC_PROBE_HIBERFILE_ABSENT;
+	in.confirmation_ok = false;
+	CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_CONFIRMATION);
+
+	/* The code alone, under every state, and with the names code: no repair of any kind. */
+	for (s = 0; s < (int)NTFSMAC_PROBE_STATE_COUNT_; s++)
+		for (m = 0; m < 2; m++) {
+			make_repairable(&v);
+			v.state = (ntfsmac_probe_state)s;
+			v.reason_codes = m ? late | names : late;
+			in = rp_ok(&v);
+			CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG);
+			CHECK_EQ_INT(ntfsmac_policy_gate_sync_mirror(&in), NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT);
+		}
+
+	/* Every other code beside it: refused, as without it. */
+	for (c = 0; c < (int)NTFSMAC_PROBE_REASON_COUNT_; c++) {
+		uint32_t bit = NTFSMAC_PROBE_REASON_BIT(c);
+
+		if (bit & (late | dirty | stale | names))
+			continue;
+		make_repairable(&v);
+		v.reason_codes = dirty | late | bit;
+		in = rp_ok(&v);
+		CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG);
+		make_splittable(&v, 1);
+		v.reason_codes |= late | bit;
+		CHECK_EQ_INT(ntfsmac_policy_gate_sync_mirror(&in), NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT);
+	}
+
+	/* The mount decision and the journal: as with CHECK_FAILED. */
+	for (s = 1; s < (int)NTFSMAC_PROBE_STATE_COUNT_; s++) /* 0 is `clean`, which has no code */
+		for (m = 0; m < 2; m++)
+			for (j = 0; j < 6; j++) {
+				ntfsmac_policy_input a, b;
+				ntfsmac_policy_result ra, rb;
+
+				make_verdict(&v, (ntfsmac_probe_state)s);
+				w = v;
+				v.reason_codes = late;
+				w.reason_codes = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_CHECK_FAILED);
+				a.verdict = &v;
+				a.journal = pick((enum jcase)(j % 3), &e);
+				a.mode = (ntfsmac_policy_mode)m;
+				a.evidence_rule_enabled = j >= 3;
+				b = a;
+				b.verdict = &w;
+				ra = ntfsmac_policy_decide(&a);
+				rb = ntfsmac_policy_decide(&b);
+				CHECK_EQ_INT(ra.decision, rb.decision);
+				CHECK_EQ_INT(ra.journal_action, rb.journal_action);
+				CHECK_EQ_INT(ra.note, rb.note);
+				CHECK(ra.decision != NTFSMAC_POLICY_RW);
+				if (s == (int)NTFSMAC_PROBE_STATE_UNKNOWN) {
+					CHECK_EQ_INT(ra.decision, NTFSMAC_POLICY_RO);
+					CHECK_EQ_INT(ra.note, NTFSMAC_POLICY_NOTE_UNKNOWN);
+				}
+			}
+	make_verdict(&v, NTFSMAC_PROBE_STATE_UNKNOWN);
+	v.reason_codes = late;
+	make_entry(&e);
+	jc = jc_ok(&e, &v);
+	CHECK_EQ_INT(ntfsmac_policy_gate_journal_clear(&jc), NTFSMAC_GATE_PROBE_NOT_CLEAN);
+}
+
 /* U-POL-WARN */
 static void test_warning(void)
 {
@@ -962,6 +1074,7 @@ int main(void)
 	test_gate_repair();
 	test_names();
 	test_gate_sync_mirror();
+	test_names_timed_out();
 	test_warning();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d check(s) failed\n", g_failures);

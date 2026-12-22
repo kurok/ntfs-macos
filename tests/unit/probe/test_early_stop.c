@@ -21,8 +21,9 @@
 #define ALL_CODES ((UINT32_C(1) << NTFSMAC_PROBE_REASON_COUNT_) - 1)
 
 /* Codes that are never set when the walk is about to start: the first two end the probe at check 1,
- * the other two come from the walk itself. */
-#define NOT_BEFORE_THE_WALK (RS(NOT_NTFS) | RS(BITLOCKER) | RS(CHECK_FAILED) | RS(NAMES_NOT_NFC))
+ * the other three come from the walk itself. */
+#define NOT_BEFORE_THE_WALK \
+	(RS(NOT_NTFS) | RS(BITLOCKER) | RS(CHECK_FAILED) | RS(NAMES_NOT_NFC) | RS(NAMES_TIMED_OUT))
 
 static int failures;
 
@@ -37,7 +38,7 @@ static int failures;
 typedef bool (*stop_rule)(uint32_t reasons);
 
 /* The ways the walk can end, and the codes of the verdict after it. */
-enum { WALK_NOTHING, WALK_NAMES, WALK_NOT_FINISHED, WALK_BAD_ROOT_ENTRY, NWALK };
+enum { WALK_NOTHING, WALK_NAMES, WALK_NOT_FINISHED, WALK_TIMED_OUT, WALK_BAD_ROOT_ENTRY, NWALK };
 #define HIBER_CODES (RS(HIBER_SIGNATURE) | RS(HIBER_WAKE) | RS(HIBER_SHORT) | RS(HIBER_UNREADABLE))
 
 static uint32_t after_the_walk(uint32_t before, int end)
@@ -47,6 +48,8 @@ static uint32_t after_the_walk(uint32_t before, int end)
 		return before | RS(NAMES_NOT_NFC);
 	case WALK_NOT_FINISHED:
 		return before | RS(CHECK_FAILED);
+	case WALK_TIMED_OUT:
+		return before | RS(NAMES_TIMED_OUT);
 	case WALK_BAD_ROOT_ENTRY: /* the answer of check 5 is dropped as well */
 		return (before & ~HIBER_CODES) | RS(HIBER_UNREADABLE) | RS(CHECK_FAILED);
 	default:
@@ -271,6 +274,44 @@ static uint32_t codes_a_gate_accepts(void)
 	return accepted;
 }
 
+/*
+ * U-PROBE-STOP-02 (T-M7-81, ADR-023 amendment of 2026-12-22): what the end of the walk means, for
+ * every set of codes before it:
+ *   - a walk that ran out of time (NAMES_TIMED_OUT) leaves both repair gates as they are when the
+ *     walk finds nothing, and every mount decision as it is with CHECK_FAILED;
+ *   - a walk that failed (CHECK_FAILED), also when the time ran out as well, closes both gates.
+ * `gates` and `mounts` count the sets where that is not so; `opened` the ones a gate accepts.
+ */
+static void check_the_time_out(long *gates, long *mounts, long *failed, long *opened)
+{
+	uint32_t before;
+
+	*gates = *mounts = *failed = *opened = 0;
+	for (before = 0; before <= ALL_CODES; before++) {
+		answers done, late, bad, both;
+
+		if (before & NOT_BEFORE_THE_WALK)
+			continue;
+		ask(before, 1, &done);
+		ask(before | RS(NAMES_TIMED_OUT), 1, &late);
+		ask(before | RS(CHECK_FAILED), 1, &bad);
+		ask(before | RS(CHECK_FAILED) | RS(NAMES_TIMED_OUT), 1, &both);
+		if (memcmp(late.clear_dirty, done.clear_dirty, sizeof(late.clear_dirty)) != 0 ||
+		    memcmp(late.sync_mirror, done.sync_mirror, sizeof(late.sync_mirror)) != 0)
+			(*gates)++;
+		if (memcmp(late.decision, bad.decision, sizeof(late.decision)) != 0 ||
+		    memcmp(late.action, bad.action, sizeof(late.action)) != 0 ||
+		    memcmp(late.note, bad.note, sizeof(late.note)) != 0 ||
+		    late.journal_clear != bad.journal_clear || late.journal_clear == NTFSMAC_GATE_ALLOWED ||
+		    allows_rw(&late))
+			(*mounts)++;
+		if (allows_repair(&bad) || allows_repair(&both))
+			(*failed)++;
+		if (allows_repair(&late))
+			(*opened)++;
+	}
+}
+
 /* ---- wrong rules, for the negative controls ------------------------------------------------ */
 
 /* The simple fix that is not safe: any finding at all. A dirty volume with a damaged directory would
@@ -317,10 +358,12 @@ int main(void)
 		{ "CHECK_FAILED", RS(CHECK_FAILED), false },   /* comes from the walk */
 		{ "MFTMIRR_STALE", RS(MFTMIRR_STALE), false }, /* --sync-mirror accepts it */
 		{ "NAMES_NOT_NFC", RS(NAMES_NOT_NFC), false }, /* comes from the walk */
+		{ "NAMES_TIMED_OUT", RS(NAMES_TIMED_OUT), false }, /* the same */
 	};
 	uint32_t listed = 0, stops = 0, accepted = codes_a_gate_accepts(), codes;
 	size_t i;
 	tally t;
+	long gates, mounts, failed, opened;
 
 	/* Every code once, by hand, and the list against the gates themselves. */
 	for (i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
@@ -333,7 +376,7 @@ int main(void)
 		}
 	}
 	CHECK(listed == ALL_CODES);
-	CHECK(accepted == (RS(FLAG_DIRTY) | RS(MFTMIRR_STALE) | RS(NAMES_NOT_NFC)));
+	CHECK(accepted == (RS(FLAG_DIRTY) | RS(MFTMIRR_STALE) | RS(NAMES_NOT_NFC) | RS(NAMES_TIMED_OUT)));
 	CHECK(stops == (ALL_CODES & ~accepted & ~NOT_BEFORE_THE_WALK));
 	CHECK(!probe_repairs_refused(0));
 	for (codes = 0; codes <= ALL_CODES; codes++)
@@ -352,6 +395,13 @@ int main(void)
 	CHECK(t.unsafe == 0);
 	CHECK(t.needless == 0);
 	CHECK(t.bad_note == 0);
+
+	/* The end of the walk. Three sets of codes before it are repaired: the dirty flag, the stale
+	 * mirror, and both. */
+	check_the_time_out(&gates, &mounts, &failed, &opened);
+	printf("time out: gate changed %ld, mount changed %ld, failed walk repaired %ld, repaired %ld\n", gates,
+	       mounts, failed, opened);
+	CHECK(gates == 0 && mounts == 0 && failed == 0 && opened == 3);
 
 	/* The comparison sees a rule that stops too often, and one that stops too seldom. */
 	t = compare(stop_on_any_code);

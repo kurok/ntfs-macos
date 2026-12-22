@@ -269,7 +269,7 @@ def rand_text(rng, max_bytes):
 
 
 def random_valid(rng, rd):
-    reasons = rng.sample(rd.reasons, rng.choice([0, 0, 1, 2, 5, 18]))
+    reasons = rng.sample(rd.reasons, rng.choice([0, 0, 1, 2, 5, len(rd.reasons)]))
     names = "NAMES_NOT_NFC" in reasons
     count = rng.choice([1, 2, 15, 16, 17, 100, 2 ** 32 - 1]) if names else 0
     state = "clean" if not reasons else rng.choice([x for x in rd.states if x != "clean"])

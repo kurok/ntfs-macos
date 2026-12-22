@@ -2159,6 +2159,14 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *priv, const ntfsmac_ctl_peer *peer,
 size_t ntfsmac_priv_journal_member(const ntfsmac_journal_entry *e, const ntfsmac_probe_verdict *last,
 				   char *buf, size_t cap);
 
+/*
+ * The `name_check` member of the reply to a repair that was made (T-M7-81), with the comma before it:
+ * `,"name_check":"timed_out"` if the name walk of this verdict ran out of time, else "" (no member).
+ * The gates accept such a verdict, so the reply must let the CLI say that a part of the volume was
+ * not looked at. For `sync_mirror` it covers the probe before the write and the one after it.
+ */
+const char *ntfsmac_priv_name_check_member(const ntfsmac_probe_verdict *v);
+
 /* Fixed wire name of a policy gate result, the `reason` of a refusal ("probe_not_clean"). */
 const char *ntfsmac_priv_gate_name(ntfsmac_policy_gate g);
 
@@ -2167,6 +2175,7 @@ const char *ntfsmac_priv_gate_name(ntfsmac_policy_gate g);
  * probe, gate ntfsmac_policy_gate_sync_mirror(), the bound write by `ntfsmac-volmark sync-mirror`,
  * then a fresh probe whose state goes into the reply:
  *   {"ok":true,"result":"repaired","state":"clean","journal_entry":"untouched"}
+ * and ntfsmac_priv_name_check_member() after it if a name walk ran out of time.
  * The journal is neither read nor written. Called by ntfsmac_priv_repair() with the mutex of the
  * privileged requests held, after its argument checks (so `p`, `bsd`, the strings and `reply` are
  * not NULL); the reply conventions are those of ntfsmac_priv_repair().

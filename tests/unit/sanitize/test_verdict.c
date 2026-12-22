@@ -830,7 +830,7 @@ static void u_verdict_05(void)
 	m = doc2(d, "reasons", "[\"\\u001b[31mowned\"]", NULL);
 	rejects_raw(d, m, NTFSMAC_PROBE_ERR_UNKNOWN_KEY, "reasons");
 
-	/* reason_codes: unknown, duplicate, 19 entries, text with ESC [ */
+	/* reason_codes: unknown, duplicate, 20 entries, text with ESC [ */
 	rejects("reason_codes", "[\"\\u001b[31mowned\"]", NTFSMAC_PROBE_ERR_ENUM);
 	rejects("reason_codes", "[\"FLAG_DIRTY\",\"FLAG_DIRTY\"]", NTFSMAC_PROBE_ERR_GRAMMAR);
 	rejects("volume_flags", "[\"DIRTY\",\"DIRTY\"]", NTFSMAC_PROBE_ERR_GRAMMAR);
@@ -842,7 +842,7 @@ static void u_verdict_05(void)
 	val[m++] = ']';
 	val[m] = '\0';
 	{
-		/* all 18 codes, count 3 and three paths: valid; without the paths: not */
+		/* all 19 codes, count 3 and three paths: valid; without the paths: not */
 		const kv ov[] = {
 			{ "reason_codes", val }, { "state", "\"unsupported\"" }, { "nonnfc_count", "3" },
 			{ "nonnfc_paths", "[\"/a\",\"/b\",\"/c\"]" }, { NULL, NULL },
@@ -857,7 +857,7 @@ static void u_verdict_05(void)
 		n = doc_ov(d, ov2);
 		CHECK(ntfsmac_probe_parse(d, n, &v) == NTFSMAC_PROBE_ERR_CROSS_FIELD);
 	}
-	/* 19 entries: the 18 codes and one more */
+	/* 20 entries: the 19 codes and one more */
 	m = 0;
 	val[m++] = '[';
 	for (i = 0; i < (size_t)NTFSMAC_PROBE_REASON_COUNT_; i++)
@@ -867,7 +867,7 @@ static void u_verdict_05(void)
 	rejects("reason_codes", val, NTFSMAC_PROBE_ERR_RANGE);
 	m = 0;
 	val[m++] = '[';
-	for (i = 0; i < 19; i++)
+	for (i = 0; i < 20; i++)
 		m += (size_t)spf(val + m, "%s\"X%zu\"", i ? "," : "", i);
 	val[m++] = ']';
 	val[m] = '\0';
@@ -1099,6 +1099,59 @@ static void validator_and_tables(void)
 	CHECK(ntfsmac_probe_reason_name((ntfsmac_probe_reason)-1) == NULL);
 }
 
+/*
+ * U-VERDICT-06 (T-M7-81): NAMES_TIMED_OUT, the code that both repairs accept. Only this spelling is
+ * the code; anything near it is an unknown code, and the whole verdict is refused (`unknown` with
+ * CHECK_FAILED, which no repair accepts). It is a code like every other one: not with `clean`, not
+ * twice.
+ */
+static void u_verdict_06(void)
+{
+	static const char *const not_the_code[] = {
+		"NAMES_TIMEDOUT", "NAMES_TIME_OUT", "NAMES_TIMED_OUT ", " NAMES_TIMED_OUT", "names_timed_out",
+		"NAMES_TIMED_OUT\\u001b", "NAMES_TIMED_OU", "NAMES_TIMED_OUTX", "TIMED_OUT", "NAMES_NOT_FINISHED", "",
+	};
+	static const struct {
+		const char *state, *flags, *codes;
+		uint32_t want;
+	} ok[] = {
+		{ "\"unknown\"", "[]", "[\"NAMES_TIMED_OUT\"]",
+		  NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT) },
+		{ "\"dirty_flag\"", "[\"DIRTY\"]", "[\"FLAG_DIRTY\",\"NAMES_TIMED_OUT\"]",
+		  NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_FLAG_DIRTY) |
+			  NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT) },
+		{ "\"mirror_split\"", "[]", "[\"NAMES_TIMED_OUT\",\"MFTMIRR_STALE\"]",
+		  NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_MFTMIRR_STALE) |
+			  NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT) },
+	};
+	ntfsmac_probe_verdict v;
+	char val[128];
+	char *d = docbuf();
+	size_t i;
+
+	for (i = 0; i < sizeof(ok) / sizeof(ok[0]); i++) {
+		const kv ov[] = { { "state", ok[i].state }, { "volume_flags", ok[i].flags },
+				  { "reason_codes", ok[i].codes }, { NULL, NULL } };
+		size_t n = doc_ov(d, ov);
+
+		CHECK(ntfsmac_probe_parse(d, n, &v) == NTFSMAC_PROBE_OK);
+		CHECK(v.reason_codes == ok[i].want);
+	}
+	for (i = 0; i < sizeof(not_the_code) / sizeof(not_the_code[0]); i++) {
+		snprintf(val, sizeof(val), "[\"FLAG_DIRTY\",\"%s\"]", not_the_code[i]);
+		rejects("reason_codes", val, NTFSMAC_PROBE_ERR_ENUM);
+	}
+	rejects("reason_codes", "[\"NAMES_TIMED_OUT\",\"NAMES_TIMED_OUT\"]", NTFSMAC_PROBE_ERR_GRAMMAR);
+	{
+		const kv ov[] = { { "state", "\"clean\"" }, { "reason_codes", "[\"NAMES_TIMED_OUT\"]" }, { NULL, NULL } };
+		size_t n = doc_ov(d, ov);
+
+		CHECK(ntfsmac_probe_parse(d, n, &v) == NTFSMAC_PROBE_ERR_CROSS_FIELD);
+	}
+	CHECK(strcmp(ntfsmac_probe_reason_name(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT), "NAMES_TIMED_OUT") == 0);
+	free(d);
+}
+
 int main(void)
 {
 	u_verdict_01();
@@ -1106,6 +1159,7 @@ int main(void)
 	u_verdict_03();
 	u_verdict_04();
 	u_verdict_05();
+	u_verdict_06();
 	validator_and_tables();
 	if (g_failures != 0) {
 		fprintf(stderr, "test_verdict: %d failure(s)\n", g_failures);

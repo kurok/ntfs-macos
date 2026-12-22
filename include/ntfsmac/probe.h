@@ -34,13 +34,13 @@ extern "C" {
 #define NTFSMAC_PROBE_LABEL_MAX_BYTES 512u
 
 /*
- * Section 3.1: at most 9 volume_flags, at most 18 reason_codes. Each cap
+ * Section 3.1: at most 9 volume_flags, at most 19 reason_codes. Each cap
  * equals the length of its list, so a verdict can carry every member once.
- * The reason cap was 16 until MFTMIRR_STALE (ADR-021) and 17 until
- * NAMES_NOT_NFC (ADR-023) were added.
+ * The reason cap was 16 until MFTMIRR_STALE (ADR-021), 17 until NAMES_NOT_NFC
+ * and 18 until NAMES_TIMED_OUT (both ADR-023) were added.
  */
 #define NTFSMAC_PROBE_MAX_VOLUME_FLAGS 9
-#define NTFSMAC_PROBE_MAX_REASON_CODES 18
+#define NTFSMAC_PROBE_MAX_REASON_CODES 19
 
 /*
  * Names that are not NFC (ADR-023, check 5a): `nonnfc_paths` holds at most 16
@@ -102,7 +102,11 @@ extern "C" {
  * `reason_codes` members: the normative list of section 3.1 (ambiguity A1 of
  * the T-M3-00 report resolved: the list is closed). MFTMIRR_STALE was added
  * with state `mirror_split` (ADR-021) and NAMES_NOT_NFC with state
- * `names_not_nfc` (ADR-023). Adding a code is a
+ * `names_not_nfc` (ADR-023). NAMES_TIMED_OUT (T-M7-81, ADR-023 amendment of
+ * 2026-12-22) says that only the time limit ended the name walk, and that
+ * nothing bad was found until then; every other check that did not finish is
+ * CHECK_FAILED. The difference matters to the two repair gates (policy.h).
+ * Adding a code is a
  * coordinator-scheduled change to this header and to the schema together.
  * Text for each code lives in the daemon and the CLI, never in the probe.
  */
@@ -124,7 +128,8 @@ extern "C" {
 	X(VERSION_UNKNOWN, "VERSION_UNKNOWN")                   \
 	X(CHECK_FAILED, "CHECK_FAILED")                         \
 	X(MFTMIRR_STALE, "MFTMIRR_STALE")                       \
-	X(NAMES_NOT_NFC, "NAMES_NOT_NFC")
+	X(NAMES_NOT_NFC, "NAMES_NOT_NFC")                       \
+	X(NAMES_TIMED_OUT, "NAMES_TIMED_OUT")
 
 typedef enum ntfsmac_probe_state {
 #define X(id, str) NTFSMAC_PROBE_STATE_##id,

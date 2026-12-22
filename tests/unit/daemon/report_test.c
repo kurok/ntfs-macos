@@ -96,6 +96,14 @@ static void test_status(void)
 	/* The path went through the display sanitiser: no raw control byte or bare backslash. */
 	CHECK(strchr(buf, '\n') == NULL && strstr(buf, "u{005C}") != NULL);
 
+	/* T-M7-81: a name walk that ran out of time, as the CLI looks for it before a repair. */
+	pv.reason_codes = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_FLAG_DIRTY) |
+			  NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT);
+	pv.nonnfc_count = 0;
+	pv.nonnfc_path_count = 0;
+	CHECK(ntfsmac_report_status(&v, &pv, NULL, buf, sizeof buf) > 0);
+	CHECK(strstr(buf, "\"reason_codes\":[\"FLAG_DIRTY\",\"NAMES_TIMED_OUT\"]") != NULL);
+
 	/* No probe, no entry: only the volume. */
 	CHECK(ntfsmac_report_status(&v, NULL, NULL, buf, sizeof buf) > 0);
 	CHECK(strstr(buf, "\"probe\"") == NULL && strstr(buf, "\"journal\"") == NULL);

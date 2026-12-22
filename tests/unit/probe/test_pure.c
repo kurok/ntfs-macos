@@ -123,7 +123,7 @@ static void test_state(void)
 		CHECK(probe_state_of_reason((ntfsmac_probe_reason)i) != NTFSMAC_PROBE_STATE_CLEAN);
 	CHECK(probe_state_of_reasons(0) == NTFSMAC_PROBE_STATE_CLEAN);
 
-	/* Exhaustive over all 2^18 sets: the most severe state of the members, clean iff empty. */
+	/* Exhaustive over all 2^19 sets: the most severe state of the members, clean iff empty. */
 	for (set = 0; set < (UINT32_C(1) << NTFSMAC_PROBE_REASON_COUNT_); set++) {
 		int best = 0;
 		ntfsmac_probe_state st = probe_state_of_reasons(set);
@@ -152,6 +152,16 @@ static void test_state(void)
 				     NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_FLAG_DIRTY)) ==
 	      NTFSMAC_PROBE_STATE_DIRTY_FLAG);
 	CHECK(probe_state_of_reasons(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_NOT_NFC) |
+				     NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_MFTMIRR_STALE)) ==
+	      NTFSMAC_PROBE_STATE_MIRROR_SPLIT);
+	/* NAMES_TIMED_OUT is as CHECK_FAILED: `unknown`, below every finding (T-M7-81). */
+	CHECK(probe_state_of_reason(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT) == NTFSMAC_PROBE_STATE_UNKNOWN);
+	CHECK(probe_state_of_reasons(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT)) ==
+	      NTFSMAC_PROBE_STATE_UNKNOWN);
+	CHECK(probe_state_of_reasons(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT) |
+				     NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_FLAG_DIRTY)) ==
+	      NTFSMAC_PROBE_STATE_DIRTY_FLAG);
+	CHECK(probe_state_of_reasons(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT) |
 				     NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_MFTMIRR_STALE)) ==
 	      NTFSMAC_PROBE_STATE_MIRROR_SPLIT);
 	/* mirror_split ranks above the findings of checks 3 to 5 and below corrupt. */

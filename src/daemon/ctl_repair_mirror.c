@@ -21,8 +21,11 @@
 #include "internal.h"
 #include "ntfsmac/ctl_proto.h"
 
-/* State of a fresh probe, as a fixed word; "unknown" if it cannot be run. */
-static const char *fresh_state(const ntfsmac_priv *p, const char *bsd)
+/*
+ * State of a fresh probe, as a fixed word; "unknown" if it cannot be run. `*name_check` becomes the
+ * member of ntfsmac_priv_name_check_member() if the name walk of this probe ran out of time.
+ */
+static const char *fresh_state(const ntfsmac_priv *p, const char *bsd, const char **name_check)
 {
 	static ntfsmac_probe_verdict after; /* serialised by the caller's mutex */
 	ntfsmac_priv_bind b;
@@ -35,6 +38,8 @@ static const char *fresh_state(const ntfsmac_priv *p, const char *bsd)
 
 		if (n != NULL)
 			state = n;
+		if (*ntfsmac_priv_name_check_member(&after) != '\0')
+			*name_check = ntfsmac_priv_name_check_member(&after);
 	}
 	ntfsmac_priv_release_bind(p, &b);
 	return state;
@@ -51,7 +56,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 	ntfsmac_probe_verdict *v;
 	ntfsmac_volmark_effect effect;
 	ntfsmac_dmn_status ws;
-	const char *state, *reason;
+	const char *state, *reason, *name_check;
 	int vexit = -3;
 	/* About 10 KiB each; the caller holds the mutex of the privileged requests. */
 	static ntfsmac_probe_verdict before;
@@ -87,6 +92,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 		return ntfsmac_priv_refuse(reply, cap, ntfsmac_priv_gate_name(gate));
 	}
 
+	name_check = ntfsmac_priv_name_check_member(v);
 	/* The write takes over and closes the descriptor, whatever it returns. */
 	ws = p->sys->sync_mirror(p->sys->ctx, bsd, v, &bind, &vexit);
 	bind.fd = -1;
@@ -95,11 +101,11 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 	 * M7-F06 review: a volmark killed and not reaped (E_BUSY, -4) may still be writing the device:
 	 * no new probe on it; the state is unknown.
 	 */
-	state = ws == NTFSMAC_DMN_E_BUSY && vexit == -4 ? "unknown" : fresh_state(p, bsd);
+	state = ws == NTFSMAC_DMN_E_BUSY && vexit == -4 ? "unknown" : fresh_state(p, bsd, &name_check);
 	if (ws == NTFSMAC_DMN_OK) {
 		snprintf(reply, cap,
-			 "{\"ok\":true,\"result\":\"repaired\",\"state\":\"%s\",\"journal_entry\":\"untouched\"}",
-			 state);
+			 "{\"ok\":true,\"result\":\"repaired\",\"state\":\"%s\",\"journal_entry\":\"untouched\"%s}",
+			 state, name_check);
 		return NTFSMAC_DMN_OK;
 	}
 	/*

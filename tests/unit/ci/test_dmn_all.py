@@ -10,6 +10,7 @@ the old order with --share-guests 0 / NTFSMAC_DMN_SHARE=0, the summary format, t
 guest and slot is gone at the end. The --guest option of the real drivers is checked with a stub `tart` binary.
 Usage: tests/unit/ci/test_dmn_all.py   (exit 0 = all pass)
 """
+import glob
 import os
 import platform
 import re
@@ -41,10 +42,14 @@ case $sub in
 clone)
 	[ -z "${STUB_CLONE_FAIL:-}" ] || case $1 in *share*) exit 1 ;; esac
 	mkdir "$g/$1" || exit 1
+	[ -z "${STUB_CLONE_SLEEP:-}" ] || sleep "$STUB_CLONE_SLEEP"
 	ls "$g" | wc -l | tr -d ' ' >>"$STUB_DIR/counts"
 	echo "clone $1" >>"$STUB_DIR/tart.log" ;;
 run) [ -d "$g/$1" ] || exit 1; echo "run $1" >>"$STUB_DIR/tart.log" ;;
-delete) rm -rf "$g/$1"; echo "delete $1" >>"$STUB_DIR/tart.log" ;;
+delete)
+	echo "deleting $1" >>"$STUB_DIR/tart.log"
+	[ -z "${STUB_DELETE_SLEEP:-}" ] || sleep "$STUB_DELETE_SLEEP"
+	rm -rf "$g/$1"; echo "delete $1" >>"$STUB_DIR/tart.log" ;;
 exec)
 	n=$1; shift; [ "$1" != -- ] || shift
 	[ -d "$g/$n" ] || exit 1
@@ -79,13 +84,18 @@ dmn_mirror_vm) n=mirror ;;
 esac
 val() { printf '%s\n' "$1" | tr ',' '\n' | sed -n "s/^$2=//p" | tail -n 1; }
 now() { perl -MTime::HiRes=time -e 'printf "%.3f\n", time'; }
+# as in the real drivers: the traps are set before the guest exists, and no signal stops the delete
 own=
+cleanup() {
+	trap '' INT TERM HUP
+	[ -z "$own" ] || "$tart_sh" delete "$own"
+}
+trap cleanup EXIT
+trap 'exit 143' INT TERM HUP
 if [ -z "$guest" ]; then
 	own=ntfsmac-$n-$$
 	"$tart_sh" clone "$own" || exit 2
-	trap '"$tart_sh" delete "$own"' EXIT
 fi
-trap 'exit 143' TERM
 echo "$n start $(now) ${guest:-own} ${deps:-nodeps}" >>"$STUB_DIR/events"
 if [ -n "$deps" ] && [ ! -f "$deps" ] && [ -z "$(val "${STUB_NOSAVE:-}" "$n")" ]; then echo tar >"$deps"; fi
 s=$(val "${STUB_SLEEP:-}" "$n")
@@ -426,23 +436,48 @@ class DmnAllTest(unittest.TestCase):
         lines = self.interrupt([], "dmn=60,spawn-sbx=60", ["spawn"], main_only=True)
         self.assertEqual([LINE_RE.match(x).group(1) for x in lines], ["spawn"])
 
-    def test_a_signal_deletes_every_guest_and_releases_the_slots(self):
+    def signal_when(self, ready, **env):
+        """Start a run with two guests, send TERM to its whole process group when ready() is true, check the end."""
         argv = ["sh", os.path.join(self.fake, "tests", "integration", "daemon", "dmn_all.sh"), "--fixtures", self.fx,
                 "--out-dir", self.out, "--slot-dir", self.slots]
-        e = dict(os.environ, STUB_DIR=self.sd, TMPDIR=self.tmpdir, STUB_SLEEP="dmn=60,spawn=60")
+        e = dict(os.environ, STUB_DIR=self.sd, TMPDIR=self.tmpdir, **env)
         p = subprocess.Popen(argv, env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         self.addCleanup(p.kill)
-        guests = os.path.join(self.sd, "guests")
         deadline = time.time() + 30
-        while time.time() < deadline:
-            if os.path.isdir(guests) and len(os.listdir(guests)) == 2:
-                break
-            time.sleep(0.1)
-        self.assertEqual(len(os.listdir(guests)), 2, "both guests should be up")
+        while time.time() < deadline and not ready():
+            time.sleep(0.02)
+        self.assertTrue(ready(), "the run did not come to the point of the signal")
         os.killpg(p.pid, signal.SIGTERM)  # as run-suite's stop_stages: the whole tree
         p.communicate(timeout=60)
         self.assertNotEqual(p.returncode, 0)
         self.assert_clean_end()
+
+    def two_guests(self):
+        guests = os.path.join(self.sd, "guests")
+        return os.path.isdir(guests) and len(os.listdir(guests)) == 2
+
+    def tart_log(self):
+        path = os.path.join(self.sd, "tart.log")
+        if not os.path.exists(path):
+            return ""
+        with open(path) as f:
+            return f.read()
+
+    def test_a_signal_deletes_every_guest_and_releases_the_slots(self):
+        self.signal_when(self.two_guests, STUB_SLEEP="dmn=60,spawn=60")
+
+    def test_a_signal_while_the_guests_are_cloned_deletes_them(self):
+        self.signal_when(self.two_guests, STUB_SLEEP="dmn=60,spawn=60", STUB_CLONE_SLEEP="1")
+
+    def test_a_signal_does_not_stop_the_delete_of_a_guest(self):
+        # a real delete takes seconds (a clean shutdown first), so the TERM that dmn_all.sh sends to its drivers after
+        # the one to the whole group finds it running
+        self.signal_when(self.two_guests, STUB_SLEEP="dmn=60,spawn=60", STUB_DELETE_SLEEP="1.5")
+
+    def test_a_signal_while_the_shared_guest_is_deleted(self):
+        # the shared group has ended and its guest is being deleted in the normal course when the signal comes
+        self.signal_when(lambda: "deleting ntfsmac-share1-" in self.tart_log(), STUB_SLEEP="dmn=60",
+                         STUB_DELETE_SLEEP="1.5")
 
 
 TART_BIN_STUB = r'''#!/bin/sh
@@ -514,6 +549,64 @@ class DriverGuestOptionTest(unittest.TestCase):
         for f in ("split", "splitdirty", "newer", "splitlog"):
             open(os.path.join(d, f + ".img"), "w").close()
         return d
+
+
+TART_SLOW_STUB = r'''#!/bin/sh
+# stub of the tart binary: a guest is a directory; the clone does not end by itself, the delete takes a while
+g=$STUB_DIR/guests
+case $1 in
+list) echo ntfsmac-golden; ls "$g" ;;
+clone) mkdir "$g/$3"; exec sleep 60 ;;
+delete) : >"$g/$2/deleting"; sleep 1.5; rm -rf "$g/$2" ;;
+esac
+exit 0
+'''
+
+
+class DriverStopTest(unittest.TestCase):
+    """a driver that gets a second signal while it deletes its guest still deletes it"""
+
+    ALL_DRIVERS = ("attach_vm.sh", "dmn_mirror_vm.sh", "dmn_vm.sh", "errwatch_vm.sh", "journal_vm.sh", "sandbox_vm.sh",
+                   "spawn_vm.sh", "xpc_vm.sh")
+
+    def test_every_driver_ignores_signals_in_its_cleanup(self):
+        for script in self.ALL_DRIVERS:
+            with open(os.path.join(DAEMON, script)) as f:
+                text = f.read()
+            m = re.search(r"^cleanup\(\) \{\n(.*?)^\}", text, re.S | re.M)  # the first one: the host's, not the guest's
+            self.assertIn('"$tart_sh" delete', m.group(1), script)
+            self.assertTrue(m.group(1).startswith("\ttrap '' INT TERM HUP"), script)
+
+    @unittest.skipUnless(platform.system() == "Darwin" and platform.machine() == "arm64", "vm/macos/tart.sh needs macOS arm64")
+    def test_a_second_signal_does_not_stop_the_delete(self):
+        # the drivers that need no images; attach_vm.sh and dmn_vm.sh have the same cleanup (the test above)
+        runs = []
+        for script in ("errwatch_vm.sh", "journal_vm.sh", "sandbox_vm.sh", "spawn_vm.sh", "xpc_vm.sh"):
+            tmp = tempfile.TemporaryDirectory()
+            self.addCleanup(tmp.cleanup)
+            guests = os.path.join(tmp.name, "guests")
+            os.makedirs(guests)
+            put(os.path.join(tmp.name, "bin", "tart"), TART_SLOW_STUB)
+            e = dict(os.environ, STUB_DIR=tmp.name, NTFSMAC_STATE=os.path.join(tmp.name, "state"),
+                     PATH=os.path.join(tmp.name, "bin") + os.pathsep + os.environ["PATH"])
+            p = subprocess.Popen(["sh", os.path.join(DAEMON, script), "--out", os.path.join(tmp.name, "out.txt")], env=e,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
+            self.addCleanup(p.stderr.close)
+            self.addCleanup(p.kill)
+            runs.append((script, p, guests))
+        for pattern in ("*", os.path.join("*", "deleting")):  # the guest exists; its delete runs
+            for script, p, guests in runs:
+                deadline = time.time() + 30
+                while time.time() < deadline and p.poll() is None and not glob.glob(os.path.join(guests, pattern)):
+                    time.sleep(0.02)
+                if p.poll() is None:
+                    os.killpg(p.pid, signal.SIGTERM)
+        for script, p, guests in runs:
+            err = p.communicate(timeout=60)[1].decode()
+            if "is missing" in err:
+                self.skipTest(err.strip())
+            self.assertNotEqual(p.returncode, 0, script)
+            self.assertEqual(os.listdir(guests), [], "%s left its guest\n%s" % (script, err))
 
 
 if __name__ == "__main__":

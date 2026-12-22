@@ -27,6 +27,8 @@
 #             rule, `repair`, the marker, the disk mounted by another driver, notification text
 #   slow      the mount_timeout regression: a probe that answers 12 s late; I-DMN-31 (T-M7-28, a stop
 #             during the probe); I-DMN-35 (T-M7-62, a stop after the session began: no worker)
+#   stray     I-SBX-13 (T-M7-78): a hijacked worker that mounts on a directory of the user and never mounts its own
+#             volume: the failed start removes that mount (the stand-in of I-SBX-09 as the daemon's worker)
 #   u15       U15: does Apple's ntfs.fs mount the vmk-split and mirror-split images (no daemon)
 #   stress-kill   tests/stress/kill/kill_guest.sh (T-M5-05, S-KILL-*): repeated SIGKILL of the worker, the daemon
 #             and the macFUSE module process and the yank of the image, KILL_REPS (default 2) times each, with
@@ -118,7 +120,7 @@ while [ $# -gt 0 ]; do
 	*) suites="$suites $1"; shift ;;
 	esac
 done
-[ -n "$suites" ] || suites="classes kill unmount labels priv slow u15 finder"
+[ -n "$suites" ] || suites="classes kill unmount labels priv slow stray u15 finder"
 [ -n "$fx" ] || { echo "dmn_vm: --fixtures is required" >&2; exit 2; }
 [ -n "$daemon_build" ] || daemon_build=$build
 for f in "$daemon_build/src/daemon/ntfsmacd" "$build/src/cli/ntfsmac"; do
@@ -171,7 +173,7 @@ fixtures_for() {
 	perf) echo "perf-ntfs" ;;
 	priv) echo "clean-64m-4k dirty-flag dirty-chkdsk-flag unclean-log hiber-lower log-init mirror-split" ;;
 	unmount | finder) echo "clean-64m-4k" ;;
-	slow) echo "clean-64m-4k" ;;
+	slow | stray) echo "clean-64m-4k" ;;
 	labels) ls "$fx" | sed -n 's/^\(label-.*\)\.img$/\1/p' ;;
 	u15) echo "clean-64m-4k vmk-split vmk-split-clear mirror-split" ;;
 	*) echo "" ;;

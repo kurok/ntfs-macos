@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""U-PROBE-*, U-PROBE-MIRROR-01..03 and 05, U-PROBE-NAMES-01..07 (stdlib only).
+"""U-PROBE-*, U-PROBE-MIRROR-01..03 and 05, U-PROBE-NAMES-01..08 (stdlib only).
 
 Runs the built ntfsmac-probe over the fixture images (Environment A: tests/unit/probe/run.sh
 makes them in the container with tests/fixtures/gen/*.sh and runs this test there).
@@ -194,14 +194,20 @@ class Probe(unittest.TestCase):
         self.assertVerdict(self.verdict("hiber-lower"), "hibernated", ["HIBER_SIGNATURE"])
         self.assertVerdict(self.verdict("hiber-upper"), "hibernated", ["HIBER_SIGNATURE"])
 
-    def hiber_records(self, img):
-        """The number of root records with a hiberfil.sys name, from the probe's debug line."""
-        r = run_raw(img, extra=["--debug"], stderr_ok=True)
+    def name_scan(self, img, extra=()):
+        """(directories, names, hiberfil.sys records, how the scan ended) from the probe's debug line."""
+        r = run_raw(img, tool=ARGS.probe_test if extra else None, extra=["--debug"] + list(extra), stderr_ok=True)
         self.assertEqual(r.returncode, 0, r.stderr[:200])
-        m = re.search(r"name scan: \d+ directories, \d+ names, (\d+) hiberfil\.sys records, complete",
-                      r.stderr.decode())
+        m = re.search(r"name scan: (\d+) directories, (\d+) names, (\d+) hiberfil\.sys records, "
+                      r"(complete|not complete|left out), \d+ ms\n", r.stderr.decode())
         self.assertIsNotNone(m, r.stderr[:400])
-        return int(m.group(1))
+        return int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4)
+
+    def hiber_records(self, img):
+        """The number of root records with a hiberfil.sys name."""
+        _, _, n, end = self.name_scan(img)
+        self.assertIn(end, ("complete", "left out"))
+        return n
 
     def test_hibernation_dos_namespace(self):
         # T-M7-18: a hiberfil.sys that is only a DOS (8.3) name counts, as it does for
@@ -750,16 +756,17 @@ class Probe(unittest.TestCase):
     def test_names_07f_mft_read_error_fails_the_scan(self):
         # The $MFT pass of T-M7-61 reads every record of $MFT, used or free. A read error on a free
         # record, one the walk never opens (probe_test --read-error-at, a seam in devio.c), must end
-        # the scan as `unknown`, never `clean`; the root is still listed for check 5, so hiberfile is
-        # answered (at 9a9e27a it was `unreadable` with HIBER_UNREADABLE). Before T-M7-61 there was no
-        # pass and the verdict was the fixture's own.
+        # the scan as `unknown`, never `clean`; the root is listed for check 5 before the pass, so
+        # hiberfile is answered (at 9a9e27a it was `unreadable` with HIBER_UNREADABLE). Before T-M7-61
+        # there was no pass and the verdict was the fixture's own. A hibernated volume needs no pass
+        # (T-M7-81): the error is never met, and CHECK_FAILED is not reported beside the finding.
         for name, hiber in (("names-nfd", "absent"), ("names-nfc", "absent"), ("hiber-lower", "hibernated")):
             with self.subTest(fixture=name):
                 plain = {"names-nfd": "caf\u00e9-nfc.txt", "names-nfc": "plain.txt"}.get(name)
                 off = mft_free_record_offset(fx(name), file_name=plain)
                 self.assertIsNotNone(off, "no free record of $MFT below its initialized size")
                 v = run_probe(fx(name), tool=ARGS.probe_test, extra=["--read-error-at", str(off + 100)])
-                want = ["CHECK_FAILED"] + (["HIBER_SIGNATURE"] if hiber == "hibernated" else [])
+                want = ["HIBER_SIGNATURE"] if hiber == "hibernated" else ["CHECK_FAILED"]
                 self.assertEqual(v["state"], "hibernated" if hiber == "hibernated" else "unknown", v)
                 self.assertEqual(sorted(v["reason_codes"]), sorted(want), v)
                 self.assertEqual(v["hiberfile"], hiber, v)
@@ -796,6 +803,87 @@ class Probe(unittest.TestCase):
                                hiberfile="absent")
         finally:
             os.unlink(img)
+
+    def early_stop_cases(self):
+        """(tag, image, state, codes): one volume for each finding of checks 2 to 6 that both repairs
+        refuse. The edited ones are copies of names-nfd, so the walk would find names."""
+        for name, state, code in (("hiber-lower", "hibernated", "HIBER_SIGNATURE"),
+                                  ("hiber-wake", "hibernated", "HIBER_WAKE"),
+                                  ("hiber-short", "hibernated", "HIBER_SHORT"),
+                                  ("unclean-log", "unclean_log", "LOG_UNCLEAN"),
+                                  ("log-v2", "fast_startup", "LOG_V2"),
+                                  ("truncated-60", "corrupt", "MOUNT_FAILED")):
+            yield name, fx(name), state, [code]
+        yield "mirror-split-hiber", fx("mirror-split-hiber"), "mirror_split", ["MFTMIRR_STALE", "HIBER_SIGNATURE"]
+        img = os.path.join(TMP, "early-stop.img")
+        for tag, state, codes, edit in (
+                ("version", "unknown", ["VERSION_UNKNOWN"], lambda i: set_volume_version(i, 4, 0)),
+                ("chkdsk", "dirty_flag", ["FLAG_CHKDSK_UNDERWAY"], lambda i: set_volume_flags(i, 0x4000)),
+                ("pending", "dirty_flag", ["FLAG_PENDING_WORK"], lambda i: set_volume_flags(i, 0x0002)),
+                ("unknown-bit", "dirty_flag", ["FLAG_UNKNOWN_BITS"], lambda i: set_volume_flags(i, 0x0100)),
+                ("dirty+chkdsk", "dirty_flag", ["FLAG_DIRTY", "FLAG_CHKDSK_UNDERWAY"],
+                 lambda i: set_volume_flags(i, 0x4001))):
+            shutil.copy(fx("names-nfd"), img)
+            edit(img)
+            yield tag, img, state, codes
+            os.unlink(img)
+
+    def test_names_08a_walk_left_out(self):
+        # T-M7-81: a finding that both repairs refuse in any case ends the scan after check 5. No other
+        # directory is listed, and the $MFT pass does not run: a read error in a free record, which
+        # only that pass reads, changes nothing. Before, the walk ran to its end (or to its 15 s).
+        for tag, img, state, codes in self.early_stop_cases():
+            with self.subTest(case=tag):
+                self.assertVerdict(run_probe(img), state, codes, nonnfc_count=0, nonnfc_paths=[])
+                dirs, names, _, end = self.name_scan(img)
+                self.assertEqual((dirs, names, end), (0, 0, "left out"))
+                if tag == "truncated-60" or tag.startswith("mirror-"):
+                    continue  # the helper reads whole, unsplit volumes only
+                # records 16 to 23 are free on every volume (mkntfs), so there is always one
+                off = mft_free_record_offset(img, first=16)
+                self.assertIsNotNone(off, "no free record of $MFT below its initialized size")
+                err = ["--read-error-at", str(off + 100)]
+                self.assertVerdict(run_probe(img, tool=ARGS.probe_test, extra=err), state, codes)
+                self.assertEqual(self.name_scan(img, extra=err)[3], "left out")
+        # the other side: no finding, or only findings that a repair accepts, and the walk runs
+        for name in ("names-nfc", "names-nfd", "names-dirty", "dirty-flag", "mirror-split", "mirror-split-dirty",
+                     "hiber-inactive", "hiber-subdir", "log-init", "chkdsk-flag"):
+            with self.subTest(walked=name):
+                dirs, names, _, end = self.name_scan(fx(name))
+                self.assertEqual(end, "complete")
+                self.assertGreater(dirs, 0)
+
+    def test_names_08b_a_repairable_volume_is_walked(self):
+        # The walk is the only check that finds a damaged directory below the root, and `repair` must not
+        # accept a volume with one. A dirty flag or a stale mirror alone therefore never ends the scan:
+        # with a torn directory record, CHECK_FAILED stays beside it, and both repairs refuse.
+        img = os.path.join(TMP, "dirty-damaged.img")
+        for split in (False, True):
+            with self.subTest(split=split):
+                shutil.copy(fx("names-nfd"), img)
+                set_volume_flags(img, 0x0001)
+                self.assertTrue(damage_directory_record(img, "sub"), "record of the directory not found")
+                if split:
+                    synth_split(img)
+                v = run_probe(img)
+                self.assertVerdict(v, "mirror_split" if split else "dirty_flag",
+                                   ["FLAG_DIRTY", "CHECK_FAILED"] + (["MFTMIRR_STALE"] if split else []),
+                                   hiberfile="absent", nonnfc_count=0, nonnfc_paths=[])
+                self.assertEqual(self.name_scan(img)[3], "not complete")
+                os.unlink(img)
+
+    def test_names_08c_time_runs_out_after_the_root(self):
+        # A slow volume: the root is listed for check 5, then the time runs out in the $MFT pass or in the
+        # walk (names-deep: more than 10 reads of 100 ms against 700 ms). hiberfile keeps its answer.
+        img = os.path.join(TMP, "dirty-deep.img")
+        shutil.copy(fx("names-deep"), img)
+        slow = ["--scan-budget-ms", "700", "--read-delay-us", "100000"]
+        self.assertVerdict(run_probe(img, tool=ARGS.probe_test, extra=slow), "unknown", ["CHECK_FAILED"],
+                           hiberfile="absent", nonnfc_count=0)
+        set_volume_flags(img, 0x0001)
+        self.assertVerdict(run_probe(img, tool=ARGS.probe_test, extra=slow), "dirty_flag",
+                           ["FLAG_DIRTY", "CHECK_FAILED"], hiberfile="absent", nonnfc_count=0)
+        os.unlink(img)
 
     def test_names_02_dirty_with_nfd_name(self):
         v = self.verdict("names-dirty")

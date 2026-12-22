@@ -10,6 +10,13 @@
  * that stops the walk (directory count, name memory, time) makes it
  * incomplete, which the caller reports as `unknown`, never as `clean`.
  *
+ * The root is listed before the walk, for check 5: that needs no other directory and
+ * not the $MFT pass below. When check 5 or a check before it has set a code that both
+ * repair gates refuse, the volume stays read-only or refused whatever its names are,
+ * and the scan ends there (T-M7-81). Otherwise the walk starts with the entries of
+ * that listing, kept in memory: reading a large root twice can take seconds on a
+ * spinning disk, which the walk of a clean volume may need.
+ *
  * Entries come from ntfs_readdir() with the volume as ntfs_device_mount() leaves
  * it: case sensitive, hidden and system names shown, so every Win32 and POSIX
  * name of the index reaches the callback. DOS (8.3) names are not compared: they
@@ -40,6 +47,7 @@
 
 #include "nfc.h"
 #include "probe_core.h"
+#include "state.h"
 #include "text.h"
 
 #define MAX_DIRS (1u << 22)          /* 4 Mi directories */
@@ -48,7 +56,6 @@
 #define HIBER_HEADER 4096
 #define MAX_MFT_RECORDS (UINT64_C(1) << 28) /* 256 Mi records: a map of 32 MiB */
 #define MFT_CHUNK (1u << 20)                /* bytes of $MFT per read */
-#define NOMAP_ROOT_MS 2000                  /* time to list the root for check 5 without the map */
 
 typedef struct dir_ent {
 	uint64_t rec;      /* MFT record number */
@@ -64,6 +71,14 @@ typedef struct dos_dir {
 	uint16_t name_len;
 } dos_dir;
 
+/* An entry of the root as ntfs_readdir() gave it. */
+typedef struct root_ent {
+	MFT_REF mref;
+	uint32_t name_off; /* into rootname */
+	unsigned dt_type;
+	uint8_t name_len, name_type;
+} root_ent;
+
 typedef struct scan {
 	ntfs_volume *vol;
 	names_result *r;
@@ -71,6 +86,7 @@ typedef struct scan {
 	struct timespec t0;
 	unsigned ticks;
 	bool failed;
+	bool late; /* the budget ran out */
 
 	dir_ent *dirs;
 	size_t ndirs, cap_dirs;
@@ -82,7 +98,12 @@ typedef struct scan {
 
 	uint8_t *dirmap; /* bit k: record k is in use and has MFT_RECORD_IS_DIRECTORY */
 	uint64_t dirmap_recs;
-	bool nomap;      /* the map could not be made: list the root for check 5 only */
+	bool check5;     /* the listing of the root for check 5: look for hiberfil.sys only */
+	bool keep_root;  /* the walk takes the root from `root`; false: it reads the root again */
+	root_ent *root;
+	size_t nroot, cap_root;
+	ntfschar *rootname; /* their names, at most MAX_ARENA_UNITS */
+	size_t rootname_len, rootname_cap;
 	dos_dir *dos;    /* DOS-named directories of the directory being listed */
 	size_t ndos, cap_dos;
 	uint16_t *dosname; /* their names; counted with the arena against MAX_ARENA_UNITS */
@@ -104,12 +125,14 @@ static bool over_budget(scan *s)
 	struct timespec now;
 	int64_t ms;
 
-	if (s->budget_ms == 0)
+	if (s->budget_ms == 0 || clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+		s->late = true; /* no clock: stop rather than run unbounded */
 		return true;
-	if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-		return true; /* no clock: stop rather than run unbounded */
+	}
 	ms = (int64_t)(now.tv_sec - s->t0.tv_sec) * 1000 + (now.tv_nsec - s->t0.tv_nsec) / 1000000;
-	return ms >= s->budget_ms;
+	if (ms >= s->budget_ms)
+		s->late = true;
+	return s->late;
 }
 
 /* ---- set of record numbers ---------------------------------------------- */
@@ -305,7 +328,7 @@ static void build_path(const scan *s, size_t dir, const uint16_t *name, size_t l
  * zeros for the part of $MFT beyond its initialized size, so those records are not marked; the
  * engine refuses to read them at all (ntfs_mft_records_read(): ESPIPE), so the worker cannot open
  * them either. Any read error, a $MFT of more than MAX_MFT_RECORDS records or the time budget
- * fails the walk (names_scan() then lists only the root, for check 5).
+ * fails the walk; check 5 has its answer by then.
  */
 static bool mft_dirs(scan *s)
 {
@@ -556,6 +579,60 @@ static bool flush_dos(scan *s)
 	return true;
 }
 
+/* ---- the entries of the root --------------------------------------------- */
+
+static void drop_root(scan *s)
+{
+	free(s->root);
+	free(s->rootname);
+	s->root = NULL;
+	s->rootname = NULL;
+	s->nroot = s->cap_root = s->rootname_len = s->rootname_cap = 0;
+	s->keep_root = false;
+}
+
+/* Keep an entry for the walk. Too many, or no memory: keep none, the walk reads the root again. */
+static void keep_entry(scan *s, const ntfschar *name, size_t len, int name_type, MFT_REF mref,
+		       unsigned dt_type)
+{
+	root_ent *e;
+
+	if (s->nroot >= MAX_DIRS || s->rootname_len + len > MAX_ARENA_UNITS) {
+		drop_root(s);
+		return;
+	}
+	if (s->nroot == s->cap_root) {
+		size_t ncap = s->cap_root ? s->cap_root * 2 : 256;
+		root_ent *n = realloc(s->root, ncap * sizeof(*n));
+
+		if (!n) {
+			drop_root(s);
+			return;
+		}
+		s->root = n;
+		s->cap_root = ncap;
+	}
+	if (s->rootname_len + len > s->rootname_cap) {
+		size_t ncap = s->rootname_cap ? s->rootname_cap * 2 : 4096; /* len is at most 255 */
+		ntfschar *n = realloc(s->rootname, ncap * sizeof(*n));
+
+		if (!n) {
+			drop_root(s);
+			return;
+		}
+		s->rootname = n;
+		s->rootname_cap = ncap;
+	}
+	e = &s->root[s->nroot++];
+	e->mref = mref;
+	e->name_off = (uint32_t)s->rootname_len;
+	e->dt_type = dt_type;
+	e->name_len = (uint8_t)len;
+	e->name_type = (uint8_t)name_type;
+	memcpy(s->rootname + s->rootname_len, name, len * sizeof(*name));
+	s->rootname_len += len;
+}
+
 /* ---- the listing callback ------------------------------------------------ */
 
 static int fill(void *ctx, const ntfschar *name, const int name_len, const int name_type,
@@ -586,11 +663,15 @@ static int fill(void *ctx, const ntfschar *name, const int name_len, const int n
 	 * without ignore_case; this check ignores case, so it finds more, never less. A record with
 	 * a Win32 and a DOS name is one candidate, not two.
 	 */
-	if (s->cur == 0 && name_len == (int)(sizeof(hiberfile_name) - 1) &&
-	    ntfs_names_are_equal(name, (size_t)name_len, s->hibname, sizeof(hiberfile_name) - 1,
-				 IGNORE_CASE, s->vol->upcase, s->vol->upcase_len)) {
+	if (s->check5) {
 		unsigned k = 0;
 
+		if (s->keep_root) /* the names and the directories are for the walk */
+			keep_entry(s, name, (size_t)name_len, name_type, mref, dt_type);
+		if (name_len != (int)(sizeof(hiberfile_name) - 1) ||
+		    !ntfs_names_are_equal(name, (size_t)name_len, s->hibname, sizeof(hiberfile_name) - 1,
+					  IGNORE_CASE, s->vol->upcase, s->vol->upcase_len))
+			return 0;
 		while (k < s->nhib && s->hib[k] != MREF(mref))
 			k++;
 		if (k < s->nhib)
@@ -599,11 +680,8 @@ static int fill(void *ctx, const ntfschar *name, const int name_len, const int n
 			s->hib[s->nhib++] = MREF(mref);
 		else
 			s->hib_overflow = true;
-	}
-
-	/* Without the map nothing else is decided: the walk is incomplete whatever the root holds. */
-	if (s->nomap)
 		return 0;
+	}
 
 	/*
 	 * A DOS name is the short alias of a Win32 name (or of nothing, on a crafted volume). It is
@@ -720,7 +798,62 @@ static void hiber_eval(scan *s, uint64_t rec)
 
 /* ---- the walk ------------------------------------------------------------ */
 
-void names_scan(ntfs_volume *vol, int64_t budget_ms, names_result *r)
+/* List directory s->cur through fill(). False: it could not be listed to its end. */
+static bool list_dir(scan *s)
+{
+	ntfs_inode *ni;
+	s64 pos = 0;
+	int rc;
+
+	if (over_budget(s))
+		return false;
+	ni = ntfs_inode_open(s->vol, MK_MREF(s->dirs[s->cur].rec, 0));
+	if (!ni)
+		return false;
+	rc = ntfs_readdir(ni, &pos, s, fill);
+	return ntfs_inode_close(ni) == 0 && rc == 0 && !s->failed && flush_dos(s);
+}
+
+/* The root for the walk: the entries kept by check 5, given to fill() as ntfs_readdir() did. */
+static bool list_kept_root(scan *s)
+{
+	size_t k;
+
+	if (over_budget(s))
+		return false;
+	for (k = 0; k < s->nroot; k++) {
+		const root_ent *e = &s->root[k];
+
+		if (fill(s, s->rootname + e->name_off, e->name_len, e->name_type, 0, e->mref, e->dt_type) != 0)
+			return false;
+	}
+	drop_root(s);
+	return flush_dos(s);
+}
+
+/* Check 5: list the root and look into every hiberfil.sys. False: the root could not be listed. */
+static bool check_hiberfile(scan *s)
+{
+	names_result *r = s->r;
+	bool listed;
+	unsigned k;
+
+	s->check5 = true;
+	listed = list_dir(s);
+	s->check5 = false;
+	if (!listed)
+		return false;
+	r->hiberfile = NTFSMAC_PROBE_HIBERFILE_ABSENT;
+	r->hiber_records = s->nhib;
+	if (s->hib_overflow)
+		hiber_note(r, NTFSMAC_PROBE_HIBERFILE_UNREADABLE,
+			   NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_HIBER_UNREADABLE));
+	for (k = 0; k < s->nhib; k++)
+		hiber_eval(s, s->hib[k]);
+	return true;
+}
+
+void names_scan(ntfs_volume *vol, int64_t budget_ms, uint32_t reasons, names_result *r)
 {
 	scan s;
 	unsigned i;
@@ -738,52 +871,29 @@ void names_scan(ntfs_volume *vol, int64_t budget_ms, names_result *r)
 	/* A volume that is not what ntfs_device_mount() leaves would hide names. */
 	if (!NVolCaseSensitive(vol) || !NVolShowHidFiles(vol) || !NVolShowSysFiles(vol))
 		goto out;
-	if (!mft_dirs(&s)) {
-		/*
-		 * Without the map no entry can be called a file, so check 5a cannot finish: the walk
-		 * stays incomplete (`unknown`). Check 5 needs only the root, which ntfs_mount() has read
-		 * already, so the root is still listed for hiberfil.sys, as it was before the map
-		 * existed; when the map spent the budget, the root gets NOMAP_ROOT_MS of its own (the
-		 * daemon's 20 s limit leaves room for it). A budget of 0 stays 0.
-		 */
-		s.nomap = true;
-		if (s.budget_ms != 0 && over_budget(&s)) {
-			if (clock_gettime(CLOCK_MONOTONIC, &s.t0) != 0)
-				goto out;
-			s.budget_ms = NOMAP_ROOT_MS;
-		}
+	s.keep_root = !probe_repairs_refused(reasons);
+	if (!add_dir(&s, FILE_root, UINT32_MAX, NULL, 0) || !check_hiberfile(&s))
+		goto out;
+	if (probe_repairs_refused(reasons | r->hiber_reasons)) {
+		r->left_out = true;
+		goto out;
 	}
-	if (!add_dir(&s, FILE_root, UINT32_MAX, NULL, 0))
+	/* Without the map no entry can be called a file, so check 5a cannot finish. */
+	if (!mft_dirs(&s))
 		goto out;
 
 	for (s.cur = 0; s.cur < s.ndirs; s.cur++) {
-		ntfs_inode *ni;
-		s64 pos = 0;
-		int rc;
-
-		if (over_budget(&s))
+		if (!(s.cur == 0 && s.keep_root ? list_kept_root(&s) : list_dir(&s))) {
+			/*
+			 * An entry of the root that is damaged, so that nobody can say what it is:
+			 * check 5 does not look at that, so its answer is not trusted either. Not so
+			 * when only the time ran out.
+			 */
+			if (s.cur == 0 && !s.late)
+				r->hiberfile = NTFSMAC_PROBE_HIBERFILE_UNREADABLE;
 			goto out;
-		ni = ntfs_inode_open(vol, MK_MREF(s.dirs[s.cur].rec, 0));
-		if (!ni)
-			goto out;
-		rc = ntfs_readdir(ni, &pos, &s, fill);
-		if (ntfs_inode_close(ni) != 0 || rc != 0 || s.failed || !flush_dos(&s))
-			goto out;
-		r->dirs_listed++;
-		if (s.cur == 0) {
-			/* The root is listed: check 5 can answer. */
-			unsigned k;
-
-			r->hiberfile = NTFSMAC_PROBE_HIBERFILE_ABSENT;
-			r->hiber_records = s.nhib;
-			if (s.hib_overflow)
-				hiber_note(r, NTFSMAC_PROBE_HIBERFILE_UNREADABLE,
-					   NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_HIBER_UNREADABLE));
-			for (k = 0; k < s.nhib; k++)
-				hiber_eval(&s, s.hib[k]);
 		}
-		if (s.nomap)
-			goto out; /* check 5 answered; check 5a cannot be */
+		r->dirs_listed++;
 	}
 	if (!orphan_dirs(&s))
 		goto out;
@@ -798,4 +908,5 @@ out:
 	free(s.dos);
 	free(s.dosname);
 	free(s.dosmap);
+	drop_root(&s);
 }

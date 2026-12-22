@@ -6,8 +6,9 @@ A failed CHECK does not end its case, so a process id can still be 0 (never read
 the case sends its signal. kill(0, SIGKILL) then ends ctest and all that it runs, and kill(-1, SIGKILL) goes to
 every process of the user (T-M7-75). test_kill() (tests/unit/daemon/check.h) refuses an id of 1 or less.
 This lint reads every .c and .h file under REPO/tests/unit and reports each `kill(` and `killpg(` outside
-comments and strings, unless the line of the call has a comment that gives the reason:
+comments and strings, unless the line of the call has a comment that gives the reason, and no second call:
     kill(getpid(), SIGKILL); /* kill-ok: REASON */
+It does not see a call through a macro name or a function pointer.
 --self-test runs the lint on a small fixture tree in a temporary directory and checks that exactly the bare
 calls of the fixture are reported.
 Usage: check_test_kill.py [--self-test] [REPO]   (at least one; exit 0 = ok, 1 = finding, 2 = usage)
@@ -17,7 +18,8 @@ import re
 import sys
 import tempfile
 
-CALL_RE = re.compile(r"\bkill(?:pg)?\s*\(")
+# also `(kill)(p, 9)` and a call that a backslash splits over two lines
+CALL_RE = re.compile(r"\bkill(?:pg)?(?:\s|\\\n|\))*\(")
 REASON_RE = re.compile(r"/\*\s*kill-ok:\s*[^\s*].*\*/")
 # a comment, a string or a character constant; an apostrophe or a quote inside a comment opens nothing
 NOT_CODE_RE = re.compile(r"""/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", re.DOTALL)
@@ -42,10 +44,10 @@ def check(root):
             count += 1
             lines = text.split("\n")
             code = NOT_CODE_RE.sub(blank, text)
-            for m in CALL_RE.finditer(code):
-                number = code.count("\n", 0, m.start()) + 1
+            numbers = [code.count("\n", 0, m.start()) + 1 for m in CALL_RE.finditer(code)]
+            for number in numbers:
                 line = lines[number - 1]
-                if not REASON_RE.search(line):
+                if numbers.count(number) > 1 or not REASON_RE.search(line):
                     bad.append((os.path.relpath(path, root).replace(os.sep, "/"), number, line.strip()))
     return sorted(bad), count
 
@@ -59,6 +61,9 @@ def self_test():
                               "\tkill(pid, SIGKILL); /* kill-ok: */\n"
                               "\tkill\n\t(pid, SIGKILL);\n"
                               "\tputs(\"it's\"); kill(pid, 9);\n"
+                              "\tkill \\\n\t(pid, 9);\n"
+                              "\t(kill)(pid, 9);\n"
+                              "\tkill(pid, 9); kill(0, 9); /* kill-ok: one reason for two calls */\n"
                               "}\n",
         "tests/unit/a/bad.h": "static inline void g(int p) { kill(p, 9); }\n",
         "tests/unit/a/good.c": "/* kill(0, SIGKILL) ends the test run;\n * kill(-1, SIGKILL) is worse */\n"
@@ -80,7 +85,7 @@ def self_test():
                 fh.write(text)
         found, count = check(tmp)
         got = [(rel, number) for rel, number, _ in found]
-        want = [("tests/unit/a/bad.c", n) for n in (3, 4, 5, 6, 7, 9)] + [("tests/unit/a/bad.h", 1)]
+        want = [("tests/unit/a/bad.c", n) for n in (3, 4, 5, 6, 7, 9, 10, 12, 13, 13)] + [("tests/unit/a/bad.h", 1)]
         if got != want or count != 3:
             print("check_test_kill self-test FAILED: got %r in %d files, want %r in 3" % (got, count, want))
             return 1

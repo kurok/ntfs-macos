@@ -33,11 +33,13 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   # the VM slot protocol (stale takeover, EPERM) and the tart run start retry, with stubs only
   add_test(NAME ci.vm_slots
     COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_vm_slots.sh)
-  set_tests_properties(ci.vm_slots PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS ci)
+  # ci.vm_slots, ci.dmn_all and ci.local_full start many short processes and need up to 90 s beside other tests
+  # (T-M7-84). Their limit only stops a test that hangs, so it is well above that.
+  set_tests_properties(ci.vm_slots PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS ci)
   # dmn_all.sh guest sharing and its second guest (CI speedup step 5): stub drivers and a stub tart.sh, no VM
   add_test(NAME ci.dmn_all
     COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/test_dmn_all.py)
-  set_tests_properties(ci.dmn_all PROPERTIES TIMEOUT 180 LABELS ci)
+  set_tests_properties(ci.dmn_all PROPERTIES TIMEOUT 360 LABELS ci)
   # the waits and the questions to the daemon of the VM suites (dmn_waits.sh) with stand-in tools: no answer is not
   # "gone", every copy list with dmn_lib.sh has the file, --kill-daemon is refused in a criterion run (T-M7-82)
   add_test(NAME ci.dmn_waits
@@ -53,7 +55,8 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   set_tests_properties(ci.stress_fixtures PROPERTIES TIMEOUT 30 LABELS ci)
   add_test(NAME ci.gate_cases
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/gate_cases_check.py ${PROJECT_SOURCE_DIR} M5)
-  set_tests_properties(ci.local ci.local_full PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS ci)
+  set_tests_properties(ci.local PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS ci)
+  set_tests_properties(ci.local_full PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS ci)
   set_tests_properties(ci.gate_cases PROPERTIES TIMEOUT 60 LABELS ci)
   # every test script under tests/unit and every selftest of tests/stress and tests/perf is named by a
   # CMakeLists.txt (T-M7-55), plus the lint's own self-test on a fixture tree
@@ -65,6 +68,17 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.test_kill
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_test_kill.py --self-test ${PROJECT_SOURCE_DIR})
   set_tests_properties(ci.test_kill PROPERTIES TIMEOUT 60 LABELS ci)
+  # the tests that measure time have RUN_SERIAL in what CMake generated. daemon.spawn is built on macOS with the
+  # test seams only, and ci.local_build is off by default: `?` means "when it is registered"
+  set(_serial perf.result stress.soak_mixlib ci.local_build?)
+  if(APPLE AND NTFSMAC_TEST_SEAMS)
+    list(APPEND _serial daemon.spawn)
+  else()
+    list(APPEND _serial daemon.spawn?)
+  endif()
+  add_test(NAME ci.serial_tests
+    COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_serial_tests.py ${PROJECT_BINARY_DIR} ${_serial})
+  set_tests_properties(ci.serial_tests PROPERTIES TIMEOUT 60 LABELS ci)
   # the short fuzz stage (ci-local.sh fuzz-short): findings classified with the campaign's matcher and known.tsv
   # (tests/fuzz/campaign/shortcheck.py), and run.sh --known-ok, on fake logs and a fake container (no Docker)
   add_test(NAME ci.fuzz_short
@@ -141,7 +155,7 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
       # about a minute: many short bench runs with a fake hook, and a 10-check settle of the generated guest hook
       set_tests_properties(${_name} PROPERTIES TIMEOUT 300)
     endif()
-    # timing-sensitive asserts (6 s workload, process lookups, throughput numbers)
+    # timing-sensitive asserts (6 s workload, process lookups, throughput numbers): alone in a parallel run
     if(_name STREQUAL "stress.soak_mixlib" OR _name STREQUAL "perf.result")
       set_tests_properties(${_name} PROPERTIES RUN_SERIAL TRUE)
     endif()

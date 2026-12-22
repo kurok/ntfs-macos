@@ -402,9 +402,13 @@ sweep_clones() {
 	fi
 	for sw_i in "$@"; do
 		sw_p=${sw_i%%@*}
-		for sw_v in $(printf '%s\n' "$lg_out" | grep -E "^ntfsmac-($ki_out)-$sw_p\$" | grep -v golden || true); do
+		for sw_v in $(printf '%s\n' "$lg_out" | grep -E "^ntfsmac-[a-z0-9-]+-$sw_p\$" | grep -v golden || true); do
 			if grep -qxF -- "$sw_v" "$work/guests/$sw_name"; then
 				echo "run-suite: the guest $sw_v was there before this stage: it is left alone" >&2
+				continue
+			fi
+			if ! printf '%s\n' "$sw_v" | grep -qE "^ntfsmac-($ki_out)-$sw_p\$"; then
+				left "$sw_name" "the guest $sw_v is left alone: this stage makes no guest of that kind"
 				continue
 			fi
 			# asked again for each guest: deleting one takes up to some minutes
@@ -413,7 +417,8 @@ sweep_clones() {
 				continue
 			fi
 			id_of "$sw_p"
-			if [ -n "$id_out" ] && [ "$id_out" != "$sw_i" ]; then
+			# a process that has the PID but no line in the table (its start time cannot be read) can be somebody else's too
+			if [ "$id_out" != "$sw_i" ] && { [ -n "$id_out" ] || ! pid_gone "$sw_p"; }; then
 				left "$sw_name" "the guest $sw_v is left alone: its number is that of a process that is not of this stage"
 				continue
 			fi
@@ -529,6 +534,9 @@ stage_limit() {
 	trap '' INT TERM HUP
 	until term_stage "$1"; do
 		[ ! -d "$work/end/$1" ] || return 0
+		# after a signal nobody claims the end of a stage that could not be stopped, and the signal handler waits for this
+		# subshell: it ends when the command has ended
+		if [ -e "$work/stop" ] && [ -e "$work/rc/$1" ]; then return 0; fi
 		sleep 5
 	done
 	echo "time limit of $2 s" >"$work/limit/$1"

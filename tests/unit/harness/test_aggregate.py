@@ -1314,7 +1314,8 @@ class RunSuiteLanesTest(unittest.TestCase):
     def stand_in(self, script, mode):
         """A process of somebody else whose PID was that of a process of the stage: `script` runs in it, its PID goes to
         STUB_DIR/foreign.pid. The stand-in of ps shows it as a child of the daemon stage (root.pid). mode own: always;
-        reused: with another start time, and only until the stage gets TERM; unreadable: always, without a start time."""
+        reused: with another start time, and only until the stage gets TERM; hidden: the same, and then without a start time;
+        unreadable: always, without a start time."""
         f = subprocess.Popen(["sh", "-c", script], env=dict(os.environ, STUB_DIR=self.sd), start_new_session=True)
 
         def stop():
@@ -1327,12 +1328,16 @@ class RunSuiteLanesTest(unittest.TestCase):
         self.addCleanup(stop)
         with open(os.path.join(self.sd, "foreign.pid"), "w") as fh:
             fh.write("%d\n" % f.pid)
-        parent = {"own": '$2 = r', "reused": '$0 = f " " r " Thu Jan 1 00:00:00 2026"', "unreadable": '$0 = f " " r " -"'}[mode]
+        other = '$0 = f " " r " Thu Jan 1 00:00:00 2026"'
+        parent = {"own": '$2 = r', "reused": other, "hidden": other, "unreadable": '$0 = f " " r " -"'}[mode]
         self.stubs["ps"] = ('case "$*" in *lstart*) ;; *) exec /bin/ps "$@" ;; esac\n'
                             'r=$(cat "$STUB_DIR/root.pid" 2>/dev/null)\n'
                             'if [ -z "$r" ]%s; then exec /bin/ps "$@"; fi\n'
+                            '%s'
                             '/bin/ps "$@" | awk -v f=%d -v r="$r" \'$1 == f { %s } { print }\'\n'
-                            % (' || [ -e "$STUB_DIR/termed" ]' if mode == "reused" else "", f.pid, parent))
+                            % (' || [ -e "$STUB_DIR/termed" ]' if mode == "reused" else "",
+                               ('if [ -e "$STUB_DIR/termed" ]; then /bin/ps "$@" | awk -v f=%d \'$1 == f { $0 = f " 1 -" } '
+                                '{ print }\'; exit 0; fi\n' % f.pid) if mode == "hidden" else "", f.pid, parent))
         return f
 
     def daemon_stage(self, before):
@@ -1363,7 +1368,8 @@ class RunSuiteLanesTest(unittest.TestCase):
         # has a child and a guest. That guest was not there when the stage started.
         script = ('trap "" TERM\nwhile [ ! -e "$STUB_DIR/termed" ]; do sleep 0.1; done\n'
                   'sleep 100 &\necho $! >"$STUB_DIR/foreign.child"\nwait\n')
-        for mode, stage in (("reused", "stubborn"), ("reused", "ends"), ("unreadable", "stubborn")):
+        for mode, stage in (("reused", "stubborn"), ("reused", "ends"), ("hidden", "stubborn"),
+                            ("unreadable", "stubborn")):
             with self.subTest(mode=mode, stage=stage):
                 for d in (self.work, self.sd):
                     shutil.rmtree(d, ignore_errors=True)
@@ -1382,8 +1388,10 @@ class RunSuiteLanesTest(unittest.TestCase):
                 self.assertEqual(self.lines("deleted"), own if stage == "stubborn" else [])
                 if stage == "stubborn":  # what is really left of the stage is killed
                     self.assertFalse(alive(int(self.lines("kid")[0])))
-                if mode == "reused":
+                if mode != "unreadable":  # it was never seen in the tree of the stage
                     self.assertIn("the guest ntfsmac-dmn-%d is left alone" % f.pid, st["daemon"][3])
+                self.assertIn("the guest ntfsmac-pkg-%s is left alone: this stage makes no guest of that kind"
+                              % self.lines("root.pid")[0], st["daemon"][3])
                 self.assertEqual(st["stress-soak"][1], "pass")
                 self.assert_nothing_left()
 
@@ -1425,6 +1433,40 @@ class RunSuiteLanesTest(unittest.TestCase):
                 self.assert_nothing_left()
                 shutil.rmtree(self.work)
                 os.remove(os.path.join(self.sd, "terms"))
+
+    @unittest.skipUnless(os.path.exists("/bin/ps"), "needs ps")
+    def test_a_run_that_cannot_list_the_processes_ends_after_a_signal(self):
+        # Neither the limit nor the signal can stop the stage; the run ends when the command of the stage does
+        self.stubs["ps"] = 'case "$*" in *lstart*) exit 1 ;; esac\nexec /bin/ps "$@"\n'
+        self.stubs["sleep"] = '[ "$1" != 1 ] || exit 0\nexec /bin/sleep "$@"\n'
+        with tempfile.TemporaryFile() as err:
+            p = subprocess.Popen(self.argv("--lanes", "1"), stdout=subprocess.DEVNULL, stderr=err, start_new_session=True,
+                                 env=self.env(STUB_SLEEP="guest-build=8", NTFSMAC_STAGE_LIMITS="guest-build=1"))
+
+            def stop():
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                p.wait()
+
+            self.addCleanup(stop)
+
+            def said():
+                err.seek(0)
+                return err.read().decode()
+
+            deadline = time.time() + 30
+            while time.time() < deadline and "stage guest-build is not stopped" not in said():
+                time.sleep(0.05)
+            self.assertIn("stage guest-build is not stopped", said())  # by its limit
+            p.send_signal(signal.SIGTERM)
+            try:
+                self.assertEqual(p.wait(timeout=45), 130, said())
+            except subprocess.TimeoutExpired:
+                self.fail("the run does not end:\n" + said())
+        self.assertEqual(os.listdir(os.path.join(self.sd, "guests")), [])
+        self.assertEqual(os.listdir(self.slots), [])
 
     @unittest.skipUnless(shutil.which("pgrep"), "needs pgrep to find the filter of the stage")
     def test_a_process_that_holds_the_output_of_a_stage_does_not_hold_the_run(self):

@@ -45,7 +45,8 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.dmn_waits
     COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/test_dmn_waits.py)
   set_tests_properties(ci.dmn_waits PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS ci)
-  # the time limits of the guest runs (T-M7-83): scripts/lib/supervise.pl, leaks/run.sh with a stub guest that hangs
+  # the time limits of the guest runs (T-M7-83): scripts/lib/supervise.pl, leaks/run.sh with a stub guest that hangs, and
+  # every stage limit of run-suite.sh above the limits inside the stage
   add_test(NAME ci.time_limits
     COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/test_time_limits.py)
   set_tests_properties(ci.time_limits PROPERTIES TIMEOUT 180 LABELS ci)

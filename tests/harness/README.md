@@ -85,7 +85,8 @@ downloaded for it. Host paths are replaced by `<repo>`, `<home>` and `<tmp>` in 
 
 Env B goes through `vm/macos/run-suite.sh`, which calls `run-env-b.sh` (twice: guest cases, then
 `--orchestrate` for the host-side cases), `dmn_all.sh` and the B stress entries; each of those
-clones the golden VM and deletes its clone. B always takes a `slot-N` lock with `mkdir` in `${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}`
+clones the golden VM and deletes its clone. Every stage has a time limit (`NTFSMAC_STAGE_LIMITS`, `docs/TEST_STRATEGY.md`
+section 9): a stage that hangs is stopped, recorded as failed and leaves no guest. B always takes a `slot-N` lock with `mkdir` in `${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}`
 (`--slot-dir DIR` overrides). The default does not depend on `TMPDIR`, so runs of one user from Terminal, cron or a
 tool with its own `TMPDIR` share it; the lock is per user: runs of two users on one machine do not see each other's slots.
 

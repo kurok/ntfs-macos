@@ -21,9 +21,9 @@
 #define NTFSMAC_PROBE_EXIT_INTERNAL 4
 
 /*
- * The daemon kills a probe after 20 s (section 3.1 exit 4). The name scan of
- * check 5a stops at this budget and reports `unknown`, so a slow volume costs
- * the verdict, not the process.
+ * The daemon kills a probe after 20 s (section 3.1 exit 4). The name scan
+ * (checks 5 and 5a) stops at this budget and reports `unknown`, so a slow volume
+ * costs the verdict, not the process.
  */
 #define NTFSMAC_PROBE_DEFAULT_SCAN_BUDGET_MS 15000
 

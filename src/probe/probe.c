@@ -12,8 +12,9 @@
  *       below then run on that view
  *   3   $Volume flags
  *   4   $LogFile
- *   5   /hiberfil.sys in the root     (names.c, one walk with 5a)
- *   5a  names that are not NFC        (names.c)
+ *   5   /hiberfil.sys in the root     (names.c)
+ *   5a  names that are not NFC        (names.c); left out when a code is set that
+ *       both repair gates refuse (probe_repairs_refused(), state.c)
  *   6   anything unexpected: unknown NTFS version, a check that could not run
  *
  * The state is not tracked on the side: it is derived from the set of reason
@@ -327,15 +328,22 @@ static void checks_on_volume(probe *p, ntfs_volume *vol)
 		return;
 	}
 	t0 = ntfsmac_probe_now_ms();
-	names_scan(vol, scan_budget(p->opts), nr);
+	names_scan(vol, scan_budget(p->opts), v->reason_codes, nr);
 	if (p->opts->debug) /* the walk time is what docs/HARDWARE_TEST_PROTOCOL.md records (T-M7-39) */
 		fprintf(stderr,
 			"ntfsmac-probe: name scan: %llu directories, %llu names, %u hiberfil.sys records, %s, %lld ms\n",
 			(unsigned long long)nr->dirs_listed, (unsigned long long)nr->names_seen, nr->hiber_records,
-			nr->complete ? "complete" : "not complete", (long long)(ntfsmac_probe_now_ms() - t0));
+			nr->complete ? "complete" : nr->left_out ? "left out" : "not complete",
+			(long long)(ntfsmac_probe_now_ms() - t0));
 	v->hiberfile = nr->hiberfile;
 	v->reason_codes |= nr->hiber_reasons;
-	if (!nr->complete) {
+	if (nr->left_out && probe_repairs_refused(v->reason_codes)) {
+		/*
+		 * No check failed: the walk was not needed (T-M7-81). A code is set, so the state is
+		 * never `clean` here. The names fields stay empty: not looked for (section 3.1).
+		 */
+		say(p, "name walk left out", "");
+	} else if (!nr->complete) {
 		/*
 		 * A walk that did not finish is check 6, `unknown`: what it found before it
 		 * stopped is dropped, so that the names fields always describe a complete scan

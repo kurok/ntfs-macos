@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The time limits of the scripts that run guests (T-M7-83), with stubs only: no VM.
+
+Checked: scripts/lib/supervise.pl (the exit status of the command, 124 at the limit, 130 on a signal, KILL after the
+grace time); tests/stress/leaks/run.sh with a stub guest that hangs, fails or passes (it ends by itself and deletes the
+guest); the supervisor exists once.
+Usage: tests/unit/ci/test_time_limits.py   (exit 0 = all pass)
+"""
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+SUPERVISE = os.path.join(REPO, "scripts", "lib", "supervise.pl")
+PERL = shutil.which("perl")
+
+
+def read(*rel):
+    with open(os.path.join(REPO, *rel), "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def put(path, text, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(path, mode)
+
+
+def wait_for(path, seconds=20):
+    end = time.monotonic() + seconds
+    while not (os.path.exists(path) and os.path.getsize(path)):
+        if time.monotonic() > end:
+            raise AssertionError("%s did not appear" % path)
+        time.sleep(0.05)
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+@unittest.skipUnless(PERL, "perl is not installed")
+class SuperviseTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.d = tmp.name
+
+    def path(self, name):
+        return os.path.join(self.d, name)
+
+    def argv(self, limit, script):
+        return [PERL, SUPERVISE, str(limit), "sh", "-c", script, "x", self.d]
+
+    def sup(self, limit, script, **env):
+        t0 = time.monotonic()
+        r = subprocess.run(self.argv(limit, script), env=dict(os.environ, **env), input=b"in\n", stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=60)
+        self.took = time.monotonic() - t0
+        return r
+
+    def assert_gone(self, name):
+        with open(self.path(name)) as f:
+            pid = int(f.read())
+        end = time.monotonic() + 5
+        while alive(pid) and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertFalse(alive(pid), "the process of %s is alive" % name)
+
+    def test_the_status_and_the_streams_are_those_of_the_command(self):
+        for script, rc in (("exit 0", 0), ("exit 7", 7), ("kill -9 $$", 137)):
+            self.assertEqual(self.sup(20, script).returncode, rc, script)
+        r = self.sup(20, "cat; echo err >&2")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"in\n", b"err\n"))
+
+    def test_the_limit_is_124_and_the_trap_of_the_command_runs(self):
+        r = self.sup(1, 'trap "echo cleaned; exit 143" TERM; sleep 30 & echo $! >"$1/child"; wait')
+        self.assertEqual((r.returncode, r.stdout), (124, b"cleaned\n"))
+        self.assertLess(self.took, 15)
+        self.assert_gone("child")  # the whole process group
+
+    def test_a_command_that_ignores_term_is_killed_after_the_grace_time(self):
+        r = self.sup(1, 'trap "" TERM; echo $$ >"$1/cmd"; while :; do sleep 0.2; done', NTFSMAC_KILL_WAIT="1")
+        self.assertEqual(r.returncode, 124)
+        self.assertLess(self.took, 15)
+        self.assert_gone("cmd")
+
+    def test_a_signal_is_130_and_the_command_gets_one_term(self):
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            for f in ("ready", "terms"):
+                if os.path.exists(self.path(f)):
+                    os.remove(self.path(f))
+            p = subprocess.Popen(self.argv(60, 'exec 2>/dev/null; trap "echo t >>\\"$1/terms\\"; sleep 1; exit 143" TERM\n'
+                                               'echo $$ >"$1/ready"; while :; do sleep 0.1; done'))
+            self.addCleanup(p.wait)
+            self.addCleanup(p.kill)
+            wait_for(self.path("ready"))
+            p.send_signal(sig)
+            wait_for(self.path("terms"))
+            p.send_signal(sig)  # a second one must not break off the clean-up of the command
+            self.assertEqual(p.wait(timeout=30), 130)
+            with open(self.path("terms")) as f:
+                self.assertEqual(f.read(), "t\n")
+            self.assert_gone("ready")
+
+    def test_a_command_that_cannot_start_and_wrong_arguments(self):
+        def run(*args, **env):
+            return subprocess.run([PERL, SUPERVISE] + list(args), stderr=subprocess.DEVNULL, timeout=30,
+                                  env=dict(os.environ, **env)).returncode
+
+        self.assertEqual(run("5", self.path("no-such-command")), 127)
+        for a in ((), ("5",), ("x", "true"), ("0", "true"), ("-5", "true")):
+            self.assertEqual(run(*a), 2, a)
+        self.assertEqual(run("5", "true", NTFSMAC_KILL_WAIT="x"), 2)
+
+
+TART_SH = """#!/bin/sh
+# a guest is the directory $STUB_DIR/guests/NAME
+case $1 in
+clone) mkdir -p "$STUB_DIR/guests/$2" ;;
+run) ;;
+delete) echo "$2" >>"$STUB_DIR/deleted"; rmdir "$STUB_DIR/guests/$2" ;;
+exec)
+	[ -d "$STUB_DIR/guests/$2" ] || exit 1
+	case $4 in
+	*leaks_guest.sh*)
+		echo "== in the guest"
+		case $STUB_GUEST in
+		hang) echo up >"$STUB_DIR/up"; sleep 60 ;; # a child that keeps the output open
+		fail) exit 1 ;;
+		esac ;;
+	esac ;;
+esac
+"""
+TART = """#!/bin/sh
+case $2 in
+-i) cat >/dev/null ;;
+*) cd "$STUB_DIR/leakout" && tar -cf - . ;;
+esac
+"""
+
+
+@unittest.skipUnless(PERL, "perl is not installed")
+class LeaksRunTest(unittest.TestCase):
+    """tests/stress/leaks/run.sh in a small copy of the tree; everything but run.sh and the supervisor is a stub."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.d = tmp.name
+        self.repo = os.path.join(self.d, "repo")
+        self.out = os.path.join(self.d, "out")
+        for rel in ("tests/stress/leaks/run.sh", "tests/stress/leaks/leaks_guest.sh", "src/options/options.c",
+                    "third_party/deps.lock"):
+            put(os.path.join(self.repo, rel), read(rel))
+        if os.path.exists(SUPERVISE):
+            put(os.path.join(self.repo, "scripts", "lib", "supervise.pl"), read("scripts", "lib", "supervise.pl"))
+        tarball = re.search(r"^ntfs-3g\s+\S+\s+\S*/(\S+)", read("third_party", "deps.lock"), re.M).group(1)
+        put(os.path.join(self.repo, "third_party", "cache", tarball), "")
+        for rel in ("third_party/patches/x", "src/probe/x", "scripts/build-ntfs3g.sh", "scripts/fetch-deps.sh"):
+            put(os.path.join(self.repo, rel), "")
+        put(os.path.join(self.repo, "tests", "harness", "report.py"), "import sys\nopen(sys.argv[3], 'w').close()\n")
+        put(os.path.join(self.repo, "scripts", "run-inputs.sh"), 'echo "key=1" >>"$2"\n')
+        put(os.path.join(self.repo, "tests", "stress", "leaks", "classify.py"), "")
+        put(os.path.join(self.repo, "vm", "macos", "tart.sh"), TART_SH, 0o755)
+        put(os.path.join(self.d, "bin", "tart"), TART, 0o755)
+        put(os.path.join(self.d, "fx", "clean-64m-4k.img"), "x")
+        put(os.path.join(self.d, "leakout", "partial.txt"), "written before the hang\n")
+
+    def popen(self, guest, *args):
+        env = dict(os.environ, PATH=os.path.join(self.d, "bin") + os.pathsep + os.environ["PATH"], STUB_DIR=self.d,
+                   STUB_GUEST=guest, NTFSMAC_KILL_WAIT="2", PYTHON=sys.executable)
+        return subprocess.Popen(["sh", os.path.join(self.repo, "tests", "stress", "leaks", "run.sh"), "--out", self.out,
+                                 "--fixtures", os.path.join(self.d, "fx")] + list(args), env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
+
+    def finish(self, p, timeout=45):
+        def stop():
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+
+        self.addCleanup(stop)
+        return p.communicate(timeout=timeout)[1].decode()
+
+    def assert_guest_deleted(self, p):
+        self.assertEqual(os.listdir(os.path.join(self.d, "guests")), [])
+        with open(os.path.join(self.d, "deleted")) as f:
+            self.assertEqual(f.read(), "ntfsmac-leaks-%d\n" % p.pid)
+
+    def test_a_guest_that_hangs_ends_the_run_and_is_deleted(self):
+        p = self.popen("hang", "--deadline", "2")
+        err = self.finish(p)
+        self.assertEqual(p.returncode, 2, err)
+        self.assertIn("the guest script did not end within 2 s", err)
+        with open(os.path.join(self.out, "guest.log")) as f:
+            self.assertEqual(f.read(), "== in the guest\n")
+        self.assertTrue(os.path.exists(os.path.join(self.out, "partial.txt")))  # what it wrote before is fetched
+        self.assert_guest_deleted(p)
+
+    def test_a_signal_ends_the_run_and_deletes_the_guest(self):
+        p = self.popen("hang")
+        wait_for(os.path.join(self.d, "up"))
+        os.killpg(p.pid, signal.SIGTERM)  # as run-suite.sh: to the script and what it waits for
+        err = self.finish(p)
+        self.assertEqual(p.returncode, 130, err)
+        self.assert_guest_deleted(p)
+
+    def test_the_other_ends_are_as_before(self):
+        for guest, rc in (("pass", 0), ("fail", 2)):
+            p = self.popen(guest)
+            err = self.finish(p)
+            self.assertEqual(p.returncode, rc, err)
+            self.assert_guest_deleted(p)
+            os.remove(os.path.join(self.d, "deleted"))
+
+    def test_wrong_limits_are_refused(self):
+        for bad in ("0", "x", "-1"):
+            p = self.popen("pass", "--deadline", bad)
+            err = self.finish(p)
+            self.assertEqual(p.returncode, 2)
+            self.assertIn("--deadline", err)
+
+    def test_every_call_into_the_guest_has_a_limit(self):
+        text = read("tests", "stress", "leaks", "run.sh")
+        body = text[text.index("vm_up=1\n"):].replace("\\\n", " ")
+        calls = [ln for ln in body.splitlines() if re.search(r'(^|[^-\w])tart exec|"\$tart_sh" \w', ln) and not ln.startswith("#")]
+        self.assertGreaterEqual(len(calls), 8)
+        for ln in calls:
+            self.assertRegex(ln, r'^\s*(lim [0-9]+ "|perl "\$root/scripts/lib/supervise\.pl" "\$deadline" )', ln)
+
+
+class SharedTest(unittest.TestCase):
+    def test_the_supervisor_exists_once(self):
+        found = []
+        for top in ("scripts", "tests", "vm"):
+            for dp, dn, fns in os.walk(os.path.join(REPO, top)):
+                dn[:] = [d for d in dn if d not in ("results", "__pycache__")]
+                for fn in fns:
+                    if fn.endswith((".sh", ".pl")):
+                        with open(os.path.join(dp, fn), "r", encoding="utf-8", errors="replace") as f:
+                            if "setpgrp" in f.read():
+                                found.append(os.path.relpath(os.path.join(dp, fn), REPO))
+        self.assertEqual(found, ["scripts/lib/supervise.pl"])
+        for rel in ("tests/stress/kill/run.sh", "tests/stress/leaks/run.sh", "tests/perf/run.sh"):
+            self.assertIn('perl "$root/scripts/lib/supervise.pl" "$deadline"', read(*rel.split("/")), rel)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -30,7 +30,7 @@ image hash unchanged; after the repetition nothing is left behind and no module 
 
 Deadlines: every waiting step has `--step` seconds (default 90) on the wall clock, every command that can block
 (CLI, `hdiutil`, `lsof`, a read on a dead mount) runs under `tmo`, and the host supervises the whole guest run with a
-deadline derived from `--step` and the repetition count (SIGTERM, which deletes the guest, then SIGKILL).
+deadline derived from `--step` and the repetition count (`scripts/lib/supervise.pl`: SIGTERM, which deletes the guest, then SIGKILL).
 An expired deadline is a FAIL.
 
 ## The macFUSE module process

@@ -349,7 +349,9 @@ ntfsmac_dmn_status ntfsmac_mw_force_unmount(const char *path, unsigned timeout_m
  * NTFSMAC_UNMOUNT_RETRIES_MAX). Same statuses as ntfsmac_unmount_path(): OK, E_STATE (not a
  * mount point), E_DENIED, E_BUSY (`*busy_pid` names a holder), E_IO, and E_TIMEOUT when the
  * call did not return in `timeout_ms` (the child is killed; the unmount may still complete
- * later). Every unmount of the daemon goes through this or the next call, so that a stopped or
+ * later). A holder is searched for only after E_BUSY and only when `busy_pid` is not NULL: the
+ * search goes through every process of the system, so a caller that does not use the pid passes
+ * NULL. Every unmount of the daemon goes through this or the next call, so that a stopped or
  * hijacked worker cannot block a volume's queue (T-M4-08 review item 4).
  */
 ntfsmac_dmn_status ntfsmac_mw_unmount_bounded(const char *path, bool force, unsigned retries,
@@ -359,7 +361,7 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_bounded(const char *path, bool force, unsi
 typedef struct ntfsmac_mw_um_info {
 	int child_code; /* exit code of the child, -1 when it did not exit (timeout, error) */
 	int err;        /* errno of the failing unmount(2) when it was not EBUSY, else 0 */
-	unsigned ms;    /* duration of the whole call */
+	unsigned ms;    /* duration of the unmount call alone, without the search for `*busy_pid` */
 } ntfsmac_mw_um_info;
 
 /* As ntfsmac_mw_unmount_bounded(); `info` may be NULL. */

@@ -30,6 +30,17 @@ extern const ntfsmac_unmount_hooks ntfsmac_unmount_system_hooks;
 ntfsmac_dmn_status ntfsmac_unmount_run(const char *mount_point, const ntfsmac_unmount_opts *opts,
 				       pid_t *busy_pid, const ntfsmac_unmount_hooks *hooks);
 
+/* A search for the holders of a volume that takes longer than this is logged with its time. */
+#define NTFSMAC_UNMOUNT_SEARCH_LOG_MS 1000u
+
+#if defined(NTFSMAC_TEST_SEAMS)
+/*
+ * Test seam (mountwatch.c): the hooks whose `unmount` the bounded child of ntfsmac_mw_unmount_bounded_ex()
+ * calls, and whose `find_busy` the daemon's side calls after E_BUSY. NULL: the system's again.
+ */
+void ntfsmac_mw_set_unmount_hooks(const ntfsmac_unmount_hooks *hooks);
+#endif
+
 #if defined(__APPLE__)
 /* The proc_pidinfo() of the search for holders (same arguments and result). */
 typedef int (*ntfsmac_pidinfo_fn)(int pid, int flavor, uint64_t arg, void *buffer, int buffersize);

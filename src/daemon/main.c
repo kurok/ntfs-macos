@@ -1698,6 +1698,8 @@ static uint64_t ext_now_ms(void);
  * the mount table agrees (found with a mount that outlived an EINVAL answer). Logs the request,
  * the child's result with the real errno, the duration and the mount's presence afterwards.
  * `src` says who asked: cli, device-error or shutdown. The caller has checked v->mp_valid.
+ * `busy` NULL: no search for a holder after E_BUSY. The search goes through every process of the
+ * system, so only a caller that uses the pid passes a pointer.
  */
 static ntfsmac_dmn_status unmount_checked(vol *v, const char *src, bool force, unsigned retries,
 					  unsigned timeout_ms, pid_t *busy)
@@ -2192,16 +2194,18 @@ static void stray_run(void *p)
 /* One plain unmount request after a device error; later a forced one. */
 static void unmount_after_error(vol *v)
 {
-	pid_t busy = 0;
 	ntfsmac_dmn_status st;
-	bool force = v->unmount_tries >= 5u; /* about 10 s of plain attempts, then the volume is failing anyway */
+	/* Five plain attempts, one every 2 s (vol_tick), then the volume is failing anyway: 10 to 12 s when
+	 * each is refused at once, about 45 s when each runs into PLAIN_UNMOUNT_MS. */
+	bool force = v->unmount_tries >= 5u;
 
 	if (!v->mp_valid)
 		return;
 	v->unmount_tries++;
-	/* Every unmount has a time bound: a stopped worker can hold unmount(2) for minutes. */
+	/* Every unmount has a time bound: a stopped worker can hold unmount(2) for minutes. Nobody is told
+	 * who holds the volume, so no holder is searched for (NULL). */
 	st = unmount_checked(v, "device-error", force, force ? 0u : 1u,
-			     force ? FORCE_UNMOUNT_MS : PLAIN_UNMOUNT_MS, &busy);
+			     force ? FORCE_UNMOUNT_MS : PLAIN_UNMOUNT_MS, NULL);
 	/* Only a mount that is really gone ends the retries. It is gone also when the call did not
 	 * answer in time (T-M7-60): the volume is Unmounting then, as after an answer of OK, and the
 	 * worker's end runs the teardown. */
@@ -5105,7 +5109,6 @@ static void shutdown_vol(void *arg)
 	/* OK when there is no plain unmount to make here: one was made before the stop, or no mount point. */
 	ntfsmac_dmn_status plain = NTFSMAC_DMN_OK, forced = NTFSMAC_DMN_OK;
 	bool forced_tried = false;
-	pid_t busy;
 
 	if (s != NTFSMAC_VOL_MOUNTED && s != NTFSMAC_VOL_UNMOUNTING)
 		return;
@@ -5116,7 +5119,7 @@ static void shutdown_vol(void *arg)
 	else if (s == NTFSMAC_VOL_UNMOUNTING)
 		goto settle;
 	if (v->mp_valid && (s == NTFSMAC_VOL_MOUNTED || s == NTFSMAC_VOL_UNMOUNTING))
-		plain = unmount_checked(v, "shutdown", false, 3u, PLAIN_UNMOUNT_MS, &busy);
+		plain = unmount_checked(v, "shutdown", false, 3u, PLAIN_UNMOUNT_MS, NULL); /* no search */
 	/*
 	 * T-M7-60: a plain unmount that did not answer in time with the mount gone is logged, and the stop
 	 * goes on in its own bounded order: launchd's ExitTimeOut (60 s) leaves no room to wait minutes
@@ -5167,7 +5170,7 @@ settle:
 			break;
 		}
 		if (step == NTFSMAC_SD_FORCE_UNMOUNT) {
-			forced = v->mp_valid ? unmount_checked(v, "shutdown", true, 0u, FORCE_UNMOUNT_MS, &busy)
+			forced = v->mp_valid ? unmount_checked(v, "shutdown", true, 0u, FORCE_UNMOUNT_MS, NULL)
 					     : NTFSMAC_DMN_E_STATE;
 			forced_tried = true;
 			continue;
@@ -5185,7 +5188,9 @@ settle:
  * session without a clean end is never taken as clean). One volume needs at most 6 s for the plain
  * unmount (PLAIN_UNMOUNT_MS), 10 s for the forced unmount that follows a refused plain one
  * (FORCE_UNMOUNT_MS, T-M7-20), 8 s for the worker (NTFSMAC_SHUTDOWN_WORKER_WAIT_MS) and 5 s for the
- * reap after a kill (REAP_WAIT_MS): 29 s before the settlement, under SHUTDOWN_WAIT_MS.
+ * reap after a kill (REAP_WAIT_MS): 29 s before the settlement, under SHUTDOWN_WAIT_MS. No search for
+ * the process that holds the volume adds to this: both unmounts are made without one (T-M7-80). An
+ * unmount call that runs into its bound can add 1 s, the wait for its killed child.
  *
  * T-M7-62 (M7-F02): shutdown_vol runs on the volume's serial queue, so it starts only after an
  * attach in progress there. An attach reads the stop before its session, on the journal queue at

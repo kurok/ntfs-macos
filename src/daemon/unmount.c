@@ -23,6 +23,7 @@
 #endif
 
 #include "unmount_impl.h"
+#include "ntfsmac/log.h"
 
 #include <errno.h>
 #include <string.h>
@@ -173,6 +174,14 @@ static bool pid_holds(pid_t pid, const char *path, size_t mplen, int value)
 	return found || pid_maps(pid, path, mplen, value);
 }
 
+static uint64_t search_now_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
 /*
  * Every process that has the volume as working directory or root, an open file, or a mapped file (up to
  * `cap`), not only the first. The kernel takes the path from its name cache, but the structures also
@@ -186,6 +195,7 @@ size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap)
 	pid_t self = getpid();
 	pid_t *all;
 	size_t n = 0;
+	uint64_t t0 = search_now_ms(), took;
 	int value = region_value();
 	int bytes;
 	int count;
@@ -208,6 +218,11 @@ size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap)
 			pids[n++] = all[i];
 	}
 	free(all);
+	/* not part of the duration that the caller logs for its unmount call */
+	took = search_now_ms() - t0;
+	if (took > NTFSMAC_UNMOUNT_SEARCH_LOG_MS)
+		NTFSMAC_LOGI("the search for the processes that hold %s took %llu ms (%d processes)", path,
+			     (unsigned long long)took, count);
 	return n;
 }
 

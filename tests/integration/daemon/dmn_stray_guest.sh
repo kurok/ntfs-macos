@@ -12,7 +12,8 @@
 #      the same image, so a mount that part a left would now be in the daemon's baseline.
 # After each failed start the second mount is gone, the user's file is there again, the volume is
 # Failed with the reason stray_mount, the log and the notice say so, and the journal entry of part a
-# stays. Then, with the real worker, a fresh image mounts rw (c).
+# stays. Nothing of the daemon holds the device, and the disk can be ejected without force. Then, with
+# the real worker, a fresh image mounts rw (c).
 #
 # Negative control: the same suite with a daemon from before T-M7-78 (dmn_vm.sh --daemon-from) must
 # fail in part a: the reason is `spawn`, and the mount on `victim` stays.
@@ -50,6 +51,28 @@ no_worker() { [ "$(workers)" = 0 ]; }
 is_stray_failed() { [ "$(state_of "$1") $(reason_of "$1")" = "Failed stray_mount" ]; }
 clog_starts() { sudo -n grep -cF "FUSE2-START $victim" "$CLOG" 2>/dev/null || true; }
 
+# After a failed start the daemon gives the disk back to the system, and Apple's own ntfs.fs mounts it
+# read-only (ARCHITECTURE section 4.1, step 3). The server of that mount, UVFSService, holds the device
+# as long as the mount is there, so "no process at all" (check_no_device_holder) does not fit here: every
+# holder but that service counts. It is known by the path of its program, not by its name; a process
+# that ended after lsof listed it has no path and counts until the next look.
+APPLE_SERVER_DIR=/System/Library/PrivateFrameworks/UVFSXPCService.framework/
+# other_holders BSD: the lsof lines of the holders of the device that are not Apple's service
+other_holders() {
+	dev_holders "$1" | while read -r _hl; do
+		case $(ps -ww -o comm= -p "$(echo "$_hl" | awk '{ print $2 }')" 2>/dev/null) in
+		"$APPLE_SERVER_DIR"*) ;;
+		*) printf '%s\n' "$_hl" ;;
+		esac
+	done
+}
+no_other_holder() { [ -z "$(other_holders "$1")" ]; }
+has_apple_mount() { [ -n "$(apple_mounted "$1")" ]; }
+# eject_disk BSD: what Finder's eject does, as the user and without force. Asked again by wait_for: right after a
+# mount a service of the system can use it for a moment. A disk that is gone was ejected. In a subshell: tmo and
+# wait_for use the same variable.
+eject_disk() (tmo 60 diskutil eject "/dev/$1" >"$work/eject.txt" 2>&1 || [ ! -e "/dev/$1" ])
+
 # stray_case ID IMG STANDIN SECONDS: attach IMG with the stand-in as the worker; the failed start must
 # have cleaned up within SECONDS after the second mount appeared. Leaves the image detached.
 stray_case() {
@@ -71,7 +94,12 @@ stray_case() {
 	eq "$id: ntfsmac status" "$(state_of "$bsd") $(reason_of "$bsd")" "Failed stray_mount"
 	eq "$id: the user's file is there again" "$(tmo 20 cat "$victim/planted.txt" 2>/dev/null)" "$PLANTED"
 	check "$id: no worker is left" wait_for 30 no_worker
-	check_no_device_holder "$id" "$bsd" 60
+	if wait_for 60 no_other_holder "$bsd"; then
+		pass "$id: no process but Apple's NTFS service holds /dev/$bsd within 60 s"
+	else
+		failf "$id: a process that is not Apple's NTFS service still holds /dev/$bsd after 60 s"
+		other_holders "$bsd" | sed 's/^/NOTE: /'
+	fi
 	new=$(logcat | tail -n +"$((l0 + 1))")
 	echo "-- $id: daemon lines of the attach"
 	printf '%s\n' "$new" | grep -E "$bsd|notification" | tail -25
@@ -86,6 +114,17 @@ stray_case() {
 		lacks "$(printf '%s\n' "$new" | grep -F 'notification: ')" "was not mounted"
 	eq "$id: the journal entry of the rw attach stays" "$(journal_count)" 1
 	victim_free || sudo -n /sbin/umount -f "$victim" # a failed check above must not decide the next part
+	wait_for 20 has_apple_mount "$bsd" || true
+	am=$(apple_mounted "$bsd")
+	note "$id: Apple's own ntfs.fs mount of the disk after the failed start: ${am:-none}"
+	ah=$(dev_holders "$bsd")
+	note "$id: the holders of the device now: ${ah:-none}"
+	if wait_for 30 eject_disk "$bsd"; then
+		pass "$id: the user can eject the disk without force"
+	else
+		failf "$id: the user cannot eject the disk without force"
+		sed 's/^/NOTE: /' "$work/eject.txt"
+	fi
 	detach_image "$bsd"
 }
 

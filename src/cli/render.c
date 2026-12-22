@@ -10,6 +10,7 @@
 
 #include "cli.h"
 #include "json.h"
+#include "reason_text.h"
 
 /* ------------------------------------------------------------------ */
 /* Safe printing                                                       */
@@ -160,7 +161,7 @@ static void print_reason(FILE *f, const json_node *n, const char *indent)
 /* `skip`: a member of `n` itself that is not shown (NULL: none). */
 static void dump_skip(FILE *f, const json_node *n, unsigned depth, const char *skip)
 {
-	char indent[40], indent2[44];
+	char indent[40], indent2[44], tbuf[NTFSMAC_CLI_TEXT_MAX];
 	const json_node *c;
 	unsigned k;
 
@@ -204,9 +205,9 @@ static void dump_skip(FILE *f, const json_node *n, unsigned depth, const char *s
 				print_scalar(f, c);
 				fprintf(f, ": %s", ntfsmac_cli_reason_text(c->text));
 			} else if (reason_key && c->type == JSON_STRING &&
-				   ntfsmac_cli_vreason_text(c->text) != NULL) {
+				   ntfsmac_cli_vreason_text(c->text, tbuf, sizeof tbuf) != NULL) {
 				print_scalar(f, c);
-				fprintf(f, ": %s", ntfsmac_cli_vreason_text(c->text));
+				fprintf(f, ": %s", tbuf);
 			} else {
 				print_scalar(f, c);
 			}
@@ -253,7 +254,7 @@ static const char *cell(const json_node *vol, const char *key)
 }
 
 /*
- * Under the table, one line per reason that has a text of its own (T-M7-23: no_console_user), each
+ * Under the table, one line per reason that needs only a wait (T-M7-23: no_console_user), each
  * reason once. The columns stay as they are: a note line starts with the token and a colon, so it
  * never matches a BSD name or a label in column 1 or 2 of a script that reads the table.
  */
@@ -263,10 +264,10 @@ static void list_notes(FILE *f, const json_node *vols)
 
 	for (v = vols->first; v != NULL; v = v->next) {
 		const char *r = v->type == JSON_OBJECT ? json_member_str(v, "reason") : NULL;
-		const char *text = ntfsmac_cli_vreason_text(r);
+		char text[NTFSMAC_CLI_TEXT_MAX];
 		bool seen = false;
 
-		if (r == NULL || text == NULL)
+		if (!ntfsmac_report_reason_waits(r) || ntfsmac_cli_vreason_text(r, text, sizeof text) == NULL)
 			continue;
 		for (u = vols->first; u != v && !seen; u = u->next) {
 			const char *ur = u->type == JSON_OBJECT ? json_member_str(u, "reason") : NULL;
@@ -421,38 +422,36 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 		const char *status = json_member_str(root, "status");
 		const char *text = ntfsmac_cli_error_text(err);
 		const char *stext = ntfsmac_cli_status_text(cmd, status);
-		const char *rtext;
+		const char *rtext = NULL, *ctext = NULL;
 		const json_node *vol;
-		bool generic = false, reason_text = false, mount_text = false;
+		char tbuf[NTFSMAC_CLI_TEXT_MAX];
+		bool generic = false, reason_text = false;
+
+		if (reason != NULL) /* what this command says for the reason, NULL if nothing */
+			ctext = cmd == NTFSMAC_CTL_CMD_MOUNT
+					? ntfsmac_cli_mount_failed_text(reason, tbuf, sizeof tbuf)
+					: ntfsmac_cli_gate_text_cmd(cmd, reason);
 
 		if (err != NULL && strcmp(err, "denied") == 0 && reason != NULL &&
 		    ntfsmac_cli_refusal_text(reason) != NULL)
 			text = ntfsmac_cli_refusal_text(reason);
-		else if (reason != NULL && ntfsmac_cli_gate_text_cmd(cmd, reason) != NULL) {
-			text = ntfsmac_cli_gate_text_cmd(cmd, reason);
+		else if (ctext != NULL) {
+			text = ctext;
 			reason_text = true;
-		} else if (cmd == NTFSMAC_CTL_CMD_MOUNT && reason != NULL &&
-			   ntfsmac_cli_mount_failed_text(reason) != NULL) {
-			text = ntfsmac_cli_mount_failed_text(reason);
-			reason_text = mount_text = true;
 		} else if (stext != NULL)
 			text = stext;
 		else
 			generic = true;
 		/*
-		 * a reason from an operation (a probe reason code) gets its text too, and so does a volume
-		 * reason that has one (T-M7-28: `stopping` in the reply of a refused `mount`)
+		 * a reason from an operation (a probe reason code) gets its text on a second line, and so
+		 * does a volume reason in the reply of another command than `mount`; not when the first line
+		 * already tells the reason (T-M7-60: unmount_running has a text for each command)
 		 */
-		rtext = reason != NULL ? ntfsmac_cli_reason_text(reason) : NULL;
-		if (rtext == NULL && reason != NULL)
-			rtext = ntfsmac_cli_vreason_text(reason);
-		/*
-		 * the first line already says what the volume reason's text says: a command's gate text
-		 * is written for that command and is complete (T-M7-60: unmount_running is the one word
-		 * that has both; a probe reason code has no gate text)
-		 */
-		if (mount_text || reason_text)
-			rtext = NULL;
+		if (!reason_text) {
+			rtext = ntfsmac_cli_reason_text(reason);
+			if (rtext == NULL)
+				rtext = ntfsmac_cli_vreason_text(reason, tbuf, sizeof tbuf);
+		}
 		fputs("ntfsmac: ", ctx->err);
 		if (text != NULL) {
 			fputs(text, ctx->err);

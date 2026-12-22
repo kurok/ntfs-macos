@@ -75,7 +75,7 @@ cc -std=c17 -Wall -Wextra -Werror -O2 -I include -I src/daemon -o "$work/xpc_vm"
 cc -std=c17 -Wall -Wextra -Werror -O2 -I include -I src/daemon -I src/cli -o "$work/ntfsmac" \
 	src/cli/authz.c src/cli/cli.c src/cli/client.c src/cli/cmd_journal.c src/cli/cmd_repair.c src/cli/json.c \
 	src/cli/priv.c src/cli/reasons.c src/cli/render.c src/cli/req.c src/cli/xpc_client.c src/cli/main.c \
-	src/daemon/ctl_parse.c -framework Security -framework CoreFoundation
+	src/daemon/ctl_parse.c src/daemon/reason_text.c -framework Security -framework CoreFoundation
 cp "$work/ntfsmac" "$work/ntfsmacA"; codesign --force -s - -o runtime "$work/ntfsmacA" 2>&1
 cp "$work/ntfsmac" "$work/ntfsmacB"; codesign --force -s - "$work/ntfsmacB" 2>&1
 cp "$work/ntfsmac" "$work/ntfsmacC"; codesign --force -s - -o runtime -i org.example.other "$work/ntfsmacC" 2>&1

@@ -397,7 +397,7 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 		wait_for 120 settled_row "$bsd" || true
 		sleep 2
 		echo "-- I-DMN-29 nobody at the console ($bsd): $(row "$bsd")"
-		re=$(reason_of "$bsd")
+		re=$(sget "$bsd" reason) # the token and its text
 		eq "I-DMN-29: with nobody at the console the attach ends Failed" "$(state_of "$bsd")" Failed
 		eq "I-DMN-29: the reason is no_console_user" "${re%%:*}" no_console_user
 		check "I-DMN-29: status says the volume is attached when a user logs in" contains "$re" "attached when a user logs in"

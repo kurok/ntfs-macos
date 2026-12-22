@@ -109,7 +109,8 @@ row() { list | awk -v b="$1" '$1 == b { print }'; } # BSD LABEL STATE MOUNT MOUN
 state_of() { sget "$1" state; }
 mount_of() { sget "$1" mount; }
 mpoint_of() { sget "$1" mountpoint; }
-reason_of() { sget "$1" reason; }
+# the token alone: `status` prints "reason: <token>: <text>" (T-M7-77)
+reason_of() { sget "$1" reason | cut -d: -f1; }
 has_state() { [ "$(state_of "$1")" = "$2" ]; }
 transient() { case $1 in Probing | Deciding | Mounting | Unmounting) return 0 ;; esac; return 1; }
 # the volume reached an end state of the attach: Mounted, or Failed (refused or failed)
@@ -263,7 +264,7 @@ build_tools() {
 	cc -std=c17 -O2 -I include -I src/daemon -I src/cli -o "$work/bin/dmn-peer-client" tests/integration/daemon/dmn_peer_client.c \
 		src/cli/authz.c src/cli/cli.c src/cli/client.c src/cli/cmd_journal.c src/cli/cmd_repair.c src/cli/json.c \
 		src/cli/priv.c src/cli/reasons.c src/cli/render.c src/cli/req.c src/cli/xpc_client.c src/daemon/ctl_parse.c \
-		-framework Security -framework CoreFoundation || { echo "FAIL: dmn-peer-client did not build"; exit 2; }
+		src/daemon/reason_text.c -framework Security -framework CoreFoundation || { echo "FAIL: dmn-peer-client did not build"; exit 2; }
 	for t in setvolflags logfile_mark; do
 		# shellcheck disable=SC2086
 		cc -std=c17 -O2 -D_DARWIN_C_SOURCE=1 $ntfs -o "$work/bin/$t" "tests/tools/$t.c" $nlibs -framework CoreFoundation ||

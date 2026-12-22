@@ -54,7 +54,11 @@
 # driver, so an interrupt keeps the lines of the drivers that ended) and at the end of the output.
 # Signals: the drivers run in the background of their lane and are waited for, so INT, TERM or HUP to this script
 # alone (not only to its process group) is handled at once: every driver of both lanes and all its commands get
-# TERM, their traps delete their guests, then the shared guest is deleted and the slots are released.
+# TERM, their traps delete their guests, then the shared guest is deleted and the slots are released. While a
+# driver deletes its guest it ignores a second INT, TERM or HUP, so that the delete can end. A delete that hangs is
+# therefore stopped only by QUIT or KILL. vm/macos/run-suite.sh sends KILL when a stage has not ended 300 s after TERM
+# (NTFSMAC_TERM_WAIT), and scripts/ci-local.sh does so after CI_LOCAL_STOP_WAIT; nothing does it for a script started
+# by hand.
 #
 # Usage: tests/integration/daemon/dmn_all.sh --fixtures DIR [--deps-tar FILE] [--out-dir DIR]
 #                                           [--slot-dir DIR] [--lane-slot-dir DIR] [--share-guests 0|1]

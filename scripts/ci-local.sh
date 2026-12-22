@@ -1058,11 +1058,12 @@ CLEAN
 			_o=$work/A/linux-$_p.out
 			_prc=0
 			sh "$root/vm/linux/run.sh" run -- bash -c \
-				"set -e; . /work/scripts/lib/jobs.sh; jobs=\$(ntfsmac_ctest_jobs '${NTFS_LINUX_CPUS:-}'); cmake --preset $_p -S /work -B /tmp/b-$_p -DNTFSMAC_NTFS3G_PATCHED=OFF >/dev/null && cmake --build /tmp/b-$_p && ctest --test-dir /tmp/b-$_p --output-on-failure -V -j \$jobs" \
+				"set -e; . /work/scripts/lib/jobs.sh; jobs=\$(ntfsmac_ctest_jobs '${NTFS_LINUX_CPUS:-}'); echo \"ctest jobs: \$jobs\"; cmake --preset $_p -S /work -B /tmp/b-$_p -DNTFSMAC_NTFS3G_PATCHED=OFF >/dev/null && cmake --build /tmp/b-$_p && ctest --test-dir /tmp/b-$_p --output-on-failure -V -j \$jobs" \
 				>"$_o" 2>&1 || _prc=$?
 			cat "$_o"
 			# a test that skips a branch prints "SKIP: <reason>" (ctest -V shows it); count them (M5-F09)
 			_sk=$(grep -c 'SKIP: ' "$_o" || true)
+			_jobs=$(sed -n 's/^ctest jobs: //p' "$_o" | head -n 1)
 			_skipped="${_skipped:+$_skipped; }preset $_p: ${_sk:-0} SKIP line(s)"
 			if [ "$_prc" -ne 0 ]; then
 				_rc=1
@@ -1070,7 +1071,7 @@ CLEAN
 				echo "NOTE: linux build or test FAILED with preset $_p: ${_err:-exit $_prc (see the log)}"
 			fi
 		done
-		[ "$_rc" -ne 0 ] || echo "NOTE: skipped tests, counted from SKIP: lines ($_skipped); fuzz.findings.F1/F3/F4/F8/F9 not run here (pristine NTFS-3G, run in A-unit asan)"
+		[ "$_rc" -ne 0 ] || echo "NOTE: skipped tests, counted from SKIP: lines ($_skipped); ctest -j ${_jobs:-unknown}; fuzz.findings.F1/F3/F4/F8/F9 not run here (pristine NTFS-3G, run in A-unit asan)"
 		return "$_rc"
 	}
 

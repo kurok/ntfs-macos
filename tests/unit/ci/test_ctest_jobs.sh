@@ -77,8 +77,9 @@ calls_are "tsan: ctest gets -j with the number of processors" 'ctest --preset ts
 own linux_build_test
 calls_are "linux-build-test without a cap: -j with the processors of the container" \
 	"ctest --test-dir /tmp/b-linux --output-on-failure -V -j 5" "ctest --test-dir /tmp/b-asan --output-on-failure -V -j 5"
-if grep -q 'preset linux: 1 SKIP line(s); preset asan: 1 SKIP line(s)' "$work/out"; then r=0; else r=1; fi
-check "linux-build-test still counts the SKIP: lines" "$r"
+if grep -q 'preset linux: 1 SKIP line(s); preset asan: 1 SKIP line(s)); ctest -j 5;' "$work/out"; then r=0; else r=1; fi
+# not the marker itself in this text: linux-build-test would count it as one more skip
+check "linux-build-test still counts the lines of skipped branches, and its note names the jobs" "$r"
 NTFS_LINUX_CPUS=4
 FAKE_NPROC=16
 export NTFS_LINUX_CPUS FAKE_NPROC

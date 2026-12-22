@@ -24,6 +24,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "harness"))
 import report  # noqa: E402  (tests/harness/report.py)
@@ -61,6 +62,15 @@ def read_kv(path):
     return kv
 
 
+def fail_lines(d, case, rep):
+    """all FAIL lines of one repetition, from its log; None without the log (the detail of reps.tsv has the first three only)"""
+    try:
+        with open(os.path.join(d, "rep-%s-%s.log" % (case, rep)), "r", encoding="utf-8", errors="replace") as f:
+            return [ln for ln in f.read().splitlines() if ln.startswith("FAIL:")]
+    except OSError:
+        return None
+
+
 def read_reps(d):
     reps = []
     p = os.path.join(d, "reps.tsv")
@@ -69,7 +79,8 @@ def read_reps(d):
             for line in f.read().splitlines():
                 c = line.split("\t", 5)
                 if len(c) == 6:
-                    reps.append({"case": c[0], "rep": c[1], "mode": c[2], "delay": c[3], "status": c[4], "detail": c[5]})
+                    reps.append({"case": c[0], "rep": c[1], "mode": c[2], "delay": c[3], "status": c[4], "detail": c[5],
+                                 "fails": fail_lines(d, c[0], c[1])})
     return reps
 
 
@@ -129,9 +140,15 @@ def build_cases(reps, seconds, have, plan, meta=None):
         if extra["fault"] not in ("", UNKNOWN_FAULT) and not is_ctl:
             problems.append("a fault (%s) was injected into the real yanks on purpose, so it cannot pass" % extra["fault"])
         if extra["kill_daemon"] not in ("", UNKNOWN_KILL) and want_cases and cid == want_cases[0]:
-            caught = any(r["rep"] == "1" and SAME_DAEMON in r["detail"] for r in bad)
+            r1 = next((r for r in rs if r["rep"] == "1"), {"detail": "", "fails": None})
+            if SAME_DAEMON in "\n".join([r1["detail"]] + (r1["fails"] or [])):
+                what = "caught it"
+            elif r1["fails"] is None:
+                what = "has no known result (no log of that rep)"
+            else:
+                what = "did NOT report it (see the log of that rep)"
             problems.append("the daemon was killed on purpose at the yank of rep 1 (--kill-daemon), so it cannot pass: the check of the "
-                            "daemon's process %s" % ("caught it" if caught else "did NOT report it (see the log of that rep)"))
+                            "daemon's process " + what)
         status = "fail" if (bad or problems) else "pass"
         delays = ",".join(r["delay"] for r in rs)
         if is_ctl:
@@ -191,7 +208,7 @@ def finalize(d, repo, started):
 
 
 def selftest():
-    row = lambda c, n, st, det="": {"case": c, "rep": str(n), "mode": "seq", "delay": "1", "status": st, "detail": det}
+    row = lambda c, n, st, det="", fails=None: {"case": c, "rep": str(n), "mode": "seq", "delay": "1", "status": st, "detail": det, "fails": fails}
     ok_meta = {"guest_rc": "0", "setup_failed": "0"}
     plan = (2, ["S-DISC-01", "S-DISC-02"], 2, {"controls": ["hash", "dirty"], "fault": "", "kill_daemon": ""})
     full = [row("S-DISC-01", 1, "pass"), row("S-DISC-01", 2, "pass"), row("S-DISC-02", 1, "pass"),
@@ -246,9 +263,19 @@ def selftest():
     c = build_cases(krows, 10, {"reps.tsv"}, kplan, ok_meta)
     assert [(x["id"], x["status"]) for x in c] == [("S-DISC-01-SHORT", "fail"), ("S-DISC-04-SHORT", "pass")], c
     assert "process caught it" in c[0]["note"] and "kill_daemon '1'" in c[0]["note"] and "caught it" not in c[1]["note"], c
-    for det, st in (("FAIL: S-DISC-01.1 no worker is left", "fail"), ("", "pass")):
-        c = build_cases([row("S-DISC-01", 1, st, det)] + krows[1:], 10, {"reps.tsv"}, kplan, ok_meta)
-        assert c[0]["status"] == "fail" and "did NOT report it" in c[0]["note"], c
+    for det, st, fails, word in (("FAIL: S-DISC-01.1 no worker is left", "fail", ["FAIL: S-DISC-01.1 no worker is left"], "did NOT report it"),
+                                 ("", "pass", [], "did NOT report it"), ("", "pass", None, "no known result")):
+        c = build_cases([row("S-DISC-01", 1, st, det, fails)] + krows[1:], 10, {"reps.tsv"}, kplan, ok_meta)
+        assert c[0]["status"] == "fail" and word in c[0]["note"] and "caught it" not in c[0]["note"], c
+    # the detail of reps.tsv has three FAIL lines; the line that decides can be the fourth, in the log only
+    with tempfile.TemporaryDirectory() as t:
+        first = ["FAIL: S-DISC-01.1 %s" % x for x in ("no worker is left", "no macfuse mount is left", "the mount point directory is gone")]
+        with open(os.path.join(t, "reps.tsv"), "w", encoding="utf-8") as f:
+            f.write("S-DISC-01\t1\tseq\t1\tfail\t%s\n" % " ".join(first))
+        with open(os.path.join(t, "rep-S-DISC-01-1.log"), "w", encoding="utf-8") as f:
+            f.write("\n".join(["== S-DISC-01 rep 1"] + first + [kdet, "PASS: S-DISC-01.1 the journal entry stays"]) + "\n")
+        c = build_cases(read_reps(t) + krows[1:], 10, {"reps.tsv"}, kplan, ok_meta)
+        assert "process caught it" in c[0]["note"] and "did NOT" not in c[0]["note"], c
     cplan = parse_plan(crit_kv)
     allrows = [row(w, n, "pass") for w in ("S-DISC-01", "S-DISC-02", "S-DISC-03", "S-DISC-04") for n in range(1, 21)]
     allrows += [row("S-DISC-05", 1, "pass"), row("S-DISC-05", 2, "pass")]

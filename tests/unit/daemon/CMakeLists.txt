@@ -17,6 +17,12 @@ foreach(t mountpoint unmount unmount_ev unmount_verify errwatch session privops 
   add_test(NAME daemon.${t} COMMAND ${t}_test)
 endforeach()
 
+# T-M7-75: test_kill() of check.h, which the unit tests use in place of kill().
+add_executable(check_test check_test.c)
+target_include_directories(check_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(check_test PRIVATE ntfsmac_options)
+add_test(NAME daemon.check_h COMMAND check_test)
+
 # T-M7-16: what a volume record keeps of one disk; the status reply built from it.
 add_executable(volrec_test volrec_test.c)
 target_include_directories(volrec_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

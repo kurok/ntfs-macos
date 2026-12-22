@@ -275,14 +275,17 @@ static void test_child_fds_and_reap(void)
 
 	/* A child that was killed but is still there (as one stuck in the kernel) is kept and reaped later. */
 	c = fork();
-	CHECK(c >= 0);
+	if (c < 0) {
+		perror("fork");
+		exit(2);
+	}
 	if (c == 0) {
 		for (;;)
 			pause();
 	}
 	ntfsmac_mw_track_unreaped(c);
 	CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 1);
-	CHECK(kill(c, SIGKILL) == 0);
+	CHECK(test_kill(c, SIGKILL) == 0);
 	for (i = 0; i < 200 && ntfsmac_mw_reap_pending() != 0; i++)
 		usleep(10000);
 	CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 0);

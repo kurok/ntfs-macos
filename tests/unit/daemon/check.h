@@ -2,7 +2,10 @@
 #ifndef NTFSMAC_TEST_CHECK_H
 #define NTFSMAC_TEST_CHECK_H
 
+#include <errno.h>
+#include <signal.h>
 #include <stdio.h>
+#include <sys/types.h>
 
 /* Count and report every failure; the test exits non-zero at the end. */
 static int g_failures;
@@ -25,5 +28,25 @@ static int g_failures;
 			g_failures++;                                        \
 		}                                                            \
 	} while (0)
+
+/*
+ * test_kill(pid, sig): kill() for tests, also for signal 0. A CHECK that fails does not end its
+ * case, so a process id can still be 0 (never read) or -1 (fork() failed) here, and kill() would
+ * then send to the whole process group (ctest and all that it runs) or to every process of the
+ * user. An id of 1 or less counts as a failure, and nothing is sent.
+ * tests/unit/ci/check_test_kill.py reports a direct kill() in the C files of tests/unit.
+ */
+static inline int test_kill_at(pid_t p, int sig, const char *file, int line)
+{
+	if (p <= 1) {
+		fprintf(stderr, "FAIL %s:%d: signal %d to process id %ld is not sent\n", file, line, sig,
+			(long)p);
+		g_failures++;
+		errno = EINVAL;
+		return -1;
+	}
+	return kill(p, sig); /* kill-ok: the helper itself, the id is above 1 */
+}
+#define test_kill(p, sig) test_kill_at((p), (sig), __FILE__, __LINE__)
 
 #endif

@@ -255,8 +255,10 @@ static bool gone(pid_t p)
 {
 	int i;
 
+	if (p <= 1)
+		return false; /* no process id was read: the caller's CHECK reports it */
 	for (i = 0; i < 200; i++) { /* up to 2 s: init reaps the orphan */
-		if (kill(p, 0) != 0 && errno == ESRCH)
+		if (test_kill(p, 0) != 0 && errno == ESRCH)
 			return true;
 		usleep(10000);
 	}
@@ -494,6 +496,102 @@ static ntfsmac_worker_run worker_run(int dev, int errw, bool ro, unsigned wait_s
 	return r;
 }
 
+/*
+ * U-SPN-33 (issue 1): the worker exits and leaves an orphan that exec'd another program
+ * (/bin/sleep, not the worker binary) and kept the device descriptor. It is not a leftover by
+ * the rules, so it is not killed, and the check reports it as still holding the device.
+ * `mode` is the stand-in: worker-orphan-exec, or the one without a report (U-SPN-48).
+ */
+static void orphan_exec_case(const char *mode, int dev, ntfsmac_spawn_config *c, ntfsmac_child *child)
+{
+	ntfsmac_worker_run run;
+	pid_t t[3] = { 0, 0, 0 };
+	unsigned killed = 99;
+	int status = 0, i;
+	bool ro = true, exited = false;
+
+	link_as(mode);
+	new_err_file();
+	c->child_stderr_fd = g_err_fd;
+	c->worker_path = path_of(mode);
+	ntfsmac_spawn_config_set(c);
+	g_polls = 0;
+	g_polls_until_mount = 0;
+	run = worker_run(dev, -1, false, 5);
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, child, &ro), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(read_tagged(g_err_path, "orphan", t, 2), 2);
+	CHECK(t[1] > 1);
+	for (i = 0; i < 300 && !exited; i++) {
+		(void)ntfsmac_child_poll(child, &exited, &status);
+		usleep(10000);
+	}
+	CHECK(exited);
+	if (t[1] <= 1)
+		return; /* reported above; there is no orphan to look at */
+	usleep(100000); /* the orphan has exec'd by now */
+	CHECK(test_kill(t[1], 0) == 0);
+	CHECK_EQ_INT(ntfsmac_child_device_check(child, &killed), NTFSMAC_DMN_E_BUSY);
+	CHECK_EQ_INT(killed, 0);
+	CHECK(test_kill(t[1], 0) == 0);
+	(void)test_kill(t[1], SIGKILL);
+	for (i = 0; i < 300 && !gone(t[1]); i++)
+		usleep(10000);
+	CHECK(gone(t[1]));
+	CHECK_EQ_INT(ntfsmac_child_device_check(child, &killed), NTFSMAC_DMN_OK);
+}
+
+/*
+ * U-SPN-48 (T-M7-75): U-SPN-33 with a stand-in that reports no process ids ends with normal
+ * failures, each with its file and line, and sends no signal to the process group. The case runs in
+ * a child in a session of its own, because a signal to process id 0 kills the whole group.
+ */
+static void test_no_report(void)
+{
+	char path[300], line[512];
+	pid_t pid, w;
+	int status = 0, n = 0;
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/no-report.txt", g_dir);
+	fflush(NULL);
+	pid = fork();
+	if (pid < 0) {
+		perror("fork");
+		exit(2);
+	}
+	if (pid == 0) {
+		ntfsmac_spawn_config c = base_config();
+		ntfsmac_child child;
+
+		if (setsid() < 0 || freopen(path, "w", stderr) == NULL)
+			_exit(3);
+		g_failures = 0;
+		orphan_exec_case("worker-noreport", open_device(O_RDWR), &c, &child);
+		fflush(stderr);
+		_exit(g_failures != 0 ? 1 : 0); /* as main() ends */
+	}
+	do {
+		w = waitpid(pid, &status, 0);
+	} while (w < 0 && errno == EINTR);
+	CHECK_EQ_INT(w, pid);
+	CHECK(!WIFSIGNALED(status));
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 1);
+	f = fopen(path, "r");
+	CHECK(f != NULL);
+	if (f == NULL)
+		return;
+	while (fgets(line, sizeof(line), f) != NULL) {
+		const char *at = strstr(line, "test_spawn.c:");
+
+		if (strncmp(line, "FAIL ", 5) != 0)
+			continue; /* a log line of the spawn module */
+		CHECK(at != NULL && atoi(at + 13) > 0);
+		n++;
+	}
+	fclose(f);
+	CHECK_EQ_INT(n, 2); /* the report was not read, and the process id is not valid */
+}
+
 static void test_worker(void)
 {
 	ntfsmac_spawn_config c = base_config();
@@ -577,7 +675,7 @@ static void test_worker(void)
 		run = worker_run(dev, -1, false, 5);
 		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
 		CHECK_EQ_INT(read_tagged(g_err_path, "tree", t, 3), 3);
-		all_exist = t[1] > 1 && t[2] > 1 && kill(t[1], 0) == 0 && kill(t[2], 0) == 0;
+		all_exist = t[1] > 1 && t[2] > 1 && test_kill(t[1], 0) == 0 && test_kill(t[2], 0) == 0;
 		CHECK(all_exist);
 		CHECK(all_exist && getpgid(t[1]) == t[1] && getpgid(t[1]) != getpgid(t[0])); /* it left the group */
 		CHECK(all_exist && getsid(t[2]) == t[2]);                                   /* and this one the session */
@@ -608,7 +706,7 @@ static void test_worker(void)
 		run = worker_run(dev, -1, false, 5);
 		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
 		CHECK_EQ_INT(read_tagged(g_err_path, "orphan", t, 2), 2);
-		CHECK(t[1] > 1 && kill(t[1], 0) == 0);
+		CHECK(t[1] > 1 && test_kill(t[1], 0) == 0);
 		exited = false;
 		for (i = 0; i < 300 && !exited; i++) {
 			(void)ntfsmac_child_poll(&child, &exited, &status);
@@ -620,41 +718,8 @@ static void test_worker(void)
 		CHECK_EQ_INT(killed, 0);
 	}
 
-	/* U-SPN-33 (issue 1): the worker exits and leaves an orphan that exec'd another program
-	 * (/bin/sleep, not the worker binary) and kept the device descriptor. It is not a leftover by
-	 * the rules, so it is not killed, and the check reports it as still holding the device. */
-	{
-		pid_t t[3] = { 0, 0, 0 };
-		unsigned killed = 99;
-
-		link_as("worker-orphan-exec");
-		new_err_file();
-		c.child_stderr_fd = g_err_fd;
-		c.worker_path = path_of("worker-orphan-exec");
-		ntfsmac_spawn_config_set(&c);
-		g_polls = 0;
-		g_polls_until_mount = 0;
-		run = worker_run(dev, -1, false, 5);
-		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
-		CHECK_EQ_INT(read_tagged(g_err_path, "orphan", t, 2), 2);
-		CHECK(t[1] > 1);
-		exited = false;
-		for (i = 0; i < 300 && !exited; i++) {
-			(void)ntfsmac_child_poll(&child, &exited, &status);
-			usleep(10000);
-		}
-		CHECK(exited);
-		usleep(100000); /* the orphan has exec'd by now */
-		CHECK(kill(t[1], 0) == 0);
-		CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_E_BUSY);
-		CHECK_EQ_INT(killed, 0);
-		CHECK(kill(t[1], 0) == 0);
-		(void)kill(t[1], SIGKILL);
-		for (i = 0; i < 300 && !gone(t[1]); i++)
-			usleep(10000);
-		CHECK(gone(t[1]));
-		CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_OK);
-	}
+	/* U-SPN-33: see orphan_exec_case(). */
+	orphan_exec_case("worker-orphan-exec", dev, &c, &child);
 
 	/* U-SPN-32 (issue 1, audit M4 F-02): the device check looks at no process of another user and
 	 * leaves a process that does not hold the device. A holder of the device that is the user's
@@ -670,6 +735,10 @@ static void test_worker(void)
 		if (pipe(hp) != 0)
 			exit(2);
 		holder = fork();
+		if (holder < 0) {
+			perror("fork");
+			exit(2);
+		}
 		if (holder == 0) { /* holds `dev` (inherited) and is in a group of its own */
 			(void)setpgid(0, 0);
 			close(hp[0]);
@@ -677,6 +746,11 @@ static void test_worker(void)
 				sleep(60);
 		}
 		bystander = fork();
+		if (bystander < 0) {
+			perror("fork");
+			(void)test_kill(holder, SIGKILL); /* do not leave it behind */
+			exit(2);
+		}
 		if (bystander == 0) { /* does not hold it: it closes the descriptor first */
 			close(dev);
 			for (;;)
@@ -689,16 +763,16 @@ static void test_worker(void)
 		other.owner = getuid() + 1; /* nothing of this user holds the device: nothing is looked at */
 		CHECK_EQ_INT(ntfsmac_child_device_check(&other, &killed), NTFSMAC_DMN_OK);
 		CHECK_EQ_INT(killed, 0);
-		CHECK(kill(holder, 0) == 0);
+		CHECK(test_kill(holder, 0) == 0);
 		CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_E_BUSY);
 		/* the test process holds `dev` too, but the check never touches its own process */
 		CHECK_EQ_INT(killed, 0);
-		CHECK(kill(holder, 0) == 0);
-		(void)kill(holder, SIGKILL);
+		CHECK(test_kill(holder, 0) == 0);
+		(void)test_kill(holder, SIGKILL);
 		CHECK_EQ_INT(waitpid(holder, &status, 0), holder);
 		CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
-		CHECK(kill(bystander, 0) == 0);
-		(void)kill(bystander, SIGKILL);
+		CHECK(test_kill(bystander, 0) == 0);
+		(void)test_kill(bystander, SIGKILL);
 		(void)waitpid(bystander, &status, 0);
 		other.dev_known = false;
 		CHECK_EQ_INT(ntfsmac_child_device_check(&other, NULL), NTFSMAC_DMN_E_STATE);
@@ -1468,6 +1542,7 @@ int main(void)
 	test_probe();
 	test_volmark();
 	test_worker();
+	test_no_report();
 	test_unreaped();
 	test_start_timeout();
 	test_go_handshake();

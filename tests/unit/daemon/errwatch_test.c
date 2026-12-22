@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -478,6 +479,10 @@ static void test_reading(void)
 	/* An endless writer: drain still ends at its deadline, state stays bounded. */
 	CHECK_EQ_INT(ntfsmac_errwatch_pipe_open(&rd, &wr), NTFSMAC_DMN_OK);
 	pid = fork();
+	if (pid < 0) {
+		perror("fork");
+		exit(2);
+	}
 	if (pid == 0) {
 		char junk[4096];
 
@@ -494,7 +499,7 @@ static void test_reading(void)
 	CHECK(dt >= 290u && dt < 2000u);
 	CHECK((w.flags & NTFSMAC_EW_PROTOCOL_ERROR) != 0u);
 	CHECK(w.line_len == 0u);
-	kill(pid, SIGKILL);
+	(void)test_kill(pid, SIGKILL);
 	waitpid(pid, &st, 0);
 	/* The writer is gone: the rest is read to EOF. */
 	CHECK_EQ_INT(ntfsmac_errwatch_drain(&w, rd, NTFSMAC_ERRWATCH_EOF_WAIT_MS), NTFSMAC_DMN_OK);

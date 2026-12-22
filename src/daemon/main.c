@@ -1901,13 +1901,16 @@ static bool other_volume_mount_point(const vol *v, const char *path)
  * and the watcher's, or those of two volumes of one user), and the user's own mount can be below it.
  * Only a mount that the look found is unmounted (ntfsmac_mw_stray_unmount_ok).
  *
- * Outside a teardown (`teardown` false: a failed start, and what is left of one) never at the mount
- * point of another volume: stray_for_uid() gives one of those, that volume unmounts it itself, and by
- * now its own mount may be there. The table is read before the registry: a volume's mount point is
- * published before its worker starts, so its mount is never taken for another's.
+ * Never at the mount point of another volume: stray_for_uid() gives one of those, and that volume
+ * unmounts it itself. This request can have waited for the queue of `v` through a whole mount wait, so
+ * the other volume can be attached again by now with a healthy mount there; f_fsid values are reused,
+ * so the f_fsid alone does not tell the two apart. The mount point of `v` itself is not left out: `v`
+ * is being taken down. The table is read before the registry: a volume's mount point is published
+ * before its worker starts, so its mount is never taken for another's.
  *
- * And outside a teardown not once the daemon stops, as the last look: each unmount can take
- * FORCE_UNMOUNT_MS, and all of them together more than the stop allows for all volumes.
+ * Outside a teardown (`teardown` false: a failed start, and what is left of one) not once the daemon
+ * stops, as the last look: each unmount can take FORCE_UNMOUNT_MS, and all of them together more than
+ * the stop allows for all volumes.
  */
 static void stray_unmount(const vol *v, const stray_arg *sa, bool teardown)
 {
@@ -1932,8 +1935,13 @@ static void stray_unmount(const vol *v, const stray_arg *sa, bool teardown)
 		if (um == NTFSMAC_MW_SU_UNREADABLE)
 			NTFSMAC_LOGE("%s: the mount table cannot be read: a stray mount is left, because what is "
 				     "at its path now is not known", v->bsd);
-		if (um != NTFSMAC_MW_SU_UNMOUNT || (!teardown && other_volume_mount_point(v, sa->paths[i])))
+		if (um != NTFSMAC_MW_SU_UNMOUNT)
 			continue;
+		if (other_volume_mount_point(v, sa->paths[i])) {
+			NTFSMAC_LOGW("%s: a stray mount at the mount point of another volume is left to that volume",
+				     v->bsd);
+			continue;
+		}
 		st = ntfsmac_mw_unmount_as_user(sa->paths[i], sa->uid, sa->gid, FORCE_UNMOUNT_MS);
 		NTFSMAC_LOGW("%s: forced unmount of a stray mount (as the user): %s", v->bsd,
 			     ntfsmac_dmn_status_name(st));

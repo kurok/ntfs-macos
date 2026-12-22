@@ -44,27 +44,33 @@ list() { tmo "$DMN_ASK_S" "$CLI" list 2>&1; }
 answers() { list >/dev/null 2>&1; }
 # `ntfsmac status BSD`, asked again (up to 10 times, 1 s apart) while the daemon answers that the
 # session journal is busy (reason journal_busy, T-M7-14: status waits at most 1 s for the journal).
+# The exit status is the one of the last question: not 0 when there was no answer, or not a whole one.
 status_of() {
 	_so_n=0
 	while :; do
-		_so=$(tmo "$DMN_ASK_S" "$CLI" status "$1" 2>&1) || true
+		_so_rc=0
+		_so=$(tmo "$DMN_ASK_S" "$CLI" status "$1" 2>&1) || _so_rc=$?
 		case $_so in
 		*"busy with the session journal"*) ;;
-		*) printf '%s\n' "$_so"; return 0 ;;
+		*) printf '%s\n' "$_so"; return "$_so_rc" ;;
 		esac
 		_so_n=$((_so_n + 1))
-		[ "$_so_n" -lt 10 ] || { printf '%s\n' "$_so"; return 0; }
+		[ "$_so_n" -lt 10 ] || { printf '%s\n' "$_so"; return "$_so_rc"; }
 		sleep 1
 	done
 }
 _row_in() { awk -v b="$1" '$1 == b { print }'; }
 row() { list | _row_in "$1"; } # BSD LABEL STATE MOUNT MOUNTPOINT REASON
-# the fields come from `ntfsmac status` (a label or a mount point with a space breaks the columns of list)
-sget() { status_of "$1" | sed -n "s/^  $2: //p" | head -1; } # sget BSD state|mount|mountpoint|reason
+# sget BSD state|mount|mountpoint|reason: a field of `ntfsmac status` (a label or a mount point with a space breaks the
+# columns of list). Nothing when the question failed: a cut-off "  state: Mou" is not a state.
+sget() {
+	_sg=$(status_of "$1") || return 1
+	printf '%s\n' "$_sg" | sed -n "s/^  $2: //p" | head -1
+}
 state_of() { sget "$1" state; }
 mount_of() { sget "$1" mount; }
 mpoint_of() { sget "$1" mountpoint; }
-# the token alone: `status` prints "reason: <token>: <text>" (T-M7-77)
+# the token alone: `status` can print "reason: <token>: <text>" (sget BSD reason has both)
 reason_of() { sget "$1" reason | cut -d: -f1; }
 has_state() { [ "$(state_of "$1")" = "$2" ]; }
 mount_is_ro() { [ "$(mount_of "$1")" = ro ]; }

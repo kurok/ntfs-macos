@@ -50,12 +50,21 @@ CLIS = {
     "busy": 'n=$(cat "$T/asked" 2>/dev/null || echo 0); echo $((n + 1)) >"$T/asked"\n'
             '[ "$n" -ge 2 ] || { echo "The daemon is busy with the session journal (a repair or a mount is running)."; exit 1; }\n'
             'echo "disk9:"; echo "  state: Mounted"; echo "  mount: rw"',
+    # the row is there, and then the answer to `status` stops in the middle: the daemon died, or the deadline ended it
+    "half": 'case $1 in list) echo "%s"; echo "disk9  VOL  Mounted  rw  /Volumes/VOL  -" ;; *) printf "disk9:\\n  state: Mou"; exit 1 ;; esac' % HEAD,
+    "halfhang": 'case $1 in list) echo "%s"; echo "disk9  VOL  Mounted  rw  /Volumes/VOL  -" ;; '
+                '*) printf "disk9:\\n  state: Mou"; exec sleep 25 ;; esac' % HEAD,
+    # the two forms of the reason line: the token alone, and the token with its text
+    "reason": 'echo "disk9:"; echo "  state: Failed"; echo "  reason: spawn"',
+    "reasontext": 'echo "disk9:"; echo "  state: Failed"; echo "  reason: spawn: The file system program did not start: see the log."',
 }
 for _state in ("Mounted", "Unmounting", "Failed", "Appeared"):
     CLIS[_state] = ('case $1 in list) echo "%s"; echo "disk9  VOL  %s  rw  /Volumes/VOL  -" ;; '
                     'status) echo "$2:"; echo "  state: %s"; echo "  mount: rw" ;; esac' % (HEAD, _state, _state))
+# A stand-in never hands a command that it does not know to the host: it writes it down, and the test fails (check_refused).
+REFUSE = 'refuse() { echo "${0##*/} $*" >>"$T/refused"; echo "stand-in ${0##*/}: refused: $*" >&2; exit 97; }\n'
 STUBS = {
-    "sudo": '[ "$1" = -n ] && shift; exec "$@"',
+    "sudo": REFUSE + '[ "$1" = -n ] && shift; case $1 in launchctl) exec "$@" ;; *) refuse "$@" ;; esac',
     "launchctl": '[ -z "${FAKE_PID:-}" ] || printf "\\tstate = running\\n\\tpid = %s\\n" "$FAKE_PID"',
     "ps": 'printf "%s\\n" "${FAKE_PS:-}"',
     "mount": 'printf "%s\\n" "${FAKE_MOUNT:-}"',
@@ -76,6 +85,14 @@ left_mounted() { [ "$(state_of "$1")" != Mounted ]; }
 def read(rel):
     with open(os.path.join(REPO, rel), encoding="utf-8") as f:
         return f.read()
+
+
+def check_refused(case, t):
+    """fail when a stand-in in the directory T was asked for something that it does not simulate"""
+    p = os.path.join(t, "refused")
+    if os.path.exists(p):
+        with open(p) as f:
+            case.fail("a command that the stand-ins do not simulate: " + f.read())
 
 
 def functions(text):
@@ -108,6 +125,7 @@ class Helpers(unittest.TestCase):
         r = subprocess.run(["sh", "-c", pre + "\n" + code, WAITS_FILE], env=e, capture_output=True, text=True, timeout=60)
         self.assertNotEqual(r.returncode, 99, "%s cannot be sourced: %s" % (WAITS_FILE, r.stderr))
         self.assertNotIn("not found", r.stderr, r.stderr)
+        check_refused(self, self.t)
         return r.returncode, r.stdout
 
     def true(self, cli, code, **env):
@@ -165,6 +183,21 @@ class Answers(Helpers):
     def test_a_busy_journal_is_asked_again(self):
         self.assertEqual(self.sh("busy", "sget disk9 state")[1], "Mounted\n")
         self.true("busy", "has_state disk9 Mounted")
+
+    def test_half_an_answer_is_no_state(self):
+        for cli in ("half", "halfhang"):
+            for code in ("left_mounted disk9", "settled_after disk9", "has_state disk9 Mou", "status_of disk9", "sget disk9 state"):
+                with self.subTest(cli=cli, code=code):
+                    self.false(cli, code)
+            self.assertEqual(self.sh(cli, "state_of disk9")[1], "")
+        self.true("Mounted", "status_of disk9")
+        self.assertEqual(self.sh("Mounted", "sget disk9 state"), (0, "Mounted\n"))
+
+    def test_the_reason_is_the_token(self):
+        for cli in ("reason", "reasontext"):
+            with self.subTest(cli=cli):
+                self.assertEqual(self.sh(cli, "reason_of disk9")[1], "spawn\n")
+        self.assertEqual(self.sh("reasontext", "sget disk9 reason")[1], "spawn: The file system program did not start: see the log.\n")
 
     def test_processes_mounts_and_paths(self):
         self.true("empty", "no_workers", FAKE_PS="1 /sbin/launchd")
@@ -241,31 +274,38 @@ fi
 crash() { : >"$T/pid"; echo $(($(date +%s) + 3)) >"$T/down"; }
 """
 SIM = {
-    "cli": SIM_TICK + """[ ! -f "$T/down" ] || { echo "ntfsmac: the daemon does not answer" >&2; exit 1; }
+    "cli": REFUSE + SIM_TICK + """[ ! -f "$T/down" ] || { echo "ntfsmac: the daemon does not answer" >&2; exit 1; }
 read -r state mount 2>/dev/null <"$T/vol" || state=
 case $1 in
 list) echo "%s"; [ -z "$state" ] || echo "disk9  VOL  $state  $mount  $T/mp  dirty_flag_journal" ;;
 status) [ -n "$state" ] || { echo "The daemon does not know this volume." >&2; exit 1; }
 	printf 'disk9:\\n  state: %%s\\n  mount: %%s\\n  mountpoint: %%s\\n  reason: dirty_flag_journal\\n' "$state" "$mount" "$T/mp" ;;
 unmount) echo "Appeared none" >"$T/vol" ;;
+*) refuse "$@" ;;
 esac""" % HEAD,
-    "launchctl": SIM_TICK + 'p=$(cat "$T/pid"); [ -z "$p" ] || printf "\\tpid = %s\\n" "$p"',
-    "sudo": SIM_TICK + """[ "$1" = -n ] && shift
+    "launchctl": REFUSE + SIM_TICK + '[ "$1" = print ] || refuse "$@"; p=$(cat "$T/pid"); [ -z "$p" ] || printf "\\tpid = %s\\n" "$p"',
+    # the two kills are simulated; every other command that changes something, first of all a kill, would act on the host
+    "sudo": REFUSE + SIM_TICK + """[ "$1" = -n ] && shift
 case $* in
 "kill -9 5555") rm -rf "$T/worker" "$T/mp.dead"; mv "$T/mp" "$T/mp.dead"; echo "Appeared none" >"$T/vol"; [ -z "${CRASH:-}" ] || crash ;;
 "kill -9 $(cat "$T/pid")") crash ;;
-*) exec "$@" ;;
+"launchctl print "* | "cat $T/"* | "grep "* | "sh -c rm -f $T/journal/*") exec "$@" ;;
+*) refuse "$@" ;;
 esac""",
     "ps": 'case $* in *-p*) exec /bin/ps "$@" ;; esac; [ ! -f "$T/worker" ] || echo "5555 $INSTALL/ntfsmac-worker"',
     "mount": ":",
     "sleep": "exec /bin/sleep 0.1",  # the waits are on the wall clock, so shorter pauses change no result
-    "hdiutil": """case $1 in
+    "hdiutil": REFUSE + """case $1 in
 attach) m=ro; [ -d "$T/mp.dead" ] || { m=rw; : >"$T/worker"; }
 	mkdir -p "$T/mp"; [ $m = rw ] || cp -R "$T/mp.dead/." "$T/mp/"
 	echo "Mounted $m" >"$T/vol"; echo "/dev/disk9" ;;
 detach) ! grep -q Mounted "$T/vol" 2>/dev/null || exit 16; rm -f "$T/vol" ;;
+info) ;;
+*) refuse "$@" ;;
 esac""",
 }
+for _tool in ("umount", "diskutil", "pkill", "killall", "osascript", "open"):
+    SIM[_tool] = REFUSE + 'refuse "$@"'
 SIM_LIB = """
 INSTALL=$T/inst CLI=$T/bin/cli LOG=$T/log CLOG=$T/clog JDIR=$T/journal
 prepare() { work=$T/work; mkdir -p "$work/bin"; printf '#!/bin/sh\\necho flags_after=0x0001\\n' >"$work/bin/setvolflags"; chmod +x "$work/bin/setvolflags"; }
@@ -274,6 +314,12 @@ finish() { echo "result: $fail check(s) failed"; [ "$fail" -eq 0 ]; }
 journal_count() { echo 1; }
 reset_journal() { rm -rf "$T/mp" "$T/mp.dead"; }
 dev_holders() { :; }
+# the shell has a kill of its own, which no stand-in on PATH can replace: only the writer, a child of the suite, gets a signal
+kill() {
+	for _k in "$@"; do :; done
+	[ "$1" = -0 ] || [ "$_k" = "${wpid:-none}" ] || { echo "kill $*" >>"$T/refused"; return 97; }
+	command kill "$@"
+}
 yank_image() { rm -rf "$T/worker" "$T/vol"; mv "$T/mp" "$T/mp.dead"; [ -z "${CRASH:-}" ] || { : >"$T/pid"; echo $(($(date +%s) + 3)) >"$T/down"; }; }
 """
 
@@ -314,6 +360,7 @@ class Simulation(unittest.TestCase):
                  INSTALL=os.path.join(self.t, "inst"), **env)
         r = subprocess.run(["sh", os.path.join(self.t, "suite.sh"), self.d] + list(args), env=e, capture_output=True, text=True, timeout=150)
         self.assertNotRegex(r.stderr, r"unbound variable|command not found|syntax error")
+        check_refused(self, self.t)
         return r.stdout, [ln for ln in r.stdout.split("\n") if ln.startswith("FAIL:")]
 
     def disc(self, **env):
@@ -323,6 +370,24 @@ class Simulation(unittest.TestCase):
                                    DISC_CONTROLS="", **env)
         with open(os.path.join(out, "reps.tsv")) as f:
             return fails, [(c[0] + "." + c[1], c[4]) for c in (ln.split("\t") for ln in f.read().splitlines())]
+
+    def test_a_kill_that_is_not_simulated_is_refused(self):
+        self.write("pid", "4343\n")
+        victim = subprocess.Popen(["/bin/sleep", "60"])  # a process of this test, should a kill get through
+        try:
+            e = dict(os.environ, T=self.t, PATH=os.path.join(self.t, "bin") + ":/usr/bin:/bin")
+            for cmd in ("sudo -n kill -9 %d", "sudo -n sh -c 'kill -9 %d'", '. "$T/d/%s" >/dev/null 2>&1; kill -9 %%d' % LIB):
+                with self.subTest(cmd=cmd):
+                    r = subprocess.run(["sh", "-c", "d=$T/d; " + cmd % victim.pid], env=e, capture_output=True, text=True, timeout=60)
+                    self.assertEqual(r.returncode, 97, r.stderr)
+                    time.sleep(0.2)
+                    self.assertIsNone(victim.poll(), "the kill reached a process of the host")
+                    with self.assertRaisesRegex(AssertionError, "kill -9 %d" % victim.pid):
+                        check_refused(self, self.t)
+                    os.unlink(os.path.join(self.t, "refused"))
+        finally:
+            victim.kill()
+            victim.wait()
 
     def test_disconnect_passes_with_a_daemon_that_stays(self):
         self.assertEqual(self.disc(), ([], [("S-DISC-04.1", "pass"), ("S-DISC-04.2", "pass")]))

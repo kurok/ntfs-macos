@@ -3,6 +3,7 @@
 # T-M3-02: probe tests (U-PROBE-*, U-PROBE-MIRROR-*, U-PROBE-NAMES-*).
 #
 # Always registered (any host): probe.pure (UTF-8, state derivation, NFC and JSON writer in C),
+# probe.early_stop (the rule that leaves the name walk out, against the policy),
 # probe.nfc_utf8 and probe.nfc_utf8_python (the UTF-8 NFC of NTFS-3G patch 0017) and
 # probe.nfc (the NFC module against Python's unicodedata).
 # Registered when NTFSMAC_PROBE_FIXTURES is set, a list of directories with fixture images made by
@@ -15,6 +16,11 @@ set(NTFSMAC_PROBE_FIXTURES "" CACHE STRING "Directories with fixture images for 
 add_executable(test_probe_pure test_pure.c)
 target_link_libraries(test_probe_pure PRIVATE ntfsmac_probe_pure ntfsmac_options)
 add_test(NAME probe.pure COMMAND test_probe_pure)
+
+# T-M7-81: when the probe leaves the name walk out, against the policy table and the repair gates.
+add_executable(test_early_stop test_early_stop.c)
+target_link_libraries(test_early_stop PRIVATE ntfsmac_probe_pure ntfsmac_policy ntfsmac_options)
+add_test(NAME probe.early_stop COMMAND test_early_stop)
 
 # T-M7-58 (issue #72): the UTF-8 wrapper that patch 0017 of NTFS-3G uses for names with a
 # supplementary code point; fixed cases here, the comparison with Python in probe.nfc_utf8_python.

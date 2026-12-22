@@ -13,6 +13,7 @@
  * (ntfsmac_probe_state_severity()).
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "ntfsmac/probe.h"
@@ -26,5 +27,14 @@ ntfsmac_probe_state probe_state_of_reason(ntfsmac_probe_reason r);
 
 /* The most severe state over a set of NTFSMAC_PROBE_REASON_BIT() bits; clean for none. */
 ntfsmac_probe_state probe_state_of_reasons(uint32_t reasons);
+
+/*
+ * True if the codes hold one that `repair --clear-dirty` and `repair --sync-mirror` both refuse
+ * whatever else the verdict says (the gates of section 3.2). Such a volume cannot become read/write
+ * and cannot be repaired here, so no result of the name walk changes what is done with it, and the
+ * walk is left out (check 5a, T-M7-81). False for FLAG_DIRTY and MFTMIRR_STALE: a gate accepts them,
+ * and the walk is the only check that finds a damaged directory before such a repair.
+ */
+bool probe_repairs_refused(uint32_t reasons);
 
 #endif /* NTFSMAC_PROBE_STATE_H */

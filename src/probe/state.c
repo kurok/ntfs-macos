@@ -1,6 +1,19 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "state.h"
 
+#define RS(x) NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_##x)
+
+/*
+ * The codes of checks 2 to 6 that both repair gates refuse in any case. A list of what stops the
+ * probe, not of what lets it go on: a code that is added later is not in it, so the walk runs.
+ * tests/unit/probe/test_early_stop.c compares the list with the gates of src/policy/policy.c.
+ */
+#define REPAIRS_REFUSED                                                                       \
+	(RS(MOUNT_FAILED) | RS(FLAG_CHKDSK_UNDERWAY) | RS(FLAG_PENDING_WORK) |                 \
+	 RS(FLAG_UNKNOWN_BITS) | RS(LOG_UNCLEAN) | RS(LOG_V2) | RS(LOG_UNREADABLE) |           \
+	 RS(HIBER_SIGNATURE) | RS(HIBER_WAKE) | RS(HIBER_SHORT) | RS(HIBER_UNREADABLE) |       \
+	 RS(VERSION_UNKNOWN))
+
 int probe_state_rank(ntfsmac_probe_state s)
 {
 	return ntfsmac_probe_state_severity(s);
@@ -56,4 +69,9 @@ ntfsmac_probe_state probe_state_of_reasons(uint32_t reasons)
 			best = s;
 	}
 	return best;
+}
+
+bool probe_repairs_refused(uint32_t reasons)
+{
+	return (reasons & REPAIRS_REFUSED) != 0;
 }

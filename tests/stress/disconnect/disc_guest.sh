@@ -8,7 +8,9 @@
 #                                  bin/) plus tests/stress/disconnect; OUT: where the evidence goes.
 # Env: DISC_FAULT (hash|dirty: a fault injected into every REAL repetition, to show that the suite FAILs),
 #      DISC_REPS (yanks per workload, default 3), DISC_WORKLOADS (default "seq small churn fsync"),
-#      DISC_CONTROLS (default "hash dirty": the negative controls; empty: none).
+#      DISC_CONTROLS (default "hash dirty": the negative controls; empty: none),
+#      DISC_KILL_DAEMON (1: the daemon gets SIGKILL at the yank of repetition 1 of the first workload, to show that this
+#      repetition FAILs although launchd starts the daemon again; run.sh --kill-daemon, never in a criterion run).
 #
 # The yank: `hdiutil detach -force` answers EBUSY while the worker holds the device (I-DMN-16 shows it),
 # so the image is taken away the way an unplug takes it: the process that serves the virtual disk
@@ -36,6 +38,7 @@ out=${2:?output directory}
 reps=${DISC_REPS:-3}
 workloads=${DISC_WORKLOADS:-seq small churn fsync}
 controls=${DISC_CONTROLS-hash dirty}
+kill_daemon=${DISC_KILL_DAEMON:-}
 here=$d/tests/stress/disconnect
 mkdir -p "$out"
 # shellcheck source=../../integration/daemon/dmn_lib.sh
@@ -106,7 +109,13 @@ one_rep() {
 	fi
 	check "$id.$n the writer is running at the moment of the yank" kill -0 "$wpid"
 	yank_image "$img"
-	check "$id.$n the yank (kill of the process that serves the image) worked" test $? -eq 0
+	yrc=$?
+	# the crash that the checks below must not take for a volume that is gone (the negative proof)
+	if [ "$id.$n" = "$proof" ]; then
+		note "$id.$n negative proof: the daemon (pid $dp0) gets SIGKILL at the yank; this repetition must FAIL"
+		sudo -n kill -9 "$dp0"
+	fi
+	check "$id.$n the yank (kill of the process that serves the image) worked" test "$yrc" -eq 0
 	: >"$md/go"
 	prog=$(cat "$md/progress" 2>/dev/null || echo 0)
 	nrec=$(ls "$md" | grep -c '^fs\.[0-9]*$')
@@ -200,6 +209,8 @@ run_rep() {
 echo "== start the job"
 start_daemon
 setup_fail=$fail # a failure of prepare or of the job start stays in the final status
+proof= # CASE.REP of the repetition whose yank also kills the daemon
+[ -z "$kill_daemon" ] || proof=$(case_of "${workloads%% *}").1
 for w in $workloads; do
 	id=$(case_of "$w")
 	n=1

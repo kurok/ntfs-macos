@@ -4,7 +4,7 @@
 # run.sh - disconnect simulation S-DISC-* (T-M5-04, docs/TEST_STRATEGY.md sections 4 and 6). Environment B.
 #
 # Usage: tests/stress/disconnect/run.sh --out DIR [--reps N | --full] [--fixtures DIR] [--build-dir DIR]
-#                                       [--deps-tar FILE] [--workloads LIST] [--controls LIST] [--keep]
+#                                       [--deps-tar FILE] [--workloads LIST] [--controls LIST] [--kill-daemon] [--keep]
 #   --out DIR         result directory: result.json (ntfsmac-test-result/1: S-DISC-01..05), reps.tsv (one line
 #                     per yank), rep-CASE-N.log, guest.log, meta.txt
 #   --reps N          yanks per workload (default 3: 12 yanks and 2 controls; a yank cycle took 24 s in the guest, so
@@ -19,17 +19,21 @@
 #   --workloads LIST  subset of "seq small churn fsync" (default all four)
 #   --controls LIST   negative controls: "hash dirty" (default both), or "" for none
 #   --fault KIND      "hash" or "dirty": inject a fault into every real yank (the suite must then FAIL); a test seam
+#   --kill-daemon     negative proof of the check of the daemon's process (T-M7-82), a test seam: the daemon gets
+#                     SIGKILL at the yank of repetition 1 of the first workload. launchd starts it again, so only that
+#                     check can tell; the repetition must FAIL, and so does the run. Refused with 20 or more yanks per
+#                     workload (a criterion run) and with --fault
 #   --keep            keep the guest (delete it yourself with vm/macos/tart.sh delete NAME)
 #
 # Workloads (S-DISC-01..04): a large sequential write, many small file creates, rename and metadata churn,
 # and a loop of write + fsync(file) + fsync(directory); the image is yanked at varied points of each. The
 # yank is the one of I-DMN-16 (tests/integration/daemon/dmn_kill_guest.sh): the process that serves the virtual
 # disk is killed, because `hdiutil detach -force` answers EBUSY while the worker holds the device. After each
-# yank (disc_guest.sh): the volume leaves Mounted with no worker and no macfuse mount left, the journal entry
-# stays, `ntfsfix -n` exits 0 and the image carries VOLUME_IS_DIRTY, the next attach is read-only with the
-# documented reason, every file fsynced (file and directory) before the yank has its hash, and the read-only
-# session leaves the image hash unchanged. S-DISC-05: the same checks must FAIL on an injected fault (a flipped
-# byte in a synced file; the dirty flag cleared).
+# yank (disc_guest.sh): the volume leaves Mounted with no worker and no macfuse mount left, the daemon is still
+# the same process and answers, the journal entry stays, `ntfsfix -n` exits 0 and the image carries
+# VOLUME_IS_DIRTY, the next attach is read-only with the documented reason, every file fsynced (file and directory)
+# before the yank has its hash, and the read-only session leaves the image hash unchanged. S-DISC-05: the same
+# checks must FAIL on an injected fault (a flipped byte in a synced file; the dirty flag cleared).
 #
 # The guest comes from tests/integration/daemon/dmn_vm.sh (--keep: clone, NTFS-3G, daemon, probe, volmark, the
 # fixture); this script adds disc_guest.sh and runs it. This script takes no VM slot: the caller holds it
@@ -53,6 +57,7 @@ workloads="seq small churn fsync"
 controls="hash dirty"
 keep=0
 fault=
+kill_daemon=
 while [ $# -gt 0 ]; do
 	case $1 in
 	--out) [ $# -ge 2 ] || { echo "disconnect: --out needs a directory" >&2; exit 2; }; out=$2; shift 2 ;;
@@ -64,8 +69,9 @@ while [ $# -gt 0 ]; do
 	--workloads) [ $# -ge 2 ] || { echo "disconnect: --workloads needs a list" >&2; exit 2; }; workloads=$2; shift 2 ;;
 	--controls) [ $# -ge 2 ] || { echo "disconnect: --controls needs a list" >&2; exit 2; }; controls=$2; shift 2 ;;
 	--fault) [ $# -ge 2 ] || { echo "disconnect: --fault needs hash or dirty" >&2; exit 2; }; fault=$2; shift 2 ;;
+	--kill-daemon) kill_daemon=1; shift ;;
 	--keep) keep=1; shift ;;
-	-h | --help) sed -n '4,48p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '4,44p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "disconnect: unknown option $1" >&2; exit 2 ;;
 	esac
 done
@@ -78,6 +84,12 @@ for c in $controls; do
 	case $c in hash | dirty) ;; *) echo "disconnect: unknown control $c" >&2; exit 2 ;; esac
 done
 case $fault in '' | hash | dirty) ;; *) echo "disconnect: --fault must be hash or dirty" >&2; exit 2 ;; esac
+if [ -n "$kill_daemon" ]; then
+	# a run that could be taken for the criterion run must not have a daemon that was killed on purpose in it
+	[ "$reps" -lt 20 ] || { echo "disconnect: --kill-daemon is refused in a criterion run (--full, or 20 and more --reps): it is a negative proof" >&2; exit 2; }
+	[ -z "$fault" ] || { echo "disconnect: --kill-daemon and --fault exclude each other: the failure of each must be seen alone" >&2; exit 2; }
+	[ -n "$workloads" ] || { echo "disconnect: --kill-daemon needs a workload" >&2; exit 2; }
+fi
 case $out in /*) ;; *) out=$(pwd)/$out ;; esac
 case $fx in '' | /*) ;; *) fx=$(pwd)/$fx ;; esac
 case $build in /*) ;; *) build=$(pwd)/$build ;; esac
@@ -152,7 +164,7 @@ fi
 sh "$root/scripts/run-inputs.sh" record "$out/inputs.txt" --snapshot "$out/provenance.txt" --deps-tar "$deps_tar" --fixtures "$fx" --names clean-64m-4k >&2 ||
 	{ echo "disconnect: the inputs check failed" >&2; exit 2; }
 # the plan: what disc_result.py holds the run to (a partial run must not pass)
-{ echo "reps=$reps"; echo "workloads=$workloads"; echo "controls=$controls"; echo "fault=$fault"; } >"$out/plan.txt"
+{ echo "reps=$reps"; echo "workloads=$workloads"; echo "controls=$controls"; echo "fault=$fault"; echo "kill_daemon=$kill_daemon"; } >"$out/plan.txt"
 nrep=0
 for w in $workloads; do nrep=$((nrep + reps)); done
 for c in $controls; do nrep=$((nrep + 1)); done
@@ -164,7 +176,7 @@ echo "disconnect: copying the suite into $name" >&2
 
 echo "disconnect: running in the guest ($reps yank(s) per workload: $workloads; controls: ${controls:-none})" >&2
 grc=0
-perl -e 'alarm shift; exec @ARGV or exit 127' "$budget" sh "$tart_sh" exec "$name" -- "rm -rf ~/discout; DISC_FAULT='$fault' DISC_REPS=$reps DISC_WORKLOADS='$workloads' DISC_CONTROLS='$controls' sh ~/ntfsmac/dmn/tests/stress/disconnect/disc_guest.sh ~/ntfsmac/dmn ~/discout 2>&1" >"$out/guest.log" || grc=$?
+perl -e 'alarm shift; exec @ARGV or exit 127' "$budget" sh "$tart_sh" exec "$name" -- "rm -rf ~/discout; DISC_FAULT='$fault' DISC_KILL_DAEMON='$kill_daemon' DISC_REPS=$reps DISC_WORKLOADS='$workloads' DISC_CONTROLS='$controls' sh ~/ntfsmac/dmn/tests/stress/disconnect/disc_guest.sh ~/ntfsmac/dmn ~/discout 2>&1" >"$out/guest.log" || grc=$?
 tail -n 40 "$out/guest.log" >&2
 # a failed fetch is not fatal: the result then says so (no reps, or an abnormal guest exit) and FAILs
 perl -e 'alarm shift; exec @ARGV or exit 127' 180 tart exec "$name" /bin/sh -c 'cd ~/discout 2>/dev/null && tar -cf - .' | tar -xf - -C "$out" ||

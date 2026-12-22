@@ -32,7 +32,7 @@ reaches all of them. A workload must have written something (progress above 0) a
 TEST_STRATEGY section 6): the rep FAILs with that hint and needs manual classification.
 
 Checks after each yank: the volume row leaves Mounted; no worker, no macfuse mount, mount point gone; the
-journal entry stays; `ntfsfix -n` exits 0; `VOLUME_IS_DIRTY` is set in the image; the next attach is
+daemon is the process it was before the yank and answers (T-M7-82); the journal entry stays; `ntfsfix -n` exits 0; `VOLUME_IS_DIRTY` is set in the image; the next attach is
 `Mounted ro` with reason `unclean_session` or `dirty_flag_journal`; every file recorded as synced before the
 yank (baseline files, and for `S-DISC-04` every file whose two fsyncs had returned) has its SHA-256; the
 read-only session leaves the image hash unchanged.
@@ -42,9 +42,20 @@ the hash check (`BAD base/sentinel.bin: sha256`) and the dirty-flag check (`flag
 and be the only FAIL of that repetition, or the control fails. The expected
 FAIL lines of a control do not count as failures of the run.
 
+`--kill-daemon` is the negative proof of the check of the daemon's process, a test seam: the daemon gets `SIGKILL` at the
+yank of repetition 1 of the first workload. launchd starts it again within about 10 s and nothing is left of the
+session, so the other checks can pass; `FAIL: S-DISC-01.1: the daemon is still the same process and answers` must
+appear, that repetition and the run fail (exit 1), and the case note says "caught it". The other repetitions must pass.
+It is off by default, never used by `run-suite.sh` or `test-all.sh`, and refused (exit 2) with 20 or more yanks per
+workload and with `--fault`. A short run is enough:
+
+```sh
+sh tests/stress/disconnect/run.sh --out DIR --reps 2 --workloads seq --controls "" --kill-daemon
+```
+
 ## Criterion run and its result (M5-F04, M5-F05)
 
-The criterion run is `sh tests/stress/disconnect/run.sh --out DIR --full` (80 yanks, about 35 min). Case ids: the plain ids (`S-DISC-01` to `S-DISC-05`) are written only by a run at the criterion parameters (at least 20 yanks per workload (`--full`), all four workloads, both controls `hash dirty`, no `--fault`; `plan.txt` records `fault=` and a `--fault` run fails the workload cases).
+The criterion run is `sh tests/stress/disconnect/run.sh --out DIR --full` (80 yanks, about 35 min). Case ids: the plain ids (`S-DISC-01` to `S-DISC-05`) are written only by a run at the criterion parameters (at least 20 yanks per workload (`--full`), all four workloads, both controls `hash dirty`, no `--fault`, no `--kill-daemon`; `plan.txt` records `fault=` and `kill_daemon=`, and a `--fault` run fails the workload cases).
 Every other run, among them the registered default of `test-all.sh --env B`, writes the same ids with the suffix
 `-SHORT` and the parameters in the case note, and cannot satisfy the milestone list (`tests/gate/M5.cases`).
 To put the criterion run into the record (clean tree; replace DIR):

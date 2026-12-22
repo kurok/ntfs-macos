@@ -5,16 +5,19 @@
   disc_result.py finalize --dir OUT --repo REPO --started ISO     OUT/reps.tsv + meta.txt + plan.txt -> OUT/result.json
   disc_result.py selftest
 
-OUT/plan.txt (written by run.sh before the guest starts): reps=N, workloads=LIST, controls=LIST, fault=KIND (empty: none).
+OUT/plan.txt (written by run.sh before the guest starts): reps=N, workloads=LIST, controls=LIST, fault=KIND (empty: none),
+kill_daemon=1 (empty: no).
 OUT/reps.tsv has one line per yank: case, rep, workload, delay, pass|fail, detail (tab separated).
 S-DISC-01..04 are the workloads (sequential write, small creates, rename/metadata churn, right after fsync):
 a case passes when it has exactly the planned number of reps and every rep passed; fewer reps (a partial
 run) FAIL. S-DISC-05 holds the negative controls: real yanks with a fault injected into the image; when
 controls were requested it must exist, have one rep per control, and every control must have caught its fault.
 S-DISC-RUN fails when the guest script ended abnormally (exit other than 0 or 1) or a setup step failed.
-A fault injected into the real yanks (--fault) fails the workload cases.
+A fault injected into the real yanks (--fault) fails the workload cases. With --kill-daemon the daemon was killed at the
+yank of repetition 1 of the first workload (the negative proof of the check of its process): that case fails, and its
+note says whether the check caught it.
 Only a run at the criterion parameters writes the plain ids: at least 20 yanks per workload (--full), all four
-workloads, both controls, no fault. Every other run writes every id with the suffix -SHORT (S-DISC-01-SHORT, ...,
+workloads, both controls, no fault, no killed daemon. Every other run writes every id with the suffix -SHORT (S-DISC-01-SHORT, ...,
 S-DISC-05-SHORT, S-DISC-RUN-SHORT), so it cannot satisfy a criterion case (M5-F04, M5-F10).
 """
 import argparse
@@ -34,10 +37,13 @@ TITLES = {
     "S-DISC-05": "negative controls: an injected fault must make the checks fail",
 }
 WORKLOAD_CASE = {"seq": "S-DISC-01", "small": "S-DISC-02", "churn": "S-DISC-03", "fsync": "S-DISC-04"}
-CHECKS = ("volume leaves Mounted, no worker, no macfuse mount, mount point gone, journal entry stays; "
+CHECKS = ("volume leaves Mounted, no worker, no macfuse mount, mount point gone, the daemon still the same process, "
+          "journal entry stays; "
           "ntfsfix -n exit 0 and VOLUME_IS_DIRTY set; next attach ro with the documented reason, "
           "synced files intact by hash, image hash unchanged by the ro session")
 UNKNOWN_FAULT = "unknown (no fault= in plan.txt)"  # an absent record: no criterion run, but not an injected fault
+UNKNOWN_KILL = "unknown (no kill_daemon= in plan.txt)"  # the same for --kill-daemon
+SAME_DAEMON = "the daemon is still the same process and answers"  # check_same_daemon of dmn_lib.sh
 CRITERION_REPS = 20  # T-M5-04, --full
 CRITERION_CONTROLS = {"hash", "dirty"}
 MIRROR_HINT = ("an ntfsfix failure may be a mirror_split point (yank between the two halves of a mirrored "
@@ -68,23 +74,24 @@ def read_reps(d):
 
 
 def parse_plan(kv):
-    """(reps per workload, [workload case ids], number of controls, {"controls": [...], "fault": str}) from plan.txt;
-    None when it is unusable."""
+    """(reps per workload, [workload case ids], number of controls, {"controls": [...], "fault": str, "kill_daemon": str})
+    from plan.txt; None when it is unusable."""
     try:
         n = int(kv["reps"])
         wl = [WORKLOAD_CASE[w] for w in kv["workloads"].split()]
         ctl = len(kv.get("controls", "").split())
     except (KeyError, ValueError):
         return None
-    return n, wl, ctl, {"controls": kv.get("controls", "").split(), "fault": kv.get("fault", UNKNOWN_FAULT)}
+    return n, wl, ctl, {"controls": kv.get("controls", "").split(), "fault": kv.get("fault", UNKNOWN_FAULT),
+                        "kill_daemon": kv.get("kill_daemon", UNKNOWN_KILL)}
 
 
 def is_criterion(plan):
-    """20 or more yanks per workload (--full), all four workloads, both controls, no injected fault. Only such a
-    run writes the plain case ids (M5-F04, M5-F10)"""
+    """20 or more yanks per workload (--full), all four workloads, both controls, no injected fault, no daemon killed on
+    purpose. Only such a run writes the plain case ids (M5-F04, M5-F10)"""
     n, wl, _, extra = plan
     return (n >= CRITERION_REPS and set(wl) >= set(WORKLOAD_CASE.values()) and CRITERION_CONTROLS <= set(extra["controls"])
-            and extra["fault"] == "")  # a plan.txt without fault= is not a criterion run (fail closed)
+            and extra["fault"] == "" and extra["kill_daemon"] == "")  # a plan.txt without these records is not a criterion run (fail closed)
 
 
 def build_cases(reps, seconds, have, plan, meta=None):
@@ -96,6 +103,8 @@ def build_cases(reps, seconds, have, plan, meta=None):
     params = "parameters: %d yank(s) per workload (criterion: %d), workloads %s, controls '%s', fault '%s'" % (
         want_n, CRITERION_REPS, " ".join(w for w, c in WORKLOAD_CASE.items() if c in want_cases), " ".join(extra["controls"]),
         extra["fault"])
+    if extra["kill_daemon"]:
+        params += ", kill_daemon '%s'" % extra["kill_daemon"]
     if sfx:
         params = "shortened or weaker run, not the criterion run (the case id has the suffix -SHORT); " + params
     cases = []
@@ -119,6 +128,10 @@ def build_cases(reps, seconds, have, plan, meta=None):
             problems.append("%d yank(s) made, %d planned" % (len(rs), expected))
         if extra["fault"] not in ("", UNKNOWN_FAULT) and not is_ctl:
             problems.append("a fault (%s) was injected into the real yanks on purpose, so it cannot pass" % extra["fault"])
+        if extra["kill_daemon"] not in ("", UNKNOWN_KILL) and want_cases and cid == want_cases[0]:
+            caught = any(r["rep"] == "1" and SAME_DAEMON in r["detail"] for r in bad)
+            problems.append("the daemon was killed on purpose at the yank of rep 1 (--kill-daemon), so it cannot pass: the check of the "
+                            "daemon's process %s" % ("caught it" if caught else "did NOT report it (see the log of that rep)"))
         status = "fail" if (bad or problems) else "pass"
         delays = ",".join(r["delay"] for r in rs)
         if is_ctl:
@@ -180,7 +193,7 @@ def finalize(d, repo, started):
 def selftest():
     row = lambda c, n, st, det="": {"case": c, "rep": str(n), "mode": "seq", "delay": "1", "status": st, "detail": det}
     ok_meta = {"guest_rc": "0", "setup_failed": "0"}
-    plan = (2, ["S-DISC-01", "S-DISC-02"], 2, {"controls": ["hash", "dirty"], "fault": ""})
+    plan = (2, ["S-DISC-01", "S-DISC-02"], 2, {"controls": ["hash", "dirty"], "fault": "", "kill_daemon": ""})
     full = [row("S-DISC-01", 1, "pass"), row("S-DISC-01", 2, "pass"), row("S-DISC-02", 1, "pass"),
             row("S-DISC-02", 2, "pass"), row("S-DISC-05", 1, "pass"), row("S-DISC-05", 2, "pass")]
     c = build_cases(full, 10, {"reps.tsv", "plan.txt"}, plan, ok_meta)
@@ -195,7 +208,7 @@ def selftest():
     c = build_cases(full[:4], 10, {"reps.tsv"}, plan, ok_meta)
     assert c[-1]["id"] == "S-DISC-05-SHORT" and c[-1]["status"] == "fail", c
     # no controls requested: S-DISC-05 is not required
-    c = build_cases(full[:4], 10, {"reps.tsv"}, (2, ["S-DISC-01", "S-DISC-02"], 0, {"controls": [], "fault": ""}), ok_meta)
+    c = build_cases(full[:4], 10, {"reps.tsv"}, (2, ["S-DISC-01", "S-DISC-02"], 0, dict(plan[3], controls=[])), ok_meta)
     assert all(x["status"] == "pass" for x in c) and len(c) == 2, c
     # a failed rep, with the mirror_split hint for ntfsfix
     bad = full[:1] + [row("S-DISC-01", 2, "fail", "FAIL: x ntfsfix -n exit status on the yanked image")] + full[2:]
@@ -207,13 +220,13 @@ def selftest():
     c = build_cases(full, 10, {"reps.tsv"}, plan, {"guest_rc": "0", "setup_failed": "1"})
     assert c[-1]["id"] == "S-DISC-RUN-SHORT", c
     assert parse_plan({"reps": "x"}) is None
-    assert parse_plan({"reps": "3", "workloads": "seq fsync", "controls": ""}) == (3, ["S-DISC-01", "S-DISC-04"], 0, {"controls": [], "fault": UNKNOWN_FAULT})
+    assert parse_plan({"reps": "3", "workloads": "seq fsync", "controls": ""}) == (3, ["S-DISC-01", "S-DISC-04"], 0, {"controls": [], "fault": UNKNOWN_FAULT, "kill_daemon": UNKNOWN_KILL})
     # M5-F04/F10: the plain ids only at the criterion parameters, with both controls and no fault
     allw = "seq small churn fsync"
-    crit_kv = {"reps": "20", "workloads": allw, "controls": "hash dirty", "fault": ""}
+    crit_kv = {"reps": "20", "workloads": allw, "controls": "hash dirty", "fault": "", "kill_daemon": ""}
     assert is_criterion(parse_plan(crit_kv))
     for ch in ({"reps": "19"}, {"reps": "3"}, {"workloads": "seq small churn"}, {"controls": "hash"}, {"controls": ""},
-               {"fault": "hash"}, {"fault": "dirty"}):
+               {"fault": "hash"}, {"fault": "dirty"}, {"kill_daemon": "1"}):
         assert not is_criterion(parse_plan(dict(crit_kv, **ch))), ch
     assert is_criterion(parse_plan(dict(crit_kv, reps="25", fault="")))
     nofault = dict(crit_kv)
@@ -221,6 +234,21 @@ def selftest():
     assert not is_criterion(parse_plan(nofault))
     c = build_cases([row("S-DISC-01", 1, "pass")], 1, {"reps.tsv"}, parse_plan(nofault), ok_meta)
     assert c[0]["id"].endswith("-SHORT") and "unknown (no fault= in plan.txt)" in c[0]["note"] and "None" not in c[0]["note"], c
+    nokill = dict(crit_kv)
+    del nokill["kill_daemon"]
+    assert not is_criterion(parse_plan(nokill))
+    c = build_cases([row("S-DISC-01", 1, "pass")], 1, {"reps.tsv"}, parse_plan(dict(nokill, reps="1", workloads="seq", controls="")), ok_meta)
+    assert c[0]["status"] == "pass" and c[0]["id"].endswith("-SHORT"), c  # an old plan is no kill on purpose
+    # T-M7-82, the negative proof: only the case of the killed daemon fails, and the note says whether the check saw it
+    kplan = parse_plan({"reps": "2", "workloads": "seq fsync", "controls": "", "fault": "", "kill_daemon": "1"})
+    kdet = "FAIL: S-DISC-01.1: the daemon is still the same process and answers"
+    krows = [row("S-DISC-01", 1, "fail", kdet), row("S-DISC-01", 2, "pass"), row("S-DISC-04", 1, "pass"), row("S-DISC-04", 2, "pass")]
+    c = build_cases(krows, 10, {"reps.tsv"}, kplan, ok_meta)
+    assert [(x["id"], x["status"]) for x in c] == [("S-DISC-01-SHORT", "fail"), ("S-DISC-04-SHORT", "pass")], c
+    assert "process caught it" in c[0]["note"] and "kill_daemon '1'" in c[0]["note"] and "caught it" not in c[1]["note"], c
+    for det, st in (("FAIL: S-DISC-01.1 no worker is left", "fail"), ("", "pass")):
+        c = build_cases([row("S-DISC-01", 1, st, det)] + krows[1:], 10, {"reps.tsv"}, kplan, ok_meta)
+        assert c[0]["status"] == "fail" and "did NOT report it" in c[0]["note"], c
     cplan = parse_plan(crit_kv)
     allrows = [row(w, n, "pass") for w in ("S-DISC-01", "S-DISC-02", "S-DISC-03", "S-DISC-04") for n in range(1, 21)]
     allrows += [row("S-DISC-05", 1, "pass"), row("S-DISC-05", 2, "pass")]

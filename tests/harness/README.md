@@ -44,10 +44,16 @@ python3 tests/harness/run.py --env A --list                     # list cases for
 python3 tests/harness/run.py --env host --local --out /tmp/res  # run on this machine
 ```
 
-`--local` runs in the current process (what executes inside the container or guest). Without it,
+`--local` runs on this machine (what executes inside the container or guest). Without it,
 env A calls `vm/linux/run.sh run` and env B copies the harness into the running VM named by `--vm`,
 runs it there and copies the result and evidence back. Exit code: 0 no fail/error (skips allowed),
 1 a case failed or errored, 2 usage or setup error.
+
+A run in env A or B has a time limit for its cases (900 s and 4800 s; `--time-limit SECONDS` or `NTFSMAC_HARNESS_LIMIT`;
+with `--local` only when `--time-limit` is given). The cases then run in a child process that writes each record as soon as
+the case has ended. At the limit the child and the commands it started are killed; the finished cases keep their records, the
+running case is an `error` with the note `time limit of N s: ...`, the others are a `skip` with `not run: ...`, and the result file
+is written and copied back as always (exit 1). The host waits 300 s more for a guest that does not answer (exit 2).
 
 Result: `<out>/<UTC date>-<short sha>-<env>.json` (default `tests/results/`), schema in
 `docs/TEST_STRATEGY.md` section 10 with `"schema": "ntfsmac-test-result/1"`. `dirty_tree` ignores changes

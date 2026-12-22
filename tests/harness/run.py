@@ -4,19 +4,29 @@
 
   run.py --env A|B|host [--cases ID,PATTERN..] [--out DIR] [--list]
          [--local] [--vm NAME] [--git-sha SHA --dirty true|false] [--host-os TEXT]
+         [--time-limit SECONDS]
 
---local runs the cases in this process (what executes inside the container or the guest).
+--local runs the cases on this machine (what executes inside the container or the guest).
 Without --local, env A goes through vm/linux/run.sh and env B through the tart guest
 agent (--vm NAME, the VM must be running); the result and evidence are copied back.
+--time-limit ends the cases after SECONDS: the finished ones keep their records, the running one is an
+error, the others are skipped with the reason. Without --local there is always a limit (default:
+NTFSMAC_HARNESS_LIMIT, else 900 for env A and 4800 for env B).
 Exit: 0 no fail/error (skips allowed), 1 a case failed or errored, 2 usage or setup error.
 """
 
 import argparse
+import json
 import os
 import platform
 import shlex
+import signal
 import subprocess
 import sys
+import tarfile
+import tempfile
+import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = os.path.dirname(HERE)
@@ -29,6 +39,11 @@ from harness import core, report, runner, transport, volume  # noqa: E402
 
 DEFAULT_ROOTS = ("integration", "compatibility", "stress")
 SHIP = ("harness",) + DEFAULT_ROOTS
+# Seconds for the cases of a run in the container or the guest: about three times the longest measured time (90 s and
+# about 1750 s, docs/TEST_STRATEGY.md section 9), at least 900. Above it, on this side, the time to stop the cases and to
+# send the results back; the limit of the stage "integration" in vm/macos/run-suite.sh is above the sum.
+TIME_LIMIT = {"A": 900, "B": 4800}
+SEND_BACK = 300
 
 
 def detect_os(t=None):
@@ -61,13 +76,100 @@ def parse_args(argv):
     p.add_argument("--host-os", default=os.environ.get("NTFSMAC_HOST_OS"))
     p.add_argument("--tmp", default=None, help="scratch directory root (default: system temp)")
     p.add_argument("--quiet", action="store_true")
+    p.add_argument("--time-limit", type=int, default=None, metavar="SECONDS", help="end the cases after SECONDS")
     p.add_argument("--run-suffix", default=None, help=argparse.SUPPRESS)
-    return p.parse_args(argv)
+    # the child of a run with a time limit: write the records to a file, build no result
+    p.add_argument("--records", default=None, help=argparse.SUPPRESS)
+    p.add_argument("--run-id", default=None, help=argparse.SUPPRESS)
+    args = p.parse_args(argv)
+    if args.time_limit is None and not args.local and args.env in TIME_LIMIT:
+        try:
+            args.time_limit = int(os.environ.get("NTFSMAC_HARNESS_LIMIT") or TIME_LIMIT[args.env])
+        except ValueError:
+            p.error("NTFSMAC_HARNESS_LIMIT must be a number of seconds")
+    if args.time_limit is not None and args.time_limit <= 0:
+        p.error("the time limit must be a positive number of seconds")
+    return args
 
 
 def roots_of(args):
     names = [r for r in args.roots.split(",") if r] or list(DEFAULT_ROOTS)
     return [r if os.path.isabs(r) else os.path.join(TESTS, r) for r in names]
+
+
+def run_child(args, cases):
+    """The child of run_limited(): run the cases and append each record to a file as soon as it is known."""
+    meta = {}
+    with open(args.records, "a", encoding="utf-8") as f:
+        def on_record(rec):
+            f.write(json.dumps({"record": rec, "meta": meta}) + "\n")
+            f.flush()
+
+        runner.run_cases(cases, args.env, args.run_id, args.out, transport.LocalTransport(), tmp_root=args.tmp,
+                         quiet=args.quiet, meta=meta, on_record=on_record)
+    return 0
+
+
+def kill_group(p):
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+def forward(fd):
+    # os.write, not sys.stderr: this thread can still be blocked here when the interpreter ends
+    while True:
+        data = os.read(fd, 65536)
+        if not data:
+            return
+        os.write(2, data)
+
+
+def run_limited(args, cases, rid, results_dir, meta):
+    """Run the cases in a child process under args.time_limit and return their records. It is a process of its own, because
+    a case can hang in the kernel on a dead mount, where no signal and no exception ends it; and its stderr is a pipe of
+    ours, so that such a process does not hold the stderr of the caller."""
+    fd, journal = tempfile.mkstemp(prefix="ntfsmac-records-", dir=args.tmp)
+    os.close(fd)
+    cmd = [sys.executable, "-B", os.path.join(HERE, "run.py"), "--local", "--env", args.env, "--cases", args.cases,
+           "--roots", args.roots, "--out", results_dir, "--run-id=" + rid, "--records", journal]
+    if args.tmp:
+        cmd += ["--tmp", args.tmp]
+    if args.quiet:
+        cmd += ["--quiet"]
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                         start_new_session=True)
+    out = threading.Thread(target=forward, args=(p.stderr.fileno(),), daemon=True)
+    out.start()
+    try:
+        reason = "the test process ended with status %d" % p.wait(timeout=args.time_limit)
+    except subprocess.TimeoutExpired:
+        reason = "time limit of %d s" % args.time_limit
+        kill_group(p)  # the case and the commands that it started
+    except BaseException:
+        kill_group(p)
+        raise
+    stopped = time.time()
+    try:
+        p.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        sys.stderr.write("run.py: the test process does not end (it hangs in the kernel)\n")
+    out.join(2)
+    records = []
+    with open(journal, "r", encoding="utf-8") as f:
+        for line in f:
+            try:
+                d = json.loads(line)
+            except ValueError:  # the last line of a killed process
+                break
+            records.append(d["record"])
+            meta.update(d["meta"])
+    last = os.path.getmtime(journal)  # the end of the last finished case
+    os.unlink(journal)
+    if len(records) < len(cases):
+        records += runner.unfinished(cases[len(records):], rid, results_dir, round(max(0.0, stopped - last), 3), reason)
+    return records
 
 
 def run_local(args):
@@ -76,6 +178,8 @@ def run_local(args):
         for c in cases:
             print("%s\t%s\t%s" % (c.id, ",".join(c.envs), c.title))
         return 0
+    if args.records:
+        return run_child(args, cases)
     sha, dirty = report.git_info(REPO, args.git_sha, None if args.dirty is None else args.dirty == "true")
     started = report.utc_now()
     results_dir = os.path.abspath(args.out)
@@ -84,15 +188,19 @@ def run_local(args):
     rid = report.run_id(started, sha, args.env, suffix)
     t = transport.LocalTransport()
     meta = {}
-    records = runner.run_cases(cases, args.env, rid, results_dir, t, tmp_root=args.tmp, quiet=args.quiet, meta=meta)
-    finished = report.utc_now()
+    # before the cases: a command can hang after a case that left a dead mount
     local_os = detect_os(t)
+    macfuse = volume.detect_macfuse(t) if args.env in ("B", "host") else None
+    ntfs3g = volume.detect_ntfs3g(t)
+    if args.time_limit:
+        records = run_limited(args, cases, rid, results_dir, meta)
+    else:
+        records = runner.run_cases(cases, args.env, rid, results_dir, t, tmp_root=args.tmp, quiet=args.quiet, meta=meta)
+    finished = report.utc_now()
     if args.env == "host":
         host_os, guest_os = local_os, None
     else:
         host_os, guest_os = args.host_os or "unknown (--host-os not given)", local_os
-    macfuse = volume.detect_macfuse(t) if args.env in ("B", "host") else None
-    ntfs3g = volume.detect_ntfs3g(t)
     # Cases that drive another environment themselves (env host, e.g. C-REF-01) report what they used.
     guest_os = meta.get("guest_os", guest_os)
     macfuse = meta.get("macfuse_version", macfuse)
@@ -106,7 +214,7 @@ def run_local(args):
 
 def forwarded(args, sha, dirty, host_os):
     out = ["--local", "--env", args.env, "--git-sha", sha, "--dirty", "true" if dirty else "false",
-           "--host-os", host_os]
+           "--host-os", host_os, "--time-limit", str(args.time_limit)]
     if args.cases:
         out += ["--cases", args.cases]
     if args.roots:
@@ -121,8 +229,6 @@ def forwarded(args, sha, dirty, host_os):
 
 def collect(out_bytes, args):
     """Unpack the remote results tree into args.out, return path of the result JSON."""
-    import tempfile
-
     tmp = tempfile.mkdtemp(prefix="ntfsmac-collect-")
     try:
         transport.extract_tar(out_bytes, tmp)
@@ -174,16 +280,24 @@ def orchestrate(args):
     script = ("rm -rf %(o)s; mkdir -p %(o)s; rc=0; %(env)s %(py)s %(t)s/harness/run.py %(inner)s --out %(o)s 1>&2 || rc=$?; "
               "tar -cf - -C %(o)s . ; rm -rf %(o)s; exit $rc") % {
         "o": outdir, "env": pyenv, "py": py, "t": remote_tests, "inner": inner}
-    r = t.run(script, stream_stderr=True)
+    # The run ends by itself at args.time_limit and sends its results; this limit is for a guest that does not answer.
+    limit = args.time_limit + SEND_BACK
+    r = t.run(script, stream_stderr=True, timeout=limit)
+    if r.rc == 124:
+        sys.stderr.write("run.py: the remote run did not end in %d s\n" % limit)
     if args.env == "B":
-        t.run("rm -rf %s" % shlex.quote(remote_tests))
+        t.run("rm -rf %s" % shlex.quote(remote_tests), timeout=60)
     if not r.out:
         sys.stderr.write("remote run produced no results (rc=%d)\n" % r.rc)
         return 2
-    paths = collect(r.out, args)
+    try:
+        paths = collect(r.out, args)
+    except tarfile.TarError as e:
+        sys.stderr.write("run.py: the results of the remote run are not complete (rc=%d): %s\n" % (r.rc, e))
+        return 2
     for p in paths:
         print(p)
-    return r.rc
+    return 2 if r.rc == 124 else r.rc
 
 
 def main(argv=None):

@@ -5,10 +5,12 @@ import copy
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 
 sys.dont_write_bytecode = True
@@ -119,6 +121,168 @@ class RunnerTests(unittest.TestCase):
                                     transport.LocalTransport(), quiet=True)
             self.assertEqual(recs[0]["status"], "fail")
             self.assertTrue(os.path.exists(marker))
+
+
+class TimeLimitTests(unittest.TestCase):
+    """--time-limit of run.py, and the limit of a transport (T-M7-83)."""
+
+    RUN = os.path.join(TESTS, "harness", "run.py")
+
+    def base(self, roots, out):
+        return [sys.executable, "-B", self.RUN, "--env", "host", "--roots", roots, "--out", out, "--git-sha", SHA,
+                "--dirty", "true"]
+
+    def run_cases(self, d, body, *args):
+        roots = os.path.join(d, "cases")
+        os.makedirs(roots)
+        write_case_module(roots, "m.py", body)
+        t0 = time.monotonic()
+        r = subprocess.run(self.base(roots, os.path.join(d, "out")) + list(args), stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=60)
+        self.took = time.monotonic() - t0
+        self.assertEqual(r.returncode, 1, r.stderr.decode())
+        with open(r.stdout.decode().strip()) as f:
+            doc = json.load(f)
+        self.assertEqual(report.validate(doc), [])
+        return doc, r.stderr.decode()
+
+    def test_the_finished_cases_are_kept_when_a_case_does_not_end(self):
+        with tempfile.TemporaryDirectory() as d:
+            # the hanging case ignores SIGTERM and has a child that holds stderr
+            doc, err = self.run_cases(d, """
+                import signal, subprocess, time
+                @case("X-LIM-01", envs=("host",))
+                def ok(ctx):
+                    ctx.meta["ntfs3g_version"] = "from-the-case"
+                @case("X-LIM-02", envs=("host",))
+                def bad(ctx): ctx.fail("nope")
+                @case("X-LIM-03", envs=("host",))
+                def hangs(ctx):
+                    ctx.log("a line before the hang")
+                    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                    subprocess.call(["sleep", "50"])
+                @case("X-LIM-04", envs=("host",))
+                def later(ctx): pass
+                """, "--time-limit", "3")
+            self.assertLess(self.took, 25)
+            got = [(c["id"], c["status"]) for c in doc["cases"]]
+            self.assertEqual(got, [("X-LIM-01", "pass"), ("X-LIM-02", "fail"), ("X-LIM-03", "error"), ("X-LIM-04", "skip")])
+            self.assertEqual(doc["cases"][2]["note"], "time limit of 3 s: this case had not ended")
+            self.assertGreater(doc["cases"][2]["duration_s"], 1)
+            self.assertEqual(doc["cases"][3]["note"], "not run: time limit of 3 s in X-LIM-03")
+            self.assertEqual(doc["ntfs3g_version"], "from-the-case")
+            with open(os.path.join(d, "out", doc["cases"][2]["evidence"][0])) as f:
+                log = f.read()
+            self.assertIn("a line before the hang", log)
+            self.assertIn("time limit of 3 s", log)
+            self.assertIn("a line before the hang", err)  # forwarded while the cases run
+
+    def test_a_test_process_that_dies_is_an_error_of_the_running_case(self):
+        with tempfile.TemporaryDirectory() as d:
+            doc, _err = self.run_cases(d, """
+                import os
+                @case("X-LIM-01", envs=("host",))
+                def ok(ctx): pass
+                @case("X-LIM-02", envs=("host",))
+                def dies(ctx): os._exit(9)
+                """, "--time-limit", "30")
+            self.assertEqual([c["status"] for c in doc["cases"]], ["pass", "error"])
+            self.assertIn("ended with status 9", doc["cases"][1]["note"])
+
+    def test_a_run_in_its_limit_is_the_same_as_without(self):
+        with tempfile.TemporaryDirectory() as d:
+            body = """
+                @case("X-LIM-01", envs=("host",))
+                def ok(ctx): ctx.add_result_note("seen")
+                @case("X-LIM-02", envs=("host",))
+                def bad(ctx): ctx.fail("nope")
+                """
+            docs = []
+            for sub, args in (("a", ()), ("b", ("--time-limit", "30"))):
+                os.mkdir(os.path.join(d, sub))
+                doc = self.run_cases(os.path.join(d, sub), body, *args)[0]
+                for c in doc["cases"]:
+                    c["duration_s"] = 0
+                docs.append(doc["cases"])
+            self.assertEqual(docs[0], docs[1])
+
+    def test_wrong_limits_are_refused(self):
+        for args, env in ((["--time-limit", "0"], {}), ([], {"NTFSMAC_HARNESS_LIMIT": "x"}), ([], {"NTFSMAC_HARNESS_LIMIT": "-5"})):
+            r = subprocess.run([sys.executable, "-B", self.RUN, "--env", "B"] + args, env=dict(os.environ, **env),
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("limit", r.stderr.decode().lower())
+
+    def test_a_transport_limit_stops_what_the_command_started(self):
+        # the command is a script: its child would keep the pipe open, and the call would wait for it
+        t = transport.LocalTransport()
+        t0 = time.monotonic()
+        r = t.run("echo before; sleep 40; echo after", timeout=1)
+        self.assertEqual((r.rc, r.out), (124, b"before\n"))
+        self.assertIn(b"timeout", r.err)
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "f")
+            self.assertEqual(t.run_to_file("echo before; sleep 40; echo after", f, timeout=1).rc, 124)
+            with open(f, "rb") as g:
+                self.assertEqual(g.read(), b"before\n")
+            self.assertEqual(t.run_from_file("cat; sleep 40; echo after", f, timeout=1).out, b"before\n")
+        self.assertLess(time.monotonic() - t0, 25)
+
+    def guest(self, d, script):
+        """A stand-in of the guest: tart.sh exec runs the command here; returns the environment for run.py --env B."""
+        repo = os.path.join(d, "repo")
+        shutil.copytree(os.path.join(TESTS, "harness"), os.path.join(repo, "tests", "harness"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        cases = os.path.join(repo, "tests", "integration")
+        os.makedirs(cases)
+        write_case_module(cases, "m.py", """
+            import time
+            @case("X-LIM-01", envs=("B",))
+            def ok(ctx): pass
+            @case("X-LIM-02", envs=("B",))
+            def hangs(ctx): time.sleep(50)
+            """)
+        os.makedirs(os.path.join(repo, "vm", "macos"))
+        os.makedirs(os.path.join(d, "bin"))
+        for p, text in ((os.path.join(repo, "vm", "macos", "tart.sh"), script),
+                        (os.path.join(d, "bin", "tart"), 'shift 3\nexec "$@"\n')):  # tart exec -i NAME CMD...
+            with open(p, "w") as f:
+                f.write("#!/bin/sh\n" + text)
+            os.chmod(p, 0o755)
+        # COPYFILE_DISABLE: the tar of this Mac would add ._ files for the attributes that it finds
+        return repo, dict(os.environ, COPYFILE_DISABLE="1", PATH=os.path.join(d, "bin") + os.pathsep + os.environ["PATH"])
+
+    def orchestrate(self, d, script, limit, **patch):
+        repo, env = self.guest(d, script)
+        code = ("import sys; sys.path.insert(0, %r); import run\n" % os.path.join(repo, "tests", "harness")
+                + "".join("run.%s = %r\n" % kv for kv in patch.items())
+                + "sys.exit(run.main(sys.argv[1:]))")
+        out = os.path.join(d, "out")
+        t0 = time.monotonic()
+        r = subprocess.run([sys.executable, "-B", "-c", code, "--env", "B", "--vm", "x", "--out", out, "--git-sha", SHA,
+                            "--dirty", "true", "--time-limit", str(limit)], env=env, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=100)
+        self.took = time.monotonic() - t0
+        return r
+
+    def test_a_guest_run_sends_the_finished_cases_back(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = self.orchestrate(d, '[ "$1 $3" = "exec --" ] || exit 2\nexec /bin/sh -c "$4"\n', 3)
+            self.assertEqual(r.returncode, 1, r.stderr.decode())
+            self.assertLess(self.took, 40)
+            with open(r.stdout.decode().strip()) as f:
+                doc = json.load(f)
+            self.assertEqual([(c["id"], c["status"]) for c in doc["cases"]], [("X-LIM-01", "pass"), ("X-LIM-02", "error")])
+            self.assertTrue(os.path.isfile(os.path.join(d, "out", doc["cases"][0]["evidence"][0])))
+
+    def test_a_guest_that_does_not_answer_ends_at_the_limit_of_the_host(self):
+        with tempfile.TemporaryDirectory() as d:
+            # the agent does not answer the run; its client has a child that holds the pipe
+            r = self.orchestrate(d, 'case $4 in mktemp* | "rm -rf /tmp/ntfsmac-h."*) exec /bin/sh -c "$4" ;; esac\n'
+                                    'sleep 50\nexit 0\n', 1, SEND_BACK=1)
+            self.assertEqual(r.returncode, 2, r.stderr.decode())
+            self.assertIn("did not end in 2 s", r.stderr.decode())
+            self.assertLess(self.took, 40)
 
 
 class SchemaTests(unittest.TestCase):

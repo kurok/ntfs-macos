@@ -8,10 +8,12 @@ put_tree/get_tree from tar streams over stdin/stdout, so no scp or SSH is needed
 import io
 import os
 import shlex
+import signal
 import subprocess
 import tarfile
 
 PRUNE = ("__pycache__",)
+STOP_WAIT = 10  # seconds between SIGTERM and SIGKILL at a time limit, and after SIGKILL
 
 
 class Result(object):
@@ -32,26 +34,14 @@ class Transport(object):
     def run_to_file(self, cmd, out_path, timeout=None):
         """Run cmd, stream its stdout into out_path (no copy in memory; for images). Result.out is empty."""
         with open(out_path, "wb") as f:
-            p = subprocess.Popen(self._argv(cmd, False), stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.PIPE)
-            try:
-                _o, err = p.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                p.kill()
-                _o, err = p.communicate()
-                return Result(124, b"", (err or b"") + b"\ntimeout")
-        return Result(p.returncode, b"", err or b"")
+            return _popen(self._argv(cmd, False), None, timeout, stdin=subprocess.DEVNULL, stdout=f,
+                          stderr=subprocess.PIPE)
 
     def run_from_file(self, cmd, in_path, timeout=None):
         """Run cmd with in_path streamed to its stdin (no copy in memory); stdout and stderr are captured."""
         with open(in_path, "rb") as f:
-            p = subprocess.Popen(self._argv(cmd, True), stdin=f, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            try:
-                out, err = p.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                p.kill()
-                out, err = p.communicate()
-                return Result(124, out or b"", (err or b"") + b"\ntimeout")
-        return Result(p.returncode, out or b"", err or b"")
+            return _popen(self._argv(cmd, True), None, timeout, stdin=f, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE)
 
     def put_tree(self, local_root, names, remote_dir):
         """Copy local_root/<name> for each name into remote_dir (created)."""
@@ -81,20 +71,40 @@ class Transport(object):
             f.write(r.out)
 
 
-def _popen(argv, input, timeout, stream_stderr):
-    p = subprocess.Popen(
-        argv,
-        stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=None if stream_stderr else subprocess.PIPE,
-    )
+def _stop(p):
+    """End the process group of `p` and return what it wrote. SIGTERM first: the docker client then ends its container."""
+    out = err = None
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(p.pid, sig)
+        except OSError:
+            pass
+        try:
+            return p.communicate(timeout=STOP_WAIT)
+        except subprocess.TimeoutExpired as e:
+            out, err = e.output, e.stderr
+    return out, err  # a process that SIGKILL does not end (it hangs in the kernel) still holds the pipe
+
+
+def _popen(argv, input, timeout, **fds):
+    """Run argv. At the time limit the result is 124 with the output so far. The command then has a process group of its
+    own, which is stopped as a whole: argv is mostly a script, and what it started would keep the pipe open."""
+    p = subprocess.Popen(argv, start_new_session=timeout is not None, **fds)
     try:
         out, err = p.communicate(input, timeout=timeout)
     except subprocess.TimeoutExpired:
-        p.kill()
-        out, err = p.communicate()
+        out, err = _stop(p)
         return Result(124, out or b"", (err or b"") + b"\ntimeout")
+    except BaseException:
+        if timeout is not None:  # an interrupt from the terminal does not reach the other group
+            _stop(p)
+        raise
     return Result(p.returncode, out or b"", err or b"")
+
+
+def _capture(argv, input, timeout, stream_stderr):
+    return _popen(argv, input, timeout, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                  stdout=subprocess.PIPE, stderr=None if stream_stderr else subprocess.PIPE)
 
 
 class LocalTransport(Transport):
@@ -102,7 +112,7 @@ class LocalTransport(Transport):
         return ["/bin/sh", "-c", cmd]
 
     def run(self, cmd, input=None, timeout=None, stream_stderr=False):
-        return _popen(self._argv(cmd, input is not None), input, timeout, stream_stderr)
+        return _capture(self._argv(cmd, input is not None), input, timeout, stream_stderr)
 
 
 class ContainerTransport(Transport):
@@ -115,7 +125,7 @@ class ContainerTransport(Transport):
         return [self.run_sh, "run", "--", "sh", "-c", cmd]
 
     def run(self, cmd, input=None, timeout=None, stream_stderr=False):
-        return _popen(self._argv(cmd, input is not None), input, timeout, stream_stderr)
+        return _capture(self._argv(cmd, input is not None), input, timeout, stream_stderr)
 
 
 class VmTransport(Transport):
@@ -137,7 +147,7 @@ class VmTransport(Transport):
         return [self.tart, "exec", "-i", self._full(), "/bin/sh", "-c", cmd]
 
     def run(self, cmd, input=None, timeout=None, stream_stderr=False):
-        return _popen(self._argv(cmd, input is not None), input, timeout, stream_stderr)
+        return _capture(self._argv(cmd, input is not None), input, timeout, stream_stderr)
 
 
 def _skip_member(name):

@@ -4,7 +4,7 @@
 # inner.sh - the probe tests inside Environment A (the container). Called by run.sh.
 #
 # Usage (inside the container, repo at /work, read-only):
-#   sh /work/tests/unit/probe/inner.sh [--tar] [--no-asan] [--big] [--quick-fixtures]
+#   sh /work/tests/unit/probe/inner.sh [--tar] [--no-asan] [--big] [--quick-fixtures] [--cpus=N]
 #
 # Stages (a stage that fails ends the run with exit 1 after the summary):
 #   deps-release  static libntfs-3g from the pinned tarball (scripts/build-ntfs3g.sh)
@@ -20,6 +20,8 @@
 # Everything lands in /tmp/probe-out (logs, ctest JUnit, summary.txt); with --tar it is
 # streamed as a gzip tar on the original stdout.
 # --quick-fixtures leaves out the 256 MiB clean fixtures (development only).
+# --cpus=N is the processor cap of the container (NTFS_LINUX_CPUS), which nproc does not see: ctest runs at most N
+# tests at the same time.
 set -eu
 
 work=/work
@@ -28,12 +30,14 @@ tar_out=0
 do_asan=1
 do_big=0
 quick=0
+cpus=
 for a in "$@"; do
 	case $a in
 	--tar) tar_out=1 ;;
 	--no-asan) do_asan=0 ;;
 	--big) do_big=1 ;;
 	--quick-fixtures) quick=1 ;;
+	--cpus=*) cpus=${a#--cpus=} ;;
 	*) echo "inner.sh: unknown option $a" >&2; exit 2 ;;
 	esac
 done
@@ -41,6 +45,9 @@ mkdir -p "$out"
 if [ "$tar_out" -eq 1 ]; then exec 3>&1 1>&2; fi
 
 jobs=$(nproc 2>/dev/null || echo 2)
+# shellcheck source=scripts/lib/jobs.sh
+. "$work/scripts/lib/jobs.sh"
+ctest_jobs=$(ntfsmac_ctest_jobs "$cpus")
 summary=
 failed=0
 big02_dirs=200 # U-PROBE-BIG-02: directories that must be walked in the budget at 10 ms a seek
@@ -122,7 +129,7 @@ release() {
 	PKG_CONFIG_PATH=/tmp/deps-rel/lib/pkgconfig cmake -S "$work" -B /tmp/bld-rel -G Ninja \
 		-DCMAKE_BUILD_TYPE=Release "-DNTFSMAC_PROBE_FIXTURES=$fix_dirs" &&
 		cmake --build /tmp/bld-rel &&
-		ctest --test-dir /tmp/bld-rel --output-on-failure --output-junit "$out/ctest-release.xml"
+		ctest --test-dir /tmp/bld-rel --output-on-failure -j "$ctest_jobs" --output-junit "$out/ctest-release.xml"
 }
 stage release release
 if [ "$failed" -ne 0 ]; then finish; fi
@@ -138,7 +145,7 @@ if [ "$do_asan" -eq 1 ]; then
 		PKG_CONFIG_PATH=/tmp/deps-asan/lib/pkgconfig cmake -S "$work" -B /tmp/bld-asan -G Ninja \
 			-DCMAKE_BUILD_TYPE=Debug -DNTFSMAC_SANITIZE=address,undefined "-DNTFSMAC_PROBE_FIXTURES=$fix_dirs" &&
 			cmake --build /tmp/bld-asan &&
-			ctest --test-dir /tmp/bld-asan -E '^journal\.' --output-on-failure --output-junit "$out/ctest-asan.xml" || return 1
+			ctest --test-dir /tmp/bld-asan -E '^journal\.' --output-on-failure -j "$ctest_jobs" --output-junit "$out/ctest-asan.xml" || return 1
 		if ls /tmp/asan/* >/dev/null 2>&1; then
 			echo "sanitizer reports:"
 			cat /tmp/asan/*

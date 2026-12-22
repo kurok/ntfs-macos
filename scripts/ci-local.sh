@@ -976,7 +976,9 @@ CLEAN
 	tsan_stage() {
 		cmake --preset tsan >/dev/null || return 1
 		cmake --build --preset tsan || return 1
-		ctest --preset tsan -R '^tsan\.' || return 1
+		# shellcheck source=lib/jobs.sh
+		_jobs=$(. "$here/lib/jobs.sh" && ntfsmac_ctest_jobs) || return 1
+		ctest --preset tsan -R '^tsan\.' -j "$_jobs" || return 1
 		echo "NOTE: U-TSAN-* under ThreadSanitizer (build/tsan)"
 	}
 
@@ -1043,7 +1045,9 @@ CLEAN
 			{ echo "$1: image ntfs-macos-linux:release is missing: run 'vm/linux/run.sh build' yourself"; return 1; }
 	}
 
-	# project build and unit tests in the container; the repo is mounted read-only, so build under /tmp
+	# project build and unit tests in the container; the repo is mounted read-only, so build under /tmp.
+	# nproc in the container does not see the cap of --cpus, so the cap goes with the command. It is not put into the
+	# environment of the container: ci.local_full runs there too, and it checks which stages get NTFS_LINUX_CPUS.
 	linux_build_test() {
 		container_ready linux-build-test || return 1
 		_rc=0
@@ -1054,7 +1058,7 @@ CLEAN
 			_o=$work/A/linux-$_p.out
 			_prc=0
 			sh "$root/vm/linux/run.sh" run -- bash -c \
-				"set -e; cmake --preset $_p -S /work -B /tmp/b-$_p -DNTFSMAC_NTFS3G_PATCHED=OFF >/dev/null && cmake --build /tmp/b-$_p && ctest --test-dir /tmp/b-$_p --output-on-failure -V" \
+				"set -e; . /work/scripts/lib/jobs.sh; jobs=\$(ntfsmac_ctest_jobs '${NTFS_LINUX_CPUS:-}'); cmake --preset $_p -S /work -B /tmp/b-$_p -DNTFSMAC_NTFS3G_PATCHED=OFF >/dev/null && cmake --build /tmp/b-$_p && ctest --test-dir /tmp/b-$_p --output-on-failure -V -j \$jobs" \
 				>"$_o" 2>&1 || _prc=$?
 			cat "$_o"
 			# a test that skips a branch prints "SKIP: <reason>" (ctest -V shows it); count them (M5-F09)
@@ -1509,5 +1513,8 @@ stage configure cmake --preset "$preset" -B "$build_dir"
 stage build cmake --build "$build_dir"
 # T-M4-06: the daemon library must also build without the test seams (the shipping configuration).
 stage product sh -c 'cmake --preset product -B "$1" >/dev/null && cmake --build "$1" --target ntfsmac_daemon' sh "$root/build/product"
-stage ctest ctest --test-dir "$build_dir" --output-on-failure
+# the tests run in parallel; those that check times still run alone (RUN_SERIAL, TEST_STRATEGY.md section 9)
+# shellcheck source=lib/jobs.sh
+jobs=$(. "$here/lib/jobs.sh" && ntfsmac_ctest_jobs) || die "cannot tell the number of ctest jobs"
+stage ctest ctest --test-dir "$build_dir" --output-on-failure -j "$jobs"
 finish

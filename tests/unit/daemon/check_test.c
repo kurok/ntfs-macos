@@ -29,8 +29,8 @@ static int fake_kill(pid_t p, int sig)
 int main(void)
 {
 	static const pid_t bad[] = { 0, -1, 1 };
-	int rc[3], err[3], counted, line = 0, saved, i;
-	char text[1024], want[64];
+	int rc[3], err[3], counted, line = 0, saved, i, printed = 0;
+	char text[1024], want[64], *s;
 	size_t n;
 	FILE *f = tmpfile();
 
@@ -64,9 +64,12 @@ int main(void)
 	n = fread(text, 1, sizeof text - 1, f);
 	text[n] = '\0';
 	fclose(f);
+	/* one FAIL line with the file and line of the call for each of the three ids */
 	snprintf(want, sizeof want, "check_test.c:%d: ", line);
-	CHECK(strncmp(text, "FAIL ", 5) == 0);
-	CHECK(strstr(text, want) != NULL);
+	for (s = strtok(text, "\n"); s != NULL; s = strtok(NULL, "\n"))
+		if (strncmp(s, "FAIL ", 5) == 0 && strstr(s, want) != NULL)
+			printed++;
+	CHECK_EQ_INT(printed, 3);
 
 	/* A valid id goes to kill() once, with its signal, and counts nothing. */
 	CHECK_EQ_INT(test_kill(2, SIGTERM), 0);

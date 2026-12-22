@@ -1103,7 +1103,7 @@ static void test_stray_second_mount(void)
 
 	snprintf(given[0], sizeof given[0], "%s", g_sshfs);
 	for (k = 0; k < 6; k++) {
-		bool both = k < 3; /* else the control: the watcher's request alone */
+		bool newer = k < 3; /* the list of the last look; else the control: the watcher's alone */
 
 		n = nlate = 0;
 		mnt(&t[n++], g_sshfs, UID_A, true, 77);
@@ -1114,16 +1114,23 @@ static void test_stray_second_mount(void)
 			snprintf(late[nlate], sizeof late[nlate], "%s", t[i].path);
 			late_id[nlate++] = t[i].id;
 		}
-		n = stray_request(t, n, (const char (*)[NTFSMAC_MW_PATH_MAX])given, given_id, 1);
-		if (both)
+		if (newer)
 			n = stray_request(t, n, (const char (*)[NTFSMAC_MW_PATH_MAX])late, late_id, nlate);
-		CHECK_EQ_INT((int)n, both ? 1 : 2);
+		else
+			n = stray_request(t, n, (const char (*)[NTFSMAC_MW_PATH_MAX])given, given_id, 1);
+		CHECK_EQ_INT((int)n, newer ? 1 : 2);
 		CHECK(t[0].id == 77);
 		/* what the next attach takes as the user's own */
 		memset(&s, 0, sizeof s);
 		CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, t, n, w, 0, (long)UID_A, 0, stray, kill_w, &o));
-		CHECK_EQ_INT((int)s.nbase, both ? 1 : 2);
+		CHECK_EQ_INT((int)s.nbase, newer ? 1 : 2);
 	}
+
+	/* No last look (the daemon stops): the watcher's list takes the known one, and 77 stays. */
+	mnt(&t[0], g_sshfs, UID_A, true, 77);
+	mnt(&t[1], g_sshfs, UID_A, true, 99);
+	n = stray_request(t, 2, (const char (*)[NTFSMAC_MW_PATH_MAX])given, given_id, 1);
+	CHECK(n == 1 && t[0].id == 77);
 }
 
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)

@@ -1952,11 +1952,15 @@ static void stray_unmount(const vol *v, const stray_arg *sa, bool teardown)
  * Section 6 rule 2, one helper for the two ends of a worker: the teardown (`td`) and, with `td` NULL,
  * a failed start (T-M7-78). A worker that mounted something and then ended before the next look at
  * the table would escape: look once more while it still counts as live (review item 5), then
- * unmount the stray mounts. In a teardown that stray_run() asked for, the ones it was given go first
- * and then those of this look: until the kill the worker could mount again, at the same path too,
- * and nobody looks for that worker's mounts any more. `late` is what the look found; `late->found`
- * with no path is a look that could not be judged. The caller has killed and reaped the worker. On
- * the volume's queue.
+ * unmount the stray mounts. `late` is what the look found; `late->found` with no path is a look that
+ * could not be judged. The caller has killed and reaped the worker. On the volume's queue.
+ *
+ * In a teardown that stray_run() asked for, the list of this look is used and not the one that
+ * stray_run() was given: until the kill the worker could mount again, at the same path too, and
+ * nobody looks for that worker's mounts any more. What was given and is still there is in the new
+ * list also, and a mount that does not answer is tried once. The given list is used when this look
+ * has no path: it was not judged, or it was left out because the daemon stops. A known stray mount
+ * must go then too: the next start looks only in /Volumes, and the next baseline would take it.
  *
  * The teardown stops counting the worker as live before the unmounts. A failed start does so only
  * at its end (settle_failed_spawn()): what a process that outlived the worker mounts until then is
@@ -1980,9 +1984,7 @@ static void stray_last_look(vol *v, const td_args *td, stray_arg *late)
 		v->wk_live = false;
 		pthread_mutex_unlock(&g_mu);
 	}
-	if (given)
-		stray_unmount(v, td->stray, true);
-	stray_unmount(v, late, td != NULL);
+	stray_unmount(v, given && late->npaths == 0 ? td->stray : late, td != NULL);
 }
 
 /*

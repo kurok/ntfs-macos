@@ -10,6 +10,11 @@
  * that stops the walk (directory count, name memory, time) makes it
  * incomplete, which the caller reports as `unknown`, never as `clean`.
  *
+ * Every step says how it ended (`step`): the caller reports a walk that only the time
+ * budget ended with a code of its own, and both repairs accept that one (T-M7-81). So
+ * STEP_LATE is given at the place that read the clock, and only when nothing else went
+ * wrong; whatever is not known to be the time is STEP_FAILED.
+ *
  * The root is listed before the walk, for check 5: that needs no other directory and
  * not the $MFT pass below. When check 5 or a check before it has set a code that both
  * repair gates refuse, the volume stays read-only or refused whatever its names are,
@@ -79,14 +84,20 @@ typedef struct root_ent {
 	uint8_t name_len, name_type;
 } root_ent;
 
+/* How a step of the scan ended. */
+typedef enum step {
+	STEP_DONE,
+	STEP_LATE,  /* the budget ran out, and nothing else stopped the step */
+	STEP_FAILED /* anything else: a read error, damage, another limit, no memory, no clock */
+} step;
+
 typedef struct scan {
 	ntfs_volume *vol;
 	names_result *r;
 	int64_t budget_ms;
 	struct timespec t0;
 	unsigned ticks;
-	bool failed;
-	bool late; /* the budget ran out */
+	step stop; /* why fill() stopped the listing; STEP_DONE: it did not */
 
 	dir_ent *dirs;
 	size_t ndirs, cap_dirs;
@@ -120,19 +131,18 @@ static const char hiberfile_name[] = "hiberfil.sys";
 
 /* ---- time --------------------------------------------------------------- */
 
-static bool over_budget(scan *s)
+/* STEP_DONE: there is time left. */
+static step check_time(const scan *s)
 {
 	struct timespec now;
 	int64_t ms;
 
-	if (s->budget_ms == 0 || clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
-		s->late = true; /* no clock: stop rather than run unbounded */
-		return true;
-	}
+	if (s->budget_ms == 0)
+		return STEP_LATE;
+	if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+		return STEP_FAILED; /* no clock: stop rather than run unbounded */
 	ms = (int64_t)(now.tv_sec - s->t0.tv_sec) * 1000 + (now.tv_nsec - s->t0.tv_nsec) / 1000000;
-	if (ms >= s->budget_ms)
-		s->late = true;
-	return s->late;
+	return ms >= s->budget_ms ? STEP_LATE : STEP_DONE;
 }
 
 /* ---- set of record numbers ---------------------------------------------- */
@@ -328,9 +338,9 @@ static void build_path(const scan *s, size_t dir, const uint16_t *name, size_t l
  * zeros for the part of $MFT beyond its initialized size, so those records are not marked; the
  * engine refuses to read them at all (ntfs_mft_records_read(): ESPIPE), so the worker cannot open
  * them either. Any read error, a $MFT of more than MAX_MFT_RECORDS records or the time budget
- * fails the walk; check 5 has its answer by then.
+ * ends the walk; check 5 has its answer by then.
  */
-static bool mft_dirs(scan *s)
+static step mft_dirs(scan *s)
 {
 	ntfs_attr *na = s->vol->mft_na;
 	uint32_t rs = s->vol->mft_record_size;
@@ -339,25 +349,28 @@ static bool mft_dirs(scan *s)
 	uint8_t *buf;
 
 	if (!na || rs < sizeof(MFT_RECORD) || na->data_size <= 0)
-		return false;
+		return STEP_FAILED;
 	nrec = (uint64_t)na->data_size / rs;
 	if (nrec > MAX_MFT_RECORDS)
-		return false;
+		return STEP_FAILED;
 	chunk_recs = rs >= MFT_CHUNK ? 1 : MFT_CHUNK / rs;
 	s->dirmap = calloc((size_t)(nrec / 8 + 1), 1);
 	buf = malloc(chunk_recs * rs);
 	if (!s->dirmap || !buf) {
 		free(buf);
-		return false;
+		return STEP_FAILED;
 	}
 	s->dirmap_recs = nrec;
 	while (k < nrec) {
 		size_t n = nrec - k < chunk_recs ? (size_t)(nrec - k) : chunk_recs, j;
 		s64 want = (s64)(n * rs);
+		step st = check_time(s);
 
-		if (over_budget(s) || ntfs_attr_pread(na, (s64)(k * rs), want, buf) != want) {
+		if (st == STEP_DONE && ntfs_attr_pread(na, (s64)(k * rs), want, buf) != want)
+			st = STEP_FAILED;
+		if (st != STEP_DONE) {
 			free(buf);
-			return false;
+			return st;
 		}
 		for (j = 0; j < n; j++) {
 			const MFT_RECORD *m = (const MFT_RECORD *)(const void *)(buf + j * rs);
@@ -368,7 +381,7 @@ static bool mft_dirs(scan *s)
 		k += n;
 	}
 	free(buf);
-	return true;
+	return STEP_DONE;
 }
 
 static bool dir_record(const scan *s, uint64_t rec)
@@ -444,7 +457,9 @@ static int could_be_listed(scan *s, uint64_t rec, uint8_t *buf)
  * directories; the view indexes ($Secure, $ObjId, $Quota, $Reparse) carry MFT_RECORD_IS_VIEW_INDEX,
  * not MFT_RECORD_IS_DIRECTORY. Only records the engine could not use are left out
  * (could_be_listed()). The map holds only directories, so this costs one bit test per record and
- * one read per unreached directory, within the budget. False: the walk is incomplete.
+ * one read per unreached directory, within the budget. False: the walk is incomplete. That is a
+ * failure also when the time ran out: the budget is asked only with an unreached directory at hand
+ * that nobody has looked into, so "nothing bad was found" cannot be said (T-M7-81).
  */
 static bool orphan_dirs(scan *s)
 {
@@ -462,7 +477,7 @@ static bool orphan_dirs(scan *s)
 		}
 		if (!(s->dirmap[k >> 3] & (1u << (k & 7))) || seen_has(s, k))
 			continue;
-		if (over_budget(s) || could_be_listed(s, k, buf) != 0)
+		if (check_time(s) != STEP_DONE || could_be_listed(s, k, buf) != 0)
 			ok = false;
 	}
 	free(buf);
@@ -650,9 +665,10 @@ static int fill(void *ctx, const ntfschar *name, const int name_len, const int n
 	if ((name_len == 1 && u[0] == '.') || (name_len == 2 && u[0] == '.' && u[1] == '.'))
 		return 0; /* the "." and ".." entries ntfs_readdir() makes up */
 
-	if ((++s->ticks & 0xFFu) == 0 && over_budget(s)) {
-		s->failed = true;
-		return -1;
+	if ((++s->ticks & 0xFFu) == 0) {
+		s->stop = check_time(s);
+		if (s->stop != STEP_DONE)
+			return -1;
 	}
 
 	/*
@@ -693,7 +709,7 @@ static int fill(void *ctx, const ntfschar *name, const int name_len, const int n
 	if (name_type == FILE_NAME_DOS) {
 		is_dir = entry_is_dir(s, mref, dt_type);
 		if (is_dir < 0 || (is_dir && !note_dos(s, MREF(mref), u, (size_t)name_len))) {
-			s->failed = true;
+			s->stop = STEP_FAILED;
 			return -1;
 		}
 		return 0;
@@ -714,7 +730,7 @@ static int fill(void *ctx, const ntfschar *name, const int name_len, const int n
 	/* Which entries are directories: the record decides, see entry_is_dir(). */
 	is_dir = entry_is_dir(s, mref, dt_type);
 	if (is_dir < 0 || (is_dir && !add_dir(s, MREF(mref), (uint32_t)s->cur, u, (size_t)name_len))) {
-		s->failed = true;
+		s->stop = STEP_FAILED;
 		return -1;
 	}
 	return 0;
@@ -798,37 +814,47 @@ static void hiber_eval(scan *s, uint64_t rec)
 
 /* ---- the walk ------------------------------------------------------------ */
 
-/* List directory s->cur through fill(). False: it could not be listed to its end. */
-static bool list_dir(scan *s)
+/* List directory s->cur through fill(). Not STEP_DONE: it was not listed to its end. */
+static step list_dir(scan *s)
 {
 	ntfs_inode *ni;
 	s64 pos = 0;
 	int rc;
+	step st = check_time(s);
 
-	if (over_budget(s))
-		return false;
+	if (st != STEP_DONE)
+		return st;
 	ni = ntfs_inode_open(s->vol, MK_MREF(s->dirs[s->cur].rec, 0));
 	if (!ni)
-		return false;
+		return STEP_FAILED;
+	s->stop = STEP_DONE;
 	rc = ntfs_readdir(ni, &pos, s, fill);
-	return ntfs_inode_close(ni) == 0 && rc == 0 && !s->failed && flush_dos(s);
+	if (ntfs_inode_close(ni) != 0)
+		return STEP_FAILED;
+	/* ntfs_readdir() ends at the first entry that fill() refuses, so `stop` is the cause; an
+	 * error without it is a read error or damage. */
+	if (s->stop != STEP_DONE)
+		return s->stop;
+	return rc == 0 && flush_dos(s) ? STEP_DONE : STEP_FAILED;
 }
 
 /* The root for the walk: the entries kept by check 5, given to fill() as ntfs_readdir() did. */
-static bool list_kept_root(scan *s)
+static step list_kept_root(scan *s)
 {
 	size_t k;
+	step st = check_time(s);
 
-	if (over_budget(s))
-		return false;
+	if (st != STEP_DONE)
+		return st;
+	s->stop = STEP_DONE;
 	for (k = 0; k < s->nroot; k++) {
 		const root_ent *e = &s->root[k];
 
 		if (fill(s, s->rootname + e->name_off, e->name_len, e->name_type, 0, e->mref, e->dt_type) != 0)
-			return false;
+			return s->stop != STEP_DONE ? s->stop : STEP_FAILED;
 	}
 	drop_root(s);
-	return flush_dos(s);
+	return flush_dos(s) ? STEP_DONE : STEP_FAILED;
 }
 
 /* Check 5: list the root and look into every hiberfil.sys. False: the root could not be listed. */
@@ -839,7 +865,7 @@ static bool check_hiberfile(scan *s)
 	unsigned k;
 
 	s->check5 = true;
-	listed = list_dir(s);
+	listed = list_dir(s) == STEP_DONE;
 	s->check5 = false;
 	if (!listed)
 		return false;
@@ -857,6 +883,7 @@ void names_scan(ntfs_volume *vol, int64_t budget_ms, uint32_t reasons, names_res
 {
 	scan s;
 	unsigned i;
+	step st;
 
 	memset(&s, 0, sizeof(s));
 	memset(r, 0, sizeof(*r));
@@ -879,18 +906,23 @@ void names_scan(ntfs_volume *vol, int64_t budget_ms, uint32_t reasons, names_res
 		goto out;
 	}
 	/* Without the map no entry can be called a file, so check 5a cannot finish. */
-	if (!mft_dirs(&s))
+	st = mft_dirs(&s);
+	if (st != STEP_DONE) {
+		r->timed_out = st == STEP_LATE;
 		goto out;
+	}
 
 	for (s.cur = 0; s.cur < s.ndirs; s.cur++) {
-		if (!(s.cur == 0 && s.keep_root ? list_kept_root(&s) : list_dir(&s))) {
+		st = s.cur == 0 && s.keep_root ? list_kept_root(&s) : list_dir(&s);
+		if (st != STEP_DONE) {
 			/*
 			 * An entry of the root that is damaged, so that nobody can say what it is:
 			 * check 5 does not look at that, so its answer is not trusted either. Not so
 			 * when only the time ran out.
 			 */
-			if (s.cur == 0 && !s.late)
+			if (s.cur == 0 && st != STEP_LATE)
 				r->hiberfile = NTFSMAC_PROBE_HIBERFILE_UNREADABLE;
+			r->timed_out = st == STEP_LATE;
 			goto out;
 		}
 		r->dirs_listed++;

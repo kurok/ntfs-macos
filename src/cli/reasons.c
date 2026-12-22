@@ -46,6 +46,9 @@ static const char *const reason_text[NTFSMAC_PROBE_REASON_COUNT_] = {
 	[NTFSMAC_PROBE_REASON_NAMES_NOT_NFC] =
 		("Some file names are not in Unicode NFC form, or hold characters this version "
 		 "does not know."),
+	[NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT] =
+		("The check of the file names did not finish in its time. It found no damage in the "
+		 "part that it read; the rest was not checked."),
 };
 
 static const char *const refusal_text[NTFSMAC_CTL_REFUSE_COUNT_] = {

@@ -176,8 +176,11 @@ ntfsmac_policy_gate ntfsmac_policy_gate_journal_clear(const ntfsmac_policy_journ
  * MODIFIED_BY_CHKDSK or MOUNTED_ON_NT4, the volume is not mounted in any
  * mode, the peer checks passed and the confirmation matches. A journal entry
  * is not required. The reason codes must hold FLAG_DIRTY and nothing else but
- * NAMES_NOT_NFC, which is not a damage finding (ADR-023 item 5); any other
- * code (CHECK_FAILED, VERSION_UNKNOWN, ...) gives NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG.
+ * NAMES_NOT_NFC, which is not a damage finding (ADR-023 item 5), and
+ * NAMES_TIMED_OUT, the name walk that only the time limit ended (ADR-023
+ * amendment of 2026-12-22): the part of the volume that was not read may hold
+ * damage, and the CLI says so. Any other code (CHECK_FAILED, VERSION_UNKNOWN,
+ * ...) gives NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG.
  * The `repair --sync-mirror` gate (T-M4-16) uses the same pattern.
  */
 typedef struct ntfsmac_policy_repair_input {
@@ -192,11 +195,11 @@ ntfsmac_policy_gate ntfsmac_policy_gate_repair(const ntfsmac_policy_repair_input
 /*
  * `repair --sync-mirror` gate (section 3.2, ADR-021, T-M4-16). Same input as the gate above.
  * Allowed only when the probe state is exactly `mirror_split`, the reason codes hold
- * MFTMIRR_STALE and otherwise at most FLAG_DIRTY (a split of record 3 carries the flag) and
- * NAMES_NOT_NFC (ADR-023: not a damage finding); any other code (LOG_UNCLEAN, HIBER_SIGNATURE,
- * CHECK_FAILED, ...) gives NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT. Then `logfile` clean, `hiberfile`
- * absent or inactive, the volume not mounted in any mode, the peer checks passed and the
- * confirmation matching. A journal entry is neither required nor looked at. The checks run in this
+ * MFTMIRR_STALE and otherwise at most FLAG_DIRTY (a split of record 3 carries the flag),
+ * NAMES_NOT_NFC and NAMES_TIMED_OUT (as for the gate above); any other code (LOG_UNCLEAN,
+ * HIBER_SIGNATURE, CHECK_FAILED, ...) gives NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT. Then `logfile`
+ * clean, `hiberfile` absent or inactive, the volume not mounted in any mode, the peer checks passed
+ * and the confirmation matching. A journal entry is neither required nor looked at. The checks run in this
  * order and the first failure is returned. Gate only: the rule M1 to M6 itself is volmark's.
  */
 ntfsmac_policy_gate ntfsmac_policy_gate_sync_mirror(const ntfsmac_policy_repair_input *in);

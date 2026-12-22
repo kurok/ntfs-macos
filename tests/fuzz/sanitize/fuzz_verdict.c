@@ -82,7 +82,7 @@ static void check_grammar(const ntfsmac_probe_verdict *v)
 		if (v->reason_codes & (UINT32_C(1) << b))
 			reasons++;
 	}
-	if (flags > 9 || (v->volume_flags >> 9) != 0 || reasons > 18 || (v->reason_codes >> 18) != 0)
+	if (flags > 9 || (v->volume_flags >> 9) != 0 || reasons > 19 || (v->reason_codes >> 19) != 0)
 		FAIL("flag or reason set");
 	if ((v->state == NTFSMAC_PROBE_STATE_CLEAN) != (reasons == 0))
 		FAIL("state clean iff no reason");

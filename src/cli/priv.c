@@ -154,35 +154,68 @@ static void print_mirror_result(const ntfsmac_cli_ctx *ctx, const char *reply)
 }
 
 /*
- * ADR-017: the specific warning comes BEFORE the typed confirmation and the password. The facts
- * are the `journal` member of the read-only `status` reply (the entry's state, the lost-flush
- * pattern, the time this Mac left the volume open). If the daemon cannot say, only the general
- * text above has been shown; the daemon re-checks everything and repeats the warning in its
- * reply either way.
+ * ADR-017: the specific warnings come BEFORE the typed confirmation and the password. The facts are
+ * in the read-only `status` reply. If the daemon cannot say (NULL), only the general text has been
+ * shown; the daemon re-checks everything and repeats the warnings in its reply either way. The
+ * caller frees the document.
  */
-static void print_entry_facts(const ntfsmac_cli_ctx *ctx, const ntfsmac_cli_priv_hooks *h,
-			      const char *bsd)
+static json_doc *ask_status(const ntfsmac_cli_ctx *ctx, const ntfsmac_cli_priv_hooks *h, const char *bsd)
 {
 	int (*xchg)(const char *, const char *, int, char *, size_t, char *, size_t) =
 		h != NULL && h->sock_exchange != NULL ? h->sock_exchange : ntfsmac_cli_exchange;
 	ntfsmac_cli_req req;
 	char reply[NTFSMAC_CTL_REPLY_MAX], why[256];
-	json_doc *doc;
-	const json_node *root, *jn;
-	const char *warning, *when;
 
 	ntfsmac_cli_req_begin(&req, NTFSMAC_CTL_CMD_STATUS);
 	ntfsmac_cli_req_str(&req, "bsd", bsd);
 	if (ntfsmac_cli_req_end(&req) != 0 ||
 	    xchg(ctx->socket_path, req.buf, 10000, reply, sizeof reply, why, sizeof why) != 0)
+		return NULL;
+	return json_parse(reply, strlen(reply));
+}
+
+/*
+ * Both repairs accept a volume whose name walk ran out of time (T-M7-81, ADR-023), so the user must
+ * know before the confirmation that a part of the volume was not looked at. The last verdict the
+ * daemon has says so. The check that the daemon runs for the request itself can still end in
+ * another way than the last one: the general text covers that, and print_scan_result() after it.
+ */
+static void print_scan_facts(const ntfsmac_cli_ctx *ctx, const json_node *status)
+{
+	const json_node *codes = json_member(json_member(status, "probe"), "reason_codes");
+	const json_node *c = codes != NULL && codes->type == JSON_ARRAY ? codes->first : NULL;
+
+	while (c != NULL && !(c->type == JSON_STRING && strcmp(c->text, "NAMES_TIMED_OUT") == 0))
+		c = c->next;
+	if (c != NULL)
+		fputs("Warning: the last check of the file names on this volume did not finish in its "
+		      "time. It found no damage until then, but damage in the part that was not read "
+		      "cannot be excluded. Windows chkdsk is strongly preferred.\n",
+		      ctx->err);
+}
+
+/* The same for the check that the daemon ran for this request. */
+static void print_scan_result(const ntfsmac_cli_ctx *ctx, const char *reply)
+{
+	if (strstr(reply, "\"name_check\":\"timed_out\"") != NULL)
+		fputs("Warning: the check of the file names did not finish in its time. Damage in the "
+		      "part of the volume that was not read cannot be excluded. Run Windows chkdsk "
+		      "before you rely on this volume. While this check does not finish, this Mac "
+		      "mounts the volume read-only.\n",
+		      ctx->err);
+}
+
+/*
+ * What is special about the journal entry (ADR-017): the `journal` member of the `status` reply
+ * (the entry's state, the lost-flush pattern, the time this Mac left the volume open).
+ */
+static void print_entry_facts(const ntfsmac_cli_ctx *ctx, const json_node *status)
+{
+	const json_node *jn = json_member(status, "journal");
+	const char *warning, *when;
+
+	if (jn == NULL || jn->type != JSON_OBJECT)
 		return;
-	doc = json_parse(reply, strlen(reply));
-	root = json_root(doc);
-	jn = root != NULL ? json_member(root, "journal") : NULL;
-	if (jn == NULL || jn->type != JSON_OBJECT) {
-		json_free(doc);
-		return;
-	}
 	warning = json_member_str(jn, "warning");
 	when = json_member_str(jn, "left_open");
 	if (when != NULL) {
@@ -199,7 +232,6 @@ static void print_entry_facts(const ntfsmac_cli_ctx *ctx, const ntfsmac_cli_priv
 		fputs("Warning: the dirty marker is gone, but nothing shows that this volume was checked "
 		      "since this Mac used it (a drive can lose a write when it is unplugged).\n",
 		      ctx->err);
-	json_free(doc);
 }
 
 int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const char *action,
@@ -273,8 +305,20 @@ int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const 
 		      "be mounted.\n",
 		      ctx->err);
 
-	if (!mirror)
-		print_entry_facts(ctx, h, bsd);
+	if (cmd == NTFSMAC_CTL_CMD_REPAIR)
+		fputs("The volume is checked again before the write. If the check of the file names does "
+		      "not finish in its time, the repair is still made when no damage was found until "
+		      "then; damage in the part that was not read cannot be excluded.\n",
+		      ctx->err);
+	{
+		json_doc *status = ask_status(ctx, h, bsd);
+
+		if (!mirror) /* --sync-mirror does not touch the journal */
+			print_entry_facts(ctx, json_root(status));
+		if (cmd == NTFSMAC_CTL_CMD_REPAIR)
+			print_scan_facts(ctx, json_root(status));
+		json_free(status);
+	}
 
 	/* 2. The typed confirmation. */
 	if (label_arg != NULL) {
@@ -368,6 +412,8 @@ int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const 
 		print_warning(ctx, reply);
 	else if (mirror)
 		print_mirror_state(ctx, reply);
+	if (rc == NTFSMAC_CLI_EXIT_OK && cmd == NTFSMAC_CTL_CMD_REPAIR)
+		print_scan_result(ctx, reply);
 done:
 	memset(hex, 0, sizeof hex);
 	memset(req.buf, 0, sizeof req.buf); /* the request holds the form */

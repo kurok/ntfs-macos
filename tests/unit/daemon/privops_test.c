@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-PRV-01..08: the privileged operations behind the five checks (src/daemon/ctl_journal.c;
+ * U-DMN-PRV-01..09: the privileged operations behind the five checks (src/daemon/ctl_journal.c;
  * ARCHITECTURE.md sections 3.2, 3.4, 3.5, ADR-017). Host test: the fresh probe, the volume
  * registry and the marker write are fakes; the journal is the real library on a temporary
  * directory. Checks 1 to 4 are tested with the dispatcher (tests/unit/ctl).
@@ -9,6 +9,7 @@
  *   02 journal_clear accepted, warnings, corrupt entry   06 gate names and reply shape
  *   03 live session on another disk (a clone)            07 repair sync_mirror (T-M4-16)
  *   04 repair --clear-dirty                              08 arguments
+ *   09 both repairs after a name walk that ran out of time (T-M7-81)
  *   U-CTL-PRIV-BEGUN (M7-D03): a begun session refuses them whatever the volume's state;
  *   U-CTL-PRIV-HELD-1/2 (M7-F06): a device that may still be held refuses both repair actions;
  *   a repair volmark killed and not reaped is reported to the registry
@@ -695,6 +696,78 @@ static ntfsmac_probe_verdict split_verdict(void)
 	return v;
 }
 
+/*
+ * U-DMN-PRV-09 (T-M7-81): the name walk of the fresh probe ran out of time. Both repairs are made,
+ * through the real gates, and the reply says so (`name_check`), which is what the CLI warns about.
+ * With CHECK_FAILED (a read error or damage, also when the time ran out as well), or with the code
+ * alone, nothing is written.
+ */
+static void test_name_check_timed_out(void)
+{
+	const uint32_t late = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT);
+	const uint32_t bad = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_CHECK_FAILED);
+	const char *said = "\"name_check\":\"timed_out\"";
+	rig r;
+
+	/* --clear-dirty */
+	rig_init(&r);
+	r.f.verdict = dirty_verdict();
+	r.f.verdict.reason_codes |= late;
+	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK(has(&r, "\"result\":\"repaired\"") && has(&r, said));
+	CHECK_EQ_INT(r.f.clears, 1);
+	rig_done(&r);
+	rig_init(&r); /* a walk that finished: not said */
+	r.f.verdict = dirty_verdict();
+	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK(!has(&r, "name_check"));
+	rig_done(&r);
+
+	/* --sync-mirror: said for the probe before the write ... */
+	rig_init(&r);
+	r.f.verdict = split_verdict();
+	r.f.verdict.reason_codes |= late;
+	r.f.after_set = true;
+	r.f.after_verdict = clean_verdict();
+	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK(has(&r, "\"state\":\"clean\"") && has(&r, said));
+	CHECK_EQ_INT(r.f.syncs, 1);
+	/* ... and for the one after it, whose state is then `unknown` */
+	r.f.verdict = split_verdict();
+	r.f.probes = r.f.syncs = 0;
+	r.f.after_verdict = clean_verdict();
+	r.f.after_verdict.state = NTFSMAC_PROBE_STATE_UNKNOWN;
+	r.f.after_verdict.reason_codes = late;
+	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK(has(&r, "\"state\":\"unknown\"") && has(&r, said));
+	r.f.probes = r.f.syncs = 0;
+	r.f.after_verdict = clean_verdict();
+	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK(!has(&r, "name_check"));
+	rig_done(&r);
+
+	/* a check that failed, with and without the time-out: refused, nothing written */
+	rig_init(&r);
+	r.f.verdict = dirty_verdict();
+	r.f.verdict.reason_codes |= bad;
+	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
+	r.f.verdict.reason_codes |= late;
+	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
+	r.f.verdict = split_verdict();
+	r.f.verdict.reason_codes |= bad;
+	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
+	r.f.verdict.reason_codes |= late;
+	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
+	/* the code alone: an otherwise clean volume, nothing to repair */
+	r.f.verdict = clean_verdict();
+	r.f.verdict.state = NTFSMAC_PROBE_STATE_UNKNOWN;
+	r.f.verdict.reason_codes = late;
+	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
+	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
+	CHECK_EQ_INT(r.f.clears + r.f.syncs, 0);
+	rig_done(&r);
+}
+
 static void test_sync_mirror(void)
 {
 	rig r;
@@ -1163,6 +1236,7 @@ int main(void)
 	test_entry_race();
 	test_repair();
 	test_sync_mirror();
+	test_name_check_timed_out();
 	test_volmark_table();
 	test_held();
 	test_begun_session();

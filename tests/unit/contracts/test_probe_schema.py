@@ -210,7 +210,7 @@ class ProbeSchema(unittest.TestCase):
     def test_all_flags_and_codes_at_the_caps(self):
         flags = xmacro_strings(self.header, "NTFSMAC_PROBE_VOLFLAG_LIST")
         codes = xmacro_strings(self.header, "NTFSMAC_PROBE_REASON_LIST")
-        self.assertEqual((len(flags), len(codes)), (9, 18))
+        self.assertEqual((len(flags), len(codes)), (9, 19))
         self.assertIn("NAMES_NOT_NFC", codes)
         self.ok(self.mutated(volume_flags=flags, reason_codes=codes, nonnfc_count=3,
                              nonnfc_paths=["/a", "/b", "/c"]))
@@ -296,7 +296,7 @@ class ProbeSchema(unittest.TestCase):
             with self.subTest(macro=macro):
                 self.assertEqual(xmacro_strings(self.header, macro), enum)
         self.assertEqual(props["volume_flags"]["maxItems"], 9)
-        self.assertEqual(props["reason_codes"]["maxItems"], 18)
+        self.assertEqual(props["reason_codes"]["maxItems"], 19)
 
     def test_mirror_split_validates(self):
         # ADR-021: the probe could not read the log through the overlay view

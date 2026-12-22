@@ -1735,6 +1735,87 @@ static void test_privileged(void)
 		fclose(in);
 	}
 
+	/*
+	 * T-M7-81: both repairs accept a volume whose name walk ran out of time, so the user is told
+	 * that a part of it was not checked: in general by every repair, as a warning when the last
+	 * verdict of the daemon has the code, and after the repair when the reply says so. All but the
+	 * last come before the confirmation is asked for.
+	 */
+	{
+		char *clear[] = {"ntfsmac", "repair", "--clear-dirty", "disk4s1"};
+		char *sync[] = {"ntfsmac", "repair", "--sync-mirror", "disk4s1"};
+		char *jclear[] = {"ntfsmac", "journal-clear", "disk4s1"};
+		static const char general[] = "damage in the part that was not read cannot be excluded.\n";
+		static const char before[] = "Warning: the last check of the file names on this volume did not finish";
+		static const char after[] = "Warning: the check of the file names did not finish in its time.";
+		static const struct {
+			const char *status, *reply;
+			bool warn_before, warn_after;
+		} k[] = {
+			{ "{\"ok\":true,\"probe\":{\"reason_codes\":[\"FLAG_DIRTY\",\"NAMES_TIMED_OUT\"]}}",
+			  "{\"ok\":true,\"result\":\"repaired\",\"state\":\"unknown\",\"name_check\":\"timed_out\"}",
+			  true, true },
+			/* the walk ran out of time only in the check that was made for the request */
+			{ "{\"ok\":true,\"probe\":{\"reason_codes\":[\"FLAG_DIRTY\"]}}",
+			  "{\"ok\":true,\"result\":\"repaired\",\"state\":\"clean\",\"name_check\":\"timed_out\"}",
+			  false, true },
+			{ "{\"ok\":true,\"probe\":{\"reason_codes\":[\"NAMES_TIMED_OUT\",\"MFTMIRR_STALE\"]}}",
+			  "{\"ok\":true,\"result\":\"repaired\",\"state\":\"clean\"}", true, false },
+			/* a refusal: nothing was repaired, so nothing is said about the repair */
+			{ "{\"ok\":true,\"probe\":{\"reason_codes\":[\"FLAG_DIRTY\",\"CHECK_FAILED\"]}}",
+			  "{\"ok\":false,\"error\":\"denied\",\"reason\":\"probe_not_dirty_flag\"}", false, false },
+			{ "{\"ok\":true,\"probe\":[\"NAMES_TIMED_OUT\"]}",
+			  "{\"ok\":true,\"result\":\"repaired\",\"state\":\"clean\"}", false, false },
+			{ NULL, "{\"ok\":true,\"result\":\"repaired\",\"state\":\"clean\"}", false, false },
+		};
+		size_t i;
+		int w;
+
+		for (i = 0; i < sizeof k / sizeof k[0]; i++)
+			for (w = 0; w < 2; w++) {
+				const char *conf, *p;
+
+				g_status_reply = k[i].status;
+				in = tmpfile();
+				fputs("L\n12345678\n", in);
+				rewind(in);
+				pf_reset(k[i].reply);
+				hk.in = in;
+				cap_open(&c);
+				rc = ntfsmac_cli_main_hooks(4, w == 0 ? clear : sync, c.ctx.out, c.ctx.err, &hk);
+				cap_close(&c);
+				CHECK_EQ_INT(rc, strstr(k[i].reply, "\"ok\":true") != NULL ? NTFSMAC_CLI_EXIT_OK
+											: NTFSMAC_CLI_EXIT_FAILED);
+				CHECK_EQ_INT(g_status_calls, 1);
+				conf = strstr(c.err, "Type the volume label");
+				p = strstr(c.err, general);
+				CHECK(conf != NULL && p != NULL && p < conf);
+				p = strstr(c.err, before);
+				CHECK((p != NULL) == k[i].warn_before);
+				CHECK(p == NULL || (p < conf && strstr(p, "cannot be excluded. Windows chkdsk") != NULL));
+				p = strstr(c.err, after);
+				CHECK((p != NULL) == k[i].warn_after);
+				CHECK(p == NULL || (p > conf && strstr(p, "Run Windows chkdsk") != NULL));
+				cap_free(&c);
+				fclose(in);
+			}
+
+		/* journal-clear needs a clean volume: nothing about the name walk */
+		g_status_reply = k[0].status;
+		in = tmpfile();
+		fputs("L\n12345678\n", in);
+		rewind(in);
+		rc = run_priv(&c, &hk, in, 3, jclear);
+		CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_OK);
+		CHECK(strstr(c.err, "file names") == NULL);
+		cap_free(&c);
+		fclose(in);
+		g_status_reply = NULL;
+	}
+	/* the text of the code itself, as `status` shows it, is not the one of a failed check */
+	CHECK(strstr(ntfsmac_cli_reason_text("NAMES_TIMED_OUT"), "the rest was not checked") != NULL);
+	CHECK(strstr(ntfsmac_cli_reason_text("CHECK_FAILED"), "names") == NULL);
+
 	/* the time limit helper (U17 finding 2: a prompt that never returns) */
 	{
 		int v = 0;

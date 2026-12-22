@@ -612,7 +612,8 @@ Record: the state and reason codes the probe gives; the Windows build; whether S
 
 Pass: state `clean` (no `CHECK_FAILED`). Fail: `unknown` with `CHECK_FAILED` on a volume Windows shut down cleanly:
 take a P6 snapshot, keep the disk unchanged and report it, because the probe then treats a normal Windows directory
-as unreachable.
+as unreachable. `unknown` with `NAMES_TIMED_OUT` is neither: the disk was too slow for the walk (N23); repeat the case
+on a faster disk.
 
 ### H-PERF-01 Throughput of the passive-I/O product mount on a physical disk
 
@@ -705,7 +706,7 @@ Write-VolumeCache -DriveLetter $X
    Then P8 (eject on Windows). Wait at least 60 s with the disk unplugged, so that a spinning disk stops.
 2. Mac: plug (P1), P4. The attach is the cold run: record `state`, `mount` and the reason of `ntfsmac status
    $SLICE`. Expected: `Mounted`, `ro` (the automount mode), and `clean` if the walk finished in time; `unknown`
-   with "A safety check could not finish." if it did not.
+   with "The check of the file names did not finish in its time." (`NAMES_TIMED_OUT`) if it did not.
 3. Mac: `ntfsmac unmount $SLICE` and wait for `Appeared` (`ntfsmac list`).
 4. Mac: drop the cache and run the probe by hand on the buffered node (read-only; the daemon runs it on the
    same node, ARCHITECTURE.md section 4.1 step 4):

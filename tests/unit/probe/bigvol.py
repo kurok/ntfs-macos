@@ -17,7 +17,7 @@ Runs INSIDE Environment A (the container; vm/linux/run.sh), nothing on the host.
      of the walk, from the probe's debug line ("name scan: N directories, ..., M ms").
 --read-delay-us N passes the same option to the probe (probe_test only): N microseconds of sleep
 for each libntfs-3g read that is not sequential, as a seek of a spinning disk. --expect unknown wants
-the verdict `unknown` with CHECK_FAILED and no names, and a debug line that says the walk stopped
+the verdict `unknown` with NAMES_TIMED_OUT and no names, and a debug line that says the walk stopped
 ("not complete") after at least --min-dirs directories (the walk ran out of time).
 Exit: 0 and the run time inside --limit-s, 1 over the limit or an unexpected verdict, 2 setup failure.
 """
@@ -131,7 +131,7 @@ def main():
     ap.add_argument("--dirs", type=int, default=100000, help="layout manydirs: directories of 8 files")
     ap.add_argument("--read-delay-us", type=int, default=0, help="passed to the probe (probe_test only)")
     ap.add_argument("--expect", choices=["clean", "unknown"], default="clean",
-                    help="unknown: the walk must run out of time (CHECK_FAILED, no names)")
+                    help="unknown: the walk must run out of time (NAMES_TIMED_OUT, no names)")
     ap.add_argument("--min-dirs", type=int, default=0,
                     help="with --expect unknown: directories the walk must have listed before the budget ended")
     ap.add_argument("--size-gib", type=int, default=0, help="image size, default from the entry count")
@@ -224,7 +224,7 @@ def main():
         # so that a budget spent in the mount or the log check, or an I/O failure, does not pass.
         walk_stopped = all(" not complete, " in r["scan"] and r["dirs_listed"] is not None
                            and r["dirs_listed"] >= a.min_dirs for r in runs)
-        verdict_ok = (verdict["state"] == "unknown" and "CHECK_FAILED" in verdict["reason_codes"]
+        verdict_ok = (verdict["state"] == "unknown" and verdict["reason_codes"] == ["NAMES_TIMED_OUT"]
                       and verdict["nonnfc_count"] == 0 and verdict["nonnfc_paths"] == [] and walk_stopped)
     else:
         verdict_ok = verdict["state"] == ("names_not_nfc" if a.plant_nfd else "clean")

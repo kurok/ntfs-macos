@@ -21,7 +21,7 @@ STATES = ["clean", "dirty_flag", "unclean_log", "hibernated", "fast_startup", "u
 REASONS = ["NOT_NTFS", "BITLOCKER", "MOUNT_FAILED", "FLAG_DIRTY", "FLAG_CHKDSK_UNDERWAY",
            "FLAG_PENDING_WORK", "FLAG_UNKNOWN_BITS", "LOG_UNCLEAN", "LOG_V2", "LOG_UNREADABLE",
            "HIBER_SIGNATURE", "HIBER_WAKE", "HIBER_SHORT", "HIBER_UNREADABLE", "VERSION_UNKNOWN",
-           "CHECK_FAILED", "MFTMIRR_STALE", "NAMES_NOT_NFC"]
+           "CHECK_FAILED", "MFTMIRR_STALE", "NAMES_NOT_NFC", "NAMES_TIMED_OUT"]
 FLAGS = ["DIRTY", "RESIZE_LOG_FILE", "UPGRADE_ON_MOUNT", "MOUNTED_ON_NT4", "DELETE_USN_UNDERWAY",
          "REPAIR_OBJECT_ID", "CHKDSK_UNDERWAY", "MODIFIED_BY_CHKDSK", "UNKNOWN_BITS"]
 LOGFILES = ["clean", "unclean", "v2_fast_startup", "unreadable"]
@@ -57,6 +57,7 @@ def verdict_seeds():
             s["state-clean"] = dumps(doc(state="clean", reason_codes=[], volume_flags=[]))
         else:
             s["state-" + st] = dumps(doc(state=st, reason_codes=["CHECK_FAILED"]))
+    s["names-timed-out"] = dumps(doc(reason_codes=["FLAG_DIRTY", "NAMES_TIMED_OUT"]))
     s["unreadable-log"] = dumps(doc(logfile="unreadable", logfile_lsn=None, state="unknown",
                                     reason_codes=["LOG_UNREADABLE"]))
     s["null-version"] = dumps(doc(ntfs_version=None))
@@ -104,7 +105,7 @@ def verdict_seeds():
         "state-clean-with-reason": dumps(doc(state="clean")).decode(),
         "reason-esc": dumps(doc(reason_codes=["\x1b[31mowned"])).decode(),
         "reason-dup": dumps(doc(reason_codes=["FLAG_DIRTY", "FLAG_DIRTY"])).decode(),
-        "reason-19": dumps(doc(reason_codes=REASONS + ["FLAG_DIRTY"])).decode(),
+        "reason-20": dumps(doc(reason_codes=REASONS + ["FLAG_DIRTY"])).decode(),
         "count-no-code": dumps(doc(nonnfc_count=1, nonnfc_paths=["/x"])).decode(),
         "paths-17": dumps(doc(state="names_not_nfc", reason_codes=["NAMES_NOT_NFC"], volume_flags=[],
                               nonnfc_count=17, nonnfc_paths=["/p%d" % i for i in range(17)])).decode(),

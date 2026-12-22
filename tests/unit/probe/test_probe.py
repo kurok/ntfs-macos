@@ -63,7 +63,7 @@ def sha256(path):
 
 
 class Verdict(dict):
-    pass
+    raw = b""  # what the probe wrote, for gates()
 
 
 def cross_field(v):
@@ -116,6 +116,7 @@ def run_probe(img, tool=None, extra=(), rc=0):
     assert not errs, errs
     errs = cross_field(v)
     assert not errs, errs
+    v.raw = r.stdout
     return v
 
 
@@ -871,19 +872,141 @@ class Probe(unittest.TestCase):
                                    ["FLAG_DIRTY", "CHECK_FAILED"] + (["MFTMIRR_STALE"] if split else []),
                                    hiberfile="absent", nonnfc_count=0, nonnfc_paths=[])
                 self.assertEqual(self.name_scan(img)[3], "not complete")
+                self.assertEqual(self.gates(v), ("refuse" if split else "ro",) + self.REFUSED)
                 os.unlink(img)
+
+    def gates(self, v):
+        """What the daemon's parser and policy say about the text of this verdict: (mount decision,
+        `repair --clear-dirty`, `repair --sync-mirror`)."""
+        g = subprocess.run([ARGS.gate_tool], input=v.raw, capture_output=True, check=True).stdout.decode()
+        m = re.fullmatch(r"parse=ok decision=(\w+) clear_dirty=(\w+) sync_mirror=(\w+)\n", g)
+        self.assertIsNotNone(m, g)
+        return m.groups()
+
+    def slow_scan(self, img, budget_ms, delay_ms, extra=()):
+        """One run with a seek time and a time budget: (verdict, directories listed, how the scan ended,
+        milliseconds of the scan)."""
+        slow = ["--scan-budget-ms", str(budget_ms), "--read-delay-us", str(delay_ms * 1000)] + list(extra)
+        r = run_raw(img, tool=ARGS.probe_test, extra=["--debug"] + slow, stderr_ok=True)
+        self.assertEqual(r.returncode, 0, r.stderr[:200])
+        m = re.search(r"name scan: (\d+) directories, .*, (complete|not complete|left out), (\d+) ms\n",
+                      r.stderr.decode())
+        self.assertIsNotNone(m, r.stderr[:400])
+        v = Verdict(json.loads(r.stdout))
+        v.raw = r.stdout
+        return v, int(m.group(1)), m.group(2), int(m.group(3))
+
+    def budgets_around_the_end(self, img, delay_ms, extra=()):
+        """Time budgets in steps of half a seek around the time that the scan of this volume needs. The
+        last read takes a whole seek, so at least one of them is over during that read. Given three
+        times, because a busy machine moves the end; the caller stops when it has seen all it needs."""
+        ms = self.slow_scan(img, 60000, delay_ms, extra)[3]
+        return 3 * list(range(max(delay_ms // 2, ms - 4 * delay_ms), ms + 4 * delay_ms, delay_ms // 2))
+
+    REFUSED = ("probe_not_dirty_flag", "probe_not_mirror_split")
 
     def test_names_08c_time_runs_out_after_the_root(self):
         # A slow volume: the root is listed for check 5, then the time runs out in the $MFT pass or in the
-        # walk (names-deep: more than 10 reads of 100 ms against 700 ms). hiberfile keeps its answer.
-        img = os.path.join(TMP, "dirty-deep.img")
-        shutil.copy(fx("names-deep"), img)
+        # walk (names-deep: more than 10 reads of 100 ms against 700 ms). hiberfile keeps its answer, and
+        # NAMES_TIMED_OUT says that nothing else ended the scan: the volume is still read-only (or
+        # refused), but the repair of the damage that it does show is allowed, and only that one
+        # (ADR-023, decision of the owner of 2026-12-22). Before, the code was CHECK_FAILED, and a large
+        # or slow volume could not be repaired here at all.
         slow = ["--scan-budget-ms", "700", "--read-delay-us", "100000"]
-        self.assertVerdict(run_probe(img, tool=ARGS.probe_test, extra=slow), "unknown", ["CHECK_FAILED"],
-                           hiberfile="absent", nonnfc_count=0)
+        img = os.path.join(TMP, "slow-deep.img")
+        for tag, dirty, split, state, codes, want in (
+                ("clean", False, False, "unknown", [], ("ro",) + self.REFUSED),
+                ("dirty", True, False, "dirty_flag", ["FLAG_DIRTY"], ("ro", "allowed", self.REFUSED[1])),
+                ("split", False, True, "mirror_split", ["MFTMIRR_STALE"], ("refuse", self.REFUSED[0], "allowed")),
+                ("split+dirty", True, True, "mirror_split", ["MFTMIRR_STALE", "FLAG_DIRTY"],
+                 ("refuse", self.REFUSED[0], "allowed"))):
+            with self.subTest(volume=tag):
+                shutil.copy(fx("names-deep"), img)
+                if dirty:
+                    set_volume_flags(img, 0x0001)
+                if split:
+                    synth_split(img)
+                v = run_probe(img, tool=ARGS.probe_test, extra=slow)
+                self.assertVerdict(v, state, codes + ["NAMES_TIMED_OUT"], hiberfile="absent", logfile="clean",
+                                   nonnfc_count=0, nonnfc_paths=[])
+                self.assertEqual(self.gates(v), want)
+                # the same volume with enough time: the walk finds the NFD names, and the same repair
+                # is allowed
+                v = run_probe(img)
+                self.assertVerdict(v, "names_not_nfc" if tag == "clean" else state, codes + ["NAMES_NOT_NFC"])
+                self.assertEqual(self.gates(v), want)
+                os.unlink(img)
+        # not only in the $MFT pass: with more time the walk is under way when it ends
+        for budget in range(800, 3000, 100):
+            v, dirs, end, _ = self.slow_scan(fx("names-deep"), budget, 100)
+            if dirs > 0 or end == "complete":
+                break
+        self.assertEqual((v["reason_codes"], end), (["NAMES_TIMED_OUT"], "not complete"))
+        self.assertGreater(dirs, 0)
+
+    def test_names_08d_time_runs_out_and_something_is_wrong(self):
+        # The new code is given only when the time limit was the whole cause. Each volume here is dirty and
+        # has something wrong in the way of the scan; one of the runs meets the fault in the very read that
+        # also uses up the time.
+        delay = 25
+        img = os.path.join(TMP, "slow-bad.img")
+        for tag in ("read-error", "damaged-directory"):
+            with self.subTest(fault=tag):
+                shutil.copy(fx("names-nfd"), img)
+                set_volume_flags(img, 0x0001)
+                extra = []
+                if tag == "read-error":  # in a free record, which only the $MFT pass reads
+                    off = mft_free_record_offset(img, first=16)
+                    self.assertIsNotNone(off, "no free record of $MFT below its initialized size")
+                    extra = ["--read-error-at", str(off + 100)]
+                else:
+                    self.assertTrue(damage_directory_record(img, "sub"), "record of the directory not found")
+                late = met = both = 0
+                for budget in self.budgets_around_the_end(img, delay, extra):
+                    v, _, end, ms = self.slow_scan(img, budget, delay, extra)
+                    self.assertEqual(end, "not complete")
+                    if v["reason_codes"] == ["FLAG_DIRTY", "NAMES_TIMED_OUT"]:
+                        late += 1  # the fault was not reached
+                        continue
+                    self.assertEqual(self.gates(v), ("ro",) + self.REFUSED)
+                    if "HIBER_UNREADABLE" in v["reason_codes"]:  # not even the root was listed
+                        self.assertIn("CHECK_FAILED", v["reason_codes"])
+                        continue
+                    self.assertEqual(v["reason_codes"], ["FLAG_DIRTY", "CHECK_FAILED"])
+                    met += 1
+                    both += ms >= budget
+                    if late and both and met > both:
+                        break
+                self.assertGreater(late, 0)
+                self.assertGreater(both, 0, "no run in which the time ran out at the fault")
+                self.assertGreater(met, both)
+                os.unlink(img)
+
+    def test_names_08e_time_runs_out_at_an_unlisted_directory(self):
+        # The volume of 07g, dirty: every directory of the tree is listed, and the check for directories
+        # that no listing shows has one in its hand when the time runs out. That is a finding that nobody
+        # has looked into, not "nothing bad was found": CHECK_FAILED, and no repair.
+        delay = 25
+        img = os.path.join(TMP, "slow-bitmap.img")
+        shutil.copy(fx("names-bitmap"), img)
+        self.assertIsNotNone(hide_index_block(img, "big", "a-dir"),
+                             "a-dir is not in a leaf index block of /big with its bit set")
         set_volume_flags(img, 0x0001)
-        self.assertVerdict(run_probe(img, tool=ARGS.probe_test, extra=slow), "dirty_flag",
-                           ["FLAG_DIRTY", "CHECK_FAILED"], hiberfile="absent", nonnfc_count=0)
+        walked = self.name_scan(img)[0]
+        seen = late = 0
+        for budget in self.budgets_around_the_end(img, delay):
+            v, dirs, end, ms = self.slow_scan(img, budget, delay)
+            self.assertEqual(end, "not complete")
+            if dirs == walked:
+                self.assertEqual(v["reason_codes"], ["FLAG_DIRTY", "CHECK_FAILED"])
+                self.assertEqual(self.gates(v), ("ro",) + self.REFUSED)
+                seen += ms >= budget
+            else:
+                late += "NAMES_TIMED_OUT" in v["reason_codes"]
+            if late and seen:
+                break
+        self.assertGreater(late, 0)
+        self.assertGreater(seen, 0, "no run in which the time ran out after the last directory")
         os.unlink(img)
 
     def test_names_02_dirty_with_nfd_name(self):
@@ -1167,6 +1290,7 @@ def main():
     ap.add_argument("--schema", required=True)
     ap.add_argument("--contract", required=True, help="tests/unit/contracts/test_probe_schema.py")
     ap.add_argument("--setvolflags")
+    ap.add_argument("--gate-tool", required=True, help="gate_tool: the parser and the policy of the daemon")
     ARGS, rest = ap.parse_known_args()
     CONTRACT = load_contract()
     with open(ARGS.schema, encoding="utf-8") as f:

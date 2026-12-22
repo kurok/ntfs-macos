@@ -33,7 +33,8 @@ ntfsmac_probe_state probe_state_of_reasons(uint32_t reasons);
  * whatever else the verdict says (the gates of section 3.2). Such a volume cannot become read/write
  * and cannot be repaired here, so no result of the name walk changes what is done with it, and the
  * walk is left out (check 5a, T-M7-81). False for FLAG_DIRTY and MFTMIRR_STALE: a gate accepts them,
- * and the walk is the only check that finds a damaged directory before such a repair.
+ * and the walk is the only check that finds a damaged directory before such a repair. (A gate also
+ * accepts NAMES_TIMED_OUT, which only the walk itself can give.)
  */
 bool probe_repairs_refused(uint32_t reasons);
 

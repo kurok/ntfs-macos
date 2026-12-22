@@ -4,6 +4,7 @@
 #
 # Always registered (any host): probe.pure (UTF-8, state derivation, NFC and JSON writer in C),
 # probe.early_stop (the rule that leaves the name walk out, against the policy),
+# probe.gate_tool (a verdict in JSON through the daemon's parser and policy),
 # probe.nfc_utf8 and probe.nfc_utf8_python (the UTF-8 NFC of NTFS-3G patch 0017) and
 # probe.nfc (the NFC module against Python's unicodedata).
 # Registered when NTFSMAC_PROBE_FIXTURES is set, a list of directories with fixture images made by
@@ -21,6 +22,11 @@ add_test(NAME probe.pure COMMAND test_probe_pure)
 add_executable(test_early_stop test_early_stop.c)
 target_link_libraries(test_early_stop PRIVATE ntfsmac_probe_pure ntfsmac_policy ntfsmac_options)
 add_test(NAME probe.early_stop COMMAND test_early_stop)
+
+# T-M7-81: the daemon's parser and policy behind a verdict in JSON: of the real probe in probe.run, made
+# by the test in probe.gate_tool.
+add_executable(gate_tool gate_tool.c)
+target_link_libraries(gate_tool PRIVATE ntfsmac_sanitize ntfsmac_policy ntfsmac_options)
 
 # T-M7-58 (issue #72): the UTF-8 wrapper that patch 0017 of NTFS-3G uses for names with a
 # supplementary code point; fixed cases here, the comparison with Python in probe.nfc_utf8_python.
@@ -104,6 +110,9 @@ if(NTFSMAC_PYTHON3)
     COMMAND ${CMAKE_COMMAND} -E env PYTHONDONTWRITEBYTECODE=1
             ${_nfc_py} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/test_nfc_utf8.py --tool $<TARGET_FILE:test_nfc_utf8>)
   set_tests_properties(probe.nfc_utf8_python PROPERTIES SKIP_RETURN_CODE 77)
+  # T-M7-81: the new code from the JSON text to the answer of both repair gates.
+  add_test(NAME probe.gate_tool
+    COMMAND ${NTFSMAC_PYTHON3} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/test_gate_tool.py --tool $<TARGET_FILE:gate_tool>)
   # T-M7-84: a test finds the sanitizer reports of its own child processes only (asan_reports.py). An
   # AddressSanitizer build has a program with a real defect for it; other builds use a stand-in.
   set(_bad)
@@ -147,7 +156,7 @@ if(NTFSMAC_PYTHON3)
                 --manifest ${PROJECT_SOURCE_DIR}/tests/fixtures/manifest.json
                 --schema ${PROJECT_SOURCE_DIR}/docs/schemas/probe.schema.json
                 --contract ${PROJECT_SOURCE_DIR}/tests/unit/contracts/test_probe_schema.py
-                --setvolflags $<TARGET_FILE:setvolflags>
+                --setvolflags $<TARGET_FILE:setvolflags> --gate-tool $<TARGET_FILE:gate_tool>
                 ${_images})
     endif()
   endif()

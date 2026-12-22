@@ -348,10 +348,11 @@ static void checks_on_volume(probe *p, ntfs_volume *vol)
 		 * A walk that did not finish is check 6, `unknown`: what it found before it
 		 * stopped is dropped, so that the names fields always describe a complete scan
 		 * (and the state reads the same whichever directory was damaged). The volume is
-		 * read-only either way.
+		 * read-only either way. Both repairs accept NAMES_TIMED_OUT and refuse
+		 * CHECK_FAILED (T-M7-81), so only names_scan() may say that it was the time.
 		 */
-		v->reason_codes |= RS(CHECK_FAILED);
-		say(p, "name scan did not finish", "");
+		v->reason_codes |= nr->timed_out ? RS(NAMES_TIMED_OUT) : RS(CHECK_FAILED);
+		say(p, "name scan did not finish", nr->timed_out ? "the time ran out" : "");
 	} else {
 		uint32_t i;
 

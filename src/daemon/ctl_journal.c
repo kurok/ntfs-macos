@@ -238,6 +238,13 @@ out:
 	return st;
 }
 
+const char *ntfsmac_priv_name_check_member(const ntfsmac_probe_verdict *v)
+{
+	return (v->reason_codes & NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT)) != 0
+		       ? ",\"name_check\":\"timed_out\""
+		       : "";
+}
+
 ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, const char *bsd,
 				       const char *action, const char *confirm_label,
 				       const char *confirm_serial, char *reply, size_t cap)
@@ -328,9 +335,9 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 						    p->sys->now(p->sys->ctx)) == NTFSMAC_JOURNAL_OK;
 	}
 	snprintf(reply, cap,
-		 "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"%s\",\"warning\":\"%s\"}",
+		 "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"%s\",\"warning\":\"%s\"%s}",
 		 !present ? "none" : removed ? "removed" : "kept",
-		 present ? "journal_entry" : "none");
+		 present ? "journal_entry" : "none", ntfsmac_priv_name_check_member(v));
 	st = NTFSMAC_DMN_OK;
 out:
 	ntfsmac_priv_release_bind(p, &bind);

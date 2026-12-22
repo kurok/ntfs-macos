@@ -1,31 +1,38 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * T-M7-80, for I-DMN-37 and I-DMN-38 (dmn_unmount_guest.sh): a process that holds a volume in one
+ * T-M7-80, for I-DMN-37 to I-DMN-39 (dmn_unmount_guest.sh): a process that holds a volume in one
  * way, and the daemon's own search for the holders (ntfsmac_unmount_holders(), compiled in from
  * src/daemon/unmount.c) with a time limit, to see whether it can block while the worker is stopped.
  *
  *   dmn_holders hold cwd|open|map PATH
  *       Takes PATH as its working directory, or opens it, or maps its first page and closes the
  *       descriptor. Prints "ready PID" and waits (at most 15 minutes) until it is killed.
+ *   dmn_holders remap PATH GO
+ *       Maps PATH, closes the descriptor, prints "ready PID" and waits for the file GO. Then maps PATH
+ *       again, at a higher address, and prints "mapped" and what the kernel says about the first mapping.
+ *       With a forced unmount and a new mount before GO, the first mapping has a file that is dead.
  *   dmn_holders search PATH SECONDS
  *       "SEARCH n=N ms=M pids=P P ..." or "SEARCH blocked after SECONDS s". Run it as root, like the daemon.
  *   dmn_holders stat PATH SECONDS
  *       lstat(PATH), to compare: "STAT rc=R errno=E ms=M" or "STAT blocked after SECONDS s".
  *
  * The search and the lstat run in a child. A child that does not answer in time gets SIGKILL and is
- * left alone, because a call that waits in the kernel ends only when the file system answers.
+ * left alone, because a call that waits in the kernel ends only when the file system answers. It has no
+ * copy of this program's output, else a script that reads the output would wait for that child.
  * Exit: 0 answered (or killed as a holder), 1 blocked, 2 usage or setup error.
  */
 #define _DARWIN_C_SOURCE 1
 
 #include <errno.h>
 #include <fcntl.h>
+#include <libproc.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/proc_info.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -74,6 +81,66 @@ static int hold(const char *how, const char *path)
 	return 0;
 }
 
+/* The first page of PATH at the address `at`; the descriptor is closed. */
+static bool map_at(const char *path, char *at)
+{
+	int fd = open(path, O_RDONLY);
+	volatile const char *m;
+
+	if (fd < 0) {
+		perror(path);
+		return false;
+	}
+	m = mmap(at, 1, PROT_READ, MAP_SHARED | MAP_FIXED, fd, 0);
+	close(fd);
+	if (m == MAP_FAILED) {
+		perror("mmap");
+		return false;
+	}
+	(void)m[0]; /* the page is really there */
+	return true;
+}
+
+/* What proc_pidinfo() with `value` says about the first region at or after `at` of this process. */
+static void show_region(const char *name, int value, char *at)
+{
+	struct proc_regionwithpathinfo r;
+	int n;
+
+	memset(&r, 0, sizeof r);
+	errno = 0;
+	n = proc_pidinfo(getpid(), value, (uint64_t)(uintptr_t)at, &r, sizeof r);
+	printf("region %s value=%d rc=%d errno=%d same=%d path=%s\n", name, value, n, errno,
+	       n > 0 && r.prp_prinfo.pri_address == (uint64_t)(uintptr_t)at, r.prp_vip.vip_path);
+}
+
+static int remap(const char *path, const char *go)
+{
+	size_t page = (size_t)getpagesize();
+	char *area = mmap(NULL, 16 * page, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	int i;
+
+	if (area == MAP_FAILED || !map_at(path, area + page))
+		return 2;
+	printf("ready %d\n", (int)getpid());
+	fflush(stdout);
+	for (i = 0; access(go, F_OK) != 0; i++) {
+		if (i >= 3000) /* 5 minutes */
+			return 2;
+		usleep(100000);
+	}
+	/* the first mapping is not touched again: with its file dead, that would be a SIGBUS */
+	if (!map_at(path, area + 8 * page))
+		return 2;
+	show_region("first", 22, area + page); /* 22: only regions with a file (src/daemon/unmount.c) */
+	show_region("first", PROC_PIDREGIONPATHINFO, area + page);
+	show_region("second", 22, area + 8 * page);
+	printf("mapped\n");
+	fflush(stdout);
+	sleep(900);
+	return 0;
+}
+
 static void do_search(const char *path, char *out, size_t cap)
 {
 	pid_t pids[64];
@@ -109,7 +176,11 @@ static int limited(const char *what, const char *path, int seconds)
 		return 2;
 	}
 	if (pid == 0) {
+		int null = open("/dev/null", O_RDWR);
+
 		close(p[0]);
+		if (null < 0 || dup2(null, 1) < 0 || dup2(null, 2) < 0)
+			_exit(2);
 		if (strcmp(what, "search") == 0)
 			do_search(path, out, sizeof out);
 		else
@@ -136,8 +207,10 @@ int main(int argc, char **argv)
 {
 	if (argc == 4 && strcmp(argv[1], "hold") == 0)
 		return hold(argv[2], argv[3]);
+	if (argc == 4 && strcmp(argv[1], "remap") == 0)
+		return remap(argv[2], argv[3]);
 	if (argc == 4 && (strcmp(argv[1], "search") == 0 || strcmp(argv[1], "stat") == 0) && atoi(argv[3]) > 0)
 		return limited(argv[1], argv[2], atoi(argv[3]));
-	fprintf(stderr, "usage: dmn_holders hold cwd|open|map PATH | search PATH SECONDS | stat PATH SECONDS\n");
+	fprintf(stderr, "usage: dmn_holders hold cwd|open|map PATH | remap PATH GO | search PATH SECONDS | stat PATH SECONDS\n");
 	return 2;
 }

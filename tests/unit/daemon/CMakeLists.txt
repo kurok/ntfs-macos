@@ -32,6 +32,10 @@ target_include_directories(privops_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(privops_test PRIVATE ntfsmac_cli ntfsmac_daemon ntfsmac_options)
 add_test(NAME daemon.privops COMMAND privops_test)
 
+# U-DMN-UM-11 (T-M7-80): main.c, which no test links, asks for a holder only where the answer is read.
+add_test(NAME daemon.unmount_search_lint COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/unmount_search_lint.sh
+         ${PROJECT_SOURCE_DIR}/src/daemon/main.c)
+
 # T-M7-16: what a volume record keeps of one disk; the status reply built from it.
 add_executable(volrec_test volrec_test.c)
 target_include_directories(volrec_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

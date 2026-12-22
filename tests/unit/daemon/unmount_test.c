@@ -7,7 +7,9 @@
  * U-DMN-UM-10 (T-M7-80): that call and the decision after it make one search together.
  */
 #include <errno.h>
+#include <stdatomic.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -206,7 +208,12 @@ static void test_umwait(void)
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
 
 static int g_um_errno;        /* what the unmount(2) of the bounded child fails with; 0: it works */
-static unsigned g_searches;   /* searches for holders, whoever asks for them */
+/*
+ * Searches for holders, whoever asks for them. In a page that the forked child of the bounded call shares, so
+ * that a search made there counts too: it would use up the time limit of the call and be in its duration.
+ * A count and not a time, so that a busy host changes nothing.
+ */
+static _Atomic unsigned *g_searches;
 static unsigned g_search_ms;  /* how long each takes */
 
 static void nap_ms(unsigned ms)
@@ -238,7 +245,7 @@ static pid_t b_find(void *ctx, const char *path)
 {
 	(void)ctx;
 	(void)path;
-	g_searches++;
+	(*g_searches)++;
 	nap_ms(g_search_ms);
 	return 4242;
 }
@@ -248,7 +255,7 @@ static const ntfsmac_unmount_hooks b_hooks = { b_unmount, b_find, NULL, NULL };
 /*
  * U-DMN-UM-09: the call that the daemon makes. It searches for a holder only after EBUSY and only for
  * a caller that gave a place for the pid (the retries after a device error and the stop of the daemon
- * give none), and the duration it reports does not contain the search.
+ * give none), never in the forked child, and the duration it reports does not contain the search.
  */
 static void test_bounded_search(void)
 {
@@ -258,17 +265,17 @@ static void test_bounded_search(void)
 
 	ntfsmac_mw_set_unmount_hooks(&b_hooks);
 	g_um_errno = EBUSY;
-	g_searches = 0;
+	*g_searches = 0;
 	g_search_ms = 0;
 	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 0, 10000, NULL, &info), NTFSMAC_DMN_E_BUSY);
-	CHECK_EQ_INT(g_searches, 0);
+	CHECK_EQ_INT(*g_searches, 0);
 	CHECK_EQ_INT(info.err, 0);
 
 	g_search_ms = 400;
 	t0 = mono_ms();
 	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 0, 10000, &busy, &info), NTFSMAC_DMN_E_BUSY);
 	CHECK(mono_ms() - t0 >= info.ms + 400u); /* the call and the search are counted apart */
-	CHECK_EQ_INT(g_searches, 1);
+	CHECK_EQ_INT(*g_searches, 1);
 	CHECK_EQ_INT(busy, 4242);
 
 	g_um_errno = EPERM; /* not busy: nobody to search for */
@@ -276,14 +283,14 @@ static void test_bounded_search(void)
 	CHECK_EQ_INT(info.err, EPERM);
 	g_um_errno = 0;
 	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 0, 10000, &busy, &info), NTFSMAC_DMN_OK);
-	CHECK_EQ_INT(g_searches, 1);
+	CHECK_EQ_INT(*g_searches, 1);
 	CHECK_EQ_INT(busy, 0);
 	ntfsmac_mw_set_unmount_hooks(NULL);
 }
 
 static size_t b_holders(void *c, pid_t *p, size_t cap)
 {
-	g_searches++;
+	(*g_searches)++;
 	return w_holders(c, p, cap);
 }
 
@@ -306,28 +313,28 @@ static void test_one_search_per_step(void)
 	g_search_ms = 0;
 	f.holders[0] = 10; f.nholders = 1; /* an indexer */
 
-	g_searches = 0;
+	*g_searches = 0;
 	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 1, 10000, NULL, NULL), NTFSMAC_DMN_E_BUSY);
 	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
 	CHECK_EQ_INT(rep, 10);
-	CHECK_EQ_INT(g_searches, 1);
+	CHECK_EQ_INT(*g_searches, 1);
 
-	g_searches = 0;
+	*g_searches = 0;
 	CHECK_EQ_INT(ntfsmac_umwait_retry(&w, &o, w.gen, true), NTFSMAC_UMR_TRY);
 	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 1, 10000, NULL, NULL), NTFSMAC_DMN_E_BUSY);
 	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, &rep), NTFSMAC_UMA_AGAIN);
-	CHECK_EQ_INT(g_searches, 1);
+	CHECK_EQ_INT(*g_searches, 1);
 
-	g_searches = 0;
+	*g_searches = 0;
 	f.nholders = 0; /* nobody */
 	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", false, 1, 10000, NULL, NULL), NTFSMAC_DMN_E_BUSY);
 	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, &rep), NTFSMAC_UMA_AGAIN);
-	CHECK_EQ_INT(g_searches, 1);
+	CHECK_EQ_INT(*g_searches, 1);
 
 	/* an unmount that worked or failed otherwise: no search */
-	g_searches = 0;
+	*g_searches = 0;
 	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_OK, &rep), NTFSMAC_UMA_DONE);
-	CHECK_EQ_INT(g_searches, 0);
+	CHECK_EQ_INT(*g_searches, 0);
 	ntfsmac_mw_set_unmount_hooks(NULL);
 }
 
@@ -471,6 +478,11 @@ int main(void)
 
 	/* U-DMN-UM-09, -10: the daemon's bounded call and its search; one search in each step of the wait. */
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
+	g_searches = mmap(NULL, sizeof *g_searches, PROT_READ | PROT_WRITE, MAP_ANON | MAP_SHARED, -1, 0);
+	if (g_searches == MAP_FAILED) {
+		perror("mmap");
+		return 1;
+	}
 	test_bounded_search();
 	test_one_search_per_step();
 #elif defined(__APPLE__)

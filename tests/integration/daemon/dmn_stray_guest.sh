@@ -73,6 +73,12 @@ has_apple_mount() { [ -n "$(apple_mounted "$1")" ]; }
 # wait_for use the same variable.
 eject_disk() (tmo 60 diskutil eject "/dev/$1" >"$work/eject.txt" 2>&1 || [ ! -e "/dev/$1" ])
 
+# second_mount_seen BSD LINES: the mount is in the table, or the daemon has logged it after line LINES of its log
+second_mount_seen() {
+	victim_mounted && return 0
+	logcat | tail -n +"$(($2 + 1))" | grep -F "$1: " | grep -qF "is not a volume of this daemon"
+}
+
 # stray_case ID IMG STANDIN SECONDS: attach IMG with the stand-in as the worker; the failed start must
 # have cleaned up within SECONDS after the second mount appeared. Leaves the image detached.
 stray_case() {
@@ -82,8 +88,9 @@ stray_case() {
 	n0=$(clog_starts)
 	bsd=$(attach_image "$img")
 	note "$id: the image is $bsd"
-	# the stand-in serves for 5 s at least and its mount outlives it, so a look each second sees it
-	check "$id: precondition: the second mount appeared on the user's directory" wait_for 90 victim_mounted
+	# The daemon can remove the mount less than 1 s after it appeared, between two looks at the table; then
+	# its log says that it saw the mount.
+	check "$id: precondition: the second mount appeared on the user's directory" wait_for 90 second_mount_seen "$bsd" "$l0"
 	t0=$(date +%s)
 	note "$id: $(mount | grep -F " on $victim (" | head -1)"
 	check "$id: precondition: the daemon started the stand-in as its worker" [ "$(clog_starts)" -gt "$n0" ]

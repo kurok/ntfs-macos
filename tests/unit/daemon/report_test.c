@@ -217,6 +217,16 @@ static void test_tokens(void)
 	/* passive mode at login: a token of its own that promises no attach */
 	CHECK(strcmp(ntfsmac_report_vreason_token(NTFSMAC_VREASON_PASSIVE_MODE), "passive_mode") == 0);
 	CHECK(strstr(ntfsmac_report_reason_text("passive_mode"), "logs in") == NULL);
+	/*
+	 * reasons with several causes: the text is true for each. mount_point: also a mount of another
+	 * program at the path; spawn: nothing was started (an unreaped volmark may hold the disk, for
+	 * one), or the worker ended; policy_refused: the decision itself failed, a damaged volume has
+	 * the token `refused`
+	 */
+	CHECK(strstr(ntfsmac_report_reason_text("mount_point"), "or another mount is there") != NULL);
+	CHECK(strstr(ntfsmac_report_reason_text("spawn"), "was not started, or it did not") != NULL);
+	CHECK(strstr(ntfsmac_report_reason_text("policy_refused"), "damaged") == NULL);
+	CHECK(strstr(ntfsmac_report_reason_text("refused"), "damaged") != NULL);
 	CHECK(ntfsmac_report_reason_text("nope")[0] == '\0' && ntfsmac_report_reason_text(NULL)[0] == '\0');
 }
 

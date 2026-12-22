@@ -1059,7 +1059,8 @@ static void test_end_to_end(void)
 		  "\"reason\":\"spawn\"}}";
 	RUN("mount", "disk4s1");
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
-	CHECK(strstr(c.err, "  reason: spawn: The file system program did not start.\n") != NULL);
+	CHECK(strstr(c.err, "  reason: spawn: The file system program was not started, or it did not "
+			    "give a working mount.\n") != NULL);
 	cap_free(&c);
 	/* a reason with a text of its own keeps it (T-M7-23: nobody at the console) */
 	o.reply = "{\"ok\":false,\"error\":\"failed\",\"reason\":\"no_console_user\",\"volume\":{\"bsd\":\"disk4s1\","

@@ -119,6 +119,8 @@ static void spawn_grandchild(void)
  * stays behind with the descriptors it inherited. Reported: "orphan <worker> <child>".
  * worker-orphan-exec: as worker-orphan, but the child then execs /bin/sleep (another binary) and
  * keeps the descriptors.
+ * worker-noreport: no child and no report; the worker exits after the same moment.
+ * When a fork() fails there is no report: a process id of -1 or 0 in it would be used by the test.
  */
 static void spawn_leavers(bool deep, bool exec_other)
 {
@@ -128,10 +130,18 @@ static void spawn_leavers(bool deep, bool exec_other)
 	if (deep && pipe(p) != 0)
 		return;
 	c = fork();
+	if (c < 0) {
+		perror("fork");
+		exit(5);
+	}
 	if (c == 0) {
 		(void)setpgid(0, 0);
 		if (deep) {
 			g = fork();
+			if (g < 0) {
+				perror("fork");
+				_exit(1); /* the worker reads no process id */
+			}
 			if (g == 0) {
 				(void)setsid();
 				for (;;)
@@ -149,8 +159,10 @@ static void spawn_leavers(bool deep, bool exec_other)
 	}
 	if (deep) {
 		close(p[1]);
-		if (read(p[0], &g, sizeof(g)) != (ssize_t)sizeof(g))
-			g = 0;
+		if (read(p[0], &g, sizeof(g)) != (ssize_t)sizeof(g)) {
+			fprintf(stderr, "no process id of the grandchild\n");
+			exit(5);
+		}
 		close(p[0]);
 		fprintf(stderr, "tree %d %d %d\n", (int)getpid(), (int)c, (int)g);
 	} else {
@@ -354,6 +366,10 @@ static int do_worker(int argc, char **argv, const char *mode)
 	}
 	if (!strcmp(mode, "worker-orphan") || !strcmp(mode, "worker-orphan-exec")) {
 		spawn_leavers(false, strcmp(mode, "worker-orphan-exec") == 0);
+		usleep(300000);
+		return 0;
+	}
+	if (!strcmp(mode, "worker-noreport")) {
 		usleep(300000);
 		return 0;
 	}

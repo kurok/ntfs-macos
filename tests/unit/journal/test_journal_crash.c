@@ -43,7 +43,7 @@ static void hook(const char *point)
 			_exit(98);
 	}
 	if (g_target != 0 && g_count == g_target)
-		kill(getpid(), SIGKILL);
+		kill(getpid(), SIGKILL); /* kill-ok: the crash under test, it kills only itself */
 }
 
 /* ---- scenarios ---- */

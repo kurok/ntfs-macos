@@ -227,7 +227,7 @@ static void phase_kill(void)
 		for (k = 0; k < 2; k++)
 			CHECK(pthread_create(&rd[k], NULL, kill_reader_main, NULL) == 0);
 		sleep_ms(3 + (long)(rnd_next(&rs) % 60u)); /* a random point in the loop */
-		kill(pid, SIGKILL);
+		kill(pid, SIGKILL); /* kill-ok: the round returned above if fork() failed */
 		waitpid(pid, &status, 0);
 		CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
 		if (WIFEXITED(status))

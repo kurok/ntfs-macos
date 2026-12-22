@@ -358,11 +358,11 @@ static void test_helper_spawn(void)
 	if (bg > 1) {
 		/* the orphan is reaped by launchd: wait until it is gone, at most 3 s */
 		end = nt_now_ms() + 3000u;
-		while (kill((pid_t)bg, 0) == 0 && nt_now_ms() < end)
+		while (test_kill((pid_t)bg, 0) == 0 && nt_now_ms() < end)
 			usleep(20000);
 		errno = 0;
-		CHECK(kill((pid_t)bg, 0) == -1 && errno == ESRCH); /* the group got the SIGKILL */
-		(void)kill((pid_t)bg, SIGKILL); /* old code: do not leave it behind */
+		CHECK(test_kill((pid_t)bg, 0) == -1 && errno == ESRCH); /* the group got the SIGKILL */
+		(void)test_kill((pid_t)bg, SIGKILL); /* old code: do not leave it behind */
 	}
 }
 #endif

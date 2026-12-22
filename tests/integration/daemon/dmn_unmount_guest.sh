@@ -266,7 +266,9 @@ echo "== I-DMN-37 (T-M7-80): ntfsmac unmount of a volume that a process holds"
 if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_holders" \
 	tests/integration/daemon/dmn_holders.c src/daemon/unmount.c src/common/log.c; then
 	start_daemon
-	img=$(fresh_image clean-64m-4k)
+	# Not the fixture of I-DMN-34 b: that session can end unclean, and then its journal entry stays and
+	# the next mount of the same volume (the same serial) is read-only.
+	img=$(fresh_image clean-256m-4k)
 	bsd=$(attach_image "$img")
 	wait_for 120 settled_row "$bsd" || true
 	mp=$(mpoint_of "$bsd")

@@ -1454,6 +1454,209 @@ static void test_device_wait(void)
 	close(dev);
 }
 
+/* Let one kind of question fail with g_fail_errno: for the process g_fail_pid, or 0 for every one. */
+static proc_ask g_fail_what;
+static pid_t g_fail_pid;
+static int g_fail_errno;
+static int g_fail_times; /* how often, or -1 for always */
+
+static int fail_question(proc_ask what, pid_t pid)
+{
+	if (what != g_fail_what || g_fail_times == 0 || (g_fail_pid != 0 && pid != 0 && pid != g_fail_pid))
+		return 0;
+	if (g_fail_times > 0)
+		g_fail_times--;
+	return g_fail_errno;
+}
+
+static void fail_next(proc_ask what, pid_t pid, int err, int times)
+{
+	g_fail_what = what;
+	g_fail_pid = pid;
+	g_fail_errno = err;
+	g_fail_times = times;
+	g_proc_hook = fail_question;
+}
+
+/*
+ * U-SPN-53 (T-M7-79): a question about processes that fails is no "nobody holds the device". libproc
+ * then gives 0 and sets errno, as for an empty list. A leftover of the worker runs and holds the
+ * device; the look cannot see it, so the answer is IO: no retry, and not "detached" (the busy state
+ * of the volume is set). A process that is gone, and a descriptor whose own file system refuses
+ * the question, are answers: the last lines of the table.
+ */
+static void test_failed_question(void)
+{
+	static const struct {
+		const char *name;
+		proc_ask what;
+		int err;
+		ntfsmac_dmn_status want;
+	} t[] = {
+		{ "list of processes, first call", PROC_ASK_PIDS_SIZE, ENOMEM, NTFSMAC_DMN_E_IO },
+		{ "descriptors of the leftover, first call", PROC_ASK_FDS_SIZE, ENOMEM, NTFSMAC_DMN_E_IO },
+#if defined(__APPLE__)
+		{ "list of processes, second call", PROC_ASK_PIDS, ENOMEM, NTFSMAC_DMN_E_IO },
+		{ "descriptors, second call", PROC_ASK_FDS, ENOMEM, NTFSMAC_DMN_E_IO },
+		{ "descriptors, not permitted", PROC_ASK_FDS_SIZE, EPERM, NTFSMAC_DMN_E_IO },
+		{ "one descriptor", PROC_ASK_FD, ENOMEM, NTFSMAC_DMN_E_IO },
+		{ "gone at the first call", PROC_ASK_FDS_SIZE, ESRCH, NTFSMAC_DMN_OK },
+		{ "gone at the second call", PROC_ASK_FDS, ESRCH, NTFSMAC_DMN_OK },
+		{ "a file that may not be looked at", PROC_ASK_FD, EPERM, NTFSMAC_DMN_OK },
+#else
+		{ "gone", PROC_ASK_FDS_SIZE, ENOENT, NTFSMAC_DMN_OK },
+#endif
+	};
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_child child;
+	int dev = open_device(O_RDWR), status = 0;
+	bool ro = true;
+	size_t i;
+
+	link_as("worker-exit21");
+	link_as("holder");
+	g_polls = 0;
+	g_polls_until_mount = -1;
+	run = worker_run(dev, -1, false, 5);
+	for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+		const bool ok = t[i].want == NTFSMAC_DMN_OK;
+		const int before = g_failures;
+		ntfsmac_dmn_status st;
+		unsigned killed = 99;
+		bool busy = false;
+		pid_t late;
+
+		c.worker_path = path_of("worker-exit21"); /* here: path_of() keeps only the last few */
+		ntfsmac_spawn_config_set(&c);
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+		late = start_holder(dev, path_of("holder"));
+		fail_next(t[i].what, late, t[i].err, -1);
+		CHECK(ntfsmac_spawn_retry_device_ok(&child) == ok);
+		st = ntfsmac_child_device_check(&child, &killed);
+		g_proc_hook = NULL;
+		CHECK_EQ_INT(st, t[i].want);
+		CHECK_EQ_INT(killed, 0);
+		ntfsmac_devbusy_note(&busy, st, false);
+		CHECK(busy == !ok);
+		CHECK(test_kill(late, 0) == 0);
+		/* the next check can ask: it finds the leftover; the retry stays refused */
+		CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_OK);
+		CHECK_EQ_INT(killed, 1);
+		CHECK(ended(late, &status));
+		CHECK(ntfsmac_spawn_retry_device_ok(&child) == ok);
+		if (g_failures != before)
+			fprintf(stderr, "U-SPN-53: in the case \"%s\"\n", t[i].name);
+	}
+	close(dev);
+}
+
+/*
+ * U-SPN-54 (T-M7-79): the look at the end of the worker cannot tell whether a leftover holds the
+ * device, and the leftover then ends by itself. The later check finds the device free, which is
+ * true, but the leftover had it open and may have written: no retry. The next worker starts anew.
+ */
+static void test_first_look_unknown(void)
+{
+	static const struct {
+		const char *name;
+		proc_ask what;
+		int err;
+	} t[] = {
+		{ "the list of processes failed", PROC_ASK_PIDS_SIZE, ENOMEM },
+		{ "the descriptors could not be read", PROC_ASK_FDS_SIZE, ENOMEM },
+#if defined(__APPLE__)
+		{ "the program of the holder could not be read", PROC_ASK_EXE, ESRCH },
+#endif
+	};
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_child child;
+	int dev = open_device(O_RDWR);
+	bool ro = true;
+	size_t i;
+
+	link_as("worker-exit21");
+	link_as("worker-leave21");
+	g_polls = 0;
+	g_polls_until_mount = -1;
+	run = worker_run(dev, -1, false, 5);
+	for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+		const int before = g_failures;
+		pid_t p[3] = { 0, 0, 0 };
+		unsigned killed = 99;
+
+		new_err_file();
+		c.child_stderr_fd = g_err_fd;
+		c.worker_path = path_of("worker-leave21");
+		ntfsmac_spawn_config_set(&c);
+		fail_next(t[i].what, 0, t[i].err, -1);
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+		g_proc_hook = NULL;
+		CHECK(ntfsmac_spawn_retry_wanted(NTFSMAC_DMN_E_IO, &child));
+		CHECK_EQ_INT(read_tagged(g_err_path, "orphan", p, 2), 2);
+		CHECK_EQ_INT(child.leftovers_killed, 0);
+		CHECK(p[1] > 1 && test_kill(p[1], 0) == 0);
+		(void)test_kill(p[1], SIGKILL); /* its own end, for the daemon */
+		CHECK(gone(p[1]));
+		CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_OK);
+		CHECK_EQ_INT(killed, 0);
+		CHECK(!ntfsmac_spawn_retry_device_ok(&child));
+
+		c.child_stderr_fd = -1;
+		c.worker_path = path_of("worker-exit21");
+		ntfsmac_spawn_config_set(&c);
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+		CHECK(ntfsmac_spawn_retry_device_ok(&child));
+		if (g_failures != before)
+			fprintf(stderr, "U-SPN-54: in the case \"%s\"\n", t[i].name);
+	}
+	close(dev);
+}
+
+/*
+ * U-SPN-55 (T-M7-79): a list of children that fails is no "no children": the walk of the process
+ * tree asks again. Else the kill of a live worker stops at the worker's own group, and a
+ * descendant that left it runs on.
+ */
+static void test_failed_children(void)
+{
+#if defined(__APPLE__)
+	const proc_ask kids = PROC_ASK_KIDS;
+#else
+	const proc_ask kids = PROC_ASK_PIDS_SIZE; /* the walk reads the list of all processes */
+#endif
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_child child;
+	pid_t t[3] = { 0, 0, 0 };
+	int dev = open_device(O_RDWR), status = 0, i;
+	bool ro = true, exited = false;
+
+	link_as("worker-tree");
+	new_err_file();
+	c.child_stderr_fd = g_err_fd;
+	c.worker_path = path_of("worker-tree");
+	ntfsmac_spawn_config_set(&c);
+	g_polls = 0;
+	g_polls_until_mount = 0;
+	run = worker_run(dev, -1, false, 5);
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(read_tagged(g_err_path, "tree", t, 3), 3);
+	fail_next(kids, 0, ENOMEM, 1);
+	CHECK_EQ_INT(ntfsmac_child_kill_group(&child), NTFSMAC_DMN_OK);
+	g_proc_hook = NULL;
+	/* before the poll: its look at the device would find them too */
+	CHECK(gone(t[1]));
+	CHECK(gone(t[2]));
+	for (i = 0; i < 300 && !exited; i++) {
+		(void)ntfsmac_child_poll(&child, &exited, &status);
+		usleep(10000);
+	}
+	CHECK(exited);
+	close(dev);
+}
+
 /*
  * U-SPN-43 (T-M7-33; the volmark part is T-M7-30's): a child that got SIGKILL and was not reaped in
  * time is not dropped. The reap seam answers "not reaped" and reaps nothing, so the killed child
@@ -1848,6 +2051,9 @@ int main(void)
 	test_no_report();
 	test_retry_guard();
 	test_device_wait();
+	test_failed_question();
+	test_first_look_unknown();
+	test_failed_children();
 	test_unreaped();
 	test_start_timeout();
 	test_go_handshake();

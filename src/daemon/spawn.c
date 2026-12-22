@@ -342,14 +342,30 @@ typedef struct dev_ident {
 	ino_t ino;
 } dev_ident;
 
+/* Does a process hold the device? UNKNOWN: the system did not say, so it may. */
+typedef enum hold_state {
+	HOLD_NO = 0,
+	HOLD_YES,
+	HOLD_UNKNOWN
+} hold_state;
+
 #if defined(__APPLE__)
+
+/*
+ * libproc: a call that fails gives 0 and sets errno; it does not give -1. For a list, 0 is also the
+ * number of an empty one, so errno is cleared before the call and decides (T-M7-79).
+ */
 
 /* Pids whose parent is `ppid`: the number found (at most `cap`), or -1. */
 static int proc_children(pid_t ppid, pid_t *out, int cap)
 {
-	int n = proc_listchildpids(ppid, out, cap * (int)sizeof(pid_t));
+	int n;
 
-	return n < 0 ? -1 : (n > cap ? cap : n);
+	errno = 0;
+	n = proc_listchildpids(ppid, out, cap * (int)sizeof(pid_t));
+	if (n < 0 || (n == 0 && errno != 0))
+		return -1;
+	return n > cap ? cap : n;
 }
 
 /* The parent pid of `pid`, or -1. */
@@ -368,59 +384,88 @@ static bool proc_exe_of(pid_t pid, char *buf, size_t cap)
 	return cap > 0 && proc_pidpath(pid, buf, (uint32_t)cap) > 0;
 }
 
-/* The pids of the processes owned by `uid`, in a malloc'd array; NULL on error. */
+/* The pids of the processes owned by `uid`, in a malloc'd array; NULL (and errno) on error. */
 static pid_t *proc_pids_of_uid(uid_t uid, int *count)
 {
-	int bytes = proc_listpids(PROC_UID_ONLY, (uint32_t)uid, NULL, 0);
 	pid_t *pids;
+	int cap, bytes;
 
 	*count = 0;
-	if (bytes < 0)
+	errno = 0;
+	/* the size for all processes of the system, whatever the user: never 0 unless the call failed */
+	cap = proc_listpids(PROC_UID_ONLY, (uint32_t)uid, NULL, 0);
+	if (cap <= 0)
 		return NULL;
-	if (bytes == 0) /* no process of that user: an empty list, not an error */
-		return malloc(sizeof(pid_t));
-	bytes += 64 * (int)sizeof(pid_t); /* room for processes that start meanwhile */
-	pids = malloc((size_t)bytes);
+	cap += 64 * (int)sizeof(pid_t); /* room for processes that start meanwhile */
+	pids = malloc((size_t)cap);
 	if (pids == NULL)
 		return NULL;
-	bytes = proc_listpids(PROC_UID_ONLY, (uint32_t)uid, pids, bytes);
-	if (bytes < 0) {
+	errno = 0;
+	bytes = proc_listpids(PROC_UID_ONLY, (uint32_t)uid, pids, cap);
+	/* a full buffer: the list may have been cut */
+	if (bytes < 0 || (bytes == 0 && errno != 0) || bytes >= cap) {
+		const int e = errno;
+
 		free(pids);
+		errno = e;
 		return NULL;
 	}
 	*count = bytes / (int)sizeof(pid_t); /* 0: no process of that user */
 	return pids;
 }
 
-/* Does `pid` have a file descriptor on the vnode `id`? A process that cannot be read holds nothing. */
-static bool proc_holds_device(pid_t pid, const dev_ident *id)
+/*
+ * Does `pid` have a file descriptor on the vnode `id`? A process that is gone (ESRCH) holds nothing;
+ * one whose list cannot be read is UNKNOWN.
+ *
+ * For one descriptor the kernel asks the file system of the open file, and an ordinary process has
+ * files that refuse: EPERM for files in protected folders (64 of the 97000 descriptors of one
+ * logged-in user, macOS 27.2). A file system whose server is gone, such as the volume of a worker
+ * that died, can answer with another error. Such a file is not the device: the node of a device is in
+ * devfs, and the daemon got the numbers of the node with fstat() when it started the worker. A
+ * descriptor closed meanwhile is not the device either. Only a lack of memory, or a failure without
+ * a reason, says nothing about the file.
+ */
+static hold_state proc_holds_device(pid_t pid, const dev_ident *id)
 {
 	struct proc_fdinfo *fds;
-	int bytes, n, i;
-	bool held = false;
+	hold_state st = HOLD_NO;
+	int cap, bytes, n, i;
 
-	bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0);
-	if (bytes <= 0)
-		return false;
-	bytes += 16 * (int)sizeof(*fds);
-	fds = malloc((size_t)bytes);
+	errno = 0;
+	cap = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0); /* never 0 unless the call failed */
+	if (cap <= 0)
+		return errno == ESRCH ? HOLD_NO : HOLD_UNKNOWN;
+	cap += 16 * (int)sizeof(*fds);
+	fds = malloc((size_t)cap);
 	if (fds == NULL)
-		return false;
-	bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, bytes);
-	n = bytes > 0 ? bytes / (int)sizeof(*fds) : 0;
-	for (i = 0; i < n && !held; i++) {
+		return HOLD_UNKNOWN;
+	errno = 0;
+	bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, cap);
+	if (bytes < 0 || (bytes == 0 && errno != 0)) {
+		st = errno == ESRCH ? HOLD_NO : HOLD_UNKNOWN;
+		bytes = 0;
+	} else if (bytes >= cap) {
+		st = HOLD_UNKNOWN; /* full: the list may have been cut */
+	}
+	n = bytes / (int)sizeof(*fds);
+	for (i = 0; i < n && st != HOLD_YES; i++) {
 		struct vnode_fdinfo vi;
 
 		if (fds[i].proc_fdtype != PROX_FDTYPE_VNODE)
 			continue;
+		errno = 0;
 		if (proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDVNODEINFO, &vi, (int)sizeof(vi))
-		    != (int)sizeof(vi))
+		    != (int)sizeof(vi)) {
+			if (errno == 0 || errno == ENOMEM)
+				st = HOLD_UNKNOWN;
 			continue;
-		held = vi.pvi.vi_stat.vst_dev == (uint32_t)id->dev
-		       && vi.pvi.vi_stat.vst_ino == (uint64_t)id->ino;
+		}
+		if (vi.pvi.vi_stat.vst_dev == (uint32_t)id->dev && vi.pvi.vi_stat.vst_ino == (uint64_t)id->ino)
+			st = HOLD_YES;
 	}
 	free(fds);
-	return held;
+	return st;
 }
 
 #else /* Linux: /proc, for tests */
@@ -526,7 +571,7 @@ static pid_t *proc_pids_of_uid(uid_t uid, int *count)
 	return pids;
 }
 
-static bool proc_holds_device(pid_t pid, const dev_ident *id)
+static hold_state proc_holds_device(pid_t pid, const dev_ident *id)
 {
 	char dir[64], path[128];
 	DIR *d;
@@ -535,8 +580,8 @@ static bool proc_holds_device(pid_t pid, const dev_ident *id)
 
 	snprintf(dir, sizeof(dir), "/proc/%d/fd", (int)pid);
 	d = opendir(dir);
-	if (d == NULL)
-		return false;
+	if (d == NULL) /* a process that is gone holds nothing */
+		return errno == ENOENT || errno == ESRCH ? HOLD_NO : HOLD_UNKNOWN;
 	while (!held && (e = readdir(d)) != NULL) {
 		struct stat st;
 
@@ -547,7 +592,7 @@ static bool proc_holds_device(pid_t pid, const dev_ident *id)
 		held = stat(path, &st) == 0 && st.st_dev == id->dev && st.st_ino == id->ino;
 	}
 	closedir(d);
-	return held;
+	return held ? HOLD_YES : HOLD_NO;
 }
 
 #endif
@@ -566,8 +611,9 @@ static bool pid_listed(const pid_t *list, unsigned n, pid_t pid)
  * SIGKILL to `root`, its process group and all its descendants, whatever their group. The
  * descendants are found by walking the tree from `root` with proc_listchildpids(). Each process
  * is stopped when it is found, so it cannot fork again before the kill, and the walk repeats
- * until a round finds nobody new (or TREE_ROUNDS rounds). A descendant whose parent already
- * died is not in the tree any more; for those see device_free() below.
+ * until a round finds nobody new (or TREE_ROUNDS rounds). A round in which a list of children could
+ * not be read proves nothing, so another one follows. A descendant whose parent already died is
+ * not in the tree any more; for those see device_free() below.
  */
 static void kill_tree(pid_t root)
 {
@@ -577,11 +623,13 @@ static void kill_tree(pid_t root)
 	(void)kill(root, SIGSTOP);
 	for (round = 0; round < TREE_ROUNDS; round++) {
 		unsigned before = nseen, parent;
+		bool failed = false;
 
 		for (parent = 0; parent <= before; parent++) {
 			pid_t kids[TREE_MAX];
 			int nk = proc_children(parent == 0 ? root : seen[parent - 1], kids, TREE_MAX), k;
 
+			failed = failed || nk < 0;
 			for (k = 0; k < nk; k++) {
 				if (kids[k] <= 1 || kids[k] == getpid() || pid_listed(seen, nseen, kids[k])
 				    || nseen >= TREE_MAX)
@@ -590,7 +638,7 @@ static void kill_tree(pid_t root)
 				(void)kill(kids[k], SIGSTOP);
 			}
 		}
-		if (nseen == before)
+		if (nseen == before && !failed)
 			break;
 	}
 	(void)kill(-root, SIGKILL);
@@ -611,7 +659,10 @@ static void kill_group_of(pid_t pid)
 	kill_tree(pid);
 }
 
-/* Fill `h` for `pid`: its parent chain and its executable path (stored in `exe`). */
+/*
+ * Fill `h` for `pid`: its parent chain and its executable path (stored in `exe`). What cannot be read
+ * is left out, so the holder matches less and is not killed; it counts as a holder all the same.
+ */
 static void holder_describe(pid_t pid, ntfsmac_holder *h, char *exe, size_t exe_cap)
 {
 	pid_t p = pid;
@@ -670,6 +721,11 @@ static void exe_id_add(ntfsmac_exe_id *ids, unsigned *n, const char *path)
  * of the old one runs no longer matches by inode: the leftover is kept, warned about and gives BUSY
  * (fail closed). The daemon itself is never touched, and only the processes of that user are
  * looked at.
+ *
+ * A look that found no holder but could not read the list of processes, or the descriptors of one of
+ * them, gives NTFSMAC_DMN_E_IO at once: the device is not proven free. Such a look, and a holder
+ * whose program could not be read (it may be a leftover), also set `look_unknown` in the handle for
+ * ntfsmac_spawn_retry_device_ok(), because the process can be gone at the next look.
  */
 static ntfsmac_dmn_status device_free(ntfsmac_child *child, pid_t worker_pid, bool wait, unsigned *killed)
 {
@@ -685,19 +741,33 @@ static ntfsmac_dmn_status device_free(ntfsmac_child *child, pid_t worker_pid, bo
 	for (;;) {
 		int n, i;
 		pid_t *pids = proc_pids_of_uid(child->owner, &n);
+		pid_t unread = 0; /* a process whose descriptors could not be read */
 		unsigned held = 0;
 
-		if (pids == NULL)
+		if (pids == NULL) {
+			child->look_unknown = true;
+			NTFSMAC_LOGW("the device is not proven free: no list of processes: %s", strerror(errno));
 			return NTFSMAC_DMN_E_IO;
+		}
 		for (i = 0; i < n; i++) {
 			ntfsmac_holder h;
 			char exe[PATH_MAX];
+			hold_state hs;
 
-			if (pids[i] <= 1 || pids[i] == getpid() || !proc_holds_device(pids[i], &id))
+			if (pids[i] <= 1 || pids[i] == getpid())
+				continue;
+			hs = proc_holds_device(pids[i], &id);
+			if (hs == HOLD_UNKNOWN) {
+				unread = pids[i];
+				child->look_unknown = true;
+			}
+			if (hs != HOLD_YES)
 				continue;
 			holder_describe(pids[i], &h, exe, sizeof(exe));
 			held++;
 			if (!ntfsmac_holder_is_worker_leftover(&h, worker_pid, known, nknown)) {
+				if (!h.exe_known)
+					child->look_unknown = true;
 				if (ntfsmac_holder_note(child, &h, false))
 					NTFSMAC_LOGW("device holder not killed (not the worker or its leftover): "
 						     "pid %d, executable %s", (int)pids[i],
@@ -712,6 +782,11 @@ static ntfsmac_dmn_status device_free(ntfsmac_child *child, pid_t worker_pid, bo
 			}
 		}
 		free(pids);
+		if (held == 0 && unread != 0) {
+			NTFSMAC_LOGW("the device is not proven free: the descriptors of pid %d cannot be read",
+				     (int)unread);
+			return NTFSMAC_DMN_E_IO;
+		}
 		if (held == 0)
 			return NTFSMAC_DMN_OK;
 		looks++;
@@ -1968,15 +2043,18 @@ bool ntfsmac_spawn_retry_device_ok(ntfsmac_child *child)
 {
 	unsigned killed = 0;
 
-	if (child == NULL || child->leftovers_killed != 0)
+	if (child == NULL || child->leftovers_killed != 0 || child->look_unknown)
 		return false;
-	return ntfsmac_child_device_check(child, &killed) == NTFSMAC_DMN_OK && killed == 0;
+	/* the check can set `look_unknown` too, and still end with a free device */
+	return ntfsmac_child_device_check(child, &killed) == NTFSMAC_DMN_OK && killed == 0
+	       && !child->look_unknown;
 }
 
 /*
  * The worker is gone: its leftovers may not keep the device. One look, no wait: only the check
- * before the volume is reported detached waits, and it gives the status. The number of killed
- * leftovers stays in the handle, because that check cannot see them any more.
+ * before the volume is reported detached waits, and its status says whether the device is free.
+ * What that check cannot see any more stays in the handle: the number of killed leftovers, and
+ * whether this look could not tell if there was one (`look_unknown`, set by device_free()).
  */
 static void worker_gone(ntfsmac_child *child, pid_t worker_pid)
 {
@@ -2150,6 +2228,7 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	child->start_unreaped = false;
 	child->start_unreaped_pid = -1;
 	child->leftovers_killed = 0;
+	child->look_unknown = false;
 	child->ntold = 0;
 	child->mount_id = 0;
 	*mounted_ro = false;

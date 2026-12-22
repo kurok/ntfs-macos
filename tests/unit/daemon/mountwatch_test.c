@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-MW-01..21: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
+ * U-DMN-MW-01..22: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
  * The decision is a pure function over lists; the bounded child runs real processes but touches
  * no mount. The real mount table and the force-unmount are covered by the VM driver.
  */
@@ -987,6 +987,104 @@ static void test_stray_failed_start(void)
 	stray_failed_start(false);
 }
 
+/*
+ * U-DMN-MW-22 (T-M7-78 review): which mount a stray unmount may take (ntfsmac_mw_stray_unmount_ok).
+ * The unmount goes by path. A stray mount (99) lies over the user's own mount (77), which is in the
+ * baseline: only a listed f_fsid of a known stray mount allows an unmount, and once the stray one is
+ * gone, a second request for the same path leaves 77 alone. A table that cannot be read allows none.
+ * unmount_top() is the kernel: it takes the upper mount at the path.
+ */
+static const char g_sshfs[] = "/Users/u/sshfs";
+
+static size_t unmount_top(ntfsmac_mw_mount *t, size_t n, const char *path)
+{
+	size_t i;
+
+	for (i = n; i-- > 0;)
+		if (strcmp(t[i].path, path) == 0) {
+			memmove(&t[i], &t[i + 1], (n - i - 1) * sizeof *t);
+			return n - 1;
+		}
+	return n;
+}
+
+/* One request with the known stray mounts, as main.c makes it: a look before every unmount. */
+static size_t stray_request(ntfsmac_mw_mount *t, size_t n, const char (*paths)[NTFSMAC_MW_PATH_MAX],
+			    const uint64_t *ids, size_t known)
+{
+	size_t i;
+
+	for (i = 0; i < known; i++)
+		if (ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, n, UID_A, paths[i], paths, ids, known) ==
+		    NTFSMAC_MW_SU_UNMOUNT)
+			n = unmount_top(t, n, paths[i]);
+	return n;
+}
+
+static void test_stray_unmount_ok(void)
+{
+	static char paths[3][NTFSMAC_MW_PATH_MAX];
+	const char (*p)[NTFSMAC_MW_PATH_MAX] = (const char (*)[NTFSMAC_MW_PATH_MAX])paths;
+	uint64_t ids[3] = { 99, 100, 98 };
+	ntfsmac_mw_mount t[4];
+	size_t n;
+
+	snprintf(paths[0], sizeof paths[0], "%s", g_sshfs);
+	snprintf(paths[1], sizeof paths[1], "%s", g_sshfs);
+	snprintf(paths[2], sizeof paths[2], "%s", "/Users/u/x");
+
+	/* stacked, in both table orders: the stray one is listed */
+	mnt(&t[0], g_sshfs, UID_A, true, 77);
+	mnt(&t[1], g_sshfs, UID_A, true, 99);
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1),
+		     NTFSMAC_MW_SU_UNMOUNT);
+	mnt(&t[0], g_sshfs, UID_A, true, 99);
+	mnt(&t[1], g_sshfs, UID_A, true, 77);
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1),
+		     NTFSMAC_MW_SU_UNMOUNT);
+	/* only the user's own mount is left at the path */
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, &t[1], 1, UID_A, g_sshfs, p, ids, 1),
+		     NTFSMAC_MW_SU_GONE);
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 0, UID_A, g_sshfs, p, ids, 1),
+		     NTFSMAC_MW_SU_GONE);
+	/* the f_fsid at another path, of another user or of another type is not that mount */
+	mnt(&t[0], "/Users/u/other", UID_A, true, 99);
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1),
+		     NTFSMAC_MW_SU_GONE);
+	mnt(&t[0], g_sshfs, UID_B, true, 99);
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1),
+		     NTFSMAC_MW_SU_GONE);
+	mnt(&t[0], g_sshfs, UID_A, false, 99);
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1),
+		     NTFSMAC_MW_SU_GONE);
+	/* an f_fsid known for another path says nothing about this one */
+	mnt(&t[0], g_sshfs, UID_A, true, 98);
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 1, UID_A, g_sshfs, p, ids, 3),
+		     NTFSMAC_MW_SU_GONE);
+	/* a table that was not read, or is too large to be read, allows nothing, whatever the rows say */
+	mnt(&t[0], g_sshfs, UID_A, true, 99);
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_FAILED, NULL, 0, UID_A, g_sshfs, p, ids, 1),
+		     NTFSMAC_MW_SU_UNREADABLE);
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_TOO_BIG, t, 1, UID_A, g_sshfs, p, ids, 1),
+		     NTFSMAC_MW_SU_UNREADABLE);
+
+	/* the failed start and the queued request of the watcher, one after the other: 77 stays */
+	mnt(&t[0], g_sshfs, UID_A, true, 77);
+	mnt(&t[1], g_sshfs, UID_A, true, 99);
+	n = stray_request(t, 2, p, ids, 1);
+	CHECK(n == 1 && t[0].id == 77);
+	n = stray_request(t, n, p, ids, 1);
+	CHECK(n == 1 && t[0].id == 77);
+	/* two stray mounts stacked on it: one request takes both, the next one nothing */
+	mnt(&t[0], g_sshfs, UID_A, true, 77);
+	mnt(&t[1], g_sshfs, UID_A, true, 99);
+	mnt(&t[2], g_sshfs, UID_A, true, 100);
+	n = stray_request(t, 3, p, ids, 2);
+	CHECK(n == 1 && t[0].id == 77);
+	n = stray_request(t, n, p, ids, 2);
+	CHECK(n == 1 && t[0].id == 77);
+}
+
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
 /*
  * A mount table that grows between the call that counts it and the call that reads it: the count
@@ -1215,6 +1313,7 @@ int main(void)
 	test_spawn_decisions();
 	test_stray_action();
 	test_stray_failed_start();
+	test_stray_unmount_ok();
 	test_spawn_gate();
 	test_shared_reader();
 	if (g_failures != 0) {

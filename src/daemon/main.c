@@ -952,9 +952,10 @@ static ntfsmac_mw_watch g_mw;
 
 typedef struct stray_arg {
 	vol *v;
-	uid_t uid; /* the worker's user and group when the mounts were found: stray_run() unmounts as them, */
-	gid_t gid; /* because the record can belong to a later worker by then (T-M7-78); `gid` only when queued */
+	uid_t uid; /* the worker's user and group when the mounts were found: the unmounts are made as them, */
+	gid_t gid; /* because the record can belong to a later worker when stray_run() has its turn (T-M7-78) */
 	char paths[MW_STRAY_PATHS_MAX][NTFSMAC_MW_PATH_MAX];
+	uint64_t ids[MW_STRAY_PATHS_MAX]; /* the f_fsid of the mount found at paths[i]: the path does not name it */
 	size_t npaths;
 	bool found; /* filled in for the volume that asked in mw_check() (`self`), nothing queued */
 } stray_arg;
@@ -1152,6 +1153,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 				if (stray[k] && m[k].owner == w[i].uid) {
 					copy_str(self_out->paths[self_out->npaths], sizeof self_out->paths[0],
 						 m[k].path);
+					self_out->ids[self_out->npaths] = m[k].id;
 					self_out->npaths++;
 				}
 			continue;
@@ -1175,6 +1177,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 		for (k = 0; so.judged && k < kept && sa->npaths < MW_STRAY_PATHS_MAX; k++)
 			if (stray[k] && m[k].owner == w[i].uid) {
 				copy_str(sa->paths[sa->npaths], sizeof sa->paths[0], m[k].path);
+				sa->ids[sa->npaths] = m[k].id;
 				sa->npaths++;
 			}
 		NTFSMAC_LOGE("%s: a FUSE mount owned by the user of the worker is not a volume of "
@@ -1237,13 +1240,13 @@ static void mw_start(void)
 }
 
 /*
- * T-M7-31: a FUSE mount owned by `uid` sits at the mount point `path` of `except`, where only the
- * worker of `except` may mount. Every live worker of that user on another volume is treated as the
- * stray rule treats the owner of a stray mount: its volume is torn down with the kill first, the
- * mount is force-unmounted as the user, the session is marked failed and the user is told
+ * T-M7-31: a FUSE mount owned by `uid` (f_fsid `id`) sits at the mount point `path` of `except`,
+ * where only the worker of `except` may mount. Every live worker of that user on another volume is
+ * treated as the stray rule treats the owner of a stray mount: its volume is torn down with the kill
+ * first, the mount is force-unmounted as the user, the session is marked failed and the user is told
  * (stray_run). Returns the number of workers marked.
  */
-static size_t stray_for_uid(vol *except, uid_t uid, const char *path)
+static size_t stray_for_uid(vol *except, uid_t uid, const char *path, uint64_t id)
 {
 	vol *list[MAX_VOLS];
 	gid_t gids[MAX_VOLS];
@@ -1271,6 +1274,7 @@ static size_t stray_for_uid(vol *except, uid_t uid, const char *path)
 		sa->uid = uid;
 		sa->gid = gids[i];
 		copy_str(sa->paths[0], sizeof sa->paths[0], path);
+		sa->ids[0] = id;
 		sa->npaths = 1;
 		NTFSMAC_LOGE("%s: a FUSE mount owned by the user of the worker is not a volume of this daemon "
 			     "(it is at the mount point of %s); stopping the worker", list[i]->bsd, except->bsd);
@@ -1303,7 +1307,7 @@ static long foreign_at_mount_point(vol *v, const char *when, size_t *marked, boo
 			     v->bsd, when, v->mp.path, m[i].fuse ? "FUSE" : "not FUSE", (unsigned)m[i].owner,
 			     (unsigned long long)m[i].id, mark ? "" : " (log only: no other volume is stopped)");
 		if (m[i].fuse && mark)
-			*marked += stray_for_uid(v, m[i].owner, v->mp.path);
+			*marked += stray_for_uid(v, m[i].owner, v->mp.path, m[i].id);
 	}
 	free(m);
 	return rows;
@@ -1640,9 +1644,7 @@ typedef struct td_args {
 	bool worker_reaped;
 	int exit_status;
 	bool kill_first;
-	bool stray;
-	const char (*extra_paths)[NTFSMAC_MW_PATH_MAX]; /* stray mounts to force-unmount, after the kill */
-	size_t n_extra;
+	const stray_arg *stray; /* stray_run(): the stray mounts to unmount after the kill; NULL otherwise */
 } td_args;
 
 static ntfsmac_notify_kind report_kind(ntfsmac_session_report r, bool *post)
@@ -1876,16 +1878,58 @@ static bool worker_abandon(vol *v, ntfsmac_child *child)
 	return unreaped_holds(v);
 }
 
-/*
- * A stray mount goes, with a time bound. The path is the user's to change, so root never unmounts
- * it: the unmount is made by a child that has become the user (the kernel lets a user unmount only
- * mounts of their own). Review item 3.
- */
-static void stray_unmount(const vol *v, const char *path, uid_t uid, gid_t gid)
+/* Is `path` the mount point of another volume of the daemon than `v` (being mounted, mounted or kept)? */
+static bool other_volume_mount_point(const vol *v, const char *path)
 {
-	ntfsmac_dmn_status st = ntfsmac_mw_unmount_as_user(path, uid, gid, FORCE_UNMOUNT_MS);
+	bool found = false;
+	const vol *o;
 
-	NTFSMAC_LOGW("%s: forced unmount of a stray mount (as the user): %s", v->bsd, ntfsmac_dmn_status_name(st));
+	pthread_mutex_lock(&g_mu);
+	for (o = g_vols; o != NULL && !found; o = o->next)
+		found = o != v && o->mountpoint[0] != '\0' && strcmp(o->mountpoint, path) == 0;
+	pthread_mutex_unlock(&g_mu);
+	return found;
+}
+
+/*
+ * The stray mounts in `sa` go, each with a time bound. A path is the user's to change, so root never
+ * unmounts it: the unmount is made by a child that has become the user (the kernel lets a user
+ * unmount only mounts of their own). Review item 3.
+ *
+ * The table is read right before each unmount: two requests can hold the same mount (the last look
+ * and the watcher's, or those of two volumes of one user), and the user's own mount can be below it.
+ * Only a mount that the look found is unmounted (ntfsmac_mw_stray_unmount_ok).
+ *
+ * Outside a teardown (`teardown` false: a failed start, and what is left of one) never at the mount
+ * point of another volume: stray_for_uid() gives one of those, that volume unmounts it itself, and by
+ * now its own mount may be there. The table is read before the registry: a volume's mount point is
+ * published before its worker starts, so its mount is never taken for another's.
+ */
+static void stray_unmount(const vol *v, const stray_arg *sa, bool teardown)
+{
+	size_t i;
+
+	for (i = 0; i < sa->npaths; i++) {
+		ntfsmac_mw_mount *m = NULL;
+		size_t n = 0;
+		ntfsmac_mw_read rd = ntfsmac_mw_list(&m, &n) == NTFSMAC_DMN_OK ? NTFSMAC_MW_READ_OK
+									       : NTFSMAC_MW_READ_FAILED;
+		ntfsmac_mw_stray_um um =
+			ntfsmac_mw_stray_unmount_ok(rd, m, n, sa->uid, sa->paths[i],
+						    (const char (*)[NTFSMAC_MW_PATH_MAX])sa->paths, sa->ids,
+						    sa->npaths);
+		ntfsmac_dmn_status st;
+
+		free(m);
+		if (um == NTFSMAC_MW_SU_UNREADABLE)
+			NTFSMAC_LOGE("%s: the mount table cannot be read: a stray mount is left, because what is "
+				     "at its path now is not known", v->bsd);
+		if (um != NTFSMAC_MW_SU_UNMOUNT || (!teardown && other_volume_mount_point(v, sa->paths[i])))
+			continue;
+		st = ntfsmac_mw_unmount_as_user(sa->paths[i], sa->uid, sa->gid, FORCE_UNMOUNT_MS);
+		NTFSMAC_LOGW("%s: forced unmount of a stray mount (as the user): %s", v->bsd,
+			     ntfsmac_dmn_status_name(st));
+	}
 }
 
 /*
@@ -1902,30 +1946,25 @@ static void stray_unmount(const vol *v, const char *path, uid_t uid, gid_t gid)
  */
 static void stray_last_look(vol *v, const td_args *td, stray_arg *late)
 {
-	const char (*paths)[NTFSMAC_MW_PATH_MAX] = (const char (*)[NTFSMAC_MW_PATH_MAX])late->paths;
-	bool given = td != NULL && (td->stray || td->n_extra > 0);
-	size_t n, i;
+	const stray_arg *sa = late;
 
 	memset(late, 0, sizeof *late);
 	if (!stopping())
 		(void)mw_check(-1, v, late);
-	n = late->npaths;
-	if (given) {
-		paths = td->extra_paths;
-		n = td->n_extra;
-	} else if (late->found && (td != NULL || n > 0)) {
+	late->gid = v->wk_gid; /* mw_check() has set the uid */
+	if (td != NULL && td->stray != NULL)
+		sa = td->stray; /* logged by the look that found them */
+	else if (late->found && (td != NULL || late->npaths > 0))
 		NTFSMAC_LOGE("%s: the worker ended, and a FUSE mount of its user is not a volume of this daemon", v->bsd);
-	} else if (late->found) {
+	else if (late->found)
 		NTFSMAC_LOGW("%s: the worker ended, and its user's FUSE mounts could not be judged: the reason of "
 			     "the failed start stays", v->bsd);
-	}
 	if (td != NULL) {
 		pthread_mutex_lock(&g_mu);
 		v->wk_live = false;
 		pthread_mutex_unlock(&g_mu);
 	}
-	for (i = 0; i < n; i++)
-		stray_unmount(v, paths[i], v->wk_uid, v->wk_gid);
+	stray_unmount(v, sa, td != NULL);
 }
 
 /*
@@ -1964,7 +2003,7 @@ static void vol_teardown(vol *v, const td_args *a)
 	 * or those found now. A look that could not be judged counts as found (fail closed).
 	 */
 	stray_last_look(v, a, &late);
-	stray = a->stray || (late.found && a->n_extra == 0);
+	stray = a->stray != NULL || late.found;
 
 	/* 3. The channel, to its end. */
 	if (v->errrd >= 0) {
@@ -2096,45 +2135,6 @@ static void vol_teardown(vol *v, const td_args *a)
 		(void)sm_apply(v, NTFSMAC_VEV_UNMOUNTED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
 }
 
-/* Is `path` the mount point of a volume of the daemon (being mounted, mounted or kept)? */
-static bool volume_mount_point(const char *path)
-{
-	bool found = false;
-	vol *o;
-
-	pthread_mutex_lock(&g_mu);
-	for (o = g_vols; o != NULL && !found; o = o->next)
-		found = o->mountpoint[0] != '\0' && strcmp(o->mountpoint, path) == 0;
-	pthread_mutex_unlock(&g_mu);
-	return found;
-}
-
-/*
- * T-M7-78: the paths that the watcher gave to stray_run() while the start of the worker, which has
- * failed since, still held the volume's queue. The failed start has looked for itself
- * (settle_failed_spawn()), so most of the time nothing is left. They were found up to the whole mount
- * wait ago, so only a FUSE mount of that user which is still at the path is unmounted, and never at a
- * mount point of the daemon: stray_for_uid() gives one of those, its volume unmounts it itself, and
- * by now that volume's own mount may be there. The table is read before the registry: a volume's
- * mount point is published before its worker starts, so its mount is never taken for another's.
- */
-static void stray_unmount_left(vol *v, const stray_arg *sa)
-{
-	ntfsmac_mw_mount *m = NULL;
-	size_t n = 0, i, k;
-	bool read = ntfsmac_mw_list(&m, &n) == NTFSMAC_DMN_OK;
-
-	for (i = 0; i < sa->npaths; i++) {
-		bool there = !read; /* not known: try it, as the user it can do no harm to another's mount */
-
-		for (k = 0; k < n && !there; k++)
-			there = m[k].fuse && m[k].owner == sa->uid && strcmp(m[k].path, sa->paths[i]) == 0;
-		if (there && !volume_mount_point(sa->paths[i]))
-			stray_unmount(v, sa->paths[i], sa->uid, sa->gid);
-	}
-	free(m);
-}
-
 static void stray_run(void *p)
 {
 	stray_arg *sa = p;
@@ -2153,13 +2153,15 @@ static void stray_run(void *p)
 	if (act.teardown) {
 		memset(&a, 0, sizeof a);
 		a.kill_first = true;
-		a.stray = true;
-		a.extra_paths = (const char (*)[NTFSMAC_MW_PATH_MAX])sa->paths;
-		a.n_extra = sa->npaths;
+		a.stray = sa;
 		vol_teardown(v, &a);
 	}
+	/*
+	 * The volume is Failed or Gone: the start failed while this request waited for the queue. The
+	 * failed start has looked for itself (settle_failed_spawn()), so most of the time nothing is left.
+	 */
 	if (act.unmount)
-		stray_unmount_left(v, sa);
+		stray_unmount(v, sa, false);
 	if (act.refail)
 		sm_refail(v, NTFSMAC_VREASON_STRAY_MOUNT, "the watcher found a stray mount during the failed start");
 	if (act.notice)

@@ -145,6 +145,8 @@ img=$(fresh_image clean-64m-4k)
 
 echo "== I-SBX-13 a: the worker mounts on the user's directory and ends before its own mount"
 stray_case "I-SBX-13 a" "$img" standin-ends 60
+# without this line the daemon ended the worker at the end of the mount wait, and this was part b again
+check "I-SBX-13 a: the worker ended by itself" contains "$new" "$bsd: the worker exited with status 3 before the mount appeared"
 
 echo "== I-SBX-13 b: the next attach; the worker mounts there again and stays until the mount wait ends"
 stray_case "I-SBX-13 b" "$img" standin-stays 60

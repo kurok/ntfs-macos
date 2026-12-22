@@ -114,6 +114,9 @@ stray_case() {
 		contains "$new" "$bsd: the worker ended, and a FUSE mount of its user is not a volume of this daemon"
 	check "$id: the daemon log has the unmount as the user, and it was ok" \
 		contains "$new" "$bsd: forced unmount of a stray mount (as the user): ok"
+	# an unmount can take 10 s: `status` must not name another reason until then
+	eq "$id: the reason was stored before the unmount" "$(printf '%s\n' "$new" |
+		sed -n -e "s/.*$bsd: -> Failed stray_mount.*/reason/p" -e "s/.*$bsd: forced unmount of a stray mount.*/unmount/p" | head -1)" reason
 	check "$id: the notice says that the worker mounted another file system" \
 		contains "$(printf '%s\n' "$new" | grep -F 'notification: ')" "mounted another file system"
 	eq "$id: that notice was sent once" "$(printf '%s\n' "$new" | grep -F 'notification: ' | grep -cF 'mounted another file system')" 1

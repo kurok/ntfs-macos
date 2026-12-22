@@ -1967,6 +1967,9 @@ static void stray_unmount(const vol *v, const stray_arg *sa, bool teardown)
  * The teardown stops counting the worker as live before the unmounts. A failed start does so only
  * at its end (settle_failed_spawn()): what a process that outlived the worker mounts until then is
  * still judged, and stray_run() unmounts it.
+ *
+ * In a failed start this only looks: the caller stores the reason first and then unmounts, because the
+ * unmounts can take FORCE_UNMOUNT_MS each, and `status` would name the wrong reason until then.
  */
 static void stray_last_look(vol *v, const td_args *td, stray_arg *late)
 {
@@ -1986,7 +1989,8 @@ static void stray_last_look(vol *v, const td_args *td, stray_arg *late)
 		v->wk_live = false;
 		pthread_mutex_unlock(&g_mu);
 	}
-	stray_unmount(v, given && late->npaths == 0 ? td->stray : late, td != NULL);
+	if (td != NULL)
+		stray_unmount(v, given && late->npaths == 0 ? td->stray : late, true);
 }
 
 /*
@@ -2182,10 +2186,10 @@ static void stray_run(void *p)
 	 * The volume is Failed or Gone: the start failed while this request waited for the queue. The
 	 * failed start has looked for itself (settle_failed_spawn()), so most of the time nothing is left.
 	 */
+	if (act.refail) /* before the unmounts, which can take long: `status` shows the reason meanwhile */
+		sm_refail(v, NTFSMAC_VREASON_STRAY_MOUNT, "the watcher found a stray mount during the failed start");
 	if (act.unmount)
 		stray_unmount(v, sa, false);
-	if (act.refail)
-		sm_refail(v, NTFSMAC_VREASON_STRAY_MOUNT, "the watcher found a stray mount during the failed start");
 	if (act.notice)
 		notify(v, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL);
 	free(sa);
@@ -2384,6 +2388,7 @@ static bool settle_failed_spawn(vol *v, int rd, int wr, bool *stray)
 	pthread_mutex_unlock(&g_mu);
 	if (refail)
 		sm_refail(v, NTFSMAC_VREASON_STRAY_MOUNT, "the worker of the failed start had made a stray mount");
+	stray_unmount(v, &late, false);
 	mount_left = v->mp_valid && mount_left_after_force(v, "failed start"); /* T-M7-67 */
 	/* A holder that remains changes nothing below: this session never gets a proof of a clean end. */
 	dc = ntfsmac_child_device_check(&v->worker, &killed);
@@ -5189,7 +5194,8 @@ settle:
  * (FORCE_UNMOUNT_MS, T-M7-20), 8 s for the worker (NTFSMAC_SHUTDOWN_WORKER_WAIT_MS) and 5 s for the
  * reap after a kill (REAP_WAIT_MS): 29 s before the settlement, under SHUTDOWN_WAIT_MS. No search for
  * the process that holds the volume adds to this: both unmounts are made without one (T-M7-80). An
- * unmount call that runs into its bound can add 1 s, the wait for its killed child.
+ * unmount call that runs into its bound can add 1 s, the wait for its killed child, and the device
+ * check up to NTFSMAC_DEVICE_CHECK_WAIT_MS (2 s).
  *
  * T-M7-62 (M7-F02): shutdown_vol runs on the volume's serial queue, so it starts only after an
  * attach in progress there. An attach reads the stop before its session, on the journal queue at
@@ -5199,7 +5205,9 @@ settle:
  * after its `w`) followed by the clean end of the session without a worker (settle_unstarted:
  * device sync, `volmark clear` with the same bounds, entry removal), after which shutdown_vol finds
  * no worker; or, when the worker was spawned before the stop, its mount wait (MOUNT_WAIT_S, 30 s;
- * a wait that runs out goes through settle_failed_spawn: kill, reap, forced unmount, session end)
+ * a wait that runs out goes through settle_failed_spawn: kill, reap, forced unmount, device check,
+ * session end; the look for a stray mount is left out once the stop began, and an unmount of one that
+ * runs then ends within FORCE_UNMOUNT_MS and is the last, T-M7-78)
  * and then the 29 s above before vol_teardown ends the session (jq_end). Every path ends with the
  * session end: a device sync and `volmark clear`, 20 s (NTFSMAC_VOLMARK_WRITE_WAIT_S, 120 s, after
  * a `w`). On that one basis, the end of the session included, the worst case of one volume is

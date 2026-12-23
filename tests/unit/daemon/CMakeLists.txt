@@ -2,6 +2,9 @@
 #
 # T-M4-00: daemon state machine and stub module tests (U-DMN-SM-*).
 
+# check.h, the CHECK and REQUIRE macros of the unit tests
+include_directories(${PROJECT_SOURCE_DIR}/tests/common)
+
 foreach(t transitions invalid stubs)
   add_executable(statemachine_${t} statemachine_${t}.c)
   target_include_directories(statemachine_${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -27,7 +30,7 @@ target_sources(holders_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn/proc_
 target_include_directories(holders_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn)
 target_link_libraries(holders_test PRIVATE ${CMAKE_DL_LIBS})
 
-# T-M7-75: test_kill() of check.h, which the unit tests use in place of kill().
+# T-M7-75, T-M7-121: check.h itself: test_kill(), which the unit tests use in place of kill(), CHECK and REQUIRE.
 add_executable(check_test check_test.c)
 target_include_directories(check_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(check_test PRIVATE ntfsmac_options)

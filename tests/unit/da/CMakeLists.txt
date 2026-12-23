@@ -4,16 +4,17 @@
 # The calls that need diskarbitrationd run only in the macOS guest
 # (tests/integration/daemon/da_watch.c).
 
+# check.h, the CHECK and REQUIRE macros of the unit tests
+include_directories(${PROJECT_SOURCE_DIR}/tests/common)
+
 add_executable(da_filter da_filter.c)
-target_include_directories(da_filter PRIVATE ${PROJECT_SOURCE_DIR}/src/daemon
-                           ${PROJECT_SOURCE_DIR}/tests/unit/daemon)
+target_include_directories(da_filter PRIVATE ${PROJECT_SOURCE_DIR}/src/daemon)
 target_link_libraries(da_filter PRIVATE ntfsmac_daemon ntfsmac_options)
 add_test(NAME daemon.da_filter COMMAND da_filter)
 
 # T-M7-59: U-DMN-DA-07, the path comparison of the bind (macOS; 77 elsewhere).
 add_executable(da_same_path da_same_path.c)
-target_include_directories(da_same_path PRIVATE ${PROJECT_SOURCE_DIR}/src/daemon
-                           ${PROJECT_SOURCE_DIR}/tests/unit/daemon)
+target_include_directories(da_same_path PRIVATE ${PROJECT_SOURCE_DIR}/src/daemon)
 target_link_libraries(da_same_path PRIVATE ntfsmac_daemon ntfsmac_options)
 add_test(NAME daemon.da_same_path COMMAND da_same_path)
 set_tests_properties(daemon.da_same_path PROPERTIES SKIP_RETURN_CODE 77)

@@ -4,9 +4,10 @@
 
 A failed CHECK does not end its case, so a process id can still be 0 (never read) or -1 (fork() failed) when
 the case sends its signal. kill(0, SIGKILL) then ends ctest and all that it runs, and kill(-1, SIGKILL) goes to
-every process of the user (T-M7-75). test_kill() (tests/unit/daemon/check.h) refuses an id of 1 or less.
-This lint reads every .c and .h file under REPO/tests/unit and reports each `kill(` and `killpg(` outside
-comments and strings, unless the line of the call has a comment that gives the reason, and no second call:
+every process of the user (T-M7-75). test_kill() (tests/common/check.h) refuses an id of 1 or less.
+This lint reads every .c and .h file under REPO/tests/unit and REPO/tests/common and reports each `kill(` and
+`killpg(` outside comments and strings, unless the line of the call has a comment that gives the reason, and no
+second call:
     kill(getpid(), SIGKILL); /* kill-ok: REASON */
 It does not see a call through a macro name or a function pointer.
 --self-test runs the lint on a small fixture tree in a temporary directory and checks that exactly the bare
@@ -29,16 +30,20 @@ def blank(match):
     return re.sub(r"[^\n]", " ", match.group(0))
 
 
+def c_files(top):
+    for dirpath, dirnames, filenames in os.walk(top):
+        dirnames.sort()
+        for name in sorted(filenames):
+            if name.endswith((".c", ".h")):
+                yield os.path.join(dirpath, name)
+
+
 def check(root):
     """Return (sorted list of (relative path, line, text) findings, number of files read)."""
     bad = []
     count = 0
-    for dirpath, dirnames, filenames in os.walk(os.path.join(root, "tests", "unit")):
-        dirnames.sort()
-        for name in sorted(filenames):
-            if not name.endswith((".c", ".h")):
-                continue
-            path = os.path.join(dirpath, name)
+    for top in ("unit", "common"):
+        for path in c_files(os.path.join(root, "tests", top)):
             with open(path, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
             count += 1
@@ -73,7 +78,8 @@ def self_test():
                                "\tkill_child(1);\n\tntfsmac_child_kill_group(&c);\n"
                                "\tputs(\"kill(pid, 9) \\\" kill(pid, 9)\");\n"
                                "}\n",
-        # not C files of tests/unit
+        "tests/common/bad.h": "static inline void h(int p) { kill(p, 9); }\n",
+        # not C files of the unit tests
         "tests/unit/a/note.txt": "kill(pid, SIGKILL)\n",
         "src/daemon/x.c": "void f(int p) { kill(p, 9); }\n",
     }
@@ -85,9 +91,10 @@ def self_test():
                 fh.write(text)
         found, count = check(tmp)
         got = [(rel, number) for rel, number, _ in found]
-        want = [("tests/unit/a/bad.c", n) for n in (3, 4, 5, 6, 7, 9, 10, 12, 13, 13)] + [("tests/unit/a/bad.h", 1)]
-        if got != want or count != 3:
-            print("check_test_kill self-test FAILED: got %r in %d files, want %r in 3" % (got, count, want))
+        want = [("tests/common/bad.h", 1)]
+        want += [("tests/unit/a/bad.c", n) for n in (3, 4, 5, 6, 7, 9, 10, 12, 13, 13)] + [("tests/unit/a/bad.h", 1)]
+        if got != want or count != 4:
+            print("check_test_kill self-test FAILED: got %r in %d files, want %r in 4" % (got, count, want))
             return 1
     print("check_test_kill self-test: ok")
     return 0
@@ -110,7 +117,7 @@ def main(argv):
         return 2
     if bad:
         print("check_test_kill: %d direct call(s) of kill() or killpg(); use test_kill() of "
-              "tests/unit/daemon/check.h, or give the reason on the line as /* kill-ok: REASON */:" % len(bad))
+              "tests/common/check.h, or give the reason on the line as /* kill-ok: REASON */:" % len(bad))
         for rel, number, line in bad:
             print("  %s:%d: %s" % (rel, number, line))
         return 1

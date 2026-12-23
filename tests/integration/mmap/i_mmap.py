@@ -69,7 +69,7 @@ class Run(object):
         w = self.w
         t0 = time.time()
         ret = fn()
-        t1 = time.time()
+        t1 = self.returned = time.time()
         time.sleep(settle)
         s = summarize(w, t0, t1 + settle, tmark=t1)
         row = {"step": label, "ret": ret if isinstance(ret, (str, int, bool, type(None))) else str(ret),
@@ -215,21 +215,31 @@ def i_mmap_02(ctx):
         for size in (4096, MIB + 13, 8 * MIB):
             name = "ms-%s-%d.bin" % (mode, size)
             old = blob("mmap02a:%s:%d" % (mode, size), size)
-            new = blob("mmap02b:%s:%d" % (mode, size), size)
             put(r.path(name), old)
             time.sleep(0.5)
             t = r.tool()
             r.step("%s: open+map" % name, lambda: (must(ctx, t.cmd("open %s rw" % r.path(name)), "open"),
                                                     must(ctx, t.cmd("map %d rw" % size), "map"))[1], settle=0.5)
-            r.step("%s: mapped write" % name, lambda: must(ctx, t.mput(0, new), "mput"))
-            before = 0  # the mapped write alone sent nothing to the worker (checked in I-MMAP-06)
-            rep = r.step("%s: msync %s" % (name, mode), lambda: t.cmd("msync %s" % mode))
-            row = r.obs["steps"][-1]
-            if not ok(rep):
-                problems.append("%s: msync %s returned %s" % (name, mode, rep))
-            if mode == "sync" and row["write_bytes_during"] < size - before:
-                problems.append("%s: msync(MS_SYNC) returned with %d of %d bytes at the worker" % (
-                    name, before + row["write_bytes_during"], size))
+            # The syncer of macOS writes dirty pages every 30 s (I-MMAP-06). When it comes between the mapped write
+            # and msync, there is nothing left for msync to send: write again, so that it is msync that is tested.
+            for attempt in range(3):
+                new = blob("mmap02b:%s:%d:%d" % (mode, size, attempt), size)
+                start = time.time()
+                r.step("%s: mapped write" % name, lambda: must(ctx, t.mput(0, new), "mput"))
+                rep = r.step("%s: msync %s" % (name, mode), lambda: t.cmd("msync %s" % mode))
+                during = r.obs["steps"][-1]["write_bytes_during"]
+                if not ok(rep):
+                    problems.append("%s: msync %s returned %s" % (name, mode, rep))
+                    break
+                if mode != "sync" or during >= size:
+                    break
+                seen = summarize(r.w, start, time.time(), tmark=r.returned)["write_bytes_during"]
+                if seen < size:
+                    problems.append("%s: msync(MS_SYNC) returned with %d of %d bytes at the worker" % (name, seen, size))
+                    break
+                r.note("%s: %d bytes were written before msync was called, %d during it" % (name, seen - during, during))
+            else:
+                problems.append("%s: dirty pages were written before msync in each of 3 tries" % name)
             same = r.step("%s: read(2) after msync" % name, lambda: slurp(r.path(name)) == new, settle=0.2)
             if not same:
                 problems.append("%s: read(2) after msync differs" % name)

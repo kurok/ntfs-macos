@@ -95,7 +95,7 @@ Cases: `tests/integration/mmap/i_mmap.py` (`I-MMAP-01` to `I-MMAP-07`), helpers 
 | Case | What it does | Result |
 |---|---|---|
 | `I-MMAP-01` | mapped read of 9 files written with `write(2)` (1 B to 3 MiB+7); live read-only mapping, then `write(2)` from another descriptor, from the mapper's own descriptor, and `O_TRUNC` rewrite; `read(2)` after a mapped write | pass; new data seen in 2 to 4 ms |
-| `I-MMAP-02` | mapped write over existing content, `msync` `MS_SYNC` and `MS_ASYNC`, 4 KiB, 1 MiB+13 and 8 MiB; read(2); remount; asserts that `MS_SYNC` returned with all bytes at the worker | pass |
+| `I-MMAP-02` | mapped write over existing content, `msync` `MS_SYNC` and `MS_ASYNC`, 4 KiB, 1 MiB+13 and 8 MiB; read(2); remount; asserts that `MS_SYNC` returned with all bytes at the worker, sent during the call (when a syncer tick was first, the mapped write is repeated) | pass |
 | `I-MMAP-03` | no `msync`; `munmap`, `close`, 40 s idle, clean unmount; remount | pass, data present |
 | `I-MMAP-04` | `umount`, `diskutil unmount force`, `umount -f` with live mapping (descriptor open; descriptor closed; forced first; dirtied again after the refusal) | pass, data present in all four |
 | `I-MMAP-05` | extension, past-EOF and shrink under a mapping | pass |

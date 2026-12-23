@@ -63,6 +63,7 @@
 #include <sys/resource.h>
 #endif
 #include <grp.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -261,7 +262,6 @@ static ntfsmac_reap reap_exit(const ntfsmac_spawn_config *cfg, pid_t pid, uint64
 
 #define TREE_MAX 256    /* descendants of one child that are tracked */
 #define TREE_ROUNDS 16  /* rounds of the search for new descendants */
-#define HOLD_LOOK_GAP_MS 20u /* between two looks for a holder of the device */
 
 /* Number of the device, as the descriptor the child was given shows it. */
 typedef struct dev_ident {
@@ -352,6 +352,9 @@ static pid_t *proc_pids_of_uid(uid_t uid, int *count)
  * devfs, and the daemon got the numbers of the node with fstat() when it started the worker. A
  * descriptor closed meanwhile is not the device either. Only a lack of memory, or a failure without
  * a reason, says nothing about the file.
+ *
+ * In the child of a look (look_run()): the question about a file of a volume whose unmount macOS has not
+ * ended waits in the kernel until it has (T-M7-149). mmap(), because malloc() is not safe there.
  */
 static hold_state proc_holds_device(pid_t pid, const dev_ident *id)
 {
@@ -364,8 +367,8 @@ static hold_state proc_holds_device(pid_t pid, const dev_ident *id)
 	if (cap <= 0)
 		return errno == ESRCH ? HOLD_NO : HOLD_UNKNOWN;
 	cap += 16 * (int)sizeof(*fds);
-	fds = malloc((size_t)cap);
-	if (fds == NULL)
+	fds = mmap(NULL, (size_t)cap, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (fds == MAP_FAILED)
 		return HOLD_UNKNOWN;
 	errno = 0;
 	bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, cap);
@@ -391,7 +394,7 @@ static hold_state proc_holds_device(pid_t pid, const dev_ident *id)
 		if (vi.pvi.vi_stat.vst_dev == (uint32_t)id->dev && vi.pvi.vi_stat.vst_ino == (uint64_t)id->ino)
 			st = HOLD_YES;
 	}
-	free(fds);
+	(void)munmap(fds, (size_t)cap);
 	return st;
 }
 
@@ -633,6 +636,139 @@ static void exe_id_add(ntfsmac_exe_id *ids, unsigned *n, const char *path)
 	}
 }
 
+#define LOOK_HOLDERS_MAX 32 /* holders that one look describes; any more are only counted */
+#if defined(__APPLE__)
+#define HAVE_BORN 1
+#else
+#define HAVE_BORN 0 /* Linux, for tests: ntfsmac_proc_born() does not know it */
+#endif
+
+typedef struct found_holder {
+	ntfsmac_holder h;
+	uint64_t born; /* ntfsmac_proc_born(), asked before the rest */
+	char exe[PATH_MAX];
+} found_holder;
+
+/* One look at the device: what its child is given, and its answer. In memory that both have. */
+typedef struct dev_look {
+	dev_ident id;
+	const pid_t *pids; /* the processes of the worker's user */
+	int npids;
+	pid_t daemon;
+	volatile pid_t asking; /* the process that it asks about now: it stays when a question does not return */
+	/* the answer */
+	pid_t unread; /* a process whose descriptors could not be read, or 0 */
+	unsigned nheld;
+	found_holder held[LOOK_HOLDERS_MAX];
+	bool done; /* set last: without it the answer is not whole */
+} dev_look;
+
+/* In the child of a look. It only looks: the daemon decides about each holder and sends the signals. */
+static int look_run(void *arg)
+{
+	dev_look *l = arg;
+	int i;
+
+	for (i = 0; i < l->npids; i++) {
+		hold_state hs;
+		uint64_t born;
+
+		if (l->pids[i] <= 1 || l->pids[i] == l->daemon || l->pids[i] == getpid())
+			continue;
+		l->asking = l->pids[i];
+		born = ntfsmac_proc_born(l->pids[i]);
+		hs = proc_holds_device(l->pids[i], &l->id);
+		if (hs == HOLD_UNKNOWN)
+			l->unread = l->pids[i];
+		if (hs != HOLD_YES)
+			continue;
+		if (l->nheld < LOOK_HOLDERS_MAX) {
+			found_holder *f = &l->held[l->nheld];
+
+			f->born = born;
+			holder_describe(l->pids[i], &f->h, f->exe, sizeof(f->exe));
+		}
+		l->nheld++;
+	}
+	l->done = true;
+	return 0;
+}
+
+/* The name of a process as the process table has it: no file is asked for it. */
+static const char *name_of(pid_t pid, char *buf, uint32_t cap)
+{
+#if defined(__APPLE__)
+	if (pid > 0 && proc_name(pid, buf, cap) > 0)
+		return buf;
+#else
+	(void)pid;
+#endif
+	snprintf(buf, cap, "unknown");
+	return buf;
+}
+
+/*
+ * One look in a child, for at most `ms`. False: no answer in time, or the child crashed. What it was asked can
+ * wait in the kernel for as long as macOS is busy with an unmount, and then the child cannot be killed either:
+ * it goes to the list of unreaped children, and the handle keeps its pid. The log names the process that the
+ * question was about: it can have a file of the busy volume open.
+ */
+static bool look_answers(ntfsmac_child *child, dev_look *l, const pid_t *pids, int n, unsigned ms)
+{
+	ntfsmac_dmn_status st;
+	char name[64];
+	pid_t left;
+	int code;
+
+	memset(l, 0, sizeof(*l));
+	l->id.dev = child->dev_dev;
+	l->id.ino = child->dev_ino;
+	l->pids = pids;
+	l->npids = n;
+	l->daemon = getpid();
+	(void)ntfsmac_mw_take_handed_over(); /* forget an older one of this thread */
+	st = ntfsmac_mw_run_child(look_run, l, ms, NTFSMAC_DEVICE_LOOK_END_MS, NULL, &code);
+	left = ntfsmac_mw_take_handed_over();
+	child->look_pid = left > 1 ? left : 0;
+	if (st == NTFSMAC_DMN_OK && l->done)
+		return true;
+	NTFSMAC_LOGW("the device is not proven free: the look at the open files %s: pid %d, name %s",
+		     st == NTFSMAC_DMN_E_TIMEOUT ? "got no answer in its time (macOS can be busy with an unmount)"
+						 : "ended too early",
+		     (int)l->asking, name_of(l->asking, name, sizeof(name)));
+	return false;
+}
+
+/* In the daemon: kill the holder `f` that a look has found, if it is a leftover of the worker, and log it. */
+static void holder_judge(ntfsmac_child *child, found_holder *f, pid_t worker_pid, const ntfsmac_exe_id *known,
+			 unsigned nknown, unsigned *killed)
+{
+	ntfsmac_holder *h = &f->h;
+	uint64_t born;
+
+	h->exe = f->exe[0] != '\0' ? f->exe : NULL;
+	if (!ntfsmac_holder_is_worker_leftover(h, worker_pid, known, nknown)) {
+		if (!h->exe_known)
+			child->look_unknown = true;
+		if (ntfsmac_holder_note(child, h, false))
+			NTFSMAC_LOGW("device holder not killed (not the worker or its leftover): pid %d, "
+				     "executable %s", (int)h->pid, h->exe != NULL ? h->exe : "(unreadable)");
+		return;
+	}
+	born = ntfsmac_proc_born(h->pid);
+	if (h->pid <= 1 || born != f->born || (HAVE_BORN && born == 0)) {
+		/* It has ended since the look, and its pid can be a stranger's. But it had the device open. */
+		child->look_unknown = true;
+		return;
+	}
+	(void)kill(h->pid, SIGKILL);
+	if (ntfsmac_holder_note(child, h, true)) {
+		(*killed)++;
+		NTFSMAC_LOGW("device holder killed (the worker or its leftover): pid %d, executable %s", (int)h->pid,
+			     h->exe != NULL ? h->exe : "(unreadable)");
+	}
+}
+
 /*
  * No process of the worker's user may hold the worker's device after the worker is gone, and only
  * leftovers of the worker are killed. A holder is killed only if ntfsmac_holder_is_worker_leftover()
@@ -648,7 +784,7 @@ static void exe_id_add(ntfsmac_exe_id *ids, unsigned *n, const char *path)
  *
  * One that is not killed still counts as holding the device: the sweep cannot show that it is no
  * leftover. Without `wait` there is one look: it kills and does not wait for the end of what it
- * killed. With `wait` the table is read again, HOLD_LOOK_GAP_MS later, until a look finds no holder
+ * killed. With `wait` the table is read again, NTFSMAC_HOLDER_GAP_MS later, until a look finds no holder
  * (so a reader that exits meanwhile is fine) or the time of ntfsmac_holder_look_again() is over. A
  * holder at the last look gives NTFSMAC_DMN_E_BUSY. The caller must then not report the session
  * clean, so the next attach is read-only. A worker binary replaced by an upgrade while a leftover
@@ -656,78 +792,88 @@ static void exe_id_add(ntfsmac_exe_id *ids, unsigned *n, const char *path)
  * (fail closed). The daemon itself is never touched, and only the processes of that user are
  * looked at.
  *
+ * Each look runs in a child with a time limit (T-M7-149, ntfsmac_holder_look_ms()). A look without an
+ * answer gives NTFSMAC_DMN_E_TIMEOUT at once: the device is not proven free. While its child is still in
+ * the kernel no other look is made, it would only wait there too.
+ *
  * A look that found no holder but could not read the list of processes, or the descriptors of one of
- * them, gives NTFSMAC_DMN_E_IO at once: the device is not proven free. Such a look, and a holder
- * whose program could not be read (it may be a leftover), also set `look_unknown` in the handle for
- * ntfsmac_spawn_retry_device_ok(), because the process can be gone at the next look.
+ * them, gives NTFSMAC_DMN_E_IO at once: the device is not proven free. Such a look, one without an
+ * answer, and a holder whose program could not be read (it may be a leftover), also set `look_unknown`
+ * in the handle for ntfsmac_spawn_retry_device_ok(), because the process can be gone at the next look.
  */
 static ntfsmac_dmn_status device_free(ntfsmac_child *child, pid_t worker_pid, bool wait, unsigned *killed)
 {
-	const dev_ident id = { .dev = child->dev_dev, .ino = child->dev_ino };
-	const uint64_t start = now_ms();
+	const uint64_t start = now_ms(), before = wait ? child->looked_ms : 0u;
 	unsigned looks = 0, nknown = 0;
+	ntfsmac_dmn_status st;
 	ntfsmac_exe_id known[2];
 	ntfsmac_spawn_config cfg;
+	dev_look *l;
 
+	(void)ntfsmac_mw_reap_pending();
+	if (child->look_pid > 1 && ntfsmac_mw_pending_has(child->look_pid)) {
+		child->look_unknown = true;
+		NTFSMAC_LOGI("the device is not proven free: the last look at the open files (pid %d) still waits "
+			     "in the kernel", (int)child->look_pid);
+		return NTFSMAC_DMN_E_TIMEOUT;
+	}
+	l = mmap(NULL, sizeof(*l), PROT_READ | PROT_WRITE, MAP_ANON | MAP_SHARED, -1, 0);
+	if (l == MAP_FAILED) {
+		child->look_unknown = true;
+		NTFSMAC_LOGW("the device is not proven free: no memory for a look: %s", strerror(errno));
+		return NTFSMAC_DMN_E_IO;
+	}
 	config_get(&cfg);
 	exe_id_add(known, &nknown, cfg.worker_path);
 	exe_id_add(known, &nknown, NTFSMAC_PATH_MACFUSE_HELPER);
 	for (;;) {
-		int n, i;
+		unsigned ms = ntfsmac_holder_look_ms(wait, looks, before + now_ms() - start);
+		int n;
 		pid_t *pids = proc_pids_of_uid(child->owner, &n);
-		pid_t unread = 0; /* a process whose descriptors could not be read */
-		unsigned held = 0;
+		bool answered;
+		unsigned i;
 
 		if (pids == NULL) {
 			child->look_unknown = true;
 			NTFSMAC_LOGW("the device is not proven free: no list of processes: %s", strerror(errno));
-			return NTFSMAC_DMN_E_IO;
+			st = NTFSMAC_DMN_E_IO;
+			break;
 		}
-		for (i = 0; i < n; i++) {
-			ntfsmac_holder h;
-			char exe[PATH_MAX];
-			hold_state hs;
-
-			if (pids[i] <= 1 || pids[i] == getpid())
-				continue;
-			hs = proc_holds_device(pids[i], &id);
-			if (hs == HOLD_UNKNOWN) {
-				unread = pids[i];
-				child->look_unknown = true;
-			}
-			if (hs != HOLD_YES)
-				continue;
-			holder_describe(pids[i], &h, exe, sizeof(exe));
-			held++;
-			if (!ntfsmac_holder_is_worker_leftover(&h, worker_pid, known, nknown)) {
-				if (!h.exe_known)
-					child->look_unknown = true;
-				if (ntfsmac_holder_note(child, &h, false))
-					NTFSMAC_LOGW("device holder not killed (not the worker or its leftover): "
-						     "pid %d, executable %s", (int)pids[i],
-						     h.exe != NULL ? h.exe : "(unreadable)");
-				continue;
-			}
-			(void)kill(pids[i], SIGKILL);
-			if (ntfsmac_holder_note(child, &h, true)) {
-				(*killed)++;
-				NTFSMAC_LOGW("device holder killed (the worker or its leftover): pid %d, "
-					     "executable %s", (int)pids[i], h.exe != NULL ? h.exe : "(unreadable)");
-			}
-		}
+#if defined(NTFSMAC_TEST_SEAMS)
+		if (cfg.look_ms != 0)
+			ms = cfg.look_ms;
+#endif
+		answered = look_answers(child, l, pids, n, ms);
 		free(pids);
-		if (held == 0 && unread != 0) {
-			NTFSMAC_LOGW("the device is not proven free: the descriptors of pid %d cannot be read",
-				     (int)unread);
-			return NTFSMAC_DMN_E_IO;
+		if (!answered) {
+			child->look_unknown = true;
+			st = NTFSMAC_DMN_E_TIMEOUT;
+			break;
 		}
-		if (held == 0)
-			return NTFSMAC_DMN_OK;
+		if (l->unread != 0)
+			child->look_unknown = true;
+		for (i = 0; i < l->nheld && i < LOOK_HOLDERS_MAX; i++)
+			holder_judge(child, &l->held[i], worker_pid, known, nknown, killed);
+		if (l->nheld == 0 && l->unread != 0) {
+			NTFSMAC_LOGW("the device is not proven free: the descriptors of pid %d cannot be read",
+				     (int)l->unread);
+			st = NTFSMAC_DMN_E_IO;
+			break;
+		}
+		if (l->nheld == 0) {
+			st = NTFSMAC_DMN_OK;
+			break;
+		}
 		looks++;
-		if (!wait || !ntfsmac_holder_look_again(looks, now_ms() - start))
-			return NTFSMAC_DMN_E_BUSY;
-		sleep_ms(HOLD_LOOK_GAP_MS);
+		if (!wait || !ntfsmac_holder_look_again(looks, before + now_ms() - start)) {
+			st = NTFSMAC_DMN_E_BUSY;
+			break;
+		}
+		sleep_ms(NTFSMAC_HOLDER_GAP_MS);
 	}
+	(void)munmap(l, sizeof(*l));
+	child->looked_ms = wait ? 0u : (unsigned)(now_ms() - start);
+	return st;
 }
 
 static int exit_code_of(int status)

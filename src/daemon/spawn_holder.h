@@ -54,11 +54,20 @@ bool ntfsmac_holder_is_worker_leftover(const ntfsmac_holder *h, pid_t worker_pid
  */
 bool ntfsmac_holder_note(ntfsmac_child *child, const ntfsmac_holder *h, bool killed);
 
+#define NTFSMAC_HOLDER_GAP_MS 20u /* between two looks for a holder of the device */
+
 /*
  * The wait of ntfsmac_child_device_check(): look once more, after `looks` looks that each found a
- * holder and `waited_ms` since the first one began? Until NTFSMAC_DEVICE_CHECK_WAIT_MS have
- * passed, and always after a single look.
+ * holder and `waited_ms` since the first one began? As long as one more look, with its limit, fits into
+ * NTFSMAC_DEVICE_CHECK_WAIT_MS, and always after a single look.
  */
 bool ntfsmac_holder_look_again(unsigned looks, uint64_t waited_ms);
+
+/*
+ * The time limit of the look after `looks` others, `waited_ms` after the first one began (T-M7-149): what is left
+ * of NTFSMAC_DEVICE_CHECK_WAIT_MS, less the time for the end of its child and, for the first look, for a second
+ * one; at least NTFSMAC_DEVICE_LOOK_MS. Without `wait` there is one look, and it gets NTFSMAC_DEVICE_LOOK_MS.
+ */
+unsigned ntfsmac_holder_look_ms(bool wait, unsigned looks, uint64_t waited_ms);
 
 #endif /* NTFSMAC_DAEMON_SPAWN_HOLDER_H */

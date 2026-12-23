@@ -15,12 +15,29 @@
 #include <string.h>
 
 proc_hook_fn g_proc_hook;
+bool (*g_proc_mine)(pid_t pid);
+
+#if defined(__APPLE__)
+#define GONE ESRCH
+#else
+#define GONE ENOENT /* no folder in /proc */
+#endif
 
 /* True when the hook wants the question to fail; errno is then set. */
 static int fails(proc_ask what, pid_t pid)
 {
-	int e = g_proc_hook != NULL ? g_proc_hook(what, pid) : 0;
+	static _Thread_local bool in_mine; /* g_proc_mine() asks too, on Linux with the same opendir() */
+	int e;
 
+	if (in_mine)
+		return 0;
+	e = g_proc_hook != NULL ? g_proc_hook(what, pid) : 0;
+	if (e == 0 && what == PROC_ASK_FDS_SIZE && g_proc_mine != NULL) {
+		in_mine = true;
+		if (!g_proc_mine(pid))
+			e = GONE;
+		in_mine = false;
+	}
 	if (e != 0)
 		errno = e;
 	return e != 0;

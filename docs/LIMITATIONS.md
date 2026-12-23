@@ -122,6 +122,18 @@ These are recorded in the repository and are not part of the table above.
   this environment a "settled" volume does not mean the stall has cleared: the wait is a loop of a remount, a back-off of 1 to 5
   minutes and another settle, which sends a new unmount request to the stuck volume each round;
   every stall and its wait are recorded (`tests/perf/README.md`, section "Remount stalls in B").
+- **A second volume.** While macOS is still busy with a forced unmount, the daemon cannot see which
+  program has a device open: that question waits for the unmount when a program has a file of the
+  volume open. The daemon waits at most 2 s for the answer and then takes the device as not proven free.
+  So when another NTFS volume is ejected at that moment, its session is recorded as not clean although
+  nothing was lost, and it is mounted read-only the next time (the log says "the device is not proven
+  free (timeout)"). Eject the other volumes after the first one has left `Unmounting` and, when its
+  worker had to be ended, about a minute later (T-M7-149; seen only with a worker process that had been paused).
+  An unmount is not the only possible cause: a program that has a file open on a network share whose server
+  does not answer can have the same effect, on every NTFS volume that is ejected while the server is away
+  (from the code, not tested). When there is still no answer after about 2 minutes, the log has an error line
+  ("no check of the device had an answer"), and the daemon keeps the disk until it is detached, a repair is
+  asked for or a later session of it ends.
 - **Source.** `docs/spikes/M5-perf.md`, sections "Pre-built directories in B (2026-12-10)",
   "Criterion run 1 (2026-12-10)" and "Criterion run 2 (2026-12-10, c4bc6d2)";
   `tests/results/evidence/perf-macfuse/2026-12-10-c4bc6d2/`. Measured only in virtual machines on

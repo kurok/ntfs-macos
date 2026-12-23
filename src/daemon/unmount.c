@@ -26,6 +26,7 @@
 #endif
 
 #include "unmount_impl.h"
+#include "unreaped.h"
 #include "ntfsmac/log.h"
 
 #include <errno.h>
@@ -38,6 +39,7 @@
 #include <libproc.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 #include <sys/proc_info.h>
 #endif
 
@@ -178,8 +180,8 @@ static look pid_files(pid_t pid, const char *path, size_t mplen)
 	if (cap <= 0)
 		return errno == ESRCH ? LOOK_NO : LOOK_UNKNOWN;
 	cap += 16 * (int)sizeof *fds; /* room for files that are opened meanwhile */
-	fds = malloc((size_t)cap);
-	if (fds == NULL)
+	fds = mmap(NULL, (size_t)cap, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0); /* see search_run() */
+	if (fds == MAP_FAILED)
 		return LOOK_UNKNOWN;
 	errno = 0;
 	bytes = g_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, cap);
@@ -203,7 +205,7 @@ static look pid_files(pid_t pid, const char *path, size_t mplen)
 			l = LOOK_YES;
 		}
 	}
-	free(fds);
+	(void)munmap(fds, (size_t)cap);
 	return l;
 }
 
@@ -266,6 +268,47 @@ static pid_t *all_pids(int *count)
 	return all;
 }
 
+#define SEARCH_MAX 64 /* the most holders that one search names */
+
+/* A search: what its child is given, and its answer. In memory that both have. */
+typedef struct search {
+	const char *path;
+	size_t mplen;
+	const pid_t *all;
+	int count;
+	size_t cap;
+	pid_t daemon;
+	int value;
+	volatile pid_t asking; /* the process that it asks about now: it stays when a question does not return */
+	/* the answer */
+	pid_t pids[SEARCH_MAX];
+	size_t n, nunknown;
+	pid_t first; /* the first process that could not be looked at */
+	bool done;   /* set last: without it the answer is not whole */
+} search;
+
+/* In the child of a search. A fork of a process with threads: no malloc(), no log. */
+static int search_run(void *arg)
+{
+	search *s = arg;
+	int i;
+
+	for (i = 0; i < s->count && s->n < s->cap; i++) {
+		look l;
+
+		if (s->all[i] <= 0 || s->all[i] == s->daemon || s->all[i] == getpid())
+			continue;
+		s->asking = s->all[i];
+		l = pid_holds(s->all[i], s->path, s->mplen, s->value);
+		if (l == LOOK_YES)
+			s->pids[s->n++] = s->all[i];
+		else if (l == LOOK_UNKNOWN && s->nunknown++ == 0)
+			s->first = s->all[i];
+	}
+	s->done = true;
+	return 0;
+}
+
 /*
  * Every process that has the volume as working directory or root, an open file, or a mapped file (up to
  * `cap`), not only the first. The kernel takes the path from its name cache, but the structures also
@@ -274,36 +317,69 @@ static pid_t *all_pids(int *count)
  * worker: with the worker held by SIGSTOP and an lstat() of a new name blocked, the search returned in
  * 34 to 71 ms and found the process, for a working directory, an open file and a mapped file (I-DMN-38 a,
  * 2026-12-22, macFUSE 5.5.0).
+ *
+ * But while macOS is busy with the forced unmount of a volume, the question about an open file of that volume
+ * waits until the unmount ends, for 30 s in the test guest (I-DMN-38 h, 2026-12-23). The search asks about the
+ * files of every process, so the busy volume can be another one than `path`, which a program holds as usual.
+ * It can also be `path` itself, when somebody else unmounts it by force after our call was refused. So the search
+ * runs in a child with a time limit (T-M7-149). Without an answer nobody is named and one process counts as not
+ * looked at, so no unmount waits for an indexer on the strength of it.
  */
+static bool (*g_search_stop)(void); /* set once, at the start of the daemon */
+
+void ntfsmac_unmount_search_stop(bool (*stop)(void))
+{
+	g_search_stop = stop;
+}
+
 size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap, size_t *unknown)
 {
 	size_t mplen = strlen(path);
+	bool answered = false;
 	pid_t self = getpid();
 	pid_t *all;
-	pid_t first = 0; /* the first process that could not be looked at */
+	pid_t first = 0, asking = 0;
+	char name[64] = "unknown";
 	size_t n = 0, nunknown = 0;
 	uint64_t t0 = search_now_ms(), took;
-	int value = region_value();
-	int count;
-	int i;
+	int count, code;
+	search *s;
 
 	while (mplen > 1 && path[mplen - 1] == '/')
 		mplen--;
 	all = all_pids(&count);
-	for (i = 0; i < count && n < cap; i++) {
-		look l;
-
-		if (all[i] <= 0 || all[i] == self)
-			continue;
-		l = pid_holds(all[i], path, mplen, value);
-		if (l == LOOK_YES)
-			pids[n++] = all[i];
-		else if (l == LOOK_UNKNOWN && nunknown++ == 0)
-			first = all[i];
+	s = mmap(NULL, sizeof *s, PROT_READ | PROT_WRITE, MAP_ANON | MAP_SHARED, -1, 0);
+	if (all != NULL && s != MAP_FAILED) {
+		s->path = path;
+		s->mplen = mplen;
+		s->all = all;
+		s->count = count;
+		s->cap = cap < SEARCH_MAX ? cap : SEARCH_MAX;
+		s->daemon = self;
+		s->value = region_value(); /* here, so that it is tested once and not in every child */
+		answered = ntfsmac_mw_run_child(search_run, s, NTFSMAC_UNMOUNT_SEARCH_MS,
+						NTFSMAC_UNMOUNT_SEARCH_END_MS, g_search_stop, &code) == NTFSMAC_DMN_OK &&
+			   s->done;
+		asking = s->asking;
+		/* A caller asks for the child that its unmount call left (T-M7-147). This child is not that one. */
+		(void)ntfsmac_mw_take_handed_over();
 	}
+	if (answered) {
+		n = s->n;
+		memcpy(pids, s->pids, n * sizeof *pids);
+		nunknown = s->nunknown;
+		first = s->first;
+	}
+	if (s != MAP_FAILED)
+		(void)munmap(s, sizeof *s);
 	if (all == NULL) {
 		nunknown = 1; /* it can be any process */
 		NTFSMAC_LOGW("the search for the processes that hold %s failed: no list of the processes", path);
+	} else if (!answered) {
+		nunknown = 1;
+		(void)proc_name(asking, name, sizeof name); /* from the process table: no file is asked for it */
+		NTFSMAC_LOGW("the search for the processes that hold %s gave no answer in its time (macOS can be busy "
+			     "with an unmount): pid %d, name %s", path, (int)asking, name);
 	} else if (nunknown > 0) {
 		NTFSMAC_LOGW("the search for the processes that hold %s: %zu of %d processes could not be looked at "
 			     "(the first is pid %d)", path, nunknown, count, (int)first);
@@ -328,6 +404,11 @@ static pid_t sys_find_busy(void *ctx, const char *path)
 }
 
 #else
+
+void ntfsmac_unmount_search_stop(bool (*stop)(void))
+{
+	(void)stop;
+}
 
 /* No process lookup on other systems (Environment A): the holders are unknown. */
 size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap, size_t *unknown)

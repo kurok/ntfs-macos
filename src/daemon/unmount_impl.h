@@ -38,6 +38,10 @@ ntfsmac_dmn_status ntfsmac_unmount_run(const char *mount_point, const ntfsmac_un
 
 /* A search for the holders of a volume that takes longer than this is logged with its time. */
 #define NTFSMAC_UNMOUNT_SEARCH_LOG_MS 1000u
+/* The time limit of a search, which runs in a child (T-M7-149), and of the wait for the end of a child without an
+ * answer, which then goes to the list of unreaped children. */
+#define NTFSMAC_UNMOUNT_SEARCH_MS 3000u
+#define NTFSMAC_UNMOUNT_SEARCH_END_MS 100u
 
 #if defined(NTFSMAC_TEST_SEAMS)
 /*

@@ -24,6 +24,19 @@
 		CHECK_EQ_INT(g_kill_sent, sent_);                    \
 	} while (0)
 
+/* kill_guard_mine() answers the same in the test and in a child that it has forked. */
+static bool mine(pid_t pid)
+{
+	const bool here = kill_guard_mine(pid);
+	int st = 0;
+	pid_t c = fork();
+
+	if (c == 0)
+		_exit(kill_guard_mine(pid) ? 1 : 0);
+	CHECK(c > 1 && waitpid(c, &st, 0) == c && WIFEXITED(st) && WEXITSTATUS(st) == (here ? 1 : 0));
+	return here;
+}
+
 /*
  * A descendant whose parent has ended and that runs another program: only the file of the test that it holds
  * open tells whose it is.
@@ -52,7 +65,9 @@ static void test_orphan(void)
 	CHECK(waitpid(c, NULL, 0) == c);
 	REQUIRE(orphan > 1);
 	CHECK_REFUSED(test_kill(orphan, SIGCONT)); /* nothing is known of it */
+	CHECK(!mine(orphan));
 	g_kill_guard_file = file;
+	CHECK(mine(orphan));
 	CHECK_EQ_INT(test_kill(orphan, SIGKILL), 0);
 	for (i = 0; i < 500 && test_kill(orphan, 0) == 0; i++)
 		usleep(10000);
@@ -94,6 +109,8 @@ int main(void)
 	}
 	REQUIRE(c > 1);
 	CHECK(read(p[0], &grandchild, sizeof grandchild) == (ssize_t)sizeof grandchild);
+	CHECK(mine(c) && mine(grandchild));
+	CHECK(!mine(1) && !mine(parent));
 	CHECK_EQ_INT(test_kill(grandchild, SIGSTOP), 0);
 	CHECK_EQ_INT(test_kill(c, SIGKILL), 0);
 	/* its parent has ended, but it was seen as ours */
@@ -102,6 +119,7 @@ int main(void)
 	CHECK(waitpid(c, &st, 0) == c && WIFSIGNALED(st));
 	/* reaped: the number can belong to anyone now */
 	CHECK_REFUSED(killpg(c, 0)); /* kill-ok: signal 0 */
+	CHECK(!mine(c));
 	CHECK_EQ_INT(g_kill_sent, 4);
 	test_orphan();
 	CHECK_EQ_INT(g_kill_sent, 5);

@@ -8,7 +8,7 @@
  * file. U-DMN-HOLD-03 (T-M7-80): a kernel that does not know the value that returns only the regions with a file.
  * U-DMN-HOLD-04 (T-M7-80): a slow search is logged with its time.
  * U-DMN-HOLD-05 (T-M7-140): a look at a process that fails is not "does not hold the volume". U-DMN-HOLD-06
- * (T-M7-140): the same for the list of the processes.
+ * (T-M7-140): the same for the list of the processes. U-DMN-HOLD-07 to -09 (T-M7-149): a search without an answer.
  */
 #if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
 #define _DARWIN_C_SOURCE 1
@@ -37,9 +37,11 @@
 
 #include "check.h"
 #include "internal.h"
+#include "kill_guard.h"
 #include "ntfsmac/log.h"
 #include "proc_hook.h"
 #include "unmount_impl.h"
+#include "unreaped.h"
 
 static char g_dir[PATH_MAX];  /* the "volume" */
 static char g_near[PATH_MAX]; /* a directory beside it whose name starts with the same letters */
@@ -239,8 +241,14 @@ static void test_many_regions(void)
 
 static int fk_errno;          /* what a call with FILE_REGIONS fails with; 0: it goes to the kernel */
 static pid_t fk_only;         /* the only other process that the search can read, so that it is short */
-static unsigned fk_self;      /* calls with FILE_REGIONS for this process: the tests of the value */
-static unsigned fk_files, fk_all; /* calls for `fk_only` with each value */
+/* The search runs in a child of the test (T-M7-149): what a stand-in counts is in memory that both have. */
+static struct counts {
+	volatile unsigned self;       /* calls with FILE_REGIONS for this process: the tests of the value */
+	volatile unsigned files, all; /* calls for `fk_only` with each value */
+	volatile unsigned mute;       /* searches that a mute stand-in has stopped */
+	volatile unsigned in_daemon;  /* ... that were not in a child */
+} *g_n;
+static pid_t g_test_pid;
 static unsigned fk_slow_ms;   /* how long the next call takes; then 0 again */
 
 static int fake_pidinfo(int pid, int flavor, uint64_t arg, void *buf, int size)
@@ -253,11 +261,11 @@ static int fake_pidinfo(int pid, int flavor, uint64_t arg, void *buf, int size)
 			;
 	}
 	if (flavor == FILE_REGIONS && pid == getpid())
-		fk_self++;
+		g_n->self++;
 	else if (flavor == FILE_REGIONS && pid == fk_only)
-		fk_files++;
+		g_n->files++;
 	else if (flavor == ALL_REGIONS && pid == fk_only)
-		fk_all++;
+		g_n->all++;
 	if (pid != getpid() && pid != fk_only) {
 		errno = EPERM;
 		return 0;
@@ -272,7 +280,7 @@ static int fake_pidinfo(int pid, int flavor, uint64_t arg, void *buf, int size)
 static void fk_reset(int err)
 {
 	fk_errno = err;
-	fk_self = fk_files = fk_all = 0;
+	g_n->self = g_n->files = g_n->all = 0;
 	ntfsmac_unmount_set_pidinfo(fake_pidinfo);
 }
 
@@ -290,21 +298,21 @@ static void test_unknown_value(void)
 
 	fk_reset(0); /* the kernel of this host */
 	CHECK(found(g_dir, k.pid) && found(g_dir, k.pid));
-	CHECK_EQ_INT(fk_self, 1);
-	CHECK(fk_files > 0 && fk_all == 0);
+	CHECK_EQ_INT(g_n->self, 1);
+	CHECK(g_n->files > 0 && g_n->all == 0);
 
 	fk_reset(EINVAL); /* a kernel without the value */
 	CHECK(found(g_dir, k.pid) && found(g_dir, k.pid));
-	CHECK_EQ_INT(fk_self, 1);
-	CHECK(fk_files == 0 && fk_all > FAR_REGIONS);
+	CHECK_EQ_INT(g_n->self, 1);
+	CHECK(g_n->files == 0 && g_n->all > FAR_REGIONS);
 
 	fk_reset(ENOMEM); /* no answer about the value */
 	CHECK(found(g_dir, k.pid));
-	CHECK(fk_self == 1 && fk_files == 0 && fk_all > FAR_REGIONS);
+	CHECK(g_n->self == 1 && g_n->files == 0 && g_n->all > FAR_REGIONS);
 	fk_errno = 0;
-	fk_all = 0;
+	g_n->all = 0;
 	CHECK(found(g_dir, k.pid));
-	CHECK(fk_self == 2 && fk_files > 0 && fk_all == 0);
+	CHECK(g_n->self == 2 && g_n->files > 0 && g_n->all == 0);
 
 	ntfsmac_unmount_set_pidinfo(NULL);
 	kid_stop(&k);
@@ -421,7 +429,8 @@ static void looks_sink(ntfsmac_log_level level, const char *msg, void *ctx)
 {
 	(void)level;
 	(void)ctx;
-	if (strstr(msg, "could not be looked at") != NULL || strstr(msg, "no list of the processes") != NULL) {
+	if (strstr(msg, "could not be looked at") != NULL || strstr(msg, "no list of the processes") != NULL ||
+	    strstr(msg, "gave no answer") != NULL) {
 		ls_lines++;
 		snprintf(ls_line, sizeof ls_line, "%s", msg);
 	}
@@ -557,6 +566,136 @@ static void test_failed_looks(void)
 	kid_stop(&mds);
 }
 
+/* How a search fails to answer: at its first question about `ls_other`. */
+typedef enum mute {
+	MUTE_HANGS, /* the call does not return, as for a file of a volume whose unmount macOS has not ended */
+	MUTE_CRASHES,
+	MUTE_SHORT  /* the child ends as if all was well, but has not said everything */
+} mute;
+static mute g_mute;
+
+static int mute_pidinfo(int pid, int flavor, uint64_t arg, void *buf, int size)
+{
+	if (pid != ls_other)
+		return looks_pidinfo(pid, flavor, arg, buf, size);
+	g_n->mute++;
+	if (getpid() == g_test_pid) { /* no child: a call that does not return would hold the daemon */
+		g_n->in_daemon++;
+		return looks_pidinfo(pid, flavor, arg, buf, size);
+	}
+	(void)alarm(60); /* if nobody kills it */
+	while (g_mute == MUTE_HANGS)
+		(void)pause();
+	if (g_mute == MUTE_CRASHES)
+		(void)raise(SIGKILL);
+	_exit(0);
+}
+
+/*
+ * U-DMN-HOLD-07 (T-M7-149): the search gives no answer. The daemon does not wait in it; nobody is named, also
+ * not the holder that the search had found before, and one process counts as not looked at, so the answer is
+ * busy and there is no wait for an indexer. One log line. The next search answers again.
+ */
+static void test_mute_search(void)
+{
+	static const mute how[] = { MUTE_HANGS, MUTE_CRASHES, MUTE_SHORT };
+	size_t i;
+	kid mds, k;
+
+	CHECK(kid_start(&mds, hold_open, g_dir));
+	CHECK(kid_start(&k, hold_open, g_dir));
+	ls_indexer = mds.pid;
+	ls_other = k.pid;
+	ntfsmac_log_set_sink(looks_sink, NULL);
+	for (i = 0; i < sizeof how / sizeof how[0]; i++) {
+		pid_t rep = -1;
+
+		g_mute = how[i];
+		g_n->mute = g_n->in_daemon = 0;
+		ntfsmac_unmount_set_pidinfo(mute_pidinfo);
+		CHECK(!waits(ASK_NONE, 0, &rep));
+		CHECK_EQ_INT(rep, 0);
+		CHECK_EQ_INT(g_n->mute, 1);
+		CHECK_EQ_INT(g_n->in_daemon, 0);
+		CHECK_EQ_INT(ls_unknown, 1);
+		CHECK_EQ_INT(ls_queued, 0);
+		CHECK_EQ_INT(ls_lines, 1);
+		CHECK(strstr(ls_line, "gave no answer") != NULL && strstr(ls_line, g_dir) != NULL);
+		CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 0); /* its child is reaped */
+
+		ntfsmac_unmount_set_pidinfo(looks_pidinfo);
+		CHECK(!waits(ASK_NONE, 0, &rep));
+		CHECK_EQ_INT(rep, k.pid);
+		CHECK_EQ_INT(ls_unknown, 0);
+		ntfsmac_unmount_set_pidinfo(NULL);
+	}
+	ntfsmac_log_set_sink(NULL, NULL);
+	kid_stop(&k);
+	kid_stop(&mds);
+}
+
+static ntfsmac_reap reap_never(pid_t pid, unsigned ms, int *status)
+{
+	(void)pid;
+	(void)ms;
+	(void)status;
+	return NTFSMAC_REAP_RUNNING;
+}
+
+/*
+ * U-DMN-HOLD-08 (T-M7-149): the child of a search is held in the kernel. It is on the list of unreaped children,
+ * but it is not told to the caller, who asks after its unmount call for the child that this call left (T-M7-147).
+ */
+static void test_stuck_search(void)
+{
+	size_t unknown = 0;
+	pid_t pids[4];
+	int i;
+
+	(void)ntfsmac_mw_take_handed_over();
+	ntfsmac_test_reap_set(reap_never);
+	CHECK_EQ_INT(ntfsmac_unmount_holders(g_dir, pids, 4, &unknown), 0);
+	ntfsmac_test_reap_set(NULL);
+	CHECK_EQ_INT(unknown, 1);
+	CHECK_EQ_INT(ntfsmac_mw_take_handed_over(), 0);
+	for (i = 0; i < 1000 && ntfsmac_mw_reap_pending() > 0; i++)
+		usleep(10000);
+	CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 0);
+}
+
+static unsigned st_asked;
+
+static bool stop_now(void)
+{
+	st_asked++;
+	return true;
+}
+
+/*
+ * U-DMN-HOLD-09 (T-M7-149): the daemon stops while a search has no answer. The search asks for the stop, and the
+ * first yes ends it: it does not wait for its limit.
+ */
+static void test_search_stop(void)
+{
+	size_t unknown = 0;
+	pid_t pids[4];
+	kid k;
+
+	CHECK(kid_start(&k, hold_open, g_dir));
+	ls_indexer = -1;
+	ls_other = k.pid;
+	g_mute = MUTE_HANGS;
+	st_asked = 0;
+	ntfsmac_unmount_set_pidinfo(mute_pidinfo);
+	ntfsmac_unmount_search_stop(stop_now);
+	CHECK_EQ_INT(ntfsmac_unmount_holders(g_dir, pids, 4, &unknown), 0);
+	ntfsmac_unmount_search_stop(NULL);
+	ntfsmac_unmount_set_pidinfo(NULL);
+	CHECK_EQ_INT(st_asked, 1);
+	CHECK_EQ_INT(unknown, 1);
+	kid_stop(&k);
+}
+
 static proc_ask np_ask;
 
 static int no_list_hook(proc_ask what, pid_t pid)
@@ -664,6 +803,11 @@ int main(void)
 	}
 
 #if defined(__APPLE__)
+#if defined(NTFSMAC_TEST_SEAMS)
+	g_test_pid = getpid();
+	g_n = mmap(NULL, sizeof *g_n, PROT_READ | PROT_WRITE, MAP_ANON | MAP_SHARED, -1, 0);
+	REQUIRE(g_n != MAP_FAILED);
+#endif
 	test_holders();
 	test_path_and_cap();
 	test_many_regions();
@@ -672,8 +816,11 @@ int main(void)
 	test_slow_search();
 	test_failed_looks();
 	test_no_process_list();
+	test_mute_search();
+	test_stuck_search();
+	test_search_stop();
 #else
-	fprintf(stderr, "U-DMN-HOLD-03 to -06: NOTE: no test seams in this build; skipped\n");
+	fprintf(stderr, "U-DMN-HOLD-03 to -09: NOTE: no test seams in this build; skipped\n");
 #endif
 	note_time();
 #endif
@@ -689,6 +836,7 @@ int main(void)
 	(void)make_file(g_near, false);
 	CHECK_EQ_INT(rmdir(g_near), 0);
 	CHECK_EQ_INT(rmdir(g_dir), 0);
+	CHECK_EQ_INT(g_kill_refused, 0);
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

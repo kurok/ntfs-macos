@@ -519,6 +519,28 @@ void ntfsmac_unreaped_reset(ntfsmac_unreaped_rec *r);
  */
 bool ntfsmac_repair_recheck_wanted(bool busy, bool volmark_held);
 void ntfsmac_devbusy_reset(bool *busy);
+/*
+ * T-M7-149: the next check of a device whose last check gave no answer (E_TIMEOUT). It is due once the child of
+ * that look has ended (`pid`, 0 when it has already), because the call that held it has then ended too; and at most
+ * NTFSMAC_RELOOKS_MAX times in a row, the first at once and then after 4, 8, 16, 32 and 64 s. (macOS was seen busy
+ * with an unmount for 50 s.) After that the device stays busy until the disk goes, a repair is asked for or a later
+ * session ends. A child that does not end (a file of a network share whose server is gone) gets the time of all
+ * these pauses; then one check, which finds it still there and makes no look, is the last. Pure.
+ */
+#define NTFSMAC_RELOOKS_MAX 6u
+#define NTFSMAC_RELOOK_STUCK_MS 124000u /* 4 + 8 + 16 + 32 + 64 s */
+typedef struct ntfsmac_relook {
+	bool wanted;
+	pid_t pid;
+	unsigned made; /* re-checks in a row without an answer */
+	uint64_t not_before_ms;
+	uint64_t stuck_ms; /* when `pid` is taken for one that does not end */
+} ntfsmac_relook;
+/* A device check has ended with `check`. `again`: it was such a re-check, else the first one of a clean-up. */
+void ntfsmac_relook_note(ntfsmac_relook *r, ntfsmac_dmn_status check, pid_t look_pid, bool again,
+			 uint64_t now_ms);
+/* Is the re-check due? `pending`: `pid` is still in the list of unreaped children. */
+bool ntfsmac_relook_due(const ntfsmac_relook *r, bool pending, uint64_t now_ms);
 /* What attach_finish() passes to ntfsmac_claim_finish(): this attach's proof AND not busy. */
 bool ntfsmac_devbusy_free(bool busy, bool this_attach_free);
 /*
@@ -616,6 +638,13 @@ typedef struct ntfsmac_child {
 	 * then finds the device free, so this stays and the worker is not started again.
 	 */
 	bool look_unknown;
+	/*
+	 * Worker only (T-M7-149). The child of the last look at the device, when it gave no answer and was not
+	 * reaped: it is on the list of unreaped children, and as long as it is, a device check makes no new look
+	 * and says E_TIMEOUT. 0: none.
+	 */
+	pid_t look_pid;
+	unsigned looked_ms; /* what the look at the end of the worker took: the check that follows has less time */
 	/*
 	 * Worker only (T-M7-79). The holders of the device that were logged for this worker, so that
 	 * each has one log line over all checks of the handle (ntfsmac_holder_note()).
@@ -830,6 +859,17 @@ bool ntfsmac_child_abandon(ntfsmac_child *child);
 #define NTFSMAC_DEVICE_CHECK_WAIT_MS 2000u
 
 /*
+ * The limits of one look at the device (T-M7-149). It is made in a child, because a question about an open file of a
+ * volume waits in the kernel while macOS is busy with the unmount of that volume: 30 s in the test guest. The look
+ * has at least NTFSMAC_DEVICE_LOOK_MS (one at 700 processes with 47000 open files took 50 ms, macOS 27.2). A child
+ * without an answer is killed; one that is still there NTFSMAC_DEVICE_LOOK_END_MS later is held in the kernel, and
+ * goes to the list of unreaped children. All looks after the end of a worker, the one look when it ended and those of
+ * the check, together keep NTFSMAC_DEVICE_CHECK_WAIT_MS.
+ */
+#define NTFSMAC_DEVICE_LOOK_MS 500u
+#define NTFSMAC_DEVICE_LOOK_END_MS 100u
+
+/*
  * To be called after the worker is gone and before the volume is reported detached: no process
  * of the worker's user may still hold the device. A descendant that left the group and lost its
  * parent cannot be found by walking the tree, but it still holds the descriptor it inherited.
@@ -857,6 +897,8 @@ bool ntfsmac_child_abandon(ntfsmac_child *child);
  *   STATE   the handle has no device (no worker was started with it).
  *   IO      no holder was found, but the look could not see everything: the list of processes or the
  *           descriptors of one of them could not be read. The device is not proven free.
+ *   TIMEOUT a look gave no answer in its time, or its child crashed (T-M7-149). Not proven free; the check can
+ *           be made again once `look_pid` has left the list of unreaped children (ntfsmac_relook).
  */
 ntfsmac_dmn_status ntfsmac_child_device_check(ntfsmac_child *child, unsigned *killed);
 
@@ -984,7 +1026,8 @@ bool ntfsmac_unmount_seen(bool mount_gone, bool daemon_requested, bool da_volume
  * holder_is_indexer: the process name is mds, mds_*, mdworker*, QuickLook* or quicklook*.
  * holders: every process that holds the volume (up to `cap`); 0 where the lookup is not available.
  * `*unknown` (may be NULL): the number of processes that may hold it, because a look at them failed; a search
- * that got no list of the processes gives 1. It is logged once for each search (T-M7-140).
+ * that got no list of the processes gives 1 (T-M7-140), and so does one without an answer in its time
+ * (T-M7-149). It is logged once for each search.
  * classify: counts the indexers among pids[0..n) and names the process to report: the first non-indexer,
  * else the first holder.
  * wait_decide (pure): WAIT while all holders are indexers and the deadline is ahead; ABORT at once when the
@@ -996,6 +1039,8 @@ bool ntfsmac_unmount_seen(bool mount_gone, bool daemon_requested, bool da_volume
 bool ntfsmac_unmount_holder_is_indexer(const char *name);
 bool ntfsmac_unmount_pid_is_indexer(pid_t pid);
 size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap, size_t *unknown);
+/* T-M7-149: a search ends without an answer when `stop` says true, so that it does not delay the end of the daemon. */
+void ntfsmac_unmount_search_stop(bool (*stop)(void));
 size_t ntfsmac_unmount_classify(const pid_t *pids, size_t n, bool (*is_indexer)(void *ctx, pid_t pid), void *ctx,
 				pid_t *report, size_t *nindexers);
 

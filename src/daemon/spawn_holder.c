@@ -51,7 +51,19 @@ bool ntfsmac_holder_note(ntfsmac_child *child, const ntfsmac_holder *h, bool kil
 	return true;
 }
 
+/* All that one more look can need: the pause before it, the look, and the end of its child. */
+#define LOOK_ROOM_MS (NTFSMAC_HOLDER_GAP_MS + NTFSMAC_DEVICE_LOOK_MS + NTFSMAC_DEVICE_LOOK_END_MS)
+
+unsigned ntfsmac_holder_look_ms(bool wait, unsigned looks, uint64_t waited_ms)
+{
+	const unsigned keep = NTFSMAC_DEVICE_LOOK_END_MS + (looks == 0 ? LOOK_ROOM_MS : 0u);
+	const unsigned left = wait && waited_ms < NTFSMAC_DEVICE_CHECK_WAIT_MS
+				      ? NTFSMAC_DEVICE_CHECK_WAIT_MS - (unsigned)waited_ms : 0u;
+
+	return left > keep + NTFSMAC_DEVICE_LOOK_MS ? left - keep : NTFSMAC_DEVICE_LOOK_MS;
+}
+
 bool ntfsmac_holder_look_again(unsigned looks, uint64_t waited_ms)
 {
-	return looks < 2 || waited_ms < NTFSMAC_DEVICE_CHECK_WAIT_MS;
+	return looks < 2 || waited_ms <= NTFSMAC_DEVICE_CHECK_WAIT_MS - LOOK_ROOM_MS;
 }

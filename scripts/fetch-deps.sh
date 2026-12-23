@@ -24,7 +24,7 @@ while [ $# -gt 0 ]; do
         --lock) [ $# -ge 2 ] || die "--lock needs a value"; lock=$2; shift 2 ;;
         --cache-dir) [ $# -ge 2 ] || die "--cache-dir needs a value"; cache=$2; shift 2 ;;
         --allow-file-urls) allow_file=1; shift ;;
-        -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) awk 'NR < 2 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         --) shift; break ;;
         -*) die "unknown option: $1" ;;
         *) break ;;

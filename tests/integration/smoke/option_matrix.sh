@@ -42,7 +42,7 @@ while [ $# -gt 0 ]; do
 	case $1 in
 	-w) [ $# -ge 2 ] || die "-w needs a directory"; work=$2; shift 2 ;;
 	-t) [ $# -ge 2 ] || die "-t needs seconds"; wait_s=$2; shift 2 ;;
-	-h | --help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 2 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	-*) die "unknown option: $1" ;;
 	*) [ -z "$img_src" ] || die "one IMAGE only"; img_src=$1; shift ;;
 	esac

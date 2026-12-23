@@ -40,7 +40,7 @@ while [ $# -gt 0 ]; do
 	case $1 in
 	-m) [ $# -ge 2 ] || die "-m needs a mount point"; mnt=$2; shift 2 ;;
 	-o) [ $# -ge 2 ] || die "-o needs options"; extra=$2; shift 2 ;;
-	-h | --help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 2 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	-*) die "unknown option: $1" ;;
 	*) [ -z "$img" ] || die "one IMAGE only"; img=$1; shift ;;
 	esac

@@ -58,7 +58,7 @@ while [ $# -gt 0 ]; do
 	--deadline) [ $# -ge 2 ] || { echo "kill: --deadline needs a number" >&2; exit 2; }; deadline=$2; shift 2 ;;
 	--no-control) control=0; shift ;;
 	--keep) echo "kill: --keep is not supported (a kept guest would outlive the lock of its slot)" >&2; exit 2 ;;
-	-h | --help) sed -n '4,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 4 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "kill: unknown option $1" >&2; exit 2 ;;
 	esac
 done

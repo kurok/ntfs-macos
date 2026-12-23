@@ -60,7 +60,7 @@ while [ $# -gt 0 ]; do
 	-n) [ $# -ge 2 ] || die "-n needs sizes"; sizes=$2; shift 2 ;;
 	-r) [ $# -ge 2 ] || die "-r needs a number"; reps=$2; shift 2 ;;
 	-s) strict=1; shift ;;
-	-h | --help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 2 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	-*) die "unknown option: $1" ;;
 	*) [ -z "$img" ] || die "one IMAGE only"; img=$1; shift ;;
 	esac

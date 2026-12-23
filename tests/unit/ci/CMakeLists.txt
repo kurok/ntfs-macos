@@ -88,6 +88,11 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.test_kill
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_test_kill.py --self-test ${PROJECT_SOURCE_DIR})
   set_tests_properties(ci.test_kill PROPERTIES TIMEOUT 60 LABELS ci)
+  # --help prints the whole header of a script and nothing else, and every guest script refuses to run on a
+  # machine that is no guest (T-M7-136)
+  add_test(NAME ci.script_headers
+    COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/test_script_headers.py)
+  set_tests_properties(ci.script_headers PROPERTIES TIMEOUT 120 LABELS ci)
   # the number of jobs of each ctest call of the runners (T-M7-84), with stubs: no build, no container
   add_test(NAME ci.ctest_jobs
     COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_ctest_jobs.sh)

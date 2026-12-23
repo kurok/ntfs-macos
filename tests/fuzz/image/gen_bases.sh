@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
 	case $1 in
 	--inner) inner=1 ;;
 	--out) [ $# -ge 2 ] || die "--out needs a directory"; out=$2; shift ;;
-	-h | --help) sed -n '4,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 4 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) die "unknown option: $1" ;;
 	esac
 	shift

@@ -55,7 +55,7 @@ while [ $# -gt 0 ]; do
 	--project-image) [ $# -ge 2 ] || { echo "leaks: --project-image needs a name" >&2; exit 2; }; proj="$proj --project-image $2"; shift 2 ;;
 	--deadline) [ $# -ge 2 ] || { echo "leaks: --deadline needs a number" >&2; exit 2; }; deadline=$2; shift 2 ;;
 	--keep) keep=1; shift ;;
-	-h | --help) sed -n '4,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 4 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "leaks: unknown option $1" >&2; exit 2 ;;
 	esac
 done

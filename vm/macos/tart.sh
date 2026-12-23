@@ -385,5 +385,5 @@ case $sub in
     stop) cmd_stop "$@" ;;
     delete) cmd_delete "$@" ;;
     selftest) cmd_selftest ;;
-    *) sed -n '2,12p' "$0"; exit 2 ;;
+    *) awk 'NR < 2 { next } /^#/ { print; next } { exit }' "$0"; exit 2 ;;
 esac

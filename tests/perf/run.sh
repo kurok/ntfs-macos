@@ -95,7 +95,7 @@ while [ $# -gt 0 ]; do
 		;;
 	--not-runnable-reason) need "$@"; nr_reason=$2; shift 2 ;;
 	--check-args) check_args=1; shift ;;
-	-h | --help) sed -n '4,42p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 4 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "perf: unknown option $1" >&2; exit 2 ;;
 	esac
 done

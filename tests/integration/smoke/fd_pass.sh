@@ -77,7 +77,7 @@ while [ $# -gt 0 ]; do
 	case $1 in
 	-u) [ $# -ge 2 ] || die "-u needs a user"; user=$2; shift 2 ;;
 	-c) [ $# -ge 2 ] || die "-c needs cases"; cases=$2; shift 2 ;;
-	-h | --help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 2 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	-*) die "unknown option: $1" ;;
 	*) break ;;
 	esac

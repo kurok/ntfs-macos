@@ -1012,6 +1012,55 @@ typedef struct stray_arg {
 
 static void stray_run(void *p);
 
+/* Add the stray mounts of `uid` to the request: the rows of m[0..n) that are marked in `stray`. */
+static void stray_rows(stray_arg *sa, uid_t uid, const ntfsmac_mw_mount *m, const bool *stray, size_t n)
+{
+	size_t k;
+
+	for (k = 0; k < n && sa->npaths < MW_STRAY_PATHS_MAX; k++)
+		if (stray[k] && m[k].owner == uid) {
+			copy_str(sa->paths[sa->npaths], sizeof sa->paths[0], m[k].path);
+			sa->ids[sa->npaths] = m[k].id;
+			sa->npaths++;
+		}
+}
+
+/*
+ * The one place that makes and queues a request for stray_run() (T-M7-85). `uid` and `gid` are those of the
+ * worker of `v`; the stray mounts are the rows as for stray_rows(), none when the table could not be judged.
+ * `where` is for the log. A volume has at most one such request queued (`stray_pending`). The mark is set only
+ * once the request exists, so without memory nothing is left behind and the next check of the mount table
+ * tries again. True when a request was queued.
+ */
+static bool stray_queue(vol *v, uid_t uid, gid_t gid, const ntfsmac_mw_mount *m, const bool *stray, size_t n,
+			const char *where)
+{
+	stray_arg *sa = calloc(1, sizeof *sa); /* before the lock: nothing is allocated under g_mu */
+	bool pending;
+
+	if (sa == NULL) {
+		NTFSMAC_LOGE("%s: no memory to act on a stray mount of the worker's user (%s): the worker is not "
+			     "stopped now", v->bsd, where);
+		return false;
+	}
+	pthread_mutex_lock(&g_mu);
+	pending = v->stray_pending;
+	v->stray_pending = true;
+	pthread_mutex_unlock(&g_mu);
+	if (pending) {
+		free(sa);
+		return false;
+	}
+	sa->v = v;
+	sa->uid = uid;
+	sa->gid = gid;
+	stray_rows(sa, uid, m, stray, n);
+	NTFSMAC_LOGE("%s: a FUSE mount owned by the user of the worker is not a volume of this daemon (%s); stopping "
+		     "the worker", v->bsd, where);
+	dispatch_async_f(v->q, sa, stray_run);
+	return true;
+}
+
 /* T-M7-33: one re-check of a volume's device after its abandoned worker was reaped. */
 typedef struct recheck_job {
 	vol *v;
@@ -1092,7 +1141,9 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 	size_t nm = 0, nw = 0, kept, i;
 	ntfsmac_mw_worker w[MAX_VOLS];
 	vol *wv[MAX_VOLS];
+	gid_t wg[MAX_VOLS];
 	bool *stray = NULL, kill_w[MAX_VOLS];
+	char where[32];
 	bool ok;
 	ntfsmac_dmn_status lst;
 	ntfsmac_mw_read rd;
@@ -1133,6 +1184,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 		w[nw].live = v->wk_live;
 		w[nw].has_id = v->mnt_has_id; /* T-M7-31: the own mount by identity, not by path */
 		w[nw].id = v->mnt_id;
+		wg[nw] = v->wk_gid;
 		wv[nw++] = v;
 	}
 	pthread_mutex_unlock(&g_mu);
@@ -1188,52 +1240,18 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 		self_out->uid = self->wk_uid;
 		pthread_mutex_unlock(&g_mu);
 	}
+	snprintf(where, sizeof where, "%zu stray", so.nstray);
 	for (i = 0; so.nstray > 0 && i < nw; i++) {
-		stray_arg *sa;
-		size_t k;
-		bool queue = false;
-
 		if (!kill_w[i])
 			continue;
 		if (self_out != NULL && wv[i] == self) {
 			/* The caller is that volume's teardown: it acts itself, nothing is queued. */
 			self_out->found = ntfsmac_mw_self_found(&so, true);
 			self_out->uid = w[i].uid;
-			for (k = 0; so.judged && k < kept && self_out->npaths < MW_STRAY_PATHS_MAX; k++)
-				if (stray[k] && m[k].owner == w[i].uid) {
-					copy_str(self_out->paths[self_out->npaths], sizeof self_out->paths[0],
-						 m[k].path);
-					self_out->ids[self_out->npaths] = m[k].id;
-					self_out->npaths++;
-				}
+			stray_rows(self_out, w[i].uid, m, stray, so.judged ? kept : 0);
 			continue;
 		}
-		pthread_mutex_lock(&g_mu);
-		if (!wv[i]->stray_pending) {
-			wv[i]->stray_pending = true;
-			queue = true;
-		}
-		pthread_mutex_unlock(&g_mu);
-		if (!queue)
-			continue;
-		sa = calloc(1, sizeof *sa);
-		if (sa == NULL)
-			continue;
-		sa->v = wv[i];
-		sa->uid = w[i].uid;
-		pthread_mutex_lock(&g_mu);
-		sa->gid = wv[i]->wk_gid;
-		pthread_mutex_unlock(&g_mu);
-		for (k = 0; so.judged && k < kept && sa->npaths < MW_STRAY_PATHS_MAX; k++)
-			if (stray[k] && m[k].owner == w[i].uid) {
-				copy_str(sa->paths[sa->npaths], sizeof sa->paths[0], m[k].path);
-				sa->ids[sa->npaths] = m[k].id;
-				sa->npaths++;
-			}
-		NTFSMAC_LOGE("%s: a FUSE mount owned by the user of the worker is not a volume of "
-			     "this daemon (%zu stray); stopping the worker",
-			     wv[i]->bsd, so.nstray);
-		dispatch_async_f(wv[i]->q, sa, stray_run);
+		(void)stray_queue(wv[i], w[i].uid, wg[i], m, stray, so.judged ? kept : 0, where);
 	}
 	free(stray);
 	free(m);
@@ -1290,47 +1308,33 @@ static void mw_start(void)
 }
 
 /*
- * T-M7-31: a FUSE mount owned by `uid` (f_fsid `id`) sits at the mount point `path` of `except`,
- * where only the worker of `except` may mount. Every live worker of that user on another volume is
- * treated as the stray rule treats the owner of a stray mount: its volume is torn down with the kill
- * first, the mount is force-unmounted as the user, the session is marked failed and the user is told
- * (stray_run). Returns the number of workers marked.
+ * T-M7-31: the FUSE mount `row` sits at the mount point of `except`, where only the worker of `except`
+ * may mount. Every live worker of its owner on another volume is treated as the stray rule treats the
+ * owner of a stray mount: its volume is torn down with the kill first, the mount is force-unmounted as
+ * the user, the session is marked failed and the user is told (stray_run). Returns the number of
+ * workers for which that was queued.
  */
-static size_t stray_for_uid(vol *except, uid_t uid, const char *path, uint64_t id)
+static size_t stray_for_uid(vol *except, const ntfsmac_mw_mount *row)
 {
+	static const bool this_row = true;
 	vol *list[MAX_VOLS];
 	gid_t gids[MAX_VOLS];
-	size_t k = 0, i;
+	size_t k = 0, i, queued = 0;
+	char where[80];
 	vol *o;
 
 	pthread_mutex_lock(&g_mu);
 	for (o = g_vols; o != NULL && k < MAX_VOLS; o = o->next)
-		if (o != except && o->wk_live && o->wk_uid == uid && !o->stray_pending) {
-			o->stray_pending = true;
+		if (o != except && o->wk_live && o->wk_uid == row->owner) {
 			gids[k] = o->wk_gid;
 			list[k++] = o;
 		}
 	pthread_mutex_unlock(&g_mu);
-	for (i = 0; i < k; i++) {
-		stray_arg *sa = calloc(1, sizeof *sa);
-
-		if (sa == NULL) {
-			pthread_mutex_lock(&g_mu);
-			list[i]->stray_pending = false;
-			pthread_mutex_unlock(&g_mu);
-			continue;
-		}
-		sa->v = list[i];
-		sa->uid = uid;
-		sa->gid = gids[i];
-		copy_str(sa->paths[0], sizeof sa->paths[0], path);
-		sa->ids[0] = id;
-		sa->npaths = 1;
-		NTFSMAC_LOGE("%s: a FUSE mount owned by the user of the worker is not a volume of this daemon "
-			     "(it is at the mount point of %s); stopping the worker", list[i]->bsd, except->bsd);
-		dispatch_async_f(list[i]->q, sa, stray_run);
-	}
-	return k;
+	snprintf(where, sizeof where, "it is at the mount point of %s", except->bsd);
+	for (i = 0; i < k; i++)
+		if (stray_queue(list[i], row->owner, gids[i], row, &this_row, 1, where))
+			queued++;
+	return queued;
 }
 
 /*
@@ -1357,7 +1361,7 @@ static long foreign_at_mount_point(vol *v, const char *when, size_t *marked, boo
 			     v->bsd, when, v->mp.path, m[i].fuse ? "FUSE" : "not FUSE", (unsigned)m[i].owner,
 			     (unsigned long long)m[i].id, mark ? "" : " (log only: no other volume is stopped)");
 		if (m[i].fuse && mark)
-			*marked += stray_for_uid(v, m[i].owner, v->mp.path, m[i].id);
+			*marked += stray_for_uid(v, &m[i]);
 	}
 	free(m);
 	return rows;
@@ -2461,6 +2465,28 @@ typedef struct attach_req {
 	unsigned mount_rq;         /* the `mount` request it serves (vol.mount_rq_next), or 0 */
 	dispatch_semaphore_t done; /* signalled at the end; may be NULL. Retained by the sender. */
 } attach_req;
+
+/*
+ * The one place that makes a request for attach_run() (T-M7-85). NULL without memory, which is logged here. So
+ * that this leaves nothing behind, a caller asks for it before it takes the disk from the system. Only an
+ * appearance cannot, its claim is made in the Disk Arbitration callback: appeared_run() gives the disk back.
+ */
+static attach_req *attach_req_new(vol *v, bool automatic, bool request_ro, dispatch_semaphore_t done)
+{
+	attach_req *rq = calloc(1, sizeof *rq);
+
+	if (rq == NULL) {
+		NTFSMAC_LOGE("%s: no memory for the attach: it is not started", v->bsd);
+		return NULL;
+	}
+	rq->v = v;
+	rq->automatic = automatic;
+	rq->request_ro = request_ro;
+	rq->done = done;
+	if (done != NULL)
+		dispatch_retain(done);
+	return rq;
+}
 
 static void attach_done(attach_req *rq)
 {
@@ -3911,23 +3937,6 @@ static void wait_da_ready(void)
 	dispatch_semaphore_signal(g_da_ready);
 }
 
-static void queue_attach(vol *v, bool automatic, bool request_ro, dispatch_semaphore_t done,
-			 unsigned mount_rq)
-{
-	attach_req *rq = calloc(1, sizeof *rq);
-
-	if (rq == NULL)
-		return;
-	rq->v = v;
-	rq->automatic = automatic;
-	rq->request_ro = request_ro;
-	rq->done = done;
-	rq->mount_rq = mount_rq;
-	if (done != NULL)
-		dispatch_retain(done);
-	dispatch_async_f(v->q, rq, attach_run);
-}
-
 /* ------------------------------------------------------------------ */
 /* A user at the console (T-M7-23)                                     */
 /* ------------------------------------------------------------------ */
@@ -4014,7 +4023,7 @@ static void console_retry_run(void *arg)
 			  : ntfsmac_console_retry_plan(&sm, &ask, passive_ok, &automatic, &request_ro);
 	held = false;
 	/* the request first: without memory nothing is claimed and the dissent is not taken */
-	if (plan == NTFSMAC_CPLAN_ATTACH && (rq = calloc(1, sizeof *rq)) == NULL)
+	if (plan == NTFSMAC_CPLAN_ATTACH && (rq = attach_req_new(v, automatic, request_ro, NULL)) == NULL)
 		plan = NTFSMAC_CPLAN_NONE;
 	if (plan == NTFSMAC_CPLAN_ATTACH && !automatic) {
 		/* a request takes our dissent unconditionally, as op_mount_held does */
@@ -4035,9 +4044,6 @@ static void console_retry_run(void *arg)
 		NTFSMAC_LOGI("%s: a user is at the console now: attaching (%s%s)", v->bsd,
 			     automatic ? "automatic" : "the earlier mount request",
 			     request_ro ? ", read-only" : "");
-		rq->v = v;
-		rq->automatic = automatic;
-		rq->request_ro = request_ro;
 		rq->console_retry = true;
 		attach_run(rq); /* already on the volume's queue; attach_run frees rq */
 		rq = NULL;
@@ -4259,12 +4265,11 @@ static void appeared_run(void *p)
 		     ap->has_volume_path ? ", mounted by another driver" : "",
 		     ap->dissent ? "" : ", not handled");
 	if (ap->dissent && ap->allow_auto) {
-		rq = calloc(1, sizeof *rq);
-		if (rq != NULL) {
-			rq->v = v;
-			rq->automatic = true;
+		rq = attach_req_new(v, true, false, NULL);
+		if (rq != NULL)
 			attach_run(rq); /* already on the volume's queue */
-		}
+		else
+			attach_finish(v, true); /* the volume stays Appeared, and the system may mount the disk */
 	}
 	free(ap);
 	vol_release(v); /* the hold of cb_disk_appeared() */
@@ -4684,6 +4689,7 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 					size_t cap)
 {
 	dispatch_semaphore_t done;
+	attach_req *rq;
 	ntfsmac_dmn_status st;
 	unsigned rq_id;
 	bool apple;
@@ -4712,8 +4718,12 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 		return NTFSMAC_DMN_E_DENIED;
 	}
 	done = dispatch_semaphore_create(0);
-	if (done == NULL)
+	rq = done != NULL ? attach_req_new(v, false, read_only, done) : NULL;
+	if (rq == NULL) { /* nothing was claimed yet; the client gets an error */
+		if (done != NULL)
+			dispatch_release(done);
 		return NTFSMAC_DMN_E_IO;
+	}
 	/*
 	 * T-M7-33: a re-check of the device queued before this attach must not release the dissent
 	 * taken for it; the attach's own end decides about the claim again.
@@ -4725,9 +4735,10 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 		v->mount_rq_next = 1;
 	rq_id = v->mount_rq_next;
 	pthread_mutex_unlock(&g_mu);
+	rq->mount_rq = rq_id;
 	/* A request is not an automatic attach (section 3.2, `automatic` false). Our dissent stays. */
 	(void)da_dissent(bsd);
-	queue_attach(v, false, read_only, done, rq_id);
+	dispatch_async_f(v->q, rq, attach_run); /* which frees `rq` */
 	st = wait_sem(done, REQUEST_WAIT_MS) ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_TIMEOUT;
 	dispatch_release(done);
 	{

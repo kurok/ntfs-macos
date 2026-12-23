@@ -19,6 +19,10 @@ foreach(t mountpoint unmount holders unmount_ev unmount_verify errwatch session 
   target_link_libraries(${t}_test PRIVATE ntfsmac_daemon ntfsmac_options)
   add_test(NAME daemon.${t} COMMAND ${t}_test)
 endforeach()
+# proc_hook.c takes the place of the system's functions that list processes (U-DMN-HOLD-05, -06).
+target_sources(holders_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn/proc_hook.c)
+target_include_directories(holders_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn)
+target_link_libraries(holders_test PRIVATE ${CMAKE_DL_LIBS})
 
 # T-M7-75: test_kill() of check.h, which the unit tests use in place of kill().
 add_executable(check_test check_test.c)

@@ -119,8 +119,18 @@ static int region_value(void)
 	return v;
 }
 
+/*
+ * Does a process hold the volume? UNKNOWN: the system did not say, so it may (T-M7-140). A call that fails
+ * gives 0 and sets errno. A process that has ended (ESRCH, also a zombie) holds nothing.
+ */
+typedef enum look {
+	LOOK_NO = 0,
+	LOOK_YES,
+	LOOK_UNKNOWN
+} look;
+
 /* Mapped files: the case that makes a plain unmount fail (I-MMAP-04). */
-static bool pid_maps(pid_t pid, const char *path, size_t mplen, int value)
+static look pid_maps(pid_t pid, const char *path, size_t mplen, int value)
 {
 	struct proc_regionwithpathinfo rpi;
 	uint64_t addr = 0;
@@ -129,49 +139,97 @@ static bool pid_maps(pid_t pid, const char *path, size_t mplen, int value)
 	for (i = 0; i < REGIONS_MAX; i++) {
 		uint64_t next;
 
+		errno = 0;
 		if (g_pidinfo(pid, value, addr, &rpi, sizeof rpi) != (int)sizeof rpi)
-			break;
+			return errno == EINVAL || errno == ESRCH ? LOOK_NO : LOOK_UNKNOWN; /* EINVAL: no more regions */
 		if (path_in_mount(rpi.prp_vip.vip_path, path, mplen))
-			return true;
+			return LOOK_YES;
 		/* a region can have the size 0 (seen in processes of the graphics system); it is not the last one */
 		next = rpi.prp_prinfo.pri_address +
 		       (rpi.prp_prinfo.pri_size != 0 ? rpi.prp_prinfo.pri_size : REGION_STEP);
 		if (next <= addr)
-			break;
+			return LOOK_NO;
 		addr = next;
 	}
-	return false;
+	return LOOK_UNKNOWN; /* the walk was stopped before its end */
 }
 
-/* True if process `pid` has the volume as cwd or root, an open file, or a mapped file. */
-static bool pid_holds(pid_t pid, const char *path, size_t mplen, int value)
+/*
+ * The open files of a process. EBADF: the file was closed meanwhile. ENOENT: its volume was removed by force,
+ * so it is on no volume that is mounted now. The file system could also give ENOENT for a file that was deleted
+ * while it is open; on a macFUSE volume that was not seen, the process was still found (I-DMN-40 a). EPERM is
+ * no answer, but it is not counted as one that is missing: a caller that is not root gets it for files in
+ * protected folders all the time (64 of the 136000 open files of one logged-in user, macOS 27.2), and would
+ * then never wait for an indexer. What the daemon, as root, is refused on a Mac with System Integrity
+ * Protection is not known: in the test guest, where that is off, it was refused nothing (ADR-028, amendment of
+ * 2026-12-23). Any other error can come from the volume itself.
+ */
+static look pid_files(pid_t pid, const char *path, size_t mplen)
+{
+	struct proc_fdinfo *fds;
+	look l = LOOK_NO;
+	int cap, bytes, j;
+
+	errno = 0;
+	cap = g_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0); /* never 0 unless the call failed */
+	if (cap <= 0)
+		return errno == ESRCH ? LOOK_NO : LOOK_UNKNOWN;
+	cap += 16 * (int)sizeof *fds; /* room for files that are opened meanwhile */
+	fds = malloc((size_t)cap);
+	if (fds == NULL)
+		return LOOK_UNKNOWN;
+	errno = 0;
+	bytes = g_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, cap);
+	if (bytes <= 0) {
+		if (errno != 0 && errno != ESRCH)
+			l = LOOK_UNKNOWN;
+		bytes = 0;
+	} else if (bytes >= cap) {
+		l = LOOK_UNKNOWN; /* full: the list may have been cut */
+	}
+	for (j = 0; j < bytes / (int)sizeof *fds && l != LOOK_YES; j++) {
+		struct vnode_fdinfowithpath vfi;
+
+		if (fds[j].proc_fdtype != PROX_FDTYPE_VNODE)
+			continue;
+		errno = 0;
+		if (proc_pidfdinfo(pid, fds[j].proc_fd, PROC_PIDFDVNODEPATHINFO, &vfi, sizeof vfi) != (int)sizeof vfi) {
+			if (errno != EBADF && errno != ENOENT && errno != EPERM && errno != ESRCH)
+				l = LOOK_UNKNOWN;
+		} else if (path_in_mount(vfi.pvip.vip_path, path, mplen)) {
+			l = LOOK_YES;
+		}
+	}
+	free(fds);
+	return l;
+}
+
+/*
+ * Does process `pid` have the volume as cwd or root, an open file, or a mapped file? One look that finds the
+ * volume is enough. Without one, a look that failed makes the answer UNKNOWN.
+ */
+static look pid_holds(pid_t pid, const char *path, size_t mplen, int value)
 {
 	struct proc_vnodepathinfo vpi;
-	struct proc_fdinfo *fds;
-	bool found = false;
-	int fbytes;
-	int j;
+	bool unknown = false;
+	look l;
 
-	if (g_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &vpi, sizeof vpi) == (int)sizeof vpi &&
-	    (path_in_mount(vpi.pvi_cdir.vip_path, path, mplen) ||
-	     path_in_mount(vpi.pvi_rdir.vip_path, path, mplen)))
-		return true;
-	fbytes = g_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0);
-	if (fbytes > 0 && (fds = malloc((size_t)fbytes)) != NULL) {
-		fbytes = g_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, fbytes);
-		for (j = 0; j < fbytes / (int)sizeof *fds && !found; j++) {
-			struct vnode_fdinfowithpath vfi;
-
-			if (fds[j].proc_fdtype != PROX_FDTYPE_VNODE)
-				continue;
-			if (proc_pidfdinfo(pid, fds[j].proc_fd, PROC_PIDFDVNODEPATHINFO, &vfi, sizeof vfi) ==
-				    (int)sizeof vfi &&
-			    path_in_mount(vfi.pvip.vip_path, path, mplen))
-				found = true;
-		}
-		free(fds);
+	errno = 0;
+	if (g_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &vpi, sizeof vpi) == (int)sizeof vpi) {
+		if (path_in_mount(vpi.pvi_cdir.vip_path, path, mplen) ||
+		    path_in_mount(vpi.pvi_rdir.vip_path, path, mplen))
+			return LOOK_YES;
+	} else if (errno == ESRCH) {
+		return LOOK_NO;
+	} else if (errno != ENOENT) { /* ENOENT: the volume of the directory was removed by force */
+		unknown = true;
 	}
-	return found || pid_maps(pid, path, mplen, value);
+	l = pid_files(pid, path, mplen);
+	if (l == LOOK_YES)
+		return l;
+	unknown = unknown || l == LOOK_UNKNOWN;
+	l = pid_maps(pid, path, mplen, value);
+	return l == LOOK_NO && unknown ? LOOK_UNKNOWN : l;
 }
 
 static uint64_t search_now_ms(void)
@@ -180,6 +238,29 @@ static uint64_t search_now_ms(void)
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+/* The ids of all processes in a malloc'd array, or NULL when the system does not give the whole list. */
+static pid_t *all_pids(int *count)
+{
+	pid_t *all;
+	int cap, bytes;
+
+	*count = 0;
+	cap = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);
+	if (cap <= 0)
+		return NULL;
+	cap += 64 * (int)sizeof(pid_t); /* room for processes that start meanwhile */
+	all = malloc((size_t)cap);
+	if (all == NULL)
+		return NULL;
+	bytes = proc_listpids(PROC_ALL_PIDS, 0, all, cap);
+	if (bytes <= 0 || bytes >= cap) { /* full: the list may have been cut */
+		free(all);
+		return NULL;
+	}
+	*count = bytes / (int)sizeof(pid_t);
+	return all;
 }
 
 /*
@@ -191,35 +272,42 @@ static uint64_t search_now_ms(void)
  * 34 to 71 ms and found the process, for a working directory, an open file and a mapped file (I-DMN-38 a,
  * 2026-12-22, macFUSE 5.5.0).
  */
-size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap)
+size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap, size_t *unknown)
 {
 	size_t mplen = strlen(path);
 	pid_t self = getpid();
 	pid_t *all;
-	size_t n = 0;
+	pid_t first = 0; /* the first process that could not be looked at */
+	size_t n = 0, nunknown = 0;
 	uint64_t t0 = search_now_ms(), took;
 	int value = region_value();
-	int bytes;
 	int count;
 	int i;
 
 	while (mplen > 1 && path[mplen - 1] == '/')
 		mplen--;
-	bytes = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);
-	if (bytes <= 0)
-		return 0;
-	all = malloc((size_t)bytes);
-	if (all == NULL)
-		return 0;
-	bytes = proc_listpids(PROC_ALL_PIDS, 0, all, bytes);
-	count = bytes > 0 ? bytes / (int)sizeof(pid_t) : 0;
+	all = all_pids(&count);
 	for (i = 0; i < count && n < cap; i++) {
+		look l;
+
 		if (all[i] <= 0 || all[i] == self)
 			continue;
-		if (pid_holds(all[i], path, mplen, value))
+		l = pid_holds(all[i], path, mplen, value);
+		if (l == LOOK_YES)
 			pids[n++] = all[i];
+		else if (l == LOOK_UNKNOWN && nunknown++ == 0)
+			first = all[i];
+	}
+	if (all == NULL) {
+		nunknown = 1; /* it can be any process */
+		NTFSMAC_LOGW("the search for the processes that hold %s failed: no list of the processes", path);
+	} else if (nunknown > 0) {
+		NTFSMAC_LOGW("the search for the processes that hold %s: %zu of %d processes could not be looked at "
+			     "(the first is pid %d)", path, nunknown, count, (int)first);
 	}
 	free(all);
+	if (unknown != NULL)
+		*unknown = nunknown;
 	/* not part of the duration that the caller logs for its unmount call */
 	took = search_now_ms() - t0;
 	if (took > NTFSMAC_UNMOUNT_SEARCH_LOG_MS)
@@ -233,17 +321,19 @@ static pid_t sys_find_busy(void *ctx, const char *path)
 	pid_t first[1];
 
 	(void)ctx;
-	return ntfsmac_unmount_holders(path, first, 1) == 1 ? first[0] : 0;
+	return ntfsmac_unmount_holders(path, first, 1, NULL) == 1 ? first[0] : 0;
 }
 
 #else
 
 /* No process lookup on other systems (Environment A): the holders are unknown. */
-size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap)
+size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap, size_t *unknown)
 {
 	(void)path;
 	(void)pids;
 	(void)cap;
+	if (unknown != NULL)
+		*unknown = 0;
 	return 0;
 }
 
@@ -314,6 +404,9 @@ ntfsmac_umw_action ntfsmac_unmount_wait_decide(const ntfsmac_umw_in *in)
 	/* At least one holder that is not an indexer: that one is reported at once. */
 	if (in->nindexers < in->nholders)
 		return NTFSMAC_UMW_BUSY;
+	/* A process that could not be looked at may be such a holder: no promise that the unmount will come. */
+	if (in->nunknown > 0)
+		return NTFSMAC_UMW_BUSY;
 	/* No holder found: busy at the first look. In a running wait the indexer is gone since the call was
 	 * refused, so the next try may work. */
 	if (in->nholders == 0 && !in->running)
@@ -349,10 +442,15 @@ size_t ntfsmac_unmount_classify(const pid_t *pids, size_t n, bool (*is_indexer)(
 static bool umwait_look(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, bool starting, pid_t *report)
 {
 	pid_t pids[64];
-	size_t n, ind = 0, i;
+	size_t n, ind = 0, i, unknown = 0;
 	ntfsmac_umw_in in;
 
-	n = o->holders(o->ctx, pids, sizeof pids / sizeof pids[0]);
+	n = o->holders(o->ctx, pids, sizeof pids / sizeof pids[0], &unknown);
+	if (n >= sizeof pids / sizeof pids[0]) {
+		/* the search ended when the array was full: it did not look at the other processes */
+		unknown++;
+		NTFSMAC_LOGW("the search for the processes that hold the volume ended early, after %zu", n);
+	}
 	*report = n > 0 ? pids[0] : 0;
 	for (i = 0; i < n; i++) {
 		if (o->is_indexer(o->ctx, pids[i]))
@@ -369,6 +467,7 @@ static bool umwait_look(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, bool sta
 	in.running = !starting;
 	in.nholders = n;
 	in.nindexers = ind;
+	in.nunknown = unknown;
 	in.now_ms = o->now_ms(o->ctx);
 	if (starting)
 		w->deadline_ms = in.now_ms + o->wait_ms;

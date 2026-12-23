@@ -75,8 +75,9 @@ static bool fake_is_indexer(pid_t p)
 }
 
 typedef struct wfake {
-	pid_t holders[8];
+	pid_t holders[64]; /* as many as the wait asks for */
 	size_t nholders;
+	size_t unknown; /* processes that could not be looked at */
 	unsigned scans;
 	uint64_t now;
 	bool stopping;
@@ -84,7 +85,7 @@ typedef struct wfake {
 	unsigned last_gen;
 } wfake;
 
-static size_t w_holders(void *c, pid_t *p, size_t cap)
+static size_t w_holders(void *c, pid_t *p, size_t cap, size_t *unknown)
 {
 	wfake *f = c;
 	size_t i;
@@ -92,6 +93,7 @@ static size_t w_holders(void *c, pid_t *p, size_t cap)
 	f->scans++;
 	for (i = 0; i < f->nholders && i < cap; i++)
 		p[i] = f->holders[i];
+	*unknown = f->unknown;
 	return f->nholders;
 }
 static bool w_ind(void *c, pid_t p)
@@ -192,6 +194,44 @@ static void test_umwait(void)
 	CHECK(!w.waiting);
 	f.holders[0] = 10; f.holders[1] = 30; f.nholders = 2;
 
+	/* T-M7-140: a look at a process failed: no wait starts, the indexer is named; the same in a wait that runs,
+	 * also when no holder is left, and a holder that is not an indexer is still the one to name */
+	f.now = 0; f.unknown = 1; f.scheduled = 0;
+	CHECK(!ntfsmac_umwait_start(&w, &o, &rep));
+	CHECK_EQ_INT(rep, 10);
+	CHECK(!w.waiting && f.scheduled == 0);
+	f.unknown = 0;
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
+	f.unknown = 1;
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, &rep), NTFSMAC_UMA_BUSY);
+	CHECK_EQ_INT(rep, 10);
+	CHECK(!w.waiting && f.scheduled == 1);
+	f.unknown = 0;
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
+	f.unknown = 2; f.nholders = 0;
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, &rep), NTFSMAC_UMA_BUSY);
+	CHECK_EQ_INT(rep, 0);
+	f.holders[2] = 20; f.nholders = 3;
+	CHECK(!ntfsmac_umwait_start(&w, &o, &rep));
+	CHECK_EQ_INT(rep, 20);
+	f.unknown = 0;
+
+	/* as many indexers as the array has places: the search ended early, so another holder can be missing */
+	{
+		size_t i;
+
+		for (i = 0; i < sizeof f.holders / sizeof f.holders[0]; i++)
+			f.holders[i] = 10;
+		f.nholders = i;
+		CHECK(!ntfsmac_umwait_start(&w, &o, &rep));
+		CHECK_EQ_INT(rep, 10);
+		f.nholders = i - 1;
+		CHECK(ntfsmac_umwait_start(&w, &o, &rep));
+		ntfsmac_umwait_cancel(&w);
+	}
+	f.holders[0] = 10; f.holders[1] = 30;
+	f.nholders = 2;
+
 	/* the deadline ends it with the holder; other errors are not "busy"; OK ends it */
 	f.now = 0;
 	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
@@ -288,10 +328,10 @@ static void test_bounded_search(void)
 	ntfsmac_mw_set_unmount_hooks(NULL);
 }
 
-static size_t b_holders(void *c, pid_t *p, size_t cap)
+static size_t b_holders(void *c, pid_t *p, size_t cap, size_t *unknown)
 {
 	(*g_searches)++;
-	return w_holders(c, p, cap);
+	return w_holders(c, p, cap, unknown);
 }
 
 /*
@@ -447,6 +487,17 @@ int main(void)
 		in.running = false;
 		in.nholders = 2;
 		in.nindexers = 2;
+		in.nunknown = 1; /* only indexers are known, but a look at a process failed: no wait (T-M7-140) */
+		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_BUSY);
+		in.running = true;
+		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_BUSY);
+		in.nholders = in.nindexers = 0;
+		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_BUSY);
+		in.stopping = true; /* the end of the wait comes first */
+		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_ABORT);
+		in.stopping = in.running = false;
+		in.nunknown = 0;
+		in.nholders = in.nindexers = 2;
 		in.force = true; /* force wins */
 		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_ABORT);
 		in.force = false;

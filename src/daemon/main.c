@@ -3712,11 +3712,11 @@ typedef struct um_job {
 
 static void um_retry(void *arg);
 
-static size_t um_holders(void *ctx, pid_t *pids, size_t cap)
+static size_t um_holders(void *ctx, pid_t *pids, size_t cap, size_t *unknown)
 {
 	vol *v = ctx;
 
-	return v->mp_valid ? ntfsmac_unmount_holders(v->mp.path, pids, cap) : 0;
+	return v->mp_valid ? ntfsmac_unmount_holders(v->mp.path, pids, cap, unknown) : 0;
 }
 
 static bool um_is_indexer(void *ctx, pid_t pid)

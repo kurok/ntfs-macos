@@ -7,6 +7,8 @@
  * U-DMN-HOLD-02 (T-M7-80): a process with more memory regions than the old limit of 4096 before its mapped
  * file. U-DMN-HOLD-03 (T-M7-80): a kernel that does not know the value that returns only the regions with a file.
  * U-DMN-HOLD-04 (T-M7-80): a slow search is logged with its time.
+ * U-DMN-HOLD-05 (T-M7-140): a look at a process that fails is not "does not hold the volume". U-DMN-HOLD-06
+ * (T-M7-140): the same for the list of the processes.
  */
 #if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
 #define _DARWIN_C_SOURCE 1
@@ -36,6 +38,7 @@
 #include "check.h"
 #include "internal.h"
 #include "ntfsmac/log.h"
+#include "proc_hook.h"
 #include "unmount_impl.h"
 
 static char g_dir[PATH_MAX];  /* the "volume" */
@@ -179,7 +182,7 @@ static int hold_map_far(const char *dir)
 static bool found(const char *path, pid_t pid)
 {
 	pid_t pids[64];
-	size_t n = ntfsmac_unmount_holders(path, pids, sizeof pids / sizeof pids[0]);
+	size_t n = ntfsmac_unmount_holders(path, pids, sizeof pids / sizeof pids[0], NULL);
 	size_t i;
 
 	for (i = 0; i < n; i++) {
@@ -314,7 +317,7 @@ static void log_sink(ntfsmac_log_level level, const char *msg, void *ctx)
 {
 	(void)level;
 	(void)ctx;
-	if (strstr(msg, "the search for the processes that hold") != NULL) {
+	if (strstr(msg, "the search for the processes that hold") != NULL && strstr(msg, " took ") != NULL) {
 		g_lines++;
 		snprintf(g_line, sizeof g_line, "%s", msg);
 	}
@@ -330,11 +333,11 @@ static void test_slow_search(void)
 	ntfsmac_log_set_sink(log_sink, NULL);
 	fk_only = 0; /* no other process can be read: the search is short */
 	fk_reset(0);
-	CHECK_EQ_INT(ntfsmac_unmount_holders(g_dir, one, 1), 0);
+	CHECK_EQ_INT(ntfsmac_unmount_holders(g_dir, one, 1, NULL), 0);
 	CHECK_EQ_INT(g_lines, 0);
 	fk_slow_ms = NTFSMAC_UNMOUNT_SEARCH_LOG_MS + 100u;
 	fk_reset(0);
-	CHECK_EQ_INT(ntfsmac_unmount_holders(g_dir, one, 1), 0);
+	CHECK_EQ_INT(ntfsmac_unmount_holders(g_dir, one, 1, NULL), 0);
 	CHECK_EQ_INT(g_lines, 1);
 	CHECK(strstr(g_line, g_dir) != NULL);
 	took = strstr(g_line, " took ");
@@ -342,6 +345,246 @@ static void test_slow_search(void)
 		ms = strtol(took + strlen(" took "), NULL, 10);
 	CHECK(ms >= (long)NTFSMAC_UNMOUNT_SEARCH_LOG_MS + 100);
 	ntfsmac_unmount_set_pidinfo(NULL);
+	ntfsmac_log_set_sink(NULL, NULL);
+}
+
+/* ---- U-DMN-HOLD-05 and -06: looks that fail ---- */
+
+/* The questions of the search about one process, in their order. */
+typedef enum ask {
+	ASK_NONE = 0,
+	ASK_DIRS,   /* working directory and root */
+	ASK_NFILES, /* how long is the list of the open files */
+	ASK_FILES,  /* that list */
+	ASK_FULL,   /* the same, but it answers with a full buffer: the list may have been cut */
+	ASK_FILE,   /* one open file */
+	ASK_MAPS,   /* the first region with a file */
+	ASK_MAPS_2, /* the second one: the walk has started */
+	ASK_ENDLESS /* there is always one more region, without the file */
+} ask;
+
+static ask ls_ask;       /* the question about `ls_other` that fails */
+static int ls_errno;     /* ... with this error */
+static pid_t ls_indexer; /* a process that holds the volume and counts as an indexer */
+static pid_t ls_other;   /* the other process of a case */
+static unsigned ls_maps; /* questions about the regions of `ls_other` */
+static unsigned ls_queued;
+static size_t ls_unknown;
+static unsigned ls_lines; /* log lines about looks that failed */
+static char ls_line[512];
+
+/* proc_pidinfo() on a system that has only the two processes and this one; the others have just ended. */
+static int looks_pidinfo(int pid, int flavor, uint64_t arg, void *buf, int size)
+{
+	ask q = ASK_NONE;
+
+	if (pid != getpid() && pid != ls_indexer && pid != ls_other) {
+		errno = ESRCH;
+		return 0;
+	}
+	if (pid == ls_other) {
+		if (flavor == PROC_PIDVNODEPATHINFO)
+			q = ASK_DIRS;
+		else if (flavor == PROC_PIDLISTFDS)
+			q = buf == NULL ? ASK_NFILES : ls_ask == ASK_FULL ? ASK_FULL : ASK_FILES;
+		else if (flavor == FILE_REGIONS || flavor == ALL_REGIONS)
+			q = ls_maps++ == 0 ? ASK_MAPS : ASK_MAPS_2;
+	}
+	if (q == ASK_FULL) {
+		memset(buf, 0, (size_t)size); /* no entry is a file */
+		return size;
+	}
+	if ((q == ASK_MAPS || q == ASK_MAPS_2) && ls_ask == ASK_ENDLESS) {
+		struct proc_regionwithpathinfo r;
+
+		memset(&r, 0, sizeof r);
+		r.prp_prinfo.pri_address = arg;
+		r.prp_prinfo.pri_size = 0x4000;
+		if (size < (int)sizeof r)
+			return 0;
+		memcpy(buf, &r, sizeof r);
+		return (int)sizeof r;
+	}
+	if (q != ASK_NONE && q == ls_ask) {
+		errno = ls_errno;
+		return 0;
+	}
+	return proc_pidinfo(pid, flavor, arg, buf, size);
+}
+
+static int looks_hook(proc_ask what, pid_t pid)
+{
+	return what == PROC_ASK_FD && pid == ls_other && ls_ask == ASK_FILE ? ls_errno : 0;
+}
+
+static void looks_sink(ntfsmac_log_level level, const char *msg, void *ctx)
+{
+	(void)level;
+	(void)ctx;
+	if (strstr(msg, "could not be looked at") != NULL || strstr(msg, "no list of the processes") != NULL) {
+		ls_lines++;
+		snprintf(ls_line, sizeof ls_line, "%s", msg);
+	}
+}
+
+static size_t looks_holders(void *ctx, pid_t *pids, size_t cap, size_t *unknown)
+{
+	size_t n = ntfsmac_unmount_holders(ctx, pids, cap, unknown);
+
+	ls_unknown = *unknown;
+	return n;
+}
+
+static bool looks_is_indexer(void *ctx, pid_t pid)
+{
+	(void)ctx;
+	return pid == ls_indexer;
+}
+
+static uint64_t looks_now(void *ctx)
+{
+	(void)ctx;
+	return 1000;
+}
+
+static bool looks_stopping(void *ctx)
+{
+	(void)ctx;
+	return false;
+}
+
+static void looks_schedule(void *ctx, unsigned gen)
+{
+	(void)ctx;
+	(void)gen;
+	ls_queued++;
+}
+
+static const ntfsmac_umwait_ops looks_ops = { looks_holders, looks_is_indexer, looks_now, looks_stopping,
+					      looks_schedule, 60000u, g_dir };
+
+/* The first look of a refused unmount with the real search: true when the daemon waits (answer "started"). */
+static bool waits(ask q, int err, pid_t *report)
+{
+	ntfsmac_umwait w;
+
+	memset(&w, 0, sizeof w);
+	ls_ask = q;
+	ls_errno = err;
+	ls_maps = ls_queued = ls_lines = 0;
+	ls_unknown = 99;
+	ls_line[0] = '\0';
+	return ntfsmac_umwait_start(&w, &looks_ops, report);
+}
+
+/*
+ * U-DMN-HOLD-05: an indexer holds the volume, and so does (or does not) another process. When a look at the
+ * other one fails, the daemon does not wait for the indexer: it answers busy, names the holder it knows, and
+ * logs once that a look failed. A process that has ended, and a file that is on no mounted volume, are no
+ * failed looks.
+ */
+static void test_failed_looks(void)
+{
+	enum { WAITS, BUSY_OTHER, BUSY_FAILED }; /* BUSY_FAILED: because a look failed */
+	static const struct {
+		const char *what;
+		int (*hold)(const char *dir); /* how the other process holds the volume */
+		ask q;
+		int err;
+		int want;
+	} t[] = {
+		{ "no failure, the other holds nothing", hold_nothing, ASK_NONE, 0, WAITS },
+		{ "no failure, the other holds it", hold_open, ASK_NONE, 0, BUSY_OTHER },
+		{ "its directories", hold_cwd, ASK_DIRS, ENOMEM, BUSY_FAILED },
+		{ "its directories, not permitted", hold_cwd, ASK_DIRS, EPERM, BUSY_FAILED },
+		{ "the length of its file list", hold_open, ASK_NFILES, EPERM, BUSY_FAILED },
+		{ "its file list", hold_open, ASK_FILES, ENOMEM, BUSY_FAILED },
+		{ "its file list may have been cut", hold_open, ASK_FULL, 0, BUSY_FAILED },
+		{ "one open file", hold_open, ASK_FILE, EIO, BUSY_FAILED },
+		{ "its first mapped file", hold_map, ASK_MAPS, ENOMEM, BUSY_FAILED },
+		{ "a later mapped file", hold_map, ASK_MAPS_2, EPERM, BUSY_FAILED },
+		{ "its regions do not end", hold_map, ASK_ENDLESS, 0, BUSY_FAILED },
+		/* found in one way: a look that fails after it or before it changes nothing */
+		{ "its mapped files, but it is found by its directory", hold_cwd, ASK_MAPS, ENOMEM, BUSY_OTHER },
+		{ "its directories, but it is found by a mapped file", hold_map, ASK_DIRS, ENOMEM, BUSY_OTHER },
+		/* the process has ended */
+		{ "ended: directories", hold_cwd, ASK_DIRS, ESRCH, WAITS },
+		{ "ended: length of the file list", hold_open, ASK_NFILES, ESRCH, WAITS },
+		{ "ended: file list", hold_open, ASK_FILES, ESRCH, WAITS },
+		{ "ended: one open file", hold_open, ASK_FILE, ESRCH, WAITS },
+		{ "ended: first mapped file", hold_map, ASK_MAPS, ESRCH, WAITS },
+		{ "ended: a later mapped file", hold_map, ASK_MAPS_2, ESRCH, WAITS },
+		/* no failed look: the end of the regions, a file closed meanwhile or of a volume removed by force,
+		 * and a file in a protected folder (every user has some, so no wait would ever start) */
+		{ "no mapped file (any more)", hold_nothing, ASK_MAPS, EINVAL, WAITS },
+		{ "a directory of a volume that is gone", hold_nothing, ASK_DIRS, ENOENT, WAITS },
+		{ "a file closed meanwhile", hold_open, ASK_FILE, EBADF, WAITS },
+		{ "a file of a volume that is gone", hold_open, ASK_FILE, ENOENT, WAITS },
+		{ "a file in a protected folder", hold_open, ASK_FILE, EPERM, WAITS },
+	};
+	size_t i;
+	kid mds, k;
+
+	CHECK(kid_start(&mds, hold_open, g_dir));
+	ls_indexer = mds.pid;
+	ntfsmac_log_set_sink(looks_sink, NULL);
+	g_proc_hook = looks_hook;
+	for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+		bool ok = kid_start(&k, t[i].hold, g_dir), w;
+		pid_t rep = -1;
+		char num[32];
+
+		ls_other = k.pid;
+		ntfsmac_unmount_set_pidinfo(looks_pidinfo);
+		w = waits(t[i].q, t[i].err, &rep);
+		snprintf(num, sizeof num, "first is pid %d)", (int)k.pid);
+		ok = ok && w == (t[i].want == WAITS) && ls_queued == (w ? 1u : 0u) &&
+		     rep == (t[i].want == BUSY_OTHER ? k.pid : mds.pid) &&
+		     ls_unknown == (t[i].want == BUSY_FAILED ? 1u : 0u) && ls_lines == ls_unknown &&
+		     (ls_lines == 0 || (strstr(ls_line, ": 1 of ") != NULL && strstr(ls_line, num) != NULL &&
+					strstr(ls_line, g_dir) != NULL));
+		if (!ok) {
+			fprintf(stderr, "FAIL U-DMN-HOLD-05: %s: %s, names %d (indexer %d, other %d), failed looks "
+				"%zu, log lines %u \"%s\"\n", t[i].what, w ? "waits" : "busy", (int)rep,
+				(int)mds.pid, (int)k.pid, ls_unknown, ls_lines, ls_line);
+			g_failures++;
+		}
+		ntfsmac_unmount_set_pidinfo(NULL);
+		kid_stop(&k);
+	}
+	g_proc_hook = NULL;
+	ntfsmac_log_set_sink(NULL, NULL);
+	kid_stop(&mds);
+}
+
+static proc_ask np_ask;
+
+static int no_list_hook(proc_ask what, pid_t pid)
+{
+	(void)pid;
+	return what == np_ask ? ENOMEM : 0;
+}
+
+/* U-DMN-HOLD-06: without the list of the processes nobody is found, and one failed look is reported. */
+static void test_no_process_list(void)
+{
+	static const proc_ask asks[] = { PROC_ASK_PIDS_SIZE, PROC_ASK_PIDS };
+	size_t i;
+
+	ls_indexer = ls_other = 0;
+	ntfsmac_log_set_sink(looks_sink, NULL);
+	g_proc_hook = no_list_hook;
+	for (i = 0; i < sizeof asks / sizeof asks[0]; i++) {
+		pid_t rep = -1;
+
+		np_ask = asks[i];
+		CHECK(!waits(ASK_NONE, 0, &rep));
+		CHECK_EQ_INT(rep, 0);
+		CHECK_EQ_INT(ls_unknown, 1);
+		CHECK_EQ_INT(ls_lines, 1);
+		CHECK(strstr(ls_line, "no list of the processes") != NULL && strstr(ls_line, g_dir) != NULL);
+	}
+	g_proc_hook = NULL;
 	ntfsmac_log_set_sink(NULL, NULL);
 }
 
@@ -355,7 +598,7 @@ static void note_time(void)
 	int n = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);
 
 	clock_gettime(CLOCK_MONOTONIC, &a);
-	(void)ntfsmac_unmount_holders("/ntfsmac-nobody-holds-this", none, 1);
+	(void)ntfsmac_unmount_holders("/ntfsmac-nobody-holds-this", none, 1, NULL);
 	clock_gettime(CLOCK_MONOTONIC, &b);
 	printf("NOTE: a search that finds nobody took %ld ms (a list of about %d processes)\n",
 	       (long)((b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000),
@@ -372,7 +615,7 @@ static void test_path_and_cap(void)
 	CHECK(kid_start(&k, hold_cwd, g_dir));
 	snprintf(slash, sizeof slash, "%s/", g_dir);
 	CHECK(found(slash, k.pid));
-	CHECK_EQ_INT(ntfsmac_unmount_holders(g_dir, one, 1), 1);
+	CHECK_EQ_INT(ntfsmac_unmount_holders(g_dir, one, 1, NULL), 1);
 	CHECK(one[0] > 0 && one[1] == 0);
 	kid_stop(&k);
 	CHECK(!found(g_dir, k.pid));
@@ -403,6 +646,9 @@ int main(void)
 	const char *tmp = getenv("TMPDIR");
 	char templ[PATH_MAX], none[PATH_MAX + 8];
 	pid_t pids[4];
+#if !defined(__APPLE__)
+	size_t unknown = 9;
+#endif
 
 	if (tmp == NULL || tmp[0] != '/')
 		tmp = "/tmp";
@@ -424,16 +670,19 @@ int main(void)
 #if defined(NTFSMAC_TEST_SEAMS)
 	test_unknown_value();
 	test_slow_search();
+	test_failed_looks();
+	test_no_process_list();
 #else
-	fprintf(stderr, "U-DMN-HOLD-03, -04: NOTE: no test seams in this build; skipped\n");
+	fprintf(stderr, "U-DMN-HOLD-03 to -06: NOTE: no test seams in this build; skipped\n");
 #endif
 	note_time();
 #endif
 	/* a path that does not exist has no holder; off macOS no holder is ever known */
 	snprintf(none, sizeof none, "%s/none", g_dir);
-	CHECK_EQ_INT(ntfsmac_unmount_holders(none, pids, 4), 0);
+	CHECK_EQ_INT(ntfsmac_unmount_holders(none, pids, 4, NULL), 0);
 #if !defined(__APPLE__)
-	CHECK_EQ_INT(ntfsmac_unmount_holders("/", pids, 4), 0);
+	CHECK_EQ_INT(ntfsmac_unmount_holders("/", pids, 4, &unknown), 0);
+	CHECK_EQ_INT(unknown, 0);
 #endif
 
 	(void)make_file(g_dir, false);

@@ -146,9 +146,13 @@ These are recorded in the repository and are not part of the table above.
   to about 72 s to settle instead of being refused. `--force` ends the wait and the forced unmount
   runs instead. A Finder eject and an unmount through Disk Arbitration do not wait: they are
   refused at once and name the holder when the system reports one. Any other holder is reported at
-  once. Spotlight stays on and the product hides nothing. It writes nothing to the volume itself,
-  but Spotlight may still write its own `.Spotlight-V100` index there (to be revisited if a desktop
-  session shows it, risk R-26).
+  once. If the daemon cannot look at one of the running programs, it does not wait either, because
+  that program may hold the volume too. The answer then names the holder that is known, which can be
+  Spotlight; only the daemon's log says that a look failed, so try again before you use `--force`.
+  Rare cases are still missed, for example a program whose only hold is an open file that macOS does
+  not let the daemon look at. Spotlight stays on and the product hides nothing. It writes nothing to the volume
+  itself, but Spotlight may still write its own `.Spotlight-V100` index there (to be revisited if a
+  desktop session shows it, risk R-26).
 - **Status.** ADR-028 is Proposed (owner decision pending); the text above describes the design in
   the repository, which may change.
 - **Source.** `docs/TECHNICAL_DECISIONS.md` ADR-028. The hold was seen once in a 30 minute soak run;

@@ -22,6 +22,7 @@
 #   fixtures key  everything the generators read or run (full input set, checked against tests/fixtures/gen/*.sh):
 #                   tests/fixtures      the generators, their helpers (*_make.py) and manifest.json
 #                   tests/tools         treedump, setvolflags, logfile_mark, txf_make, hiber_make.sh (built or run by them)
+#                   tests/unit/probe/ntfsrec.py   the NTFS record functions that vmk_make.py loads
 #                   tests/stress/crashsweep   build.sh and the fault layer (mirror.sh, vmk.sh)
 #                   src, include        the product sources they compile (src/sanitize, src/common/label_cp.c, src/volmark ...)
 #                   third_party/patches, third_party/deps.lock, scripts/build-ntfs3g.sh   the engine they mount with
@@ -32,7 +33,8 @@
 #                 file `git ls-files -c -o --exclude-standard` lists there, and `fixtures_dirty=1` is recorded: such a run
 #                 goes on and its result is marked dirty by the provenance of the suite (the gate rejects it); a dirty key
 #                 never equals a clean one. Refused (no key) outside a git checkout. NOT covered: the Docker image content
-#                 beyond what vm/linux builds from, the host, and files read from outside those paths.
+#                 beyond what vm/linux builds from, the host, files read from outside those paths, and
+#                 scripts/fetch-deps.sh: the tarball that it brings must have the digest of deps.lock.
 #
 # Where a key lives: in the artifact, and it is checked where the artifact is used.
 #   deps tar      member deps/.ntfsmac-deps-key, one line "KEY LAYOUT"; every member must be under deps/
@@ -72,7 +74,7 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=${RUN_INPUTS_ROOT:-$(dirname "$here")}
 dkey=.ntfsmac-deps-key
 fkey=.fixtures-key
-fix_paths="tests/fixtures tests/tools tests/stress/crashsweep src include third_party/patches third_party/deps.lock vm/linux scripts/build-ntfs3g.sh CMakeLists.txt cmake"
+fix_paths="tests/fixtures tests/tools tests/unit/probe/ntfsrec.py tests/stress/crashsweep src include third_party/patches third_party/deps.lock vm/linux scripts/build-ntfs3g.sh CMakeLists.txt cmake"
 
 die() { echo "run-inputs: $*" >&2; exit 1; }
 usage_err() { echo "run-inputs: $*" >&2; echo "usage: run-inputs.sh deps-key | deps-seal TAR KEY [LAYOUT] | deps-check TAR [--key K] [--layout L] | deps-info TAR | fixtures-key | fixtures-dirty | fixtures-stamp DIR TGZ [KEY] | fixtures-check DIR [--key K] [NAME...] | fixtures-manifest DIR [NAME...] | snapshot FILE [--deps] [--fixtures] | record OUT [...]" >&2; exit 2; }

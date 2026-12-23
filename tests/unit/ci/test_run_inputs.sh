@@ -125,11 +125,22 @@ R deps-seal "$work/early.tar" "$ones" dmn
 refused "a tar sealed with a key computed earlier is refused when the tree changed since (key differs)" R deps-check "$work/early.tar"
 
 # ================================================================== fixtures (a throw-away git repository)
+# a module that a Python generator loads from another directory of the repository is a covered path
+fix_paths=$(sed -n 's/^fix_paths="\(.*\)"$/\1/p' "$ri")
+r=0
+for m in $(sed -n 's/^from \([a-z0-9_]*\) import .*/\1/p; s/^import \([a-z0-9_]*\).*/\1/p' "$repo"/tests/fixtures/gen/*.py | sort -u); do
+	for f in $(cd "$repo" && find tests scripts src -name "$m.py" ! -path 'tests/results/*'); do
+		c=1
+		for p in $fix_paths; do case $f in "$p" | "$p"/*) c=0 ;; esac; done
+		[ "$c" -eq 0 ] || { echo "      $f is not covered"; r=1; }
+	done
+done
+check "the fixtures key covers every module of the repository that a generator loads" "$r"
 if command -v git >/dev/null 2>&1; then
 	mkdir -p "$work/repo"
 	(
 		cd "$work/repo"
-		for p in tests/fixtures/gen/x.sh tests/fixtures/manifest.json tests/tools/t.c tests/stress/crashsweep/build.sh src/s.c include/i.h third_party/patches/p third_party/deps.lock vm/linux/Dockerfile scripts/build-ntfs3g.sh CMakeLists.txt cmake/c.cmake; do
+		for p in tests/fixtures/gen/x.sh tests/fixtures/manifest.json tests/tools/t.c tests/unit/probe/ntfsrec.py tests/stress/crashsweep/build.sh src/s.c include/i.h third_party/patches/p third_party/deps.lock vm/linux/Dockerfile scripts/build-ntfs3g.sh CMakeLists.txt cmake/c.cmake; do
 			mkdir -p "$(dirname "$p")"
 			echo "v1 $p" >"$p"
 		done
@@ -143,7 +154,7 @@ if command -v git >/dev/null 2>&1; then
 	[ "$(F fixtures-key)" = "$fk" ] && r=0 || r=1; check "fixtures-key is stable" "$r"
 	# every input the generators depend on changes the key; a dirty tree is keyed on the contents, not refused
 	prev=$fk
-	for p in tests/fixtures/gen/x.sh tests/fixtures/manifest.json tests/tools/t.c tests/stress/crashsweep/build.sh src/s.c include/i.h third_party/patches/p third_party/deps.lock vm/linux/Dockerfile scripts/build-ntfs3g.sh CMakeLists.txt cmake/c.cmake; do
+	for p in tests/fixtures/gen/x.sh tests/fixtures/manifest.json tests/tools/t.c tests/unit/probe/ntfsrec.py tests/stress/crashsweep/build.sh src/s.c include/i.h third_party/patches/p third_party/deps.lock vm/linux/Dockerfile scripts/build-ntfs3g.sh CMakeLists.txt cmake/c.cmake; do
 		echo "v2 $p" >"$work/repo/$p"
 		ok "an uncommitted change in $p still gives a key" F fixtures-key
 		dk=$(F fixtures-key)

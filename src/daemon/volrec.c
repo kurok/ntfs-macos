@@ -117,10 +117,10 @@ ntfsmac_teardown_note ntfsmac_teardown_notice(const ntfsmac_teardown_facts *f)
 	}
 	switch (f->report) {
 	case NTFSMAC_SREPORT_CLEAN:
-		n.kind = NTFSMAC_NOTIFY_EJECTED_CLEAN;
+		n.kind = NTFSMAC_NOTIFY_UNMOUNTED_CLEAN;
 		break;
 	case NTFSMAC_SREPORT_CLEAN_NO_FLUSH:
-		n.kind = NTFSMAC_NOTIFY_EJECTED_NO_FLUSH_CONFIRM;
+		n.kind = NTFSMAC_NOTIFY_UNMOUNTED_NO_FLUSH_CONFIRM;
 		break;
 	case NTFSMAC_SREPORT_UNCLEAN:
 	case NTFSMAC_SREPORT_CLEAR_FAILED:
@@ -137,6 +137,15 @@ ntfsmac_teardown_note ntfsmac_teardown_notice(const ntfsmac_teardown_facts *f)
 		break;
 	}
 	return n;
+}
+
+bool ntfsmac_teardown_eject_clean(const ntfsmac_teardown_facts *f, bool by_force, bool killed, int exit_status)
+{
+	if (f->stray || f->unchecked || !f->settled || f->clear_interrupted || f->device_held ||
+	    f->write_error_told || by_force || killed || exit_status != 0)
+		return false;
+	return f->report == NTFSMAC_SREPORT_CLEAN || f->report == NTFSMAC_SREPORT_CLEAN_NO_FLUSH ||
+	       f->report == NTFSMAC_SREPORT_RO_CLOSED;
 }
 
 ntfsmac_teardown_end ntfsmac_teardown_event(bool stray, bool unchecked, bool still_mounted)

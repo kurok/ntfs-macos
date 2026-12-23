@@ -47,10 +47,11 @@ if(NTFSMAC_AUTHZ_FALLBACK_ROOT)
 endif()
 
 # da.c (T-M4-02) is the only file here that uses Disk Arbitration.
+# T-M7-98: media_below.c reads the I/O Registry (IOKit).
 # T-M4-04: ctl_sys.c uses code signing and Authorization Services (Security).
 if(APPLE)
   target_link_libraries(ntfsmac_daemon PUBLIC
-    "-framework DiskArbitration" "-framework Security" "-framework CoreFoundation")
+    "-framework DiskArbitration" "-framework Security" "-framework CoreFoundation" "-framework IOKit")
 endif()
 
 # No test for the file: without main.c the configure step must fail, not leave the daemon out.

@@ -223,8 +223,9 @@ that the job could not be unloaded, the daemon may run now: run
 3. **Attach an NTFS drive.** When the daemon runs it takes over the drive before Apple's own
    read-only NTFS driver does, probes it (read-only) and mounts it under `/Volumes`. A clean volume
    mounts read/write. A volume that is dirty, hibernated (Windows Fast Startup), has an unclean log,
-   or was left open by an earlier session of this product mounts read-only. Eject in Finder, or
-   with `ntfsmac unmount`. A drive that is connected when the Mac starts, or plugged in at the
+   or was left open by an earlier session of this product mounts read-only. Eject in Finder: this
+   also ejects the disk, unless another volume on it is in use, and a notification says which.
+   `ntfsmac unmount` only unmounts the volume; the disk stays attached. A drive that is connected when the Mac starts, or plugged in at the
    login window, is mounted when a user logs in: until then `ntfsmac list` shows it `Failed` with
    the reason `no_console_user`, and nothing needs to be done. A `ntfsmac mount` made while nobody
    is logged in waits the same way and is carried out at login as asked (`--ro` stays read-only);

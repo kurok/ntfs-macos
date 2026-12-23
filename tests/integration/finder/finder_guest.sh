@@ -18,7 +18,7 @@
 #             file of the source, of the volume and of the copy-out are equal (M4 criterion 4.7)
 #   I-FND-03  rename and delete with Finder on the volume
 #   I-FND-04  Finder eject (`eject disk`): the daemon ends the session cleanly ("ejected, all data
-#             written"), the journal entry is gone, the mount point is removed
+#             written"), the journal entry is gone, the mount point is removed, the disk is ejected (T-M7-98)
 #
 # Evidence (PNG screenshots, the three manifests) goes to $FINDER_EVIDENCE (default ~/finder-evidence);
 # the driver copies it to the host. FINDER_REQUIRED=1 (the attended run) turns a refused Finder
@@ -40,6 +40,8 @@ guided=0
 prepare
 
 ejected_count() { _n=$(sudo -n grep -c 'ejected, all data written\.' "$LOG" 2>/dev/null); echo "${_n:-0}"; }
+ejected_more() { [ "$(ejected_count)" -gt "$1" ]; }
+disk_left() { [ ! -b "/dev/$1" ] && gone "$1"; }
 asc() { tmo 45 osascript -e "$1" 2>&1; }
 # asl SECONDS SCRIPT: a long Finder action (a 1,000-file copy); the AppleScript timeout is raised too,
 # the default of 120 s would end the Apple event while Finder is still copying
@@ -217,11 +219,11 @@ if [ "$runnable" -eq 1 ]; then
 	n0=$(ejected_count)
 	o=$(asc "tell application \"Finder\" to eject disk \"$fname\"")
 	echo "osascript eject: $o"
-	check "I-FND-04 the volume returns to Appeared" wait_for 90 has_state "$bsd" Appeared
+	check "I-FND-04 the disk is ejected (no device, no volume in the daemon)" wait_for 90 disk_left "$bsd"
 	check "I-FND-04 the mount point is gone" sh -c "[ ! -e '$mp' ]"
 	check "I-FND-04 the journal entry is gone" [ "$(journal_count)" = 0 ]
-	check "I-FND-04 the daemon said 'ejected, all data written'" sh -c "[ \"$(ejected_count)\" -gt \"$n0\" ]"
-	detach_image "$bsd"
+	check "I-FND-04 the daemon said 'ejected, all data written'" wait_for 40 ejected_more "$n0"
+	disk_left "$bsd" || detach_image "$bsd"
 else
 	echo "== steps without Finder automation"
 	mkdir -p "$work/fsrc/tree/sub"
@@ -252,7 +254,7 @@ if [ "$guided" -eq 1 ]; then
 	ask "The volume appears in the sidebar and on the desktop (write down the name it shows; the mount point leaf is '${mp#/Volumes/}', the system's display name is expected to be 'macFUSE Volume', U14)?"
 	ask "Dragging a folder from the desktop onto the volume copies it without an error?"
 	ask "The copy can be opened, renamed, and moved to the Trash, and the Trash empties without an error?"
-	ask "The eject button next to the volume ejects it and the volume disappears?"
+	ask "The eject button next to the volume ejects it, the volume disappears, and a banner says that it was ejected?"
 	n=$("$CLI" list | grep -c "$bsd")
 	note "volume rows left for $bsd: $n"
 fi

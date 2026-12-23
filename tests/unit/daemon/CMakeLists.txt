@@ -14,9 +14,10 @@ endforeach()
 
 # T-M4-03: mount point and unmount modules. T-M4-13: session channel (errwatch). T-M7-116: the search
 # for the processes that hold a volume (holders).
+# T-M7-98: the rule for the eject of the whole disk (eject).
 # T-M7-76: the result codes of volmark (volmark_result, and the table in session and privops).
 foreach(t mountpoint unmount holders unmount_ev unmount_verify errwatch session mountwatch notify startup qbounded
-        volreuse volmark_result)
+        volreuse volmark_result eject)
   add_executable(${t}_test ${t}_test.c)
   target_include_directories(${t}_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(${t}_test PRIVATE ntfsmac_daemon ntfsmac_options)

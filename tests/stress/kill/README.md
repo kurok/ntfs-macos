@@ -48,7 +48,7 @@ process with `/dev/r<that device>` open) and FAILs when not exactly one instance
 Required for `S-KILL-03` (owner decision: a module death is not a clean unmount): journal entry kept, dirty flag
 set, next attach `Mounted ro` with the documented reason. Observed so far (macOS 27.2 guest): FSKit takes the
 module's death as the end of the mount, the worker gets an ordinary unmount and exits 0, and the daemon ends the
-session through the clean-session path (journal entry removed, "ejected, all data written", volume clean, next
+session through the clean-session path (journal entry removed, "all data written", volume clean, next
 attach rw). The case reports that as `module death reported as a clean session` and FAILs until the daemon is
 changed.
 

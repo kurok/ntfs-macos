@@ -144,11 +144,24 @@ These are recorded in the repository and are not part of the table above.
 - **Behaviour.** With macFUSE 5.5.0 on macOS 27, `diskutil unmount` and the Unmount button of Disk Utility answer
   "failed to unmount" for a volume that this project mounted. Nothing is lost: the volume stays mounted and usable.
 - **What to do.** Use `ntfsmac unmount`, `umount` or the eject in Finder; these work.
+- **When it works one day.** The daemon cannot tell such an unmount from Finder's eject, so it will then eject the
+  whole disk too. Accepted by the owner (2026-12-23, ADR-029). `I-DMN-11` fails on that day, to measure it again.
 - **Cause, as far as the evidence goes.** The macFUSE FSKit module answers the access check with error 45. It is the
   same with and without this project's daemon.
 - **Status.** Accepted as a known limitation when criterion 4.3 was amended (2026-11-19). To be tested again with each
   macFUSE release.
 - **Source.** R-37 in `docs/RISK_REGISTER.md`, `docs/UPSTREAM_REPORTS.md`.
+
+### Eject of the whole disk: what counts as an eject (ADR-029)
+
+- **Behaviour.** Every unmount that a program asks through Disk Arbitration (Finder's eject) ejects the whole disk
+  after a clean end. `ntfsmac unmount` and `umount` leave it attached. macOS does not tell the daemon when it refuses
+  an eject because the volume is in use: a `umount` within 60 s after that, also one of a package upgrade or an
+  uninstall, still counts as the eject.
+- **Two volumes that end at once.** When two ejected volumes of one disk end within milliseconds, both can ask for the
+  eject of the disk, and the notice of one can then say that the disk was not ejected although it was.
+- **Not ejected.** A disk with another volume in use, and a disk that macOS does not call ejectable; the notice says why.
+- **Not measured.** A real USB drive, and what log out, restart and shut down ask. The daemon ejects nothing while it stops.
 
 ### `ntfsmac unmount` can wait for Spotlight and Quick Look (ADR-028, still proposed)
 

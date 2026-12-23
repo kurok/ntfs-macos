@@ -7,8 +7,8 @@
  * Threads: one serial dispatch queue ("the DA queue") runs every Disk
  * Arbitration callback, and so every ntfsmac_da_callbacks function. The
  * callbacks must be short and must not call ntfsmac_da_unmount,
- * ntfsmac_da_eject, ntfsmac_da_quiesce or ntfsmac_da_stop: these wait for
- * the DA queue and would deadlock. The other functions may be called from
+ * ntfsmac_da_quiesce or ntfsmac_da_stop: these wait for the DA queue and
+ * would deadlock. The other functions may be called from
  * any thread, also from a callback. ntfsmac_da_dissent, called from inside
  * disk_appeared, takes effect before the mount approval of the same disk,
  * because the approval is answered later on the same queue.
@@ -157,6 +157,9 @@ static bool describe_disk(DADiskRef disk, ntfsmac_disk_info *out)
 	v = CFDictionaryGetValue(d, kDADiskDescriptionMediaWholeKey);
 	out->whole_disk = v != NULL && CFGetTypeID(v) == CFBooleanGetTypeID() &&
 			  CFBooleanGetValue((CFBooleanRef)v);
+	v = CFDictionaryGetValue(d, kDADiskDescriptionMediaEjectableKey);
+	if (v != NULL && CFGetTypeID(v) == CFBooleanGetTypeID())
+		out->ejectable = CFBooleanGetValue((CFBooleanRef)v) ? NTFSMAC_EJECTABLE_YES : NTFSMAC_EJECTABLE_NO;
 	v = CFDictionaryGetValue(d, kDADiskDescriptionMediaSizeKey);
 	if (v != NULL && CFGetTypeID(v) == CFNumberGetTypeID() &&
 	    CFNumberGetValue((CFNumberRef)v, kCFNumberLongLongType, &size) && size > 0)
@@ -336,6 +339,24 @@ static DADissenterRef on_approval(DADiskRef disk, void *context)
 				 CFSTR("claimed by ntfsmacd"));
 }
 
+/* Always yes, at once: the daemon only learns that somebody asks (T-M7-98). */
+static DADissenterRef on_unmount_approval(DADiskRef disk, void *context) CF_RETURNS_RETAINED;
+static DADissenterRef on_unmount_approval(DADiskRef disk, void *context)
+{
+	struct ntfsmac_da *da = context;
+	const char *bsd = DADiskGetBSDName(disk);
+	bool fuse;
+
+	if (bsd == NULL || da->cb.fuse_unmount_asked == NULL)
+		return NULL;
+	pthread_mutex_lock(&da->lock);
+	fuse = ntfsmac_da_table_contains(&da->fuse, bsd);
+	pthread_mutex_unlock(&da->lock);
+	if (fuse)
+		da->cb.fuse_unmount_asked(bsd, da->ctx);
+	return NULL;
+}
+
 /* ---------------------------------------------------------------- */
 /* Start and stop                                                    */
 /* ---------------------------------------------------------------- */
@@ -377,6 +398,7 @@ ntfsmac_dmn_status ntfsmac_da_start(const ntfsmac_da_callbacks *cb, void *ctx,
 	}
 	/* The approval callback first, so there is no window without it. */
 	DARegisterDiskMountApprovalCallback(da->session, NULL, on_approval, da);
+	DARegisterDiskUnmountApprovalCallback(da->session, NULL, on_unmount_approval, da);
 	DARegisterDiskAppearedCallback(da->session, NULL, on_appeared, da);
 	DARegisterDiskDisappearedCallback(da->session, NULL, on_disappeared, da);
 	DARegisterDiskDescriptionChangedCallback(da->session, NULL, watch, on_changed, da);
@@ -397,6 +419,7 @@ void ntfsmac_da_quiesce(ntfsmac_da *da)
 		return;
 	DASessionSetDispatchQueue(da->session, NULL);
 	DAUnregisterCallback(da->session, (void *)on_approval, da);
+	DAUnregisterCallback(da->session, (void *)on_unmount_approval, da);
 	DAUnregisterCallback(da->session, (void *)on_appeared, da);
 	DAUnregisterCallback(da->session, (void *)on_disappeared, da);
 	DAUnregisterCallback(da->session, (void *)on_changed, da);
@@ -477,7 +500,7 @@ ntfsmac_dmn_status ntfsmac_da_describe(ntfsmac_da *da, const char *bsd_name,
 }
 
 /* ---------------------------------------------------------------- */
-/* Unmount and eject: start, then wait for the completion callback    */
+/* Unmount: start, then wait for the completion callback              */
 /* ---------------------------------------------------------------- */
 
 typedef struct waiter {
@@ -565,12 +588,30 @@ ntfsmac_dmn_status ntfsmac_da_unmount(ntfsmac_da *da, const char *bsd_name)
 	return wait_for(w);
 }
 
-ntfsmac_dmn_status ntfsmac_da_eject(ntfsmac_da *da, const char *bsd_name)
+typedef struct eject_call {
+	ntfsmac_da_eject_fn done;
+	void *ctx;
+} eject_call;
+
+static void eject_done(DADiskRef disk, DADissenterRef dissenter, void *context)
+{
+	eject_call *c = context;
+	DAReturn r = dissenter != NULL ? DADissenterGetStatus(dissenter) : kDAReturnSuccess;
+
+	(void)disk;
+	if (dissenter != NULL && r == kDAReturnSuccess)
+		r = kDAReturnError;
+	c->done((uint32_t)r, c->ctx);
+	free(c);
+}
+
+/* Nobody waits: without an answer the eject_call stays, some bytes for a request that macOS never ended. */
+ntfsmac_dmn_status ntfsmac_da_eject(ntfsmac_da *da, const char *bsd_name, ntfsmac_da_eject_fn done, void *ctx)
 {
 	DADiskRef disk, whole;
-	waiter *w;
+	eject_call *c;
 
-	if (da == NULL || !ntfsmac_da_bsd_name_valid(bsd_name))
+	if (da == NULL || done == NULL || !ntfsmac_da_bsd_name_valid(bsd_name))
 		return NTFSMAC_DMN_E_INVAL;
 	disk = DADiskCreateFromBSDName(kCFAllocatorDefault, da->session, bsd_name);
 	if (disk == NULL)
@@ -579,14 +620,16 @@ ntfsmac_dmn_status ntfsmac_da_eject(ntfsmac_da *da, const char *bsd_name)
 	CFRelease(disk);
 	if (whole == NULL)
 		return NTFSMAC_DMN_E_INVAL;
-	w = waiter_new();
-	if (w == NULL) {
+	c = calloc(1, sizeof *c);
+	if (c == NULL) {
 		CFRelease(whole);
 		return NTFSMAC_DMN_E_IO;
 	}
-	DADiskEject(whole, kDADiskEjectOptionDefault, waiter_done, w);
+	c->done = done;
+	c->ctx = ctx;
+	DADiskEject(whole, kDADiskEjectOptionDefault, eject_done, c);
 	CFRelease(whole);
-	return wait_for(w);
+	return NTFSMAC_DMN_OK;
 }
 
 /*
@@ -715,10 +758,12 @@ ntfsmac_dmn_status ntfsmac_da_unmount(ntfsmac_da *da, const char *bsd_name)
 	return NTFSMAC_DMN_E_NOTIMPL;
 }
 
-ntfsmac_dmn_status ntfsmac_da_eject(ntfsmac_da *da, const char *bsd_name)
+ntfsmac_dmn_status ntfsmac_da_eject(ntfsmac_da *da, const char *bsd_name, ntfsmac_da_eject_fn done, void *ctx)
 {
 	(void)da;
 	(void)bsd_name;
+	(void)done;
+	(void)ctx;
 	return NTFSMAC_DMN_E_NOTIMPL;
 }
 

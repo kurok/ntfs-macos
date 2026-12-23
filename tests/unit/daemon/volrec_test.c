@@ -228,8 +228,8 @@ static void test_teardown_notice(void)
 	} rows[] = {
 		/* the report alone */
 		{0, NTFSMAC_SREPORT_RO_CLOSED, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
-		{0, NTFSMAC_SREPORT_CLEAN, true, NTFSMAC_NOTIFY_EJECTED_CLEAN, NULL},
-		{0, NTFSMAC_SREPORT_CLEAN_NO_FLUSH, true, NTFSMAC_NOTIFY_EJECTED_NO_FLUSH_CONFIRM, NULL},
+		{0, NTFSMAC_SREPORT_CLEAN, true, NTFSMAC_NOTIFY_UNMOUNTED_CLEAN, NULL},
+		{0, NTFSMAC_SREPORT_CLEAN_NO_FLUSH, true, NTFSMAC_NOTIFY_UNMOUNTED_NO_FLUSH_CONFIRM, NULL},
 		{0, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
 		{0, NTFSMAC_SREPORT_CLEAR_FAILED, true, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NOT_CLEARED},
 		/* one input with it */
@@ -245,7 +245,7 @@ static void test_teardown_notice(void)
 		{DEV_HELD, NTFSMAC_SREPORT_RO_CLOSED, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
 		{ERR_TOLD, NTFSMAC_SREPORT_UNCLEAN, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
 		{ERR_TOLD, NTFSMAC_SREPORT_CLEAR_FAILED, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
-		{ERR_TOLD, NTFSMAC_SREPORT_CLEAN, true, NTFSMAC_NOTIFY_EJECTED_CLEAN, NULL},
+		{ERR_TOLD, NTFSMAC_SREPORT_CLEAN, true, NTFSMAC_NOTIFY_UNMOUNTED_CLEAN, NULL},
 		/* the order: stray, not checked, not settled, the cut clean-up, the holder, the write error */
 		{STRAY | UNCHECKED, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL},
 		{UNCHECKED | UNSETTLED, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_MOUNTS_UNCHECKED, NULL},
@@ -283,6 +283,45 @@ static void test_teardown_notice(void)
 	}
 }
 
+/* U-DMN-EJ-06 (T-M7-98): the end of a session after which its disk may be ejected: each condition alone. */
+static void test_teardown_eject_clean(void)
+{
+	static const struct {
+		const char *what;
+		ntfsmac_teardown_facts f; /* stray, unchecked, settled, clear cut, device held, write error, report */
+		bool by_force, killed;
+		int exit_status;
+		bool clean;
+	} rows[] = {
+		{"clean", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_CLEAN}, 0, 0, 0, true},
+		{"no flush", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_CLEAN_NO_FLUSH}, 0, 0, 0, true},
+		{"read-only", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, true},
+		{"unclean", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_UNCLEAN}, 0, 0, 0, false},
+		{"marker left", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_CLEAR_FAILED}, 0, 0, 0, false},
+		/* read-only from here: its report never says no */
+		{"stray", {1, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
+		{"unchecked", {0, 1, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
+		{"not settled", {0, 0, 0, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
+		{"clear cut", {0, 0, 1, 1, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
+		{"device held", {0, 0, 1, 0, 1, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
+		{"write error", {0, 0, 1, 0, 0, 1, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
+		{"by force", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 1, 0, 0, false},
+		{"killed", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 1, 0, false},
+		{"exit 1", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 1, false},
+		{"no exit", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, -1, false},
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		bool clean = ntfsmac_teardown_eject_clean(&rows[i].f, rows[i].by_force, rows[i].killed,
+							  rows[i].exit_status);
+
+		CHECK_EQ_INT(clean, rows[i].clean);
+		if (clean != rows[i].clean)
+			fprintf(stderr, "  in row \"%s\"\n", rows[i].what);
+	}
+}
+
 /*
  * U-DMN-REC-06: the last event: a stray mount, mounts that could not be checked, a mount that is still there,
  * then "unmounted".
@@ -307,6 +346,7 @@ int main(void)
 {
 	test_teardown_notice();
 	test_teardown_event();
+	test_teardown_eject_clean();
 	test_known_codes();
 	test_name_reuse();
 	test_helpers();

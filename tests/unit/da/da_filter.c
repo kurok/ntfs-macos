@@ -130,6 +130,13 @@ static void test_table(void)
 	CHECK(t.count == NTFSMAC_DA_TABLE_MAX);
 }
 
+static void no_answer(uint32_t dareturn, void *ctx)
+{
+	(void)dareturn;
+	(void)ctx;
+	CHECK(!"called");
+}
+
 static void test_api_args(void)
 {
 	/* U-DMN-DA-04: bad arguments never succeed, on any platform. */
@@ -147,7 +154,7 @@ static void test_api_args(void)
 	CHECK(ntfsmac_da_release(NULL, "disk4", false) != NTFSMAC_DMN_OK);
 	CHECK(ntfsmac_da_describe(NULL, "disk4", &info) != NTFSMAC_DMN_OK);
 	CHECK(ntfsmac_da_unmount(NULL, "disk4") != NTFSMAC_DMN_OK);
-	CHECK(ntfsmac_da_eject(NULL, "disk4") != NTFSMAC_DMN_OK);
+	CHECK(ntfsmac_da_eject(NULL, "disk4", no_answer, NULL) != NTFSMAC_DMN_OK);
 #if defined(__APPLE__)
 	CHECK_EQ_INT(ntfsmac_da_start(&cb, NULL, &da), NTFSMAC_DMN_E_INVAL);
 	CHECK_EQ_INT(ntfsmac_da_dissent(NULL, "disk4"), NTFSMAC_DMN_E_INVAL);

@@ -433,7 +433,7 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 					? ntfsmac_cli_mount_failed_text(reason, tbuf, sizeof tbuf)
 					: ntfsmac_cli_gate_text_cmd(cmd, reason);
 
-		if (err != NULL && strcmp(err, "denied") == 0 && reason != NULL &&
+		if (err != NULL && strcmp(err, ntfsmac_ctl_error_name(NTFSMAC_CTL_ERR_DENIED)) == 0 && reason != NULL &&
 		    ntfsmac_cli_refusal_text(reason) != NULL)
 			text = ntfsmac_cli_refusal_text(reason);
 		else if (ctext != NULL) {
@@ -469,7 +469,7 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 		    (cmd == NTFSMAC_CTL_CMD_MOUNT && reason_text))
 			print_word(ctx->err, "reason", reason);
 		if (generic && status != NULL &&
-		    !(err != NULL && strcmp(err, "not_implemented") == 0)) /* the text says it */
+		    !(err != NULL && strcmp(err, ntfsmac_ctl_error_name(NTFSMAC_CTL_ERR_NOT_IMPLEMENTED)) == 0)) /* the text says it */
 			print_word(ctx->err, "status", status);
 		fputc('\n', ctx->err);
 		if (rtext != NULL)
@@ -496,7 +496,7 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 				  reason != NULL && vr != NULL && strcmp(vr, reason) == 0 ? "reason" : NULL);
 		}
 		rc = NTFSMAC_CLI_EXIT_FAILED;
-		if (err != NULL && strcmp(err, "not_implemented") == 0)
+		if (err != NULL && strcmp(err, ntfsmac_ctl_error_name(NTFSMAC_CTL_ERR_NOT_IMPLEMENTED)) == 0)
 			rc = NTFSMAC_CLI_EXIT_UNAVAILABLE;
 	} else {
 		if (cmd == NTFSMAC_CTL_CMD_LIST)

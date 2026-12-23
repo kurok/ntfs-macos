@@ -81,45 +81,31 @@ static bool serial_shape(char *s)
 	return true;
 }
 
-/* What the daemon found worth a stronger word (section 3.5, path 3 and ADR-017). */
-static void print_warning(const ntfsmac_cli_ctx *ctx, const char *reply)
+/* What the daemon found worth a stronger word (section 3.5, path 3 and ADR-017): `warning` of `obj`. */
+static void print_warning(const ntfsmac_cli_ctx *ctx, const json_node *obj)
 {
-	if (strstr(reply, "\"warning\":\"write_error\"") != NULL)
-		fputs("Warning: the session that left this entry ended with a write error. Files written "
-		      "in it may be damaged. Run Windows chkdsk before you rely on this volume.\n",
-		      ctx->err);
-	else if (strstr(reply, "\"warning\":\"lost_flush\"") != NULL)
-		fputs("Warning: the dirty marker is gone, but nothing shows that this volume was checked "
-		      "since this Mac used it. A drive can lose a write when it is unplugged. Windows "
-		      "chkdsk is strongly preferred.\n",
-		      ctx->err);
-	else if (strstr(reply, "\"warning\":\"journal_entry\"") != NULL)
-		fputs("Warning: this Mac left the volume open earlier; files written in that session may be "
-		      "incomplete or damaged. Windows chkdsk is strongly preferred.\n",
-		      ctx->err);
+	const char *text = ntfsmac_cli_warning_text(json_member_str(obj, "warning"));
+
+	if (text != NULL)
+		fprintf(ctx->err, "%s\n", text);
 }
 
 /* A refused or failed `repair --sync-mirror` that still carries the state of the fresh check. */
-static void print_mirror_state(const ntfsmac_cli_ctx *ctx, const char *reply)
+static void print_mirror_state(const ntfsmac_cli_ctx *ctx, const json_node *reply)
 {
-	json_doc *doc = json_parse(reply, strlen(reply));
-	const json_node *root = json_root(doc);
-	const char *state = root != NULL ? json_member_str(root, "state") : NULL;
+	const char *state = json_member_str(reply, "state");
 
 	if (state != NULL) {
 		fputs("A fresh check of the volume shows: ", ctx->err);
 		ntfsmac_cli_print_safe(ctx->err, state);
 		fputs(".\n", ctx->err);
 	}
-	json_free(doc);
 }
 
 /* After `repair --sync-mirror`: what the fresh probe says now, and what is still up to the user. */
-static void print_mirror_result(const ntfsmac_cli_ctx *ctx, const char *reply)
+static void print_mirror_result(const ntfsmac_cli_ctx *ctx, const json_node *reply)
 {
-	json_doc *doc = json_parse(reply, strlen(reply));
-	const json_node *root = json_root(doc);
-	const char *state = root != NULL ? json_member_str(root, "state") : NULL;
+	const char *state = json_member_str(reply, "state");
 
 	fputs("The mirror was repaired. A fresh check of the volume now shows: ", ctx->err);
 	ntfsmac_cli_print_safe(ctx->err, state != NULL ? state : "unknown");
@@ -127,7 +113,6 @@ static void print_mirror_result(const ntfsmac_cli_ctx *ctx, const char *reply)
 	      "mount decides again, and a volume that still has the dirty flag set is read-only. "
 	      "Windows chkdsk is the way to check it.\n",
 	      ctx->err);
-	json_free(doc);
 }
 
 /*
@@ -174,9 +159,11 @@ static void print_scan_facts(const ntfsmac_cli_ctx *ctx, const json_node *status
 }
 
 /* The same for the check that the daemon ran for this request. */
-static void print_scan_result(const ntfsmac_cli_ctx *ctx, const char *reply)
+static void print_scan_result(const ntfsmac_cli_ctx *ctx, const json_node *reply)
 {
-	if (strstr(reply, "\"name_check\":\"timed_out\"") != NULL)
+	const char *check = json_member_str(reply, "name_check");
+
+	if (check != NULL && strcmp(check, NTFSMAC_CTL_NAME_CHECK_TIMED_OUT) == 0)
 		fputs("Warning: the check of the file names did not finish in its time. Directories that "
 		      "were not listed yet were checked in their record only; damage in the rest cannot "
 		      "be ruled out. Run Windows chkdsk before you rely on this volume. While this check does not finish, this Mac "
@@ -191,11 +178,10 @@ static void print_scan_result(const ntfsmac_cli_ctx *ctx, const char *reply)
 static void print_entry_facts(const ntfsmac_cli_ctx *ctx, const json_node *status)
 {
 	const json_node *jn = json_member(status, "journal");
-	const char *warning, *when;
+	const char *when;
 
 	if (jn == NULL || jn->type != JSON_OBJECT)
 		return;
-	warning = json_member_str(jn, "warning");
 	when = json_member_str(jn, "left_open");
 	if (when != NULL) {
 		fputs("This Mac left the volume open on ", ctx->err);
@@ -204,22 +190,18 @@ static void print_entry_facts(const ntfsmac_cli_ctx *ctx, const json_node *statu
 		      "chkdsk is strongly preferred.\n",
 		      ctx->err);
 	}
-	if (warning != NULL && strcmp(warning, "write_error") == 0)
-		fputs("Warning: that session ended with a write error. Files written in it may be damaged.\n",
-		      ctx->err);
-	else if (warning != NULL && strcmp(warning, "lost_flush") == 0)
-		fputs("Warning: the dirty marker is gone, but nothing shows that this volume was checked "
-		      "since this Mac used it (a drive can lose a write when it is unplugged).\n",
-		      ctx->err);
+	print_warning(ctx, jn);
 }
 
-int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const char *action,
-			 int argc, char **argv)
+int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd,
+			 ntfsmac_ctl_repair_action action, int argc, char **argv)
 {
 	const ntfsmac_cli_priv_hooks *h = ctx->hooks;
 	const char *name = cmd == NTFSMAC_CTL_CMD_JOURNAL_CLEAR ? "journal-clear" : "repair";
-	const bool mirror = action != NULL && strcmp(action, "sync_mirror") == 0;
-	const char *flag = action == NULL ? NULL : mirror ? "--sync-mirror" : "--clear-dirty";
+	const bool mirror = action == NTFSMAC_CTL_REPAIR_SYNC_MIRROR;
+	const char *flag = action == NTFSMAC_CTL_REPAIR_NONE ? NULL
+			   : mirror			     ? "--sync-mirror"
+							     : "--clear-dirty";
 	const char *label_arg = NULL, *serial_arg = NULL, *bsd = NULL;
 	char label[PRIV_LABEL_MAX + 2];
 	char serial[16];
@@ -360,8 +342,8 @@ int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const 
 	/* 4. The request, on the XPC service only. */
 	ntfsmac_cli_req_begin(&req, cmd);
 	ntfsmac_cli_req_str(&req, "bsd", bsd);
-	if (action != NULL)
-		ntfsmac_cli_req_str(&req, "action", action);
+	if (action != NTFSMAC_CTL_REPAIR_NONE)
+		ntfsmac_cli_req_str(&req, "action", ntfsmac_ctl_repair_action_name(action));
 	ntfsmac_cli_req_str(&req, "confirm_label", label);
 	ntfsmac_cli_req_str(&req, "confirm_serial", serial);
 	if (!root)
@@ -385,14 +367,20 @@ int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const 
 	}
 	/* 5. Show it. */
 	rc = ntfsmac_cli_render(ctx, cmd, reply);
-	if (rc == NTFSMAC_CLI_EXIT_OK && mirror)
-		print_mirror_result(ctx, reply);
-	else if (rc == NTFSMAC_CLI_EXIT_OK)
-		print_warning(ctx, reply);
-	else if (mirror)
-		print_mirror_state(ctx, reply);
-	if (rc == NTFSMAC_CLI_EXIT_OK && cmd == NTFSMAC_CTL_CMD_REPAIR)
-		print_scan_result(ctx, reply);
+	{
+		json_doc *doc = json_parse(reply, strlen(reply));
+		const json_node *obj = json_root(doc);
+
+		if (rc == NTFSMAC_CLI_EXIT_OK && mirror)
+			print_mirror_result(ctx, obj);
+		else if (rc == NTFSMAC_CLI_EXIT_OK)
+			print_warning(ctx, obj);
+		else if (mirror)
+			print_mirror_state(ctx, obj);
+		if (rc == NTFSMAC_CLI_EXIT_OK && cmd == NTFSMAC_CTL_CMD_REPAIR)
+			print_scan_result(ctx, obj);
+		json_free(doc);
+	}
 done:
 	memset(hex, 0, sizeof hex);
 	memset(req.buf, 0, sizeof req.buf); /* the request holds the form */

@@ -101,9 +101,7 @@ static ntfsmac_dmn_status run_op(const ntfsmac_ctl_ops *ops, void *ctx,
 	case NTFSMAC_CTL_CMD_REPAIR:
 		return ops->repair
 			       ? ops->repair(ctx, peer, req->bsd,
-					     req->action == NTFSMAC_CTL_REPAIR_CLEAR_DIRTY
-						     ? "clear_dirty"
-						     : "sync_mirror",
+					     ntfsmac_ctl_repair_action_name(req->action),
 					     req->confirm_label, req->confirm_serial, reply, cap)
 			       : NTFSMAC_DMN_E_NOTIMPL;
 	default:

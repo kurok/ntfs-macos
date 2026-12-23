@@ -26,7 +26,7 @@ int main(int argc, char **argv)
 	ntfsmac_cli_priv_hooks h;
 	ntfsmac_cli_ctx ctx;
 	ntfsmac_ctl_cmd cmd = NTFSMAC_CTL_CMD_JOURNAL_CLEAR;
-	const char *action = NULL;
+	ntfsmac_ctl_repair_action action = NTFSMAC_CTL_REPAIR_NONE;
 
 	if (argc < 3)
 		return 2;
@@ -40,10 +40,10 @@ int main(int argc, char **argv)
 	ctx.hooks = &h;
 	if (strcmp(argv[1], "repair-clear-dirty") == 0) {
 		cmd = NTFSMAC_CTL_CMD_REPAIR;
-		action = "clear_dirty";
+		action = NTFSMAC_CTL_REPAIR_CLEAR_DIRTY;
 	} else if (strcmp(argv[1], "repair-sync-mirror") == 0) {
 		cmd = NTFSMAC_CTL_CMD_REPAIR;
-		action = "sync_mirror";
+		action = NTFSMAC_CTL_REPAIR_SYNC_MIRROR;
 	} else if (strcmp(argv[1], "journal-clear") != 0) {
 		return 2;
 	}

@@ -108,8 +108,10 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
 
 /*
  * The other words of a failed reply that the operations of the daemon write themselves
- * (src/daemon/main.c, volume.c, ctl_journal.c, ctl_repair_mirror.c; T-M7-38). Each is fixed
- * text, and the daemon and the CLI use these macros, never a copy of the word.
+ * (src/daemon/main.c, volume.c, ctl_journal.c, ctl_repair_mirror.c; T-M7-38, T-M7-105). Each is
+ * fixed text, and the daemon and the CLI use these macros, never a copy of the word. The words of
+ * the gates and of the warnings are further down. The reasons of a volume in `list` and `status`,
+ * which a failed mount gives too, are in the table of src/daemon/reason_text.c.
  *   no_volume     status, mount, unmount; journal_clear and repair (with "error":"denied"): the
  *                 daemon does not know the BSD name
  *   stopping      mount: the daemon is stopping (T-M7-28)
@@ -123,7 +125,14 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
  *                 killed and not reaped, or a device not proven free: a program has it open, the
  *                 last mount is not gone, a killed worker was not reaped), also after one more
  *                 check at this request (M7-D02); nothing was probed or written (M7-F06)
+ *   probe_failed  journal_clear, repair (with "error":"denied"): the fresh check could not be made
+ *   entry_changed journal_clear (with "error":"denied"): the journal entry is not the checked one
+ *   journal       journal_clear: the journal entry could not be moved
+ *   volmark_refused  repair (with "error":"denied"): volmark wrote nothing
+ *   binding       repair (with "error":"denied"): not the device that was checked; nothing written
+ *   volmark_failed   repair: volmark ended after it was allowed to write
  *   busy          unmount, in the member `status`, with `busy_pid` (0 when no holder was found)
+ * `probe_failed`, `binding` and `journal` are also reasons of a volume, with another text.
  */
 #define NTFSMAC_CTL_REASON_NO_VOLUME "no_volume"
 #define NTFSMAC_CTL_REASON_STOPPING "stopping"
@@ -132,6 +141,12 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
 #define NTFSMAC_CTL_REASON_UNMOUNT_RUNNING "unmount_running"
 #define NTFSMAC_CTL_REASON_PASSIVE_MODE "passive_mode"
 #define NTFSMAC_CTL_REASON_DEVICE_BUSY "device_busy"
+#define NTFSMAC_CTL_REASON_PROBE_FAILED "probe_failed"
+#define NTFSMAC_CTL_REASON_ENTRY_CHANGED "entry_changed"
+#define NTFSMAC_CTL_REASON_JOURNAL "journal"
+#define NTFSMAC_CTL_REASON_VOLMARK_REFUSED "volmark_refused"
+#define NTFSMAC_CTL_REASON_BINDING "binding"
+#define NTFSMAC_CTL_REASON_VOLMARK_FAILED "volmark_failed"
 #define NTFSMAC_CTL_STATUS_BUSY "busy"
 
 /*
@@ -154,7 +169,78 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
 	X(REASON, NTFSMAC_CTL_REASON_UNMOUNT_RUNNING, UNMOUNT)    \
 	X(REASON, NTFSMAC_CTL_REASON_PASSIVE_MODE, MOUNT)         \
 	X(REASON, NTFSMAC_CTL_REASON_DEVICE_BUSY, REPAIR)         \
+	X(REASON, NTFSMAC_CTL_REASON_PROBE_FAILED, JOURNAL_CLEAR) \
+	X(REASON, NTFSMAC_CTL_REASON_PROBE_FAILED, REPAIR)        \
+	X(REASON, NTFSMAC_CTL_REASON_ENTRY_CHANGED, JOURNAL_CLEAR) \
+	X(REASON, NTFSMAC_CTL_REASON_JOURNAL, JOURNAL_CLEAR)      \
+	X(REASON, NTFSMAC_CTL_REASON_VOLMARK_REFUSED, REPAIR)     \
+	X(REASON, NTFSMAC_CTL_REASON_BINDING, REPAIR)             \
+	X(REASON, NTFSMAC_CTL_REASON_VOLMARK_FAILED, REPAIR)      \
 	X(STATUS, NTFSMAC_CTL_STATUS_BUSY, UNMOUNT)
+
+/* A reason of a volume that the CLI looks for too: nobody is logged in, the attach waits (T-M7-23). */
+#define NTFSMAC_CTL_REASON_NO_CONSOLE_USER "no_console_user"
+
+/*
+ * The gate of a journal_clear or a repair that said no (docs/ARCHITECTURE.md section 3.2), as the
+ * `reason` with "error":"denied": X(ID, word), ID the suffix of NTFSMAC_GATE_* in policy.h. A gate
+ * has one meaning for every command. A gate of the policy that is missing here does not compile in
+ * ctl_journal.c; one without a text in the CLI fails U-CTL-CLI-01.
+ */
+#define NTFSMAC_CTL_GATE_INVALID_INPUT "invalid_input"
+#define NTFSMAC_CTL_GATE_NO_ENTRY "no_entry"
+#define NTFSMAC_CTL_GATE_PROBE_NOT_CLEAN "probe_not_clean"
+#define NTFSMAC_CTL_GATE_MOUNTED_RW "mounted_rw"
+#define NTFSMAC_CTL_GATE_LIVE_SESSION "live_session"
+#define NTFSMAC_CTL_GATE_PROBE_NOT_DIRTY_FLAG "probe_not_dirty_flag"
+#define NTFSMAC_CTL_GATE_LOG_NOT_CLEAN "log_not_clean"
+#define NTFSMAC_CTL_GATE_HIBERFILE "hiberfile"
+#define NTFSMAC_CTL_GATE_FLAGS "flags"
+#define NTFSMAC_CTL_GATE_MOUNTED "mounted"
+#define NTFSMAC_CTL_GATE_PEER "peer"
+#define NTFSMAC_CTL_GATE_CONFIRMATION "confirmation"
+#define NTFSMAC_CTL_GATE_PROBE_NOT_MIRROR_SPLIT "probe_not_mirror_split"
+#define NTFSMAC_CTL_GATE_EARLIER_FINDING "earlier_finding"
+#define NTFSMAC_CTL_GATE_LIST(X)                                          \
+	X(INVALID_INPUT, NTFSMAC_CTL_GATE_INVALID_INPUT)                  \
+	X(NO_ENTRY, NTFSMAC_CTL_GATE_NO_ENTRY)                            \
+	X(PROBE_NOT_CLEAN, NTFSMAC_CTL_GATE_PROBE_NOT_CLEAN)              \
+	X(MOUNTED_RW, NTFSMAC_CTL_GATE_MOUNTED_RW)                        \
+	X(LIVE_SESSION, NTFSMAC_CTL_GATE_LIVE_SESSION)                    \
+	X(PROBE_NOT_DIRTY_FLAG, NTFSMAC_CTL_GATE_PROBE_NOT_DIRTY_FLAG)    \
+	X(LOG_NOT_CLEAN, NTFSMAC_CTL_GATE_LOG_NOT_CLEAN)                  \
+	X(HIBERFILE, NTFSMAC_CTL_GATE_HIBERFILE)                          \
+	X(FLAGS, NTFSMAC_CTL_GATE_FLAGS)                                  \
+	X(MOUNTED, NTFSMAC_CTL_GATE_MOUNTED)                              \
+	X(PEER, NTFSMAC_CTL_GATE_PEER)                                    \
+	X(CONFIRMATION, NTFSMAC_CTL_GATE_CONFIRMATION)                    \
+	X(PROBE_NOT_MIRROR_SPLIT, NTFSMAC_CTL_GATE_PROBE_NOT_MIRROR_SPLIT) \
+	X(EARLIER_FINDING, NTFSMAC_CTL_GATE_EARLIER_FINDING)
+
+/*
+ * The member `warning` of a journal_clear or a `repair --clear-dirty` that was done, and of the
+ * `journal` object in `status` (section 3.5, ADR-017): X(word). The CLI has one text for each.
+ * NTFSMAC_CTL_WARNING_NONE has no text, so it is not in the list.
+ *   write_error    the session that left the entry ended with a write error
+ *   lost_flush     the marker is gone, but nothing shows that the volume was checked
+ *   journal_entry  repair: this Mac had left the volume open
+ */
+#define NTFSMAC_CTL_WARNING_NONE "none"
+#define NTFSMAC_CTL_WARNING_WRITE_ERROR "write_error"
+#define NTFSMAC_CTL_WARNING_LOST_FLUSH "lost_flush"
+#define NTFSMAC_CTL_WARNING_JOURNAL_ENTRY "journal_entry"
+#define NTFSMAC_CTL_WARNING_LIST(X)         \
+	X(NTFSMAC_CTL_WARNING_WRITE_ERROR)  \
+	X(NTFSMAC_CTL_WARNING_LOST_FLUSH)   \
+	X(NTFSMAC_CTL_WARNING_JOURNAL_ENTRY)
+
+/* The member `name_check` of a repair that was done: the check of the names ran out of time (T-M7-81). */
+#define NTFSMAC_CTL_NAME_CHECK_TIMED_OUT "timed_out"
+
+/* The `action` of a repair request: X(IDENTIFIER, "wire name"). */
+#define NTFSMAC_CTL_REPAIR_ACTION_LIST(X)  \
+	X(CLEAR_DIRTY, "clear_dirty")      \
+	X(SYNC_MIRROR, "sync_mirror")
 
 typedef enum ntfsmac_ctl_cmd {
 #define X(id, str) NTFSMAC_CTL_CMD_##id,
@@ -177,10 +263,19 @@ typedef enum ntfsmac_ctl_refusal {
 	NTFSMAC_CTL_REFUSE_COUNT_
 } ntfsmac_ctl_refusal;
 
-/* Fixed wire names; "?" for a value out of range. Never NULL. */
+typedef enum ntfsmac_ctl_repair_action {
+	NTFSMAC_CTL_REPAIR_NONE = 0, /* not a repair */
+#define X(id, str) NTFSMAC_CTL_REPAIR_##id,
+	NTFSMAC_CTL_REPAIR_ACTION_LIST(X)
+#undef X
+	NTFSMAC_CTL_REPAIR_COUNT_
+} ntfsmac_ctl_repair_action;
+
+/* Fixed wire names; "?" for a value out of range (for an action also NONE). Never NULL. */
 const char *ntfsmac_ctl_cmd_name(ntfsmac_ctl_cmd c);
 const char *ntfsmac_ctl_error_name(ntfsmac_ctl_error e);
 const char *ntfsmac_ctl_refusal_name(ntfsmac_ctl_refusal r);
+const char *ntfsmac_ctl_repair_action_name(ntfsmac_ctl_repair_action a);
 
 #ifdef __cplusplus
 }

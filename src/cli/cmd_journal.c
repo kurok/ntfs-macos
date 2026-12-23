@@ -7,5 +7,6 @@
 
 int ntfsmac_cli_cmd_journal_clear(const ntfsmac_cli_ctx *ctx, int argc, char **argv)
 {
-	return ntfsmac_cli_priv_run(ctx, NTFSMAC_CTL_CMD_JOURNAL_CLEAR, NULL, argc, argv);
+	return ntfsmac_cli_priv_run(ctx, NTFSMAC_CTL_CMD_JOURNAL_CLEAR, NTFSMAC_CTL_REPAIR_NONE, argc,
+				    argv);
 }

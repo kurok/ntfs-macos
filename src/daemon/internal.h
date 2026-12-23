@@ -1053,6 +1053,35 @@ ntfsmac_um_request ntfsmac_unmount_request_decide(bool stopping, ntfsmac_vol_sta
 						  bool mounted_here);
 
 /*
+ * After the first write error of a session the daemon wants the volume unmounted (section 7). This function
+ * says at each look, one every 2 s, what to do next (T-M7-147): PLAIN_TRIES plain calls and a forced one, each at
+ * the next look, whatever the earlier ones left behind. While the mount stays, FORCE_AGAIN more forced calls
+ * follow, each FORCE_PAUSE_MS or more after the end of the last call and never while the killed child of that
+ * call is not reaped. So the queue of the volume is free in between, and one volume has at most
+ * PLAIN_TRIES + 1 of these children at a time in the list of 64 that serves all volumes. A mount that is gone
+ * gets no further call. The number and the pause are those of a mount that is left after the teardown (T-M7-27).
+ */
+#define NTFSMAC_UME_PLAIN_TRIES 5u
+#define NTFSMAC_UME_FORCE_AGAIN 6u
+#define NTFSMAC_UME_FORCE_PAUSE_MS 10000u
+
+typedef struct ntfsmac_ume_in {
+	unsigned tries;    /* calls made so far */
+	int mount_seen;    /* 1 present, 0 gone, -1 the table could not be read; not read for the first six calls */
+	bool child_left;   /* the child of the last call was killed and is not reaped yet */
+	uint64_t since_ms; /* since the end of the last call */
+} ntfsmac_ume_in;
+
+typedef enum ntfsmac_ume_step {
+	NTFSMAC_UME_WAIT = 0, /* no call at this look */
+	NTFSMAC_UME_PLAIN,
+	NTFSMAC_UME_FORCE,
+	NTFSMAC_UME_STOP /* no more calls until something changes */
+} ntfsmac_ume_step;
+
+ntfsmac_ume_step ntfsmac_unmount_error_decide(const ntfsmac_ume_in *in);
+
+/*
  * What one session knows about its unmount (unmount_ev.c, pure; the caller locks). `requested`:
  * the daemon's own unmount call returned OK and no mount was left (never on a timeout or busy).
  * `fuse_bsd`: macFUSE's disk of THIS session's mount, bound when a `macfuse-local` disk gets the

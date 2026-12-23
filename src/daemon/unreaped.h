@@ -23,6 +23,13 @@ extern "C" {
  */
 bool ntfsmac_mw_track_unreaped(pid_t pid);
 
+/*
+ * T-M7-147: the child that the calling thread handed over last, since it last asked: its pid, 0 when there was
+ * none, -1 when the full list did not take it. A bounded run hands its child over on the thread of its caller,
+ * so a caller that asks before the run (to forget an older one) and after it knows the child that it left.
+ */
+pid_t ntfsmac_mw_take_handed_over(void);
+
 /* T-M7-33: is `pid` still in the list of unreaped children (not reaped yet, and not dropped)? */
 bool ntfsmac_mw_pending_has(pid_t pid);
 

@@ -7,6 +7,7 @@
  * disk_appeared, ntfsmac_claim_take() before the probe, the state the attach ends in, and
  * ntfsmac_claim_finish() at its end.
  */
+#include <pthread.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -298,6 +299,12 @@ static void test_volmark_held(void)
 	CHECK_EQ_INT(f.mounts, 1);
 }
 
+static void *other_thread(void *p)
+{
+	*(int *)p = (int)ntfsmac_mw_take_handed_over();
+	return NULL;
+}
+
 /*
  * U-DMN-CLM-11 (T-M7-33): the re-check of the busy state after a worker that was not reaped in
  * time has been reaped from the list of unreaped children. The rule ntfsmac_devbusy_recheck_due()
@@ -306,7 +313,7 @@ static void test_volmark_held(void)
  * keeps the claim and remembers that Apple's mount was removed; the re-check, with a device check
  * of OK and no mount, clears the busy state and releases the dissent, asking the system to mount the
  * disk again (review M1); a re-check that still finds a holder, or the volume's mount, keeps it. A
- * full list refuses a pid (review L3).
+ * full list refuses a pid (review L3). The caller of a bounded run learns which child it left (T-M7-147).
  */
 static void test_devbusy_recheck(void)
 {
@@ -314,8 +321,9 @@ static void test_devbusy_recheck(void)
 	ntfsmac_claim_ops ops;
 	ntfsmac_claim_keep keep;
 	bool busy = false, took = false;
+	pthread_t other;
 	pid_t pid;
-	int i;
+	int i, seen = 99;
 
 	CHECK(!ntfsmac_devbusy_recheck_due(-1, false));
 	CHECK(!ntfsmac_devbusy_recheck_due(0, false));
@@ -344,11 +352,21 @@ static void test_devbusy_recheck(void)
 	/*
 	 * A full list (64 children stuck at once) refuses the next pid and says so (review L3): the
 	 * daemon then keeps no pid for a re-check. Pid 1 is never our child, so the reap drops them all.
+	 * T-M7-147: a caller of a bounded run learns which child its own thread left there: that of its last
+	 * run, once, and also that the full list did not take one.
 	 */
 	(void)ntfsmac_mw_reap_pending();
+	(void)ntfsmac_mw_take_handed_over();
+	CHECK_EQ_INT(ntfsmac_mw_take_handed_over(), 0);
 	for (i = 0; i < 64; i++)
 		CHECK(ntfsmac_mw_track_unreaped(1));
+	CHECK_EQ_INT(pthread_create(&other, NULL, other_thread, &seen), 0);
+	CHECK_EQ_INT(pthread_join(other, NULL), 0);
+	CHECK_EQ_INT(seen, 0); /* another thread handed over nothing */
+	CHECK_EQ_INT(ntfsmac_mw_take_handed_over(), 1);
+	CHECK_EQ_INT(ntfsmac_mw_take_handed_over(), 0);
 	CHECK(!ntfsmac_mw_track_unreaped(1));
+	CHECK_EQ_INT(ntfsmac_mw_take_handed_over(), -1);
 	CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 0);
 	CHECK(ntfsmac_mw_track_unreaped(1));
 	CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 0);

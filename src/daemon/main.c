@@ -220,8 +220,11 @@ struct vol {
 	bool write_error_noted;
 	time_t started;
 	dispatch_source_t timer;
-	bool want_unmount;     /* a device error asked for an unmount: retry until it works */
+	bool want_unmount;     /* a device error asked for an unmount: retry (ntfsmac_unmount_error_decide()) */
 	unsigned unmount_tries;
+	pid_t um_child;        /* queue only: the last unmount call left this child killed, not reaped; -1: one that
+				* the full list did not take; 0: none (T-M7-147) */
+	uint64_t um_end;       /* queue only: monotonic ms when that call ended */
 	unsigned tick_count;
 	uint64_t unmounting_since; /* monotonic ms when the tick first saw Unmounting; 0 otherwise */
 	ntfsmac_dmn_status um_raw; /* the raw answer of the last unmount_checked() call (for its log) */
@@ -559,6 +562,8 @@ static void vol_recycled_reset(vol *v)
 	v->write_error_noted = false;
 	v->want_unmount = false;
 	v->unmount_tries = 0;
+	v->um_child = 0;
+	v->um_end = 0;
 	v->tick_count = 0;
 	v->unmounting_since = 0;
 	v->gone_reads = 0;
@@ -1830,7 +1835,10 @@ static ntfsmac_dmn_status unmount_checked(vol *v, const char *src, bool force, u
 	unsigned i;
 
 	NTFSMAC_LOGI("%s: unmount requested by %s (%s)", v->bsd, src, force ? "force" : "plain");
+	(void)ntfsmac_mw_take_handed_over(); /* forget an older one of this thread */
 	st = ntfsmac_mw_unmount_bounded_ex(v->mp.path, force, retries, timeout_ms, busy, &info);
+	v->um_child = ntfsmac_mw_take_handed_over();
+	v->um_end = ext_now_ms();
 #if defined(NTFSMAC_TEST_SEAMS)
 	if (!force && st == NTFSMAC_DMN_OK && seam_names_vol(g_opt.stall_pu_file, v)) {
 		NTFSMAC_LOGW("%s: test seam: the plain unmount worked and is reported as a time-out", v->bsd);
@@ -2323,12 +2331,37 @@ static void stray_run(void *p)
 static void unmount_after_error(vol *v)
 {
 	ntfsmac_dmn_status st;
-	/* Five plain attempts, one every 2 s (vol_tick), then the volume is failing anyway: 10 to 12 s when
-	 * each is refused at once, about 45 s when each runs into PLAIN_UNMOUNT_MS. */
-	bool force = v->unmount_tries >= 5u;
+	ntfsmac_ume_in in;
+	bool force = false;
 
 	if (!v->mp_valid)
 		return;
+	/*
+	 * Five plain attempts, one every 2 s (vol_tick), then the volume is failing anyway: 10 to 12 s when
+	 * each is refused at once, about 45 s when each runs into PLAIN_UNMOUNT_MS. Then forced ones, with a
+	 * pause and a limit (T-M7-147): a worker that is stopped keeps the mount for as long as it is stopped,
+	 * and it is not killed for that (T-M7-138).
+	 */
+	memset(&in, 0, sizeof in);
+	in.tries = v->unmount_tries;
+	in.mount_seen = v->unmount_tries > NTFSMAC_UME_PLAIN_TRIES ? mount_seen(v->mp.path) : 1;
+	in.child_left = v->um_child == -1 || (v->um_child > 1 && ntfsmac_mw_pending_has(v->um_child));
+	in.since_ms = ext_now_ms() - v->um_end;
+	switch (ntfsmac_unmount_error_decide(&in)) {
+	case NTFSMAC_UME_WAIT:
+		return;
+	case NTFSMAC_UME_STOP:
+		NTFSMAC_LOGE("%s: still mounted after the last forced unmount for the write error: no more tries. They "
+			     "begin again with an `ntfsmac unmount` request; the end of the worker or of the disk also "
+			     "removes the mount", v->bsd);
+		v->want_unmount = false;
+		return;
+	case NTFSMAC_UME_PLAIN:
+		break;
+	case NTFSMAC_UME_FORCE:
+		force = true;
+		break;
+	}
 	v->unmount_tries++;
 	/* Every unmount has a time bound: a stopped worker can hold unmount(2) for minutes. Nobody is told
 	 * who holds the volume, so no holder is searched for (NULL). */
@@ -2341,7 +2374,25 @@ static void unmount_after_error(vol *v)
 		v->want_unmount = false;
 		if (vol_state(v) == NTFSMAC_VOL_MOUNTED)
 			(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
+	} else if (force && v->um_child != 0) {
+		/* -1: nobody can see its end, so the tries only begin again with a request */
+		NTFSMAC_LOGW("%s: this unmount call was killed and is still in the kernel: no other is made after the "
+			     "write error before %s", v->bsd,
+			     v->um_child == -1 ? "an `ntfsmac unmount` request" : "it has ended");
 	}
+}
+
+/*
+ * T-M7-147: somebody asks for the unmount that the daemon wants too since the write error. If this request does
+ * not work either, the forced tries go on, also when their limit was reached. Their pause and their look at the
+ * child of the last call stay. Before the first forced one nothing changes: those tries still run.
+ */
+static void unmount_error_again(vol *v)
+{
+	if (!v->write_error_noted || v->unmount_tries <= NTFSMAC_UME_PLAIN_TRIES)
+		return;
+	v->want_unmount = true;
+	v->unmount_tries = NTFSMAC_UME_PLAIN_TRIES + 1u;
 }
 
 /* The 250 ms supervision of a mounted volume's worker. */
@@ -2395,8 +2446,8 @@ static void vol_tick(void *p)
 	 * after the safety net below): after heavy writes the module can still write for minutes, so the
 	 * volume goes to Unmounting and the status says so. Looked at once a second (every 4th tick), and
 	 * only two looks in a row that find the mount gone count; the worker's exit is handled above
-	 * first. A pending device-error unmount stays pending: in Unmounting it finds "not a mount",
-	 * which is harmless. The evidence of section 7 is not touched: the Disk Arbitration report still
+	 * first. A pending device-error unmount stays pending: in Unmounting it finds "not a mount" or
+	 * makes no call, which is harmless. The evidence of section 7 is not touched: the Disk Arbitration report still
 	 * decides whether the session is clean.
 	 */
 	if ((v->tick_count % 4u) == 0u) {
@@ -3866,10 +3917,12 @@ static void unmount_run(void *arg)
 
 	switch (ntfsmac_unmount_request_decide(stopping(), vol_state(v), v->um.waiting, u->force, v->mp_valid)) {
 	case NTFSMAC_UMRQ_CALL:
+		unmount_error_again(v);
 		break;
 	case NTFSMAC_UMRQ_FORCE_WAITING:
 		/* Force wins over an indexer wait: the wait ends, the forced unmount runs on the volume. */
 		ntfsmac_umwait_cancel(&v->um);
+		unmount_error_again(v);
 		u->st = unmount_checked(v, "cli", true, 0u, FORCE_UNMOUNT_MS, &u->busy);
 		/* T-M7-60: with the mount gone it stays Unmounting, and the request answers "unmounting" */
 		if (u->st != NTFSMAC_DMN_OK && !unmount_settle(v, u->st, "cli"))

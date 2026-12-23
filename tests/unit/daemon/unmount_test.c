@@ -6,6 +6,7 @@
  * searches for a holder, and what it reports as its duration.
  * U-DMN-UM-10 (T-M7-80): that call and the decision after it make one search together.
  * U-DMN-UM-12 (T-M7-148): what a queued `unmount` request does, also once the daemon stops.
+ * U-DMN-UM-13 (T-M7-147): the retries of the unmount after a write error: their order, pause and limit.
  */
 #include <errno.h>
 #include <stdatomic.h>
@@ -416,6 +417,155 @@ static void test_request_decide(void)
 	}
 }
 
+/*
+ * The retries as unmount_after_error() in main.c makes them, at a look every 2 s while the volume is Mounted:
+ * each call takes `call_ms`, and the child of a call is reaped `reaped_after_ms` after its end (0: it ended by
+ * itself, ~0u: never). The mount goes away at `gone_at_ms`. Runs until STOP, or for an hour.
+ */
+typedef struct retries {
+	unsigned call_ms, reaped_after_ms, gone_at_ms; /* in */
+	unsigned plain, forced, stops;                 /* out: calls of each kind, STOP answers */
+	unsigned forced_before_plain_end;
+	unsigned min_pause_ms;                         /* the shortest time between two forced calls */
+	unsigned most_children;                        /* not reaped at one time */
+	unsigned last_call_ms;                         /* when the last call began */
+	unsigned end_ms;
+} retries;
+
+static void run_retries(retries *r, unsigned tries_before)
+{
+	unsigned now = 2000, last_end = 0, tries = tries_before, i, n = 0, left, pause;
+	unsigned reaped_at[64];
+
+	r->min_pause_ms = ~0u;
+	while (now < 3600000u) {
+		ntfsmac_ume_in in;
+		ntfsmac_ume_step step;
+
+		memset(&in, 0, sizeof in);
+		in.tries = tries;
+		in.mount_seen = now >= r->gone_at_ms ? 0 : 1;
+		in.child_left = n > 0 && reaped_at[n - 1] > now;
+		in.since_ms = now - last_end;
+		step = ntfsmac_unmount_error_decide(&in);
+		if (step == NTFSMAC_UME_STOP) {
+			r->stops++;
+			break;
+		}
+		if (step != NTFSMAC_UME_WAIT) {
+			if (step == NTFSMAC_UME_PLAIN) {
+				r->plain++;
+				if (r->forced > 0)
+					r->forced_before_plain_end++;
+			} else {
+				pause = now - last_end;
+				if (r->forced++ > 0 && pause < r->min_pause_ms)
+					r->min_pause_ms = pause;
+			}
+			tries++;
+			r->last_call_ms = now;
+			now += r->call_ms;
+			last_end = now;
+			if (n < 64)
+				reaped_at[n++] = r->reaped_after_ms == ~0u ? ~0u : now + r->reaped_after_ms;
+			for (left = 0, i = 0; i < n; i++)
+				left += reaped_at[i] > now;
+			if (left > r->most_children)
+				r->most_children = left;
+		}
+		now += 2000;
+	}
+	r->end_ms = now;
+}
+
+/* U-DMN-UM-13 (T-M7-147) */
+static void test_error_retries(void)
+{
+	retries r;
+	ntfsmac_ume_in in;
+	unsigned t;
+
+	/* the first six calls come at every look, whatever the earlier ones left behind */
+	for (t = 0; t <= NTFSMAC_UME_PLAIN_TRIES; t++) {
+		memset(&in, 0, sizeof in);
+		in.tries = t;
+		in.mount_seen = 1;
+		in.child_left = true;
+		CHECK_EQ_INT(ntfsmac_unmount_error_decide(&in),
+			     t < 5 ? NTFSMAC_UME_PLAIN : NTFSMAC_UME_FORCE);
+	}
+	/* then a pause, the child of the last call, and the limit; a table that cannot be read counts as mounted */
+	in.tries = 6;
+	in.child_left = false;
+	in.since_ms = 9999;
+	CHECK_EQ_INT(ntfsmac_unmount_error_decide(&in), NTFSMAC_UME_WAIT);
+	in.since_ms = 10000;
+	CHECK_EQ_INT(ntfsmac_unmount_error_decide(&in), NTFSMAC_UME_FORCE);
+	in.mount_seen = -1;
+	CHECK_EQ_INT(ntfsmac_unmount_error_decide(&in), NTFSMAC_UME_FORCE);
+	in.child_left = true;
+	in.since_ms = 3600000;
+	CHECK_EQ_INT(ntfsmac_unmount_error_decide(&in), NTFSMAC_UME_WAIT);
+	in.tries = 12;
+	CHECK_EQ_INT(ntfsmac_unmount_error_decide(&in), NTFSMAC_UME_STOP);
+	in.mount_seen = 0; /* gone: neither a call nor the report that it is still mounted */
+	CHECK_EQ_INT(ntfsmac_unmount_error_decide(&in), NTFSMAC_UME_WAIT);
+	in.tries = 6;
+	in.child_left = false;
+	CHECK_EQ_INT(ntfsmac_unmount_error_decide(&in), NTFSMAC_UME_WAIT);
+
+	/* every call is refused at once: five plain ones, seven forced ones 10 s or more apart, then the end */
+	memset(&r, 0, sizeof r);
+	r.gone_at_ms = ~0u;
+	run_retries(&r, 0);
+	CHECK_EQ_INT(r.plain, 5);
+	CHECK_EQ_INT(r.forced, 7);
+	CHECK_EQ_INT(r.forced_before_plain_end, 0);
+	CHECK_EQ_INT(r.stops, 1);
+	CHECK(r.min_pause_ms >= 10000u && r.min_pause_ms <= 12000u);
+	CHECK(r.end_ms < 120000u);
+
+	/* every call runs into its limit, and its child ends when it is killed: the same number of calls */
+	memset(&r, 0, sizeof r);
+	r.call_ms = 11000;
+	r.gone_at_ms = ~0u;
+	run_retries(&r, 0);
+	CHECK_EQ_INT(r.plain, 5);
+	CHECK_EQ_INT(r.forced, 7);
+	CHECK_EQ_INT(r.stops, 1);
+	CHECK(r.min_pause_ms >= 10000u);
+	CHECK_EQ_INT(r.most_children, 0);
+
+	/* no child is ever reaped (the worker stays stopped): no call after the sixth, for an hour */
+	memset(&r, 0, sizeof r);
+	r.call_ms = 11000;
+	r.reaped_after_ms = ~0u;
+	r.gone_at_ms = ~0u;
+	run_retries(&r, 0);
+	CHECK_EQ_INT(r.plain, 5);
+	CHECK_EQ_INT(r.forced, 1);
+	CHECK_EQ_INT(r.stops, 0);
+	CHECK_EQ_INT(r.most_children, 6);
+
+	/* each child is reaped after 5 minutes: the next call waits for that, so there is one at a time */
+	memset(&r, 0, sizeof r);
+	r.call_ms = 11000;
+	r.reaped_after_ms = 300000;
+	r.gone_at_ms = ~0u;
+	run_retries(&r, 6); /* the first six calls are over */
+	CHECK_EQ_INT(r.forced, 6);
+	CHECK_EQ_INT(r.stops, 1);
+	CHECK(r.min_pause_ms >= 300000u);
+	CHECK_EQ_INT(r.most_children, 1);
+
+	/* the mount goes away after a minute: no further call, and no report */
+	memset(&r, 0, sizeof r);
+	r.gone_at_ms = 60000;
+	run_retries(&r, 0);
+	CHECK(r.forced >= 1 && r.last_call_ms < 60000u);
+	CHECK_EQ_INT(r.stops, 0);
+}
+
 int main(void)
 {
 	fake f;
@@ -563,6 +713,7 @@ int main(void)
 	/* U-DMN-UM-08: the wait state machine with fakes. */
 	test_umwait();
 	test_request_decide();
+	test_error_retries();
 
 	/* U-DMN-UM-09, -10: the daemon's bounded call and its search; one search in each step of the wait. */
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)

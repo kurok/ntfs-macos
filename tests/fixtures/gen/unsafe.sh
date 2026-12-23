@@ -106,8 +106,7 @@ if [ "$tar_out" -eq 1 ]; then exec 3>&1 1>&2; fi
 
 log() { printf '%s\n' "$*"; }
 
-# The ASan container (run.sh --asan) carries an ASan build of libntfs-3g: the
-# tools need the runtime too.
+# NTFS_ASAN=1: libntfs-3g is an ASan build, so the tools need the runtime too.
 san=
 if [ "${NTFS_ASAN:-0}" = 1 ]; then san="-fsanitize=address,undefined -fno-omit-frame-pointer"; fi
 for t in setvolflags logfile_mark txf_make; do

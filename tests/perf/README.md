@@ -10,6 +10,10 @@ sh tests/perf/run.sh --env B --out DIR --image IMG [--deps-tar FILE]   # same im
 python3 tests/perf/report.py --a A-DIR/result.json --b B-DIR/result.json --out docs/PERFORMANCE.md
 ```
 
+`run.sh` records the commit and the state of the tree in `DIR/provenance.txt` before it makes or copies anything, and the
+result names that commit. When HEAD moved or the tree changed during the run, or the record is missing, the result is
+dirty and the note of its first case says why; `report.py` then calls the comparison invalid.
+
 `--smoke` selects reduced parameters (32 MiB, 1,000 random ops, 200 small files, 1,000 entries, 2 repetitions). The
 defaults are the criterion run: 5 repetitions, 1 GiB sequential in 1 MiB blocks (fsync at the end), 16,384 random 4 KiB
 reads and writes over a 1 GiB file, 10,000 small files of 4 KiB, directories of 10,000 and 100,000 entries.

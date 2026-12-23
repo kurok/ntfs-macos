@@ -10,7 +10,8 @@
 #   --env A    NTFS-3G (`norecover`, the product's option list) in the Linux container (vm/linux/run.sh), no VM
 #   --env B    this product (daemon, sandboxed worker, macFUSE FSKit) in a clone of ntfsmac-golden
 #   --out DIR  result.json (ntfsmac-test-result/1: P-RUN-01, P-SEQ-01..02, P-RND-01..02, P-SMALL-01..04,
-#              P-DIR-01.., P-RES-01, P-STALL-01), bench.json (every sample), summary.txt, driver.log
+#              P-DIR-01.., P-RES-01, P-STALL-01), bench.json (every sample), summary.txt, driver.log, provenance.txt (the
+#              commit and the tree state at the start)
 #   --smoke    reduced parameters (32 MiB, 1,000 random ops, 200 small files, 1,000 entries, 2 repetitions) for a
 #              check of the tooling: the numbers are NOT the criterion run
 #   defaults (the criterion run): 5 repetitions, sequential 1 GiB in 1 MiB blocks with fsync at the end, 16,384
@@ -94,7 +95,7 @@ while [ $# -gt 0 ]; do
 		;;
 	--not-runnable-reason) need "$@"; nr_reason=$2; shift 2 ;;
 	--check-args) check_args=1; shift ;;
-	-h | --help) sed -n '4,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '4,42p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "perf: unknown option $1" >&2; exit 2 ;;
 	esac
 done
@@ -140,6 +141,8 @@ case $save_image in '' | /*) ;; *) save_image=$(pwd)/$save_image ;; esac
 case $deps_tar in '' | /*) ;; *) deps_tar=$(pwd)/$deps_tar ;; esac
 case $build in /*) ;; *) build=$(pwd)/$build ;; esac
 mkdir -p "$out"
+# the commit and tree state at the START of the run (a result is tied to it, not to the state at the end)
+"$py" -B "$root/tests/harness/report.py" provenance --out "$out/provenance.txt" >/dev/null || { echo "perf: cannot record the start state (is this a repository checkout?)" >&2; exit 2; }
 "$py" -B "$here/result.py" selftest >&2 || { echo "perf: result.py selftest failed" >&2; exit 2; }
 
 # the image: the sequential and random file, the small files (data + MFT record), the pre-built directories (all

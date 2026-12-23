@@ -111,6 +111,44 @@ class RunState(unittest.TestCase):
         with self.assertRaises(ValueError):
             report.adopt(self.run_dir, "B", os.path.join(self.tmp.name, "res"), self.repo)
 
+    def bench(self):
+        """a benchmark result (bench.json) of one repetition in which every phase finished"""
+        ph = {"n": 1, "unit": "MiB/s", "median": 1.0, "min": 1.0, "max": 1.0, "count": 1, "secs_median": 1.0,
+              "worker_cpu_s": 0.1, "worker_rss_kib": 1}
+        names = ("seq_write", "seq_read", "rnd_write", "rnd_read", "small_create", "small_stat", "small_read", "small_delete")
+        path = os.path.join(self.run_dir, "bench.json")
+        with open(path, "w") as f:
+            json.dump({"params": {"reps": 1, "dir_entries": []}, "platform": {"system": "Linux"}, "complete": True,
+                       "phases": {n: ph for n in names}}, f)
+        return path
+
+    def perf(self):
+        r = subprocess.run([sys.executable, "-I", "-B", os.path.join(TESTS, "perf", "result.py"), "--bench", self.bench(),
+                            "--env", "A", "--out", self.run_dir, "--repo", self.repo], capture_output=True, text=True)
+        with open(os.path.join(self.run_dir, "result.json")) as f:
+            return r, json.load(f)
+
+    def test_perf_builder_uses_the_start_commit(self):
+        """a commit made while the benchmark ran is not the measured one: dirty, the first commit, and a note (T-M7-135)"""
+        sha, _ = self.start()
+        r, doc = self.perf()
+        self.assertEqual((r.returncode, doc["git_sha"], doc["dirty_tree"]), (0, sha, False), r.stderr)
+        with open(os.path.join(self.repo, "a.c"), "w") as f:
+            f.write("y\n")
+        git(self.repo, "commit", "-q", "-am", "moved")
+        r, doc = self.perf()
+        self.assertEqual((doc["git_sha"], doc["dirty_tree"]), (sha, True))
+        note = doc["cases"][0]["note"]
+        self.assertIn("HEAD moved", note)
+        # tests/perf/report.py reads the block after data= to the end of the note
+        self.assertEqual(json.loads(note.split("; data=")[1])["phase"], "seq_write")
+        self.assertIn("provenance.txt", doc["cases"][0]["evidence"])
+
+    def test_perf_result_without_a_start_record_is_dirty(self):
+        r, doc = self.perf()
+        self.assertTrue(doc["dirty_tree"], r.stderr)
+        self.assertIn("no usable start record", doc["cases"][0]["note"])
+
 
 class BuildCheck(unittest.TestCase):
     """the prebuilt host binaries must come from this checkout (re-review blocker)"""
@@ -153,7 +191,8 @@ class Wiring(unittest.TestCase):
             return f.read()
 
     def test_every_run_sh_records_the_start_state(self):
-        for rel in ("stress/soak/mix_host.sh", "stress/leaks/run.sh", "stress/kill/run.sh", "stress/disconnect/run.sh"):
+        for rel in ("stress/soak/mix_host.sh", "stress/leaks/run.sh", "stress/kill/run.sh", "stress/disconnect/run.sh",
+                    "perf/run.sh"):
             s = self.read(rel)
             self.assertIn('report.py" provenance --out "$out/provenance.txt"', s, rel)
             # written right after the result directory is made, before any guest is cloned or built
@@ -179,7 +218,8 @@ class Wiring(unittest.TestCase):
         self.assertIn('c["evidence"].append("provenance.txt")', self.read("stress/kill/result.py"))
 
     def test_every_builder_takes_the_start_state(self):
-        for rel in ("stress/soak/mix_result.py", "stress/leaks/classify.py", "stress/kill/result.py", "stress/disconnect/disc_result.py"):
+        for rel in ("stress/soak/mix_result.py", "stress/leaks/classify.py", "stress/kill/result.py", "stress/disconnect/disc_result.py",
+                    "perf/result.py"):
             s = self.read(rel)
             self.assertIn("report.run_state(", s, rel)
             self.assertNotIn("report.git_info(", s, rel)

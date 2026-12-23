@@ -164,9 +164,15 @@ def main(argv):
             f.write("\n")
     doc.setdefault("meta", {}).update(dict(m.split("=", 1) for m in a.meta if "=" in m))
     cases = build_cases(doc, a.bench_rc)
+    if os.path.isfile(os.path.join(a.out, "provenance.txt")):
+        for c in cases:
+            c["evidence"].append("provenance.txt")
     inputs.annotate(cases, a.out)
     meta = doc["meta"]
-    sha, dirty = report.git_info(a.repo)
+    sha, dirty, pnotes = report.run_state(a.out, a.repo)
+    if pnotes:  # before the data= block, which report.py reads to the end of the note
+        head, sep, tail = cases[0]["note"].partition("; data=")
+        cases[0]["note"] = head + "; provenance: " + "; ".join(pnotes) + sep + tail
     now = report.utc_now()
     r = report.build_result(sha, dirty, a.env, meta.get("host_os") or doc["platform"]["system"], meta.get("guest_os"),
                             meta.get("macfuse") or None, meta.get("ntfs3g") or None, a.started or doc.get("started") or now,

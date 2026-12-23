@@ -9,6 +9,7 @@
  *   06  more entries than one listing holds: the run goes on with those read (T-M7-15)
  *   10  an unreadable entry file and a failed run mark the run incomplete (T-M7-43)
  *   11  the second look: its filter, and a mount that came after the first look (T-M7-43)
+ *   12  a recorded mount that comes back after the first look (T-M7-145)
  *
  * REQUIRE (check.h) and REQUIRE_ST (jtest.h) stop the test at the first failure.
  */
@@ -813,6 +814,96 @@ static void test_second_look(void)
 	jt_rmrf(base);
 }
 
+/*
+ * U-DMN-RC-12 (T-M7-145): a recorded mount that is out of the table at the first look and comes back. Over a
+ * real journal: the first look asks for the look for such mounts; that look removes the mount by its record,
+ * and leaves alone: a mount with the same name and another f_fsid, which it does not count as left mounted
+ * either; a mount at the mount point of a session of this daemon; and the mount of an entry that is older than
+ * the start of the Mac.
+ */
+static void test_returned(void)
+{
+	char base[PATH_MAX_T], jdir[PATH_MAX_T];
+	ntfsmac_journal *j = NULL;
+	ntfsmac_journal_entry e = mk_entry(0xE1, "BACK", NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN);
+	ntfsmac_journal_entry x;
+	ntfsmac_live_mount mv[2];
+	ntfsmac_reconcile_live live[1];
+	ntfsmac_reconcile_opts first, later;
+	ntfsmac_reconcile_out out;
+	seen s;
+
+	e.session_id = 9;
+	/* the rule */
+	REQUIRE(ntfsmac_reconcile_mount_may_return(&e, 0));
+	REQUIRE(ntfsmac_reconcile_mount_may_return(&e, e.updated));
+	REQUIRE(!ntfsmac_reconcile_mount_may_return(&e, e.updated + 1)); /* written before the Mac started */
+	x = e;
+	x.has_mount = false;
+	REQUIRE(!ntfsmac_reconcile_mount_may_return(&x, 0));
+	x = e;
+	x.legacy = true;
+	REQUIRE(!ntfsmac_reconcile_mount_may_return(&x, 0));
+	REQUIRE(!ntfsmac_reconcile_mount_may_return(NULL, 0));
+
+	jt_jdir(base, sizeof base, jdir, sizeof jdir);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	put_entry(j, &e);
+	ntfsmac_reconcile_set_incomplete(false, 0);
+	memset(&first, 0, sizeof first);
+	first.boot = e.updated - 100;
+	later = first;
+	later.second = true;
+	later.back = true;
+
+	/* the first look: the mount is not there, and the entry asks for the later look (not for the 35 s one) */
+	memset(&s, 0, sizeof s);
+	REQUIRE(ntfsmac_reconcile_run_opts(j, NULL, 0, &first, record, &s, &out) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 1 && s.action[0] == NTFSMAC_RECONCILE_KEEP_ENTRY);
+	REQUIRE(out.back == 1 && out.late == 0);
+
+	/* the later look: the mount is back, and beside it one of the same name that is not the session's */
+	mv[0] = mk_mount("/Volumes/BACK", false, 0);
+	mv[1] = mk_mount("/Volumes/BACK 2", false, 0);
+	mv[1].fsid++;
+	memset(&s, 0, sizeof s);
+	REQUIRE(ntfsmac_reconcile_run_opts(j, mv, 2, &later, record, &s, &out) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 1 && s.serial[0] == 0xE1 && s.action[0] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
+	REQUIRE(strcmp(s.mount[0], "/Volumes/BACK") == 0);
+	REQUIRE(out.left_mounted == 0 && ntfsmac_reconcile_left_mounted() == 0);
+
+	/* a session of this daemon has the path: left alone, whatever the record says */
+	memset(live, 0, sizeof live);
+	live[0].session_id = 7;
+	snprintf(live[0].mount_point, sizeof live[0].mount_point, "/Volumes/BACK");
+	later.live = live;
+	later.n_live = 1;
+	memset(&s, 0, sizeof s);
+	REQUIRE(ntfsmac_reconcile_run_opts(j, mv, 1, &later, record, &s, &out) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 1 && s.action[0] == NTFSMAC_RECONCILE_KEEP_ENTRY);
+	later.live = NULL;
+	later.n_live = 0;
+
+	/* the Mac was started after the entry was written: no later look, and it would touch nothing */
+	first.boot = later.boot = e.updated + 1;
+	memset(&s, 0, sizeof s);
+	REQUIRE(ntfsmac_reconcile_run_opts(j, NULL, 0, &first, record, &s, &out) == NTFSMAC_DMN_OK);
+	REQUIRE(out.back == 0);
+	memset(&s, 0, sizeof s);
+	REQUIRE(ntfsmac_reconcile_run_opts(j, mv, 1, &later, record, &s, &out) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 0);
+
+	/* a mount that the first look unmounts can come back too: that unmount can be the one that hangs */
+	first.boot = 0;
+	memset(&s, 0, sizeof s);
+	REQUIRE(ntfsmac_reconcile_run_opts(j, mv, 1, &first, record, &s, &out) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 1 && s.action[0] == NTFSMAC_RECONCILE_FORCE_UNMOUNT && out.back == 1);
+
+	ntfsmac_reconcile_set_left_mounted(0);
+	ntfsmac_journal_close(j);
+	jt_rmrf(base);
+}
+
 int main(void)
 {
 	test_match();
@@ -824,6 +915,7 @@ int main(void)
 	test_run_identity();
 	test_incomplete();
 	test_second_look();
+	test_returned();
 	puts("ok");
 	return 0;
 }

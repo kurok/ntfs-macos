@@ -1720,7 +1720,16 @@ bool ntfsmac_reconcile_incomplete(size_t *skipped);
  */
 bool ntfsmac_reconcile_mount_may_come(const ntfsmac_journal_entry *e);
 
-/* A session of this daemon, as the second look of the reconciliation must leave it alone. */
+/*
+ * T-M7-145: an entry whose recorded mount can come back. When a worker hangs, macOS can be busy with the
+ * unmount for about 60 s; the mount is out of the table meanwhile, and it is listed again, without a worker,
+ * when that unmount ends without success. True for an entry with a mount record that was written at or after
+ * `boot` (when the Mac started, in seconds since the epoch; 0: not known, every record counts). A mount does
+ * not outlive a restart of the Mac, and after one the same f_fsid can be that of a mount of the user. Pure.
+ */
+bool ntfsmac_reconcile_mount_may_return(const ntfsmac_journal_entry *e, int64_t boot);
+
+/* A session of this daemon, as the later looks of the reconciliation must leave it alone. */
 typedef struct ntfsmac_reconcile_live {
 	uint64_t session_id;     /* its journal session id; 0 without an entry */
 	char mount_point[128];   /* its mount point; "" if none */
@@ -1744,6 +1753,11 @@ typedef struct ntfsmac_reconcile_opts {
 	bool second;                        /* the second look: the counts of the first are kept (the larger
 					     * left-mounted count, an incomplete mark of either run) instead
 					     * of being replaced */
+	bool back;                          /* T-M7-145: the look for recorded mounts that came back: only entries
+					     * for which ntfsmac_reconcile_mount_may_return() is true are looked
+					     * at, and no mount is counted as left mounted: one that has only
+					     * the name of an entry is newer than the first look */
+	int64_t boot;                       /* `boot` of ntfsmac_reconcile_mount_may_return() */
 } ntfsmac_reconcile_opts;
 
 /* What a run saw. */
@@ -1752,6 +1766,8 @@ typedef struct ntfsmac_reconcile_out {
 	size_t skipped;      /* entries whose file could not be read */
 	size_t left_mounted; /* this run's count of ntfsmac_reconcile_count_left() */
 	size_t late;         /* entries for which ntfsmac_reconcile_mount_may_come() is true */
+	size_t back;         /* entries for which ntfsmac_reconcile_mount_may_return() is true, also when this run
+			      * unmounted the mount: that unmount can be the one that hangs */
 } ntfsmac_reconcile_out;
 
 /* Copy f_mntfromname (`src`, `srcsize` bytes) when it fits `cap` and is printable ASCII; else "". */

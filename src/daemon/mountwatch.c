@@ -128,6 +128,83 @@ size_t ntfsmac_mw_filter(ntfsmac_mw_mount *m, size_t n, const ntfsmac_mw_worker 
 	return kept;
 }
 
+/* Is `m` the recorded mount of the session of `e`, and not the recorded mount of a volume of this daemon? */
+static bool returned_row(const ntfsmac_mw_mount *m, const ntfsmac_mw_worker *workers, size_t n_workers,
+			 const ntfsmac_journal_entry *e)
+{
+	ntfsmac_live_mount lm;
+	size_t j, len = strnlen(m->path, sizeof m->path);
+
+	if (!m->fuse || m->id != e->mount_fsid || len >= sizeof lm.mount_point)
+		return false;
+	for (j = 0; j < n_workers; j++)
+		if (workers[j].has_id && workers[j].id == m->id && strcmp(workers[j].mount_point, m->path) == 0)
+			return false;
+	memset(&lm, 0, sizeof lm);
+	memcpy(lm.mount_point, m->path, len);
+	lm.owner = m->owner;
+	lm.fsid = m->id;
+	memcpy(lm.from, m->from, sizeof lm.from);
+	return ntfsmac_reconcile_mount_matches(e, &lm);
+}
+
+size_t ntfsmac_mw_drop_returned(ntfsmac_mw_mount *m, size_t n, const ntfsmac_mw_worker *workers, size_t n_workers,
+				ntfsmac_journal_entry *e, size_t *n_e, bool prune)
+{
+	size_t i, k, kept = 0;
+
+	if ((n > 0 && m == NULL) || e == NULL || n_e == NULL || (n_workers > 0 && workers == NULL))
+		return n;
+	if (prune) { /* before the rows go */
+		size_t left = 0;
+
+		for (k = 0; k < *n_e; k++) {
+			for (i = 0; i < n && !returned_row(&m[i], workers, n_workers, &e[k]); i++)
+				;
+			if (i < n)
+				e[left++] = e[k];
+		}
+		*n_e = left;
+	}
+	for (i = 0; i < n; i++) {
+		for (k = 0; k < *n_e && !returned_row(&m[i], workers, n_workers, &e[k]); k++)
+			;
+		if (k < *n_e)
+			continue;
+		if (kept != i)
+			m[kept] = m[i];
+		kept++;
+	}
+	return kept;
+}
+
+bool ntfsmac_mw_foreign_stops(const ntfsmac_mw_mount *row, const ntfsmac_journal_entry *e, size_t n_e)
+{
+	size_t k;
+
+	for (k = 0; k < n_e; k++)
+		if (returned_row(row, NULL, 0, &e[k]))
+			return false;
+	return row->fuse;
+}
+
+void ntfsmac_mw_back_open(ntfsmac_mw_back *b, uint64_t now_ms)
+{
+	b->keep_ms = now_ms + (uint64_t)NTFSMAC_MW_BACK_S * 1000u;
+}
+
+bool ntfsmac_mw_back_look_done(ntfsmac_mw_back *b, uint64_t now_ms)
+{
+	b->looks++;
+	b->last = now_ms >= b->keep_ms || b->looks >= NTFSMAC_MW_BACK_LOOKS;
+	return !b->last;
+}
+
+bool ntfsmac_mw_back_prune(const ntfsmac_mw_back *b, uint64_t now_ms)
+{
+	return b->last && now_ms >= b->keep_ms;
+}
+
 size_t ntfsmac_mw_fuse_rows_at(const ntfsmac_mw_mount *m, size_t n, const char *path)
 {
 	return m == NULL || path == NULL ? 0 : fuse_rows_at(m, n, path);
@@ -194,20 +271,64 @@ ntfsmac_mw_stray_act ntfsmac_mw_stray_action(ntfsmac_vol_state s, ntfsmac_vol_re
 
 ntfsmac_mw_stray_um ntfsmac_mw_stray_unmount_ok(ntfsmac_mw_read rd, const ntfsmac_mw_mount *m, size_t n, uid_t uid,
 						const char *path, const char (*paths)[NTFSMAC_MW_PATH_MAX],
-						const uint64_t *ids, size_t n_known)
+						const uint64_t *ids, size_t n_known, const uint64_t *own)
 {
 	size_t i, k;
+	bool known = false, other = false;
 
 	if (rd != NTFSMAC_MW_READ_OK)
 		return NTFSMAC_MW_SU_UNREADABLE;
 	for (i = 0; i < n; i++) {
-		if (!m[i].fuse || m[i].owner != uid || strcmp(m[i].path, path) != 0)
+		bool fuse = m[i].fuse && m[i].owner == uid, stray = false;
+
+		if (strcmp(m[i].path, path) != 0)
 			continue;
-		for (k = 0; k < n_known; k++)
-			if (m[i].id == ids[k] && strcmp(paths[k], path) == 0)
-				return NTFSMAC_MW_SU_UNMOUNT;
+		for (k = 0; k < n_known && !stray; k++)
+			stray = fuse && m[i].id == ids[k] && strcmp(paths[k], path) == 0;
+		known = known || stray;
+		other = other || !(stray || (fuse && own != NULL && m[i].id == *own));
 	}
+	if (known)
+		return other ? NTFSMAC_MW_SU_NOT_ALONE : NTFSMAC_MW_SU_UNMOUNT;
 	return NTFSMAC_MW_SU_GONE;
+}
+
+ntfsmac_mw_old_um ntfsmac_mw_old_unmount_ok(ntfsmac_mw_read rd, const ntfsmac_mw_mount *m, size_t n, const char *path,
+					    uid_t uid, uint64_t id, bool vol_has_path)
+{
+	size_t i, rows = 0;
+	bool there = false;
+
+	if (rd != NTFSMAC_MW_READ_OK)
+		return NTFSMAC_MW_OLD_UNREADABLE;
+	for (i = 0; i < n; i++) {
+		if (strcmp(m[i].path, path) != 0)
+			continue;
+		rows++;
+		there = there || (m[i].fuse && m[i].owner == uid && m[i].id == id);
+	}
+	if (!there)
+		return NTFSMAC_MW_OLD_GONE;
+	if (rows != 1)
+		return NTFSMAC_MW_OLD_NOT_ALONE;
+	return vol_has_path ? NTFSMAC_MW_OLD_VOLUME : NTFSMAC_MW_OLD_UNMOUNT;
+}
+
+const char *ntfsmac_mw_old_um_text(ntfsmac_mw_old_um r)
+{
+	switch (r) {
+	case NTFSMAC_MW_OLD_UNMOUNT:
+		return "it can be unmounted";
+	case NTFSMAC_MW_OLD_GONE:
+		return "it is not in the mount table any more";
+	case NTFSMAC_MW_OLD_NOT_ALONE:
+		return "another mount is at its path too";
+	case NTFSMAC_MW_OLD_VOLUME:
+		return "its path is the mount point of a volume of this daemon";
+	case NTFSMAC_MW_OLD_UNREADABLE:
+	default:
+		return "the mount table cannot be read";
+	}
 }
 
 ntfsmac_mw_identity ntfsmac_mw_identity_at(const ntfsmac_mw_mount *m, size_t n, const char *path, uid_t uid,

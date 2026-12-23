@@ -119,6 +119,46 @@ size_t ntfsmac_mw_filter(ntfsmac_mw_mount *m, size_t n, const ntfsmac_mw_worker 
 			 size_t n_workers, long extra_uid, const uint64_t *baseline, size_t n_baseline);
 
 /*
+ * T-M7-145: take the mounts of earlier sessions out of `m[0..n)`, in place and in order, before the table is
+ * judged. Such a row is the recorded mount of one of `e[0..*n_e)` by the test of the restart reconciliation
+ * (ntfsmac_reconcile_mount_matches(): name, owner, f_fsid and source), and not the recorded mount of one of
+ * `workers` (path and id). It came back after its unmount, no worker serves it, and it says nothing about the
+ * workers that run now: it is not stray, and it does not enter the baseline. With `prune`, an entry without
+ * such a row leaves the list, which updates `*n_e`. Returns the number of rows left. Pure.
+ */
+size_t ntfsmac_mw_drop_returned(ntfsmac_mw_mount *m, size_t n, const ntfsmac_mw_worker *workers, size_t n_workers,
+				ntfsmac_journal_entry *e, size_t *n_e, bool prune);
+
+/*
+ * T-M7-145: a row at the mount point of a volume whose worker cannot have made it. True when it stops the live
+ * workers of its owner: a FUSE mount, but not one of an earlier session that came back (`e[0..n_e)`, the same list
+ * and the same test as above). Pure.
+ */
+bool ntfsmac_mw_foreign_stops(const ntfsmac_mw_mount *row, const ntfsmac_journal_entry *e, size_t n_e);
+
+/*
+ * T-M7-145: how long that list is kept. A look for the mounts that came back is made NTFSMAC_MW_BACK_S after the
+ * first look of the restart. An unmount that did not end well is `open`: macOS can still be busy with it, and the
+ * mount can leave the table now and come back in the next minute. Then another look follows, NTFSMAC_MW_BACK_S
+ * later, at most NTFSMAC_MW_BACK_LOOKS in all. After the last look an entry leaves the list when its mount is not
+ * in the table, but not before NTFSMAC_MW_BACK_S have passed since the last unmount that stayed open. Zero is the
+ * initial state. Pure; the times are those of ntfsmac_mw_now_ms().
+ */
+#define NTFSMAC_MW_BACK_S 90u
+#define NTFSMAC_MW_BACK_LOOKS 3u
+typedef struct ntfsmac_mw_back {
+	unsigned looks;     /* the looks that are done */
+	bool last;          /* no other look follows */
+	uint64_t keep_ms;   /* keep every entry until then */
+} ntfsmac_mw_back;
+/* A forced unmount of such a mount did not answer OK or was not made, or a look could not read the table. */
+void ntfsmac_mw_back_open(ntfsmac_mw_back *b, uint64_t now_ms);
+/* A look is done: true when another one must follow. */
+bool ntfsmac_mw_back_look_done(ntfsmac_mw_back *b, uint64_t now_ms);
+/* `prune` of ntfsmac_mw_drop_returned(). */
+bool ntfsmac_mw_back_prune(const ntfsmac_mw_back *b, uint64_t now_ms);
+
+/*
  * State of the watcher between checks: the baseline (ids of FUSE mounts that were there before the
  * first worker of their user was started) and the run of failed reads. Zero is the initial state.
  */
@@ -263,8 +303,13 @@ ntfsmac_mw_stray_act ntfsmac_mw_stray_action(ntfsmac_vol_state s, ntfsmac_vol_re
  * a table read just then (`rd` and `m[0..n)`). The unmount goes by path and takes the mount on top, so
  * the path alone is not enough: the user's own mount can be below the stray one, and is at the path
  * when the stray one is gone already.
- *   UNMOUNT     one of the known stray mounts of `path` is still listed there. Any of them counts, not
- *               one certain: two can be stacked at one path, and each unmount takes the upper one.
+ *   UNMOUNT     one of the known stray mounts of `path` is listed there, and no other mount of any file system
+ *               type is (T-M7-145). Two known ones can be stacked at one path, and each unmount takes the upper
+ *               one. `own` is the f_fsid of the own mount of the volume that is being taken down when `path` is
+ *               its mount point (else NULL): that mount goes too, so it may be there.
+ *   NOT_ALONE   a known one is there and another mount too. The unmount takes the upper one, and nothing says
+ *               for certain which one that is: not the order of the table, and not statfs(), because the worker
+ *               has ended, and its mount answers every call with ENXIO (docs/spikes/M3-mmap.md, point 6).
  *   GONE        none is: what is at the path now, if anything, is not the daemon's to unmount.
  *   UNREADABLE  the table was not read, so nobody knows what is there: nothing is unmounted.
  * Pure.
@@ -272,11 +317,35 @@ ntfsmac_mw_stray_act ntfsmac_mw_stray_action(ntfsmac_vol_state s, ntfsmac_vol_re
 typedef enum ntfsmac_mw_stray_um {
 	NTFSMAC_MW_SU_UNMOUNT = 0,
 	NTFSMAC_MW_SU_GONE,
-	NTFSMAC_MW_SU_UNREADABLE
+	NTFSMAC_MW_SU_UNREADABLE,
+	NTFSMAC_MW_SU_NOT_ALONE
 } ntfsmac_mw_stray_um;
 ntfsmac_mw_stray_um ntfsmac_mw_stray_unmount_ok(ntfsmac_mw_read rd, const ntfsmac_mw_mount *m, size_t n, uid_t uid,
 						const char *path, const char (*paths)[NTFSMAC_MW_PATH_MAX],
-						const uint64_t *ids, size_t n_known);
+						const uint64_t *ids, size_t n_known, const uint64_t *own);
+
+/*
+ * T-M7-145: may the mount of an earlier session (`uid`, `id`) at `path` be unmounted by force now? Asked right
+ * before, with a table read just then (`rd` and `m[0..n)`). The unmount goes by path and takes the mount on top, so
+ * every row at the path counts, of any file system type: a disk image that the user mounted over it must not go.
+ *   UNMOUNT     it is the only mount at the path, and no volume of this daemon has the path (`vol_has_path`).
+ *   GONE        it is not there (any more).
+ *   NOT_ALONE   another mount is at the path too.
+ *   VOLUME      it is alone, but the path is that of a volume of this daemon.
+ *   UNREADABLE  the table was not read, so nobody knows what is there.
+ * Pure.
+ */
+typedef enum ntfsmac_mw_old_um {
+	NTFSMAC_MW_OLD_UNMOUNT = 0,
+	NTFSMAC_MW_OLD_GONE,
+	NTFSMAC_MW_OLD_NOT_ALONE,
+	NTFSMAC_MW_OLD_VOLUME,
+	NTFSMAC_MW_OLD_UNREADABLE
+} ntfsmac_mw_old_um;
+ntfsmac_mw_old_um ntfsmac_mw_old_unmount_ok(ntfsmac_mw_read rd, const ntfsmac_mw_mount *m, size_t n, const char *path,
+					    uid_t uid, uint64_t id, bool vol_has_path);
+/* Why it is left alone, for the log. */
+const char *ntfsmac_mw_old_um_text(ntfsmac_mw_old_um r);
 
 /*
  * T-M7-31: the mount table right after the mount wait took the worker's mount (`id`, owned by

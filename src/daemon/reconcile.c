@@ -196,6 +196,15 @@ bool ntfsmac_reconcile_mount_may_come(const ntfsmac_journal_entry *e)
 	       (!e->has_mount || e->legacy);
 }
 
+bool ntfsmac_reconcile_mount_may_return(const ntfsmac_journal_entry *e, int64_t boot)
+{
+	/*
+	 * `updated` was stamped when the mount was recorded, or later. macOS moves the time of the start when the
+	 * clock is set, so the two compare unless the clock jumped by more than the Mac had been up.
+	 */
+	return e != NULL && e->has_mount && !e->legacy && e->updated >= boot;
+}
+
 static bool live_session(const ntfsmac_reconcile_live *live, size_t n_live, uint64_t session_id)
 {
 	size_t k;
@@ -424,7 +433,7 @@ ntfsmac_dmn_status ntfsmac_reconcile_run_limit(ntfsmac_journal *j,
 	return st;
 }
 
-/* The decision over entries and mounts that the caller may change (the second look filters them). */
+/* The decision over entries and mounts that the caller may change (the later looks filter them). */
 static ntfsmac_dmn_status run_core(ntfsmac_journal *j, ntfsmac_live_mount *mounts, size_t n_mounts,
 				   const ntfsmac_reconcile_opts *o, ntfsmac_reconcile_cb cb, void *ctx,
 				   ntfsmac_reconcile_out *out, bool *listed)
@@ -457,15 +466,26 @@ static ntfsmac_dmn_status run_core(ntfsmac_journal *j, ntfsmac_live_mount *mount
 			     "are not checked against the live mounts (`ntfsmac doctor` reports it)",
 			     info.skipped);
 	}
-	/* The second look leaves out what this daemon runs now: its entries and its mount points. */
+	/* The later looks leave out what this daemon runs now: its entries and its mount points. */
 	(void)ntfsmac_reconcile_drop_live(c.v, &c.n, mounts, &n_mounts, o->live, o->n_live);
+	if (o->back) {
+		size_t kept = 0;
+
+		for (i = 0; i < c.n; i++)
+			if (ntfsmac_reconcile_mount_may_return(&c.v[i], o->boot))
+				c.v[kept++] = c.v[i];
+		c.n = kept;
+	}
 	if (c.n == 0) {
 		free(c.v);
 		return NTFSMAC_DMN_OK;
 	}
-	for (i = 0; i < c.n; i++)
+	for (i = 0; i < c.n; i++) {
 		if (ntfsmac_reconcile_mount_may_come(&c.v[i]))
 			out->late++;
+		if (ntfsmac_reconcile_mount_may_return(&c.v[i], o->boot))
+			out->back++;
+	}
 
 	items = calloc(c.n + n_mounts, sizeof *items);
 	if (items == NULL) {
@@ -475,15 +495,15 @@ static ntfsmac_dmn_status run_core(ntfsmac_journal *j, ntfsmac_live_mount *mount
 	/*
 	 * A writable mount that has an entry's name and is no entry's session mount: say why it
 	 * stays, and keep the count for `doctor`, `status` and the notification (owner decision
-	 * 2026-11-26: it is left mounted, with a warning).
+	 * 2026-11-26: it is left mounted, with a warning). Not in the look for mounts that came back.
 	 */
-	for (i = 0; i < n_mounts; i++)
+	for (i = 0; !o->back && i < n_mounts; i++)
 		if (ntfsmac_reconcile_left_alone(c.v, c.n, &mounts[i]))
 			NTFSMAC_LOGW("reconcile: %s has the name of a journal entry but is not that "
 				     "session's mount (owner, id or source differ, or none was "
 				     "recorded): left mounted; the entry stays",
 				     mounts[i].mount_point);
-	out->left_mounted = ntfsmac_reconcile_count_left(c.v, c.n, mounts, n_mounts);
+	out->left_mounted = o->back ? 0 : ntfsmac_reconcile_count_left(c.v, c.n, mounts, n_mounts);
 	n_items = ntfsmac_reconcile_plan(c.v, c.n, mounts, n_mounts, items, c.n + n_mounts);
 	if (n_items > c.n + n_mounts) /* the plan writes no more than its capacity */
 		n_items = c.n + n_mounts;
@@ -556,7 +576,7 @@ ntfsmac_dmn_status ntfsmac_reconcile_run_opts(ntfsmac_journal *j, const ntfsmac_
 	if (j == NULL || cb == NULL || (n_mounts != 0 && mounts == NULL))
 		return NTFSMAC_DMN_E_INVAL;
 	if (n_mounts != 0) {
-		/* the filter of the second look changes the list: work on a copy */
+		/* the filter of the later looks changes the list: work on a copy */
 		copy = malloc(n_mounts * sizeof *copy);
 		if (copy == NULL) {
 			publish(opts, NTFSMAC_DMN_E_IO, false, out);

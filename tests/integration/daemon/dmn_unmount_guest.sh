@@ -30,7 +30,9 @@
 #             the mount point directory waits for it. d: the same directory while the daemon goes on: the volume
 #             settles at once, and the disk, attached again meanwhile, is mounted once the name answers. e: the
 #             same for a second disk of the same name, which must stay mounted, and the old mount must go. f:
-#             `ntfsmac mount`, and the daemon is stopped while that attach waits. Each says NOT SHOWN, a FAIL, when
+#             `ntfsmac mount`, and the daemon is stopped while that attach waits. g (T-M7-145): the daemon is
+#             stopped and started again at once, and a second disk is mounted before the old mount is back: the
+#             second disk keeps its worker, and the old mount is removed. Each says NOT SHOWN, a FAIL, when
 #             the worker was not really stopped with its mount in place, or macOS was not busy
 #   I-DMN-39  (T-M7-80) a process that still maps a file of a mount that was removed by force, and then maps
 #             a file of the new mount: does the search find it?
@@ -727,6 +729,58 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 		"$CLI" unmount "$bsd" >/dev/null 2>&1
 		check "I-DMN-38 f: no mount is left at the end" wait_for 90 no_fuse_mounts # Spotlight can hold it for 60 s
 	fi
+	echo "== I-DMN-38 g (T-M7-145): the daemon is started again while macOS is busy with the unmount"
+	go_on
+	detach_image "$bsd"
+	rm -f "$img"
+	reset_journal
+	img=$(fresh_image clean-256m-4k)
+	bsd=$(attach_image "$img")
+	wait_for 120 has_state "$bsd" Mounted || true
+	# The second disk has another name: an attach for the same name waits until macOS has ended the unmount (part
+	# e), and the disk would be mounted only after the old mount is back.
+	img2=$(fresh_image clean-64m-4k)
+	second=$(attach_image "$img2")
+	wait_for 120 has_state "$second" Mounted || true
+	"$CLI" unmount "$second" 2>&1
+	check "I-DMN-38 g: the second disk ($second) is attached and not mounted" wait_for 90 has_state "$second" Appeared
+	# old_back: a mount is at the path of the first disk, and it is not one that the new daemon made there
+	old_back() { mount | grep -qF " on $mp (macfuse" && [ "$(mpoint_of "$bsd")" != "$mp" ]; }
+	old_gone() { ! old_back; }
+	if hang_unmount g; then
+		dpid=$(daemon_pid)
+		stop_daemon
+		check "I-DMN-38 g: the daemon ends" wait_for 60 no_process "$dpid"
+		l38=0 # a new log
+		t0=$(now_ms)
+		start_daemon
+		wait_for 30 has_state "$second" Mounted || "$CLI" mount "$second" 2>&1
+		check "I-DMN-38 g: the second disk is mounted by the new daemon" wait_for 60 has_state "$second" Mounted
+		wpid2=$(worker_of "$(mpoint_of "$second")")
+		echo "EVIDENCE I-DMN-38 g: the second disk is mounted $((($(now_ms) - t0) / 1000)) s after the start, worker ${wpid2:-none}; the old mount is $(old_back && echo back || echo "not in the table")"
+		if wait_for 80 old_back; then
+			echo "EVIDENCE I-DMN-38 g: the old mount is back $((($(now_ms) - t0) / 1000)) s after the start"
+			check "I-DMN-38 g: the watcher leaves it to the later look" \
+				wait_for 10 has_line "of the earlier daemon in the mount table, left to the later look"
+			check "I-DMN-38 g: the later look removes it" \
+				wait_for 120 has_line "restart: forced unmount of a mount of the earlier daemon: ok"
+			check "I-DMN-38 g: it is gone from the table" wait_for 10 old_gone
+			echo "EVIDENCE I-DMN-38 g: gone $((($(now_ms) - t0) / 1000)) s after the start"
+		else
+			echo "EVIDENCE I-DMN-38 g: NOT SHOWN: the old mount did not come back after the start"
+		fi
+		sleep 5 # longer than the time between two looks of the watcher
+		check "I-DMN-38 g: the second disk is still mounted" has_state "$second" Mounted
+		check "I-DMN-38 g: with the same worker (${wpid2:-none})" [ "$(worker_of "$(mpoint_of "$second")")" = "${wpid2:-none}" ]
+		check "I-DMN-38 g: no mount was taken for a stray one" lacks "$(new38)" "is not a volume of this daemon"
+		echo "EVIDENCE I-DMN-38 g: the first disk is $(state_of "$bsd") $(mount_of "$bsd") at $(mpoint_of "$bsd"); FUSE mounts:"
+		mount | grep -F macfuse | sed 's/^/EVIDENCE I-DMN-38 g:   /'
+		new38 | head -n 80 | sed 's/^/EVIDENCE I-DMN-38 g log: /'
+		"$CLI" unmount "$second" >/dev/null 2>&1
+		check "I-DMN-38 g: the session of the second disk ended clean" wait_for 90 has_line "ejected, all data written."
+	fi
+	detach_image "$second"
+	rm -f "$img2"
 	go_on
 	trap - EXIT INT TERM
 	stop_daemon

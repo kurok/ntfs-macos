@@ -40,3 +40,20 @@ if(NTFSMAC_SANITIZE)
   target_link_options(ntfsmac_options INTERFACE -fsanitize=${NTFSMAC_SANITIZE})
   message(STATUS "Sanitizers: ${NTFSMAC_SANITIZE}")
 endif()
+
+# Test coverage (T-M7-120): the counters that scripts/coverage.sh reads. On this target and not in the global C flags:
+# the stand-in spawn_stub checks the state of its own process and must stay without them. Atomic, because threads that
+# count at the same time would lose counts. coverage_fork.c gives each child of fork() counters of its own.
+option(NTFSMAC_COVERAGE "Count the source lines that a program runs (macOS, clang; see scripts/coverage.sh)" OFF)
+if(NTFSMAC_COVERAGE)
+  if(NOT APPLE OR NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "NTFSMAC_COVERAGE needs macOS and clang, not ${CMAKE_SYSTEM_NAME} and ${CMAKE_C_COMPILER_ID}")
+  endif()
+  add_library(ntfsmac_coverage_fork OBJECT ${CMAKE_CURRENT_LIST_DIR}/coverage_fork.c)
+  target_compile_options(ntfsmac_coverage_fork PRIVATE -Wall -Wextra -Werror)
+  target_compile_options(ntfsmac_options INTERFACE
+    -fprofile-instr-generate -fcoverage-mapping -fprofile-update=atomic)
+  target_link_options(ntfsmac_options INTERFACE -fprofile-instr-generate)
+  target_link_libraries(ntfsmac_options INTERFACE $<TARGET_OBJECTS:ntfsmac_coverage_fork>)
+  message(STATUS "Coverage: on")
+endif()

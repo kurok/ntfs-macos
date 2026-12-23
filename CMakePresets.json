@@ -43,6 +43,15 @@
       }
     },
     {
+      "name": "coverage",
+      "displayName": "Debug + coverage counters (T-M7-120), for scripts/coverage.sh",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "NTFSMAC_COVERAGE": "ON"
+      }
+    },
+    {
       "name": "linux",
       "displayName": "Linux container (portable parts); override with -B for a read-only source mount",
       "inherits": "base",
@@ -54,7 +63,8 @@
     { "name": "release", "configurePreset": "release" },
     { "name": "product", "configurePreset": "product" },
     { "name": "asan", "configurePreset": "asan" },
-    { "name": "tsan", "configurePreset": "tsan" }
+    { "name": "tsan", "configurePreset": "tsan" },
+    { "name": "coverage", "configurePreset": "coverage" }
   ],
   "testPresets": [
     { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },

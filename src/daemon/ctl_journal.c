@@ -30,37 +30,14 @@ const char *ntfsmac_priv_gate_name(ntfsmac_policy_gate g)
 {
 	switch (g) {
 	case NTFSMAC_GATE_ALLOWED:
-		return "allowed";
-	case NTFSMAC_GATE_INVALID_INPUT:
-		return "invalid_input";
-	case NTFSMAC_GATE_NO_ENTRY:
-		return "no_entry";
-	case NTFSMAC_GATE_PROBE_NOT_CLEAN:
-		return "probe_not_clean";
-	case NTFSMAC_GATE_MOUNTED_RW:
-		return "mounted_rw";
-	case NTFSMAC_GATE_LIVE_SESSION:
-		return "live_session";
-	case NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG:
-		return "probe_not_dirty_flag";
-	case NTFSMAC_GATE_LOG_NOT_CLEAN:
-		return "log_not_clean";
-	case NTFSMAC_GATE_HIBERFILE:
-		return "hiberfile";
-	case NTFSMAC_GATE_FLAGS:
-		return "flags";
-	case NTFSMAC_GATE_MOUNTED:
-		return "mounted";
-	case NTFSMAC_GATE_PEER:
-		return "peer";
-	case NTFSMAC_GATE_CONFIRMATION:
-		return "confirmation";
-	case NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT:
-		return "probe_not_mirror_split";
-	case NTFSMAC_GATE_EARLIER_FINDING:
-		return "earlier_finding";
+		return "allowed"; /* never in a reply */
+#define X(id, word)               \
+	case NTFSMAC_GATE_##id:   \
+		return word;
+		NTFSMAC_CTL_GATE_LIST(X)
+#undef X
 	}
-	return "invalid_input";
+	return NTFSMAC_CTL_GATE_INVALID_INPUT;
 }
 
 ntfsmac_dmn_status ntfsmac_priv_probe(const ntfsmac_priv *p, const char *bsd, ntfsmac_probe_verdict *v,
@@ -98,26 +75,27 @@ const char *ntfsmac_priv_write_reason(ntfsmac_volmark_effect e)
 {
 	switch (e) {
 	case NTFSMAC_VOLMARK_WROTE_NOTHING:
-		return "volmark_refused";
+		return NTFSMAC_CTL_REASON_VOLMARK_REFUSED;
 	case NTFSMAC_VOLMARK_WRONG_DEVICE:
-		return "binding";
+		return NTFSMAC_CTL_REASON_BINDING;
 	case NTFSMAC_VOLMARK_MAY_HAVE_WRITTEN:
 		break;
 	}
-	return "volmark_failed";
+	return NTFSMAC_CTL_REASON_VOLMARK_FAILED;
 }
 
 ntfsmac_dmn_status ntfsmac_priv_refuse(char *reply, size_t cap, const char *reason)
 {
-	snprintf(reply, cap, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"%s\"}", reason);
+	snprintf(reply, cap, "{\"ok\":false,\"error\":\"%s\",\"reason\":\"%s\"}",
+		 ntfsmac_ctl_error_name(NTFSMAC_CTL_ERR_DENIED), reason);
 	return NTFSMAC_DMN_E_DENIED;
 }
 
 ntfsmac_dmn_status ntfsmac_priv_failed(char *reply, size_t cap, ntfsmac_dmn_status st,
 				       const char *reason)
 {
-	snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"status\":\"%s\",\"reason\":\"%s\"}",
-		 ntfsmac_dmn_status_name(st), reason);
+	snprintf(reply, cap, "{\"ok\":false,\"error\":\"%s\",\"status\":\"%s\",\"reason\":\"%s\"}",
+		 ntfsmac_ctl_error_name(NTFSMAC_CTL_ERR_FAILED), ntfsmac_dmn_status_name(st), reason);
 	return st;
 }
 
@@ -182,9 +160,9 @@ size_t ntfsmac_priv_journal_member(const ntfsmac_journal_entry *e, const ntfsmac
 
 static const char *warning_name(ntfsmac_policy_clear_warning w)
 {
-	return w == NTFSMAC_CLEAR_WARNING_WRITE_ERROR  ? "write_error"
-	       : w == NTFSMAC_CLEAR_WARNING_LOST_FLUSH ? "lost_flush"
-							: "none";
+	return w == NTFSMAC_CLEAR_WARNING_WRITE_ERROR  ? NTFSMAC_CTL_WARNING_WRITE_ERROR
+	       : w == NTFSMAC_CLEAR_WARNING_LOST_FLUSH ? NTFSMAC_CTL_WARNING_LOST_FLUSH
+							: NTFSMAC_CTL_WARNING_NONE;
 }
 
 ntfsmac_dmn_status ntfsmac_priv_journal_clear(void *ctx, const ntfsmac_ctl_peer *peer,
@@ -218,7 +196,7 @@ ntfsmac_dmn_status ntfsmac_priv_journal_clear(void *ctx, const ntfsmac_ctl_peer 
 	bind.fd = -1;
 	if (ntfsmac_priv_probe(p, bsd, v, &bind, NULL) != NTFSMAC_DMN_OK) {
 		ntfsmac_priv_release_bind(p, &bind);
-		st = ntfsmac_priv_refuse(reply, cap, "probe_failed");
+		st = ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_PROBE_FAILED);
 		goto out;
 	}
 	ntfsmac_priv_release_bind(p, &bind); /* journal-clear writes nothing to the volume */
@@ -242,11 +220,11 @@ ntfsmac_dmn_status ntfsmac_priv_journal_clear(void *ctx, const ntfsmac_ctl_peer 
 	js = ntfsmac_journal_remove_if(p->journal, ep, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
 				       p->sys->now(p->sys->ctx));
 	if (js == NTFSMAC_JOURNAL_ERR_PATH_CONDITION || js == NTFSMAC_JOURNAL_ERR_NOT_FOUND) {
-		st = ntfsmac_priv_refuse(reply, cap, "entry_changed");
+		st = ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_ENTRY_CHANGED);
 		goto out;
 	}
 	if (js != NTFSMAC_JOURNAL_OK) {
-		st = ntfsmac_priv_failed(reply, cap, NTFSMAC_DMN_E_IO, "journal");
+		st = ntfsmac_priv_failed(reply, cap, NTFSMAC_DMN_E_IO, NTFSMAC_CTL_REASON_JOURNAL);
 		goto out;
 	}
 	snprintf(reply, cap, "{\"ok\":true,\"result\":\"cleared\",\"warning\":\"%s\"}",
@@ -260,7 +238,7 @@ out:
 const char *ntfsmac_priv_name_check_member(const ntfsmac_probe_verdict *v)
 {
 	return (v->reason_codes & NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT)) != 0
-		       ? ",\"name_check\":\"timed_out\""
+		       ? ",\"name_check\":\"" NTFSMAC_CTL_NAME_CHECK_TIMED_OUT "\""
 		       : "";
 }
 
@@ -284,7 +262,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 	    action == NULL || confirm_label == NULL || confirm_serial == NULL || reply == NULL ||
 	    cap == 0)
 		return NTFSMAC_DMN_E_INVAL;
-	if (strcmp(action, "sync_mirror") == 0) {
+	if (strcmp(action, ntfsmac_ctl_repair_action_name(NTFSMAC_CTL_REPAIR_SYNC_MIRROR)) == 0) {
 		ntfsmac_dmn_status ms;
 
 		pthread_mutex_lock(&g_priv_mu);
@@ -292,7 +270,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 		pthread_mutex_unlock(&g_priv_mu);
 		return ms;
 	}
-	if (strcmp(action, "clear_dirty") != 0) {
+	if (strcmp(action, ntfsmac_ctl_repair_action_name(NTFSMAC_CTL_REPAIR_CLEAR_DIRTY)) != 0) {
 		reply[0] = '\0'; /* not an action of this daemon: the dispatcher answers "not implemented" */
 		return NTFSMAC_DMN_E_NOTIMPL;
 	}
@@ -318,7 +296,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 	in.mounted = vol.mounted;
 	if (ntfsmac_priv_probe(p, bsd, v, &bind, &in) != NTFSMAC_DMN_OK) {
 		ntfsmac_priv_release_bind(p, &bind);
-		st = ntfsmac_priv_refuse(reply, cap, "probe_failed");
+		st = ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_PROBE_FAILED);
 		goto out;
 	}
 
@@ -360,7 +338,8 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 	snprintf(reply, cap,
 		 "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"%s\",\"warning\":\"%s\"%s}",
 		 !present ? "none" : removed ? "removed" : "kept",
-		 present ? "journal_entry" : "none", ntfsmac_priv_name_check_member(v));
+		 present ? NTFSMAC_CTL_WARNING_JOURNAL_ENTRY : NTFSMAC_CTL_WARNING_NONE,
+		 ntfsmac_priv_name_check_member(v));
 	st = NTFSMAC_DMN_OK;
 out:
 	ntfsmac_priv_release_bind(p, &bind);

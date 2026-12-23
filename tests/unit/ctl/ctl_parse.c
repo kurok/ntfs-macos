@@ -290,6 +290,18 @@ static void test_names(void)
 	CHECK(strcmp(ntfsmac_ctl_error_name((ntfsmac_ctl_error)99), "?") == 0);
 	CHECK(strcmp(ntfsmac_ctl_refusal_name(NTFSMAC_CTL_REFUSE_SPAWNED_PROCESS), "spawned_process") == 0);
 	CHECK(strcmp(ntfsmac_ctl_refusal_name((ntfsmac_ctl_refusal)-1), "?") == 0);
+	CHECK(strcmp(ntfsmac_ctl_repair_action_name(NTFSMAC_CTL_REPAIR_CLEAR_DIRTY), "clear_dirty") == 0);
+	CHECK(strcmp(ntfsmac_ctl_repair_action_name(NTFSMAC_CTL_REPAIR_SYNC_MIRROR), "sync_mirror") == 0);
+	CHECK(strcmp(ntfsmac_ctl_repair_action_name(NTFSMAC_CTL_REPAIR_NONE), "?") == 0);
+	CHECK(strcmp(ntfsmac_ctl_repair_action_name(NTFSMAC_CTL_REPAIR_COUNT_), "?") == 0);
+	CHECK(strcmp(ntfsmac_ctl_repair_action_name((ntfsmac_ctl_repair_action)-1), "?") == 0);
+	/* the name of "no action" is not an action */
+	{
+		ntfsmac_ctl_request r;
+
+		CHECK_EQ_INT(P("{\"cmd\":\"repair\",\"bsd\":\"disk4\",\"action\":\"?\",\"confirm_label\":\"L\","
+			       "\"confirm_serial\":\"12345678\"}"), NTFSMAC_CTL_PARSE_BAD_FIELD);
+	}
 }
 
 int main(void)

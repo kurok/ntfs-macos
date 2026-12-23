@@ -42,12 +42,6 @@ typedef enum ntfsmac_ctl_parse_result {
 	NTFSMAC_CTL_PARSE_BAD_FIELD        /* unknown, duplicate, missing, misplaced or malformed field */
 } ntfsmac_ctl_parse_result;
 
-typedef enum ntfsmac_ctl_repair_action {
-	NTFSMAC_CTL_REPAIR_NONE = 0,
-	NTFSMAC_CTL_REPAIR_CLEAR_DIRTY,
-	NTFSMAC_CTL_REPAIR_SYNC_MIRROR
-} ntfsmac_ctl_repair_action;
-
 typedef struct ntfsmac_ctl_request {
 	ntfsmac_ctl_cmd cmd;
 	char bsd[NTFSMAC_CTL_BSD_MAX + 1];

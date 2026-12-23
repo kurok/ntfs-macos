@@ -135,7 +135,12 @@ static void test_tables(void)
 						? ntfsmac_cli_status_text(words[k].cmd, words[k].word)
 						: ntfsmac_cli_gate_text_cmd(words[k].cmd, words[k].word);
 
-			if (t == NULL && !words[k].is_status)
+			/*
+			 * not for the privileged commands: `probe_failed`, `binding` and `journal` of a
+			 * volume have a text too, but it is about something else (T-M7-105)
+			 */
+			if (t == NULL && !words[k].is_status && words[k].cmd != NTFSMAC_CTL_CMD_JOURNAL_CLEAR &&
+			    words[k].cmd != NTFSMAC_CTL_CMD_REPAIR)
 				t = ntfsmac_cli_vreason_text(words[k].word, buf, sizeof buf);
 			if (t == NULL)
 				fprintf(stderr, "no text for %s of %s\n", words[k].word,
@@ -154,6 +159,44 @@ static void test_tables(void)
 		CHECK(ntfsmac_cli_status_text(NTFSMAC_CTL_CMD_MOUNT, "busy") == NULL);
 		CHECK(ntfsmac_cli_status_text(NTFSMAC_CTL_CMD_UNMOUNT, NULL) == NULL);
 		CHECK(ntfsmac_cli_gate_text_cmd(NTFSMAC_CTL_CMD_MOUNT, NULL) == NULL);
+	}
+
+	/* T-M7-105: every gate word has a text, and every warning has one of its own */
+	{
+		static const char *const gates[] = {
+#define X(id, word) word,
+			NTFSMAC_CTL_GATE_LIST(X)
+#undef X
+		};
+		static const char *const warnings[] = {
+#define X(word) word,
+			NTFSMAC_CTL_WARNING_LIST(X)
+#undef X
+		};
+		size_t k, m;
+
+		for (k = 0; k < sizeof gates / sizeof gates[0]; k++) {
+			const char *t = ntfsmac_cli_gate_text(gates[k]);
+
+			if (t == NULL)
+				fprintf(stderr, "no text for the gate %s\n", gates[k]);
+			CHECK(t != NULL && t[0] != '\0');
+		}
+		for (k = 0; k < sizeof warnings / sizeof warnings[0]; k++) {
+			const char *t = ntfsmac_cli_warning_text(warnings[k]);
+
+			if (t == NULL)
+				fprintf(stderr, "no text for the warning %s\n", warnings[k]);
+			CHECK(t != NULL && strncmp(t, "Warning: ", 9) == 0);
+			for (m = 0; t != NULL && m < k; m++) {
+				const char *o = ntfsmac_cli_warning_text(warnings[m]);
+
+				CHECK(o == NULL || strcmp(t, o) != 0);
+			}
+		}
+		CHECK(ntfsmac_cli_warning_text(NTFSMAC_CTL_WARNING_NONE) == NULL);
+		CHECK(ntfsmac_cli_warning_text("x") == NULL);
+		CHECK(ntfsmac_cli_warning_text(NULL) == NULL);
 	}
 }
 
@@ -1770,6 +1813,16 @@ static void test_privileged(void)
 	rc = run_jc(&c, &hk);
 	CHECK(strstr(c.err, "nothing shows that this volume was checked") != NULL);
 	cap_free(&c);
+	/* T-M7-105: only the member `warning` of the reply counts, however the reply is written */
+	pf_reset("{ \"ok\": true, \"result\": \"cleared\", \"warning\": \"write_error\" }");
+	rc = run_jc(&c, &hk);
+	CHECK(strstr(c.err, ntfsmac_cli_warning_text(NTFSMAC_CTL_WARNING_WRITE_ERROR)) != NULL);
+	cap_free(&c);
+	pf_reset("{\"ok\":true,\"result\":\"cleared\",\"warning\":\"none\",\"journal\":{\"warning\":\"write_error\"}}");
+	rc = run_jc(&c, &hk);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_OK);
+	CHECK(strstr(c.err, "Warning:") == NULL);
+	cap_free(&c);
 
 	/* repair --clear-dirty and --sync-mirror: the repair request with the action */
 	{
@@ -1834,7 +1887,7 @@ static void test_privileged(void)
 		rc = run_priv(&c, &hk, in, 3, a);
 		CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_OK);
 		CHECK_EQ_INT(g_status_calls, 1);
-		warn = strstr(c.err, "ended with a write error");
+		warn = strstr(c.err, ntfsmac_cli_warning_text(NTFSMAC_CTL_WARNING_WRITE_ERROR));
 		conf = strstr(c.err, "Type the volume label");
 		CHECK(strstr(c.err, "left the volume open on 2026-11-16T09:30:00Z") != NULL);
 		CHECK(warn != NULL && conf != NULL && warn < conf); /* the warning comes first */

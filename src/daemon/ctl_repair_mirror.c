@@ -82,7 +82,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 	bind.fd = -1;
 	if (ntfsmac_priv_probe(p, bsd, v, &bind, &in) != NTFSMAC_DMN_OK) {
 		ntfsmac_priv_release_bind(p, &bind);
-		return ntfsmac_priv_refuse(reply, cap, "probe_failed");
+		return ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_PROBE_FAILED);
 	}
 
 	in.probe = v;
@@ -117,12 +117,12 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 	effect = ntfsmac_volmark_classify(vexit);
 	reason = ntfsmac_priv_write_reason(effect);
 	if (effect != NTFSMAC_VOLMARK_MAY_HAVE_WRITTEN) {
-		snprintf(reply, cap, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"%s\",\"state\":\"%s\"}",
-			 reason, state);
+		snprintf(reply, cap, "{\"ok\":false,\"error\":\"%s\",\"reason\":\"%s\",\"state\":\"%s\"}",
+			 ntfsmac_ctl_error_name(NTFSMAC_CTL_ERR_DENIED), reason, state);
 		return NTFSMAC_DMN_E_DENIED;
 	}
 	snprintf(reply, cap,
-		 "{\"ok\":false,\"error\":\"failed\",\"status\":\"%s\",\"reason\":\"%s\",\"state\":\"%s\"}",
-		 ntfsmac_dmn_status_name(ws), reason, state);
+		 "{\"ok\":false,\"error\":\"%s\",\"status\":\"%s\",\"reason\":\"%s\",\"state\":\"%s\"}",
+		 ntfsmac_ctl_error_name(NTFSMAC_CTL_ERR_FAILED), ntfsmac_dmn_status_name(ws), reason, state);
 	return ws;
 }

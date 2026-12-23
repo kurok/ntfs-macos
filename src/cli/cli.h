@@ -107,6 +107,12 @@ const char *ntfsmac_cli_status_text(ntfsmac_ctl_cmd cmd, const char *status);
  * a reason with a note (ntfsmac_report_reason_noted(), "no_console_user", T-M7-23).
  */
 const char *ntfsmac_cli_vreason_text(const char *token, char *buf, size_t cap);
+/*
+ * The warning of a reply (NTFSMAC_CTL_WARNING_LIST: `warning` of a journal-clear or a repair that was
+ * done, and of the `journal` object in `status`) as a sentence for the user (section 3.5, ADR-017);
+ * NULL for "none", for NULL and for a word that this program does not know.
+ */
+const char *ntfsmac_cli_warning_text(const char *word);
 /* Text for an error code such as "bad_json", or NULL. */
 const char *ntfsmac_cli_error_text(const char *code);
 /*
@@ -261,13 +267,6 @@ int ntfsmac_cli_privileged_exchange(const char *service, const char *line, int t
 				    char *reply, size_t cap, char *err_text, size_t err_cap);
 
 /*
- * The flow of journal-clear and repair (ADR-017, ADR-019): print what the action does and does
- * not do, collect the typed label and serial, get the administrator authorization (a system
- * password dialog; a root caller has none and sends no form), send the request on the XPC
- * service, release the authorization, show the reply. `action` is "clear_dirty" for repair and
- * NULL for journal-clear. The authorization form only ever goes to NTFSMAC_CTL_XPC_SERVICE.
- */
-/*
  * Nonzero when this build's daemon accepts journal-clear and repair only from a root caller:
  * U17 showed on macOS 27.2 that a password grant of the CLI does not satisfy the daemon's
  * check, so the product is built with NTFSMAC_AUTHZ_FALLBACK_ROOT (ARCHITECTURE section 3.4).
@@ -276,8 +275,15 @@ int ntfsmac_cli_root_only(void);
 /* The same for one run: the hook of a test (ntfsmac_cli_priv_hooks.root_only) comes first. */
 bool ntfsmac_cli_ctx_root_only(const ntfsmac_cli_ctx *ctx);
 
-int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const char *action,
-			 int argc, char **argv);
+/*
+ * The flow of journal-clear and repair (ADR-017, ADR-019): print what the action does and does
+ * not do, collect the typed label and serial, get the administrator authorization (a system
+ * password dialog; a root caller has none and sends no form), send the request on the XPC
+ * service, release the authorization, show the reply. `action` is the action of repair
+ * and NTFSMAC_CTL_REPAIR_NONE for journal-clear. The authorization form only ever goes to NTFSMAC_CTL_XPC_SERVICE.
+ */
+int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd,
+			 ntfsmac_ctl_repair_action action, int argc, char **argv);
 
 #ifdef __cplusplus
 }

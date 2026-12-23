@@ -26,8 +26,18 @@ NAME_FN(ntfsmac_ctl_cmd_name, ntfsmac_ctl_cmd, NTFSMAC_CTL_CMD_COUNT_, NTFSMAC_C
 NAME_FN(ntfsmac_ctl_error_name, ntfsmac_ctl_error, NTFSMAC_CTL_ERR_COUNT_, NTFSMAC_CTL_ERROR_LIST)
 NAME_FN(ntfsmac_ctl_refusal_name, ntfsmac_ctl_refusal, NTFSMAC_CTL_REFUSE_COUNT_,
 	NTFSMAC_CTL_REFUSAL_LIST)
-#undef NAME_X
 #undef NAME_FN
+
+const char *ntfsmac_ctl_repair_action_name(ntfsmac_ctl_repair_action a)
+{
+	static const char *const names[NTFSMAC_CTL_REPAIR_COUNT_] = {
+		"?", /* NTFSMAC_CTL_REPAIR_NONE */
+		NTFSMAC_CTL_REPAIR_ACTION_LIST(NAME_X)
+	};
+
+	return (unsigned)a < NTFSMAC_CTL_REPAIR_COUNT_ ? names[a] : "?";
+}
+#undef NAME_X
 
 /* ------------------------------------------------------------------ */
 /* Field table                                                         */
@@ -527,12 +537,14 @@ ntfsmac_ctl_parse_result ntfsmac_ctl_parse_request(const char *line, size_t len,
 	if (seen & BIT(F_FORCE))
 		out->force = boolean[F_FORCE];
 	if (seen & BIT(F_ACTION)) {
-		if (strcmp(str[F_ACTION], "clear_dirty") == 0)
-			out->action = NTFSMAC_CTL_REPAIR_CLEAR_DIRTY;
-		else if (strcmp(str[F_ACTION], "sync_mirror") == 0)
-			out->action = NTFSMAC_CTL_REPAIR_SYNC_MIRROR;
-		else
+		unsigned a = NTFSMAC_CTL_REPAIR_NONE + 1;
+
+		while (a < NTFSMAC_CTL_REPAIR_COUNT_ &&
+		       strcmp(str[F_ACTION], ntfsmac_ctl_repair_action_name((ntfsmac_ctl_repair_action)a)) != 0)
+			a++;
+		if (a == NTFSMAC_CTL_REPAIR_COUNT_)
 			goto bad;
+		out->action = (ntfsmac_ctl_repair_action)a;
 	}
 	if (seen & BIT(F_CONFIRM_LABEL)) {
 		if (str[F_CONFIRM_LABEL][0] == '\0')

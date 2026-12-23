@@ -148,7 +148,8 @@ const char *ntfsmac_cli_vreason_text(const char *token, char *buf, size_t cap)
 
 /*
  * Text for the reason of a refused journal_clear or repair: the gate of docs/ARCHITECTURE.md
- * section 3.2 that failed, or a step before it (ctl_journal.c, ntfsmac_priv_gate_name()).
+ * section 3.2 that failed (NTFSMAC_CTL_GATE_LIST), or a step before or after it
+ * (NTFSMAC_CTL_OP_WORD_LIST).
  * `probe_failed`, `binding` and `journal` are also reasons of a volume, with another text in the
  * daemon's table: here they are about the command that was refused.
  */
@@ -160,50 +161,50 @@ static const struct {
 	{NTFSMAC_CTL_REASON_JOURNAL_BUSY,
 	 "The daemon is busy with the session journal (a repair or a mount is running). Try again in a "
 	 "moment."},
-	{"probe_failed", "The volume could not be checked just now (is it mounted by another driver?)."},
-	{"invalid_input", "The request was not valid."},
-	{"no_entry", "There is no session journal entry for this volume, so there is nothing to clear."},
-	{"probe_not_clean",
+	{NTFSMAC_CTL_REASON_PROBE_FAILED, "The volume could not be checked just now (is it mounted by another driver?)."},
+	{NTFSMAC_CTL_GATE_INVALID_INPUT, "The request was not valid."},
+	{NTFSMAC_CTL_GATE_NO_ENTRY, "There is no session journal entry for this volume, so there is nothing to clear."},
+	{NTFSMAC_CTL_GATE_PROBE_NOT_CLEAN,
 	 "The volume is not clean. A journal entry can be cleared only on a volume that a fresh check "
 	 "finds clean. Run Windows chkdsk."},
-	{"mounted_rw", "The volume is mounted read/write. Unmount it first."},
-	{"live_session",
+	{NTFSMAC_CTL_GATE_MOUNTED_RW, "The volume is mounted read/write. Unmount it first."},
+	{NTFSMAC_CTL_GATE_LIVE_SESSION,
 	 "A mounted volume with the same serial (a clone, for example) owns this entry, so it was "
 	 "not touched."},
-	{"probe_not_dirty_flag",
+	{NTFSMAC_CTL_GATE_PROBE_NOT_DIRTY_FLAG,
 	 "The volume does not show only the dirty flag. Only that state can be repaired here; run "
 	 "Windows chkdsk."},
-	{"probe_not_mirror_split",
+	{NTFSMAC_CTL_GATE_PROBE_NOT_MIRROR_SPLIT,
 	 "The volume does not show only the interrupted $MFT and $MFTMirr update that this tool can "
 	 "repair (another finding is present, or it was already repaired). Nothing was changed. Run "
 	 "Windows chkdsk, or shut Windows down fully."},
-	{"earlier_finding",
+	{NTFSMAC_CTL_GATE_EARLIER_FINDING,
 	 "An earlier check of this volume, since the disk was attached, found a problem that cannot be "
 	 "repaired here, or could not be made. The check just now ran out of time before it had read "
 	 "everything, so it does not show that the problem is gone. Nothing was changed. Run Windows "
 	 "chkdsk. When the disk is unplugged and attached again, this Mac no longer knows the earlier "
 	 "check; that does not repair the volume."},
-	{"log_not_clean", "The log of the volume is not clean. Run Windows chkdsk."},
-	{"hiberfile", "The volume holds an active Windows hibernation file. Shut Windows down fully."},
-	{"flags",
+	{NTFSMAC_CTL_GATE_LOG_NOT_CLEAN, "The log of the volume is not clean. Run Windows chkdsk."},
+	{NTFSMAC_CTL_GATE_HIBERFILE, "The volume holds an active Windows hibernation file. Shut Windows down fully."},
+	{NTFSMAC_CTL_GATE_FLAGS,
 	 "The volume has flags besides the dirty flag that this tool will not clear. Run Windows "
 	 "chkdsk."},
-	{"mounted",
+	{NTFSMAC_CTL_GATE_MOUNTED,
 	 "The volume is mounted or is being mounted. Unmount it first, or try again in a minute."},
-	{"peer", "The request did not pass the checks for who may send it."},
-	{"confirmation", "The label or the serial you typed does not match the volume."},
-	{"volmark_refused",
+	{NTFSMAC_CTL_GATE_PEER, "The request did not pass the checks for who may send it."},
+	{NTFSMAC_CTL_GATE_CONFIRMATION, "The label or the serial you typed does not match the volume."},
+	{NTFSMAC_CTL_REASON_VOLMARK_REFUSED,
 	 "The repair tool wrote nothing: it did not start, it was stopped before it could write, or it "
 	 "refused the volume (which does not show exactly the damage it can repair, or changed since the "
 	 "check). Nothing was changed."},
-	{"volmark_failed",
+	{NTFSMAC_CTL_REASON_VOLMARK_FAILED,
 	 "The repair tool was interrupted or failed after it was allowed to write, so its change may be "
 	 "partly written and the volume may not mount. Run Windows chkdsk before you use the volume "
 	 "again. To see its state on this Mac, eject the disk and attach it again, then run "
 	 "`ntfsmac status`."},
-	{"journal", "The journal entry could not be moved. Nothing else was changed."},
-	{"entry_changed", "The journal entry changed while the request was handled (another session started), so it was not touched."},
-	{"binding", "The device is not the volume that was checked (or another driver has it mounted)."},
+	{NTFSMAC_CTL_REASON_JOURNAL, "The journal entry could not be moved. Nothing else was changed."},
+	{NTFSMAC_CTL_REASON_ENTRY_CHANGED, "The journal entry changed while the request was handled (another session started), so it was not touched."},
+	{NTFSMAC_CTL_REASON_BINDING, "The device is not the volume that was checked (or another driver has it mounted)."},
 	{NTFSMAC_CTL_REASON_DEVICE_BUSY,
 	 "The disk may still be in use after an earlier session or repair: a program has it open, its "
 	 "last mount is not gone yet, or a process of ntfsmac has not ended. Nothing was repaired. "
@@ -259,12 +260,13 @@ const char *ntfsmac_cli_mount_failed_text(const char *token, char *buf, size_t c
 
 	if (token == NULL)
 		return NULL;
-	if (strcmp(token, "no_console_user") == 0)
+	if (strcmp(token, NTFSMAC_CTL_REASON_NO_CONSOLE_USER) == 0)
 		return "Nobody is logged in at the console, so the volume was not mounted now; it is "
 		       "attached when a user logs in.";
 	/* the words with a text written for `mount`, and probe_failed, whose gate text names a likely cause */
 	if (strcmp(token, NTFSMAC_CTL_REASON_WRONG_STATE) == 0 ||
-	    strcmp(token, NTFSMAC_CTL_REASON_UNMOUNT_RUNNING) == 0 || strcmp(token, "probe_failed") == 0)
+	    strcmp(token, NTFSMAC_CTL_REASON_UNMOUNT_RUNNING) == 0 ||
+	    strcmp(token, NTFSMAC_CTL_REASON_PROBE_FAILED) == 0)
 		return ntfsmac_cli_gate_text_cmd(NTFSMAC_CTL_CMD_MOUNT, token);
 	/* before the gates: their `binding` and `journal` are about a repair and journal-clear */
 	text = ntfsmac_cli_vreason_text(token, buf, cap);
@@ -276,6 +278,34 @@ const char *ntfsmac_cli_status_text(ntfsmac_ctl_cmd cmd, const char *status)
 	if (cmd == NTFSMAC_CTL_CMD_UNMOUNT && status != NULL &&
 	    strcmp(status, NTFSMAC_CTL_STATUS_BUSY) == 0)
 		return "The volume is in use, so it was not unmounted.";
+	return NULL;
+}
+
+/* The warnings of section 3.5 (path 3 and path 4) and ADR-017: before the confirmation and after the work. */
+const char *ntfsmac_cli_warning_text(const char *word)
+{
+	static const struct {
+		const char *word;
+		const char *text;
+	} warning_text[] = {
+		{NTFSMAC_CTL_WARNING_WRITE_ERROR,
+		 "Warning: the session that left this entry ended with a write error. Files written "
+		 "in it may be damaged. Run Windows chkdsk before you rely on this volume."},
+		{NTFSMAC_CTL_WARNING_LOST_FLUSH,
+		 "Warning: the dirty marker is gone, but nothing shows that this volume was checked "
+		 "since this Mac used it. A drive can lose a write when it is unplugged. Windows "
+		 "chkdsk is strongly preferred."},
+		{NTFSMAC_CTL_WARNING_JOURNAL_ENTRY,
+		 "Warning: this Mac left the volume open earlier; files written in that session may be "
+		 "incomplete or damaged. Windows chkdsk is strongly preferred."},
+	};
+	size_t i;
+
+	if (word == NULL)
+		return NULL;
+	for (i = 0; i < sizeof warning_text / sizeof warning_text[0]; i++)
+		if (strcmp(word, warning_text[i].word) == 0)
+			return warning_text[i].text;
 	return NULL;
 }
 

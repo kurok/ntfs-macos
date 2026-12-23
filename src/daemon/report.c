@@ -325,7 +325,7 @@ size_t ntfsmac_report_doctor(const ntfsmac_doctor_finding *f, size_t n, char *bu
 const char *ntfsmac_report_vreason_token(ntfsmac_vol_reason r)
 {
 	switch (r) {
-	case NTFSMAC_VREASON_PROBE_FAILED: return "probe_failed";
+	case NTFSMAC_VREASON_PROBE_FAILED: return NTFSMAC_CTL_REASON_PROBE_FAILED;
 	case NTFSMAC_VREASON_POLICY_REFUSED: return "policy_refused";
 	case NTFSMAC_VREASON_BINDING: return "binding";
 	case NTFSMAC_VREASON_MOUNT_POINT: return "mount_point";
@@ -337,7 +337,7 @@ const char *ntfsmac_report_vreason_token(ntfsmac_vol_reason r)
 	case NTFSMAC_VREASON_STRAY_MOUNT: return "stray_mount";
 	case NTFSMAC_VREASON_NOT_NTFS: return NTFSMAC_CTL_REASON_NOT_NTFS;
 	case NTFSMAC_VREASON_MACFUSE: return "macfuse";
-	case NTFSMAC_VREASON_NO_CONSOLE_USER: return "no_console_user";
+	case NTFSMAC_VREASON_NO_CONSOLE_USER: return NTFSMAC_CTL_REASON_NO_CONSOLE_USER;
 	case NTFSMAC_VREASON_PASSIVE_MODE: return NTFSMAC_CTL_REASON_PASSIVE_MODE;
 	case NTFSMAC_VREASON_STOPPING: return NTFSMAC_CTL_REASON_STOPPING;
 	default: return "";

@@ -38,6 +38,7 @@
 #include "mounts.h"
 #include "spawn_config.h"
 #include "spawn_holder.h"
+#include "trusted_file.h"
 #include "unreaped.h"
 #include "usermap_file.h"
 #include "ntfsmac/log.h"
@@ -1009,41 +1010,17 @@ typedef struct sandbox_cmd {
 } sandbox_cmd;
 
 /*
- * Read a profile that is trusted: the file is opened without following a link, and the checks are
- * made on the open descriptor, so the file that was checked is the file that was read and nothing
- * can be swapped in between. It must be a regular file owned by `owner` that no one else can
- * write, and not larger than the buffer. The text is NUL-terminated.
+ * Read a profile that is trusted (trusted_file.h): a regular file owned by `owner` that no one else can
+ * write, with no NUL in it, and at least two bytes smaller than the buffer. The text is NUL-terminated.
  */
 static bool profile_read(const char *path, uid_t owner, char *buf, size_t cap)
 {
-	struct stat st;
-	size_t len = 0;
-	bool ok = false;
-	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	size_t len;
 
-	if (fd < 0)
+	if (ntfsmac_trusted_read(path, owner, 0, buf, cap - 2u, &len) != NTFSMAC_TRUSTED_OK)
 		return false;
-	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == owner
-	    && (st.st_mode & (S_IWGRP | S_IWOTH)) == 0 && st.st_size > 0
-	    && (uint64_t)st.st_size < cap) {
-		for (;;) {
-			ssize_t n = read(fd, buf + len, cap - 1u - len);
-
-			if (n < 0 && errno == EINTR)
-				continue;
-			if (n <= 0) {
-				ok = n == 0 && len == (size_t)st.st_size;
-				break;
-			}
-			len += (size_t)n;
-			if (len >= cap - 1u)
-				break; /* the file grew: refuse it */
-		}
-	}
-	close(fd);
-	if (ok)
-		buf[len] = '\0';
-	return ok && memchr(buf, '\0', len) == NULL;
+	buf[len] = '\0';
+	return memchr(buf, '\0', len) == NULL;
 }
 
 /* Where the profiles are, the tool, and who must own the profiles; NULL `*dir` means no sandbox. */

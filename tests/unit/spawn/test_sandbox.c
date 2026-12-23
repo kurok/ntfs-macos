@@ -471,22 +471,38 @@ static void test_bad_profile(void)
 	CHECK(!has(wrapped(), "probe"));
 	(void)rmdir(good);
 
-	/* U-SBX-11: a file over the size limit (32 KiB), an empty file, and a file with a NUL byte */
+	/* a FIFO: refused at once. An open that waits for a writer is ended by the alarm, and the test with it. */
+	if (mkfifo(good, 0644) != 0) {
+		perror("mkfifo");
+		exit(2);
+	}
+	(void)alarm(SBX_TIMEOUT_S);
+	CHECK_EQ_INT(ntfsmac_spawn_probe(&run, &v), NTFSMAC_DMN_E_DENIED);
+	(void)alarm(0);
+	CHECK(!has(wrapped(), "probe"));
+	(void)unlink(good);
+
+	/* U-SBX-11: the size limit (32 KiB less 2 bytes), an empty file, and a file with a NUL byte */
 	{
-		size_t len = 40000;
-		char *big = malloc(len + 1);
+		static const size_t lens[] = { 40000, 32767, 32766 };
+		char *big = malloc(lens[0] + 1);
+		size_t i;
 		int fd;
 
 		if (big == NULL)
 			exit(2);
-		memset(big, ' ', len);
-		big[len] = '\0';
+		memset(big, ' ', lens[0]);
 		memcpy(big, "(version 1)\n", 12);
-		write_file(good, big, 0644);
+		for (i = 0; i < 3; i++) { /* the longest first: each write cuts the text */
+			big[lens[i]] = '\0';
+			write_file(good, big, 0644);
+			forget();
+			CHECK_EQ_INT(ntfsmac_spawn_probe(&run, &v),
+				     lens[i] == 32766 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_DENIED);
+			CHECK_EQ_INT(has(wrapped(), "-p (version 1)\n"), lens[i] == 32766);
+		}
 		free(big);
 		forget();
-		CHECK_EQ_INT(ntfsmac_spawn_probe(&run, &v), NTFSMAC_DMN_E_DENIED);
-		CHECK(!has(wrapped(), "probe"));
 		write_file(good, "", 0644);
 		CHECK_EQ_INT(ntfsmac_spawn_probe(&run, &v), NTFSMAC_DMN_E_DENIED);
 		CHECK(!has(wrapped(), "probe"));

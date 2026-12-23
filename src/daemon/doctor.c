@@ -14,9 +14,9 @@
  * so tests use temporary directories. All checks only read.
  */
 #include "internal.h"
+#include "trusted_file.h"
 
 #include <errno.h>
-#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -187,36 +187,6 @@ static bool join3(char *out, size_t cap, const char *a, const char *b, const cha
 	return n >= 0 && (size_t)n < cap;
 }
 
-/* Read a regular file of at most PLIST_MAX_BYTES into buf. Returns length or -1. */
-static long read_small_file(const char *path, char *buf, size_t cap)
-{
-	struct stat st;
-	size_t got = 0;
-	int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-
-	if (fd < 0)
-		return -1;
-	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || (size_t)st.st_size > cap) {
-		close(fd);
-		return -1;
-	}
-	while (got < cap) {
-		ssize_t r = read(fd, buf + got, cap - got);
-
-		if (r < 0) {
-			if (errno == EINTR)
-				continue;
-			close(fd);
-			return -1;
-		}
-		if (r == 0)
-			break;
-		got += (size_t)r;
-	}
-	close(fd);
-	return (long)got;
-}
-
 static int emit(ntfsmac_doctor_cb cb, void *ctx, ntfsmac_doctor_code code, bool ok, long value)
 {
 	ntfsmac_doctor_finding f;
@@ -242,7 +212,7 @@ bool ntfsmac_macfuse_version(const char *fs_dir, ntfsmac_version *out)
 {
 	char path[PATH_MAX];
 	char *buf;
-	long len;
+	size_t len;
 	char text[64];
 	bool have_ver = false;
 
@@ -252,11 +222,11 @@ bool ntfsmac_macfuse_version(const char *fs_dir, ntfsmac_version *out)
 		fs_dir = NTFSMAC_FS_DIR_DEFAULT;
 	buf = malloc(PLIST_MAX_BYTES);
 	if (buf != NULL && join3(path, sizeof path, fs_dir, "macfuse.fs", "Contents/Info.plist") &&
-	    (len = read_small_file(path, buf, PLIST_MAX_BYTES)) >= 0) {
-		have_ver = (ntfsmac_plist_string(buf, (size_t)len, "CFBundleShortVersionString",
-						 text, sizeof text) ||
-			    ntfsmac_plist_string(buf, (size_t)len, "CFBundleVersion", text,
-						 sizeof text)) &&
+	    /* no rule for the owner and the mode: the version is only compared, nothing is run from this file */
+	    ntfsmac_trusted_read(path, 0, NTFSMAC_TRUSTED_ANY_OWNER | NTFSMAC_TRUSTED_ANY_MODE, buf,
+				 PLIST_MAX_BYTES, &len) == NTFSMAC_TRUSTED_OK) {
+		have_ver = (ntfsmac_plist_string(buf, len, "CFBundleShortVersionString", text, sizeof text) ||
+			    ntfsmac_plist_string(buf, len, "CFBundleVersion", text, sizeof text)) &&
 			   ntfsmac_version_parse(text, out);
 	}
 	free(buf);

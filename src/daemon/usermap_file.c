@@ -4,35 +4,10 @@
  * the pure functions of usermap.c; this file only opens, stats, reads and compares.
  */
 #include "usermap_file.h"
+#include "trusted_file.h"
 
-#include <errno.h>
-#include <fcntl.h>
 #include <stdlib.h>
 #include <unistd.h>
-
-/* Reads exactly `size` bytes; false on an error, a short read or more data than `size`. */
-static bool read_exact(int fd, char *buf, size_t size)
-{
-	size_t got = 0;
-	char extra;
-
-	while (got < size) {
-		ssize_t r = read(fd, buf + got, size - got);
-
-		if (r < 0 && errno == EINTR)
-			continue;
-		if (r <= 0)
-			return false;
-		got += (size_t)r;
-	}
-	for (;;) {
-		ssize_t r = read(fd, &extra, 1);
-
-		if (r < 0 && errno == EINTR)
-			continue;
-		return r == 0;
-	}
-}
 
 static bool ident_of_fd(int fd, ntfsmac_usermap_ident *id)
 {
@@ -83,8 +58,7 @@ ntfsmac_usermap_verdict ntfsmac_usermap_file_open(const char *path, uid_t owner,
 		*bad_line = 0;
 	if (parse_out != NULL)
 		*parse_out = NTFSMAC_USERMAP_P_OK;
-	/* O_NONBLOCK: a FIFO at the path must not make the open (or the read) wait. */
-	fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+	fd = ntfsmac_trusted_open(path);
 	if (fd < 0)
 		return NTFSMAC_USERMAP_V_UNREADABLE;
 	if (!ident_of_fd(fd, &f->opened)) {
@@ -98,7 +72,7 @@ ntfsmac_usermap_verdict ntfsmac_usermap_file_open(const char *path, uid_t owner,
 	}
 	size = (size_t)f->opened.size;
 	buf = malloc(size != 0 ? size : 1u);
-	if (buf == NULL || !read_exact(fd, buf, size)) {
+	if (buf == NULL || !ntfsmac_trusted_read_exact(fd, buf, size)) {
 		free(buf);
 		(void)close(fd);
 		return NTFSMAC_USERMAP_V_UNREADABLE;

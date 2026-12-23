@@ -121,3 +121,9 @@ add_executable(config_test config_test.c)
 target_include_directories(config_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(config_test PRIVATE ntfsmac_daemon ntfsmac_options)
 add_test(NAME daemon.config COMMAND config_test)
+
+# T-M7-99: the small files that the daemon trusts (U-DMN-TRF-01..03).
+add_executable(trusted_file_test trusted_file_test.c)
+target_include_directories(trusted_file_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(trusted_file_test PRIVATE ntfsmac_daemon ntfsmac_options ${CMAKE_DL_LIBS})
+add_test(NAME daemon.trusted_file COMMAND trusted_file_test)

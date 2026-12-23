@@ -2,9 +2,9 @@
 
 Environment B. `sh tests/stress/disconnect/run.sh --out DIR [--reps N | --full] [--fixtures DIR]
 [--deps-tar FILE]` (registered through `ENVS`, so `scripts/test-all.sh --env B` and `vm/macos/run-suite.sh`
-run it as the stage `stress-disconnect`). Default 3 yanks per workload plus 2 controls: a yank cycle took 24 s in the guest, so about 6 minutes of
-guest time and 2 minutes of setup with a prepared `--deps-tar`, 25 to 35 minutes without it (NTFS-3G is built in
-the guest). `--full` is 20 per workload (80 yanks, about 35 minutes of guest time plus the setup).
+run it as the stage `stress-disconnect`). Default 3 yanks per workload plus 2 controls: 308 s in all without `--deps-tar` (NTFS-3G is then built in
+the guest). `--full` is 20 per workload (80 yanks): 1443 s in the guest plus the setup. Both were measured on
+2026-12-16 at `fc2d047`.
 `run.sh` writes `plan.txt` first; a run with fewer yanks than planned, without `S-DISC-05` when controls were
 requested, with a guest exit other than 0 or 1 or with a failed setup step FAILs (`S-DISC-RUN`).
 
@@ -55,7 +55,7 @@ sh tests/stress/disconnect/run.sh --out DIR --reps 2 --workloads seq --controls 
 
 ## Criterion run and its result (M5-F04, M5-F05)
 
-The criterion run is `sh tests/stress/disconnect/run.sh --out DIR --full` (80 yanks, about 35 min). Case ids: the plain ids (`S-DISC-01` to `S-DISC-05`) are written only by a run at the criterion parameters (at least 20 yanks per workload (`--full`), all four workloads, both controls `hash dirty`, no `--fault`, no `--kill-daemon`; `plan.txt` records `fault=` and `kill_daemon=`, and a `--fault` run fails the workload cases).
+The criterion run is `sh tests/stress/disconnect/run.sh --out DIR --full` (80 yanks, 1443 s in the guest on 2026-12-16 at `fc2d047`). Case ids: the plain ids (`S-DISC-01` to `S-DISC-05`) are written only by a run at the criterion parameters (at least 20 yanks per workload (`--full`), all four workloads, both controls `hash dirty`, no `--fault`, no `--kill-daemon`; `plan.txt` records `fault=` and `kill_daemon=`, and a `--fault` run fails the workload cases).
 Every other run, among them the registered default of `test-all.sh --env B`, writes the same ids with the suffix
 `-SHORT` and the parameters in the case note, and cannot satisfy the milestone list (`tests/gate/M5.cases`).
 To put the criterion run into the record (clean tree; replace DIR):

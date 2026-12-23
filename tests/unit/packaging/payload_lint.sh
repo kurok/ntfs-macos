@@ -11,8 +11,10 @@
 #      pkgutil --files spelling) and refuses a missing file, an extra file in an owned directory,
 #      an extra file in a shared directory and a licence directory the manifest does not list
 #   c. the path list of preinstall is the manifest's, in its order
-#   d. the minimum macFUSE version of preinstall and distribution.xml is the daemon's
-#   e. preinstall classifies /Library/Filesystems names like src/daemon/conflict.c
+#   d. the minimum macFUSE version of preinstall, distribution.xml and dev-install.sh is the daemon's,
+#      and dev-install.sh has the macFUSE check of preinstall as the same text (T-M7-127)
+#   e. preinstall classifies /Library/Filesystems names like src/daemon/conflict.c, and dev-install.sh
+#      has the same function (T-M7-127)
 #   f. postinstall installs the right with the definition of dev-install.sh
 #   g. preinstall and postinstall: `set -eu`, a fixed PATH, no environment variable, no argument
 #      but $3, no eval, and every program by its absolute path
@@ -70,6 +72,7 @@ set -u
 root=${1:?usage: payload_lint.sh ROOT}
 manifest=$root/packaging/manifest.txt
 pre=$root/packaging/scripts/preinstall
+dev=$root/packaging/dev-install.sh
 post=$root/packaging/scripts/postinstall
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/payload_lint.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
@@ -143,12 +146,25 @@ fi
 
 # ---- d. minimum macFUSE version ----
 dmin=$(awk '/^#define NTFSMAC_MACFUSE_MIN_(MAJOR|MINOR|PATCH)/ { printf "%s%s", sep, $3; sep = "." }' "$root/src/daemon/internal.h")
-pmin=$(awk -F= '/^min_major=/ { a = $2 } /^min_minor=/ { b = $2 } /^min_patch=/ { c = $2 } END { print a "." b "." c }' "$pre")
+script_min() { awk -F= '/^min_major=/ { a = $2 } /^min_minor=/ { b = $2 } /^min_patch=/ { c = $2 } END { print a "." b "." c }' "$1"; }
+pmin=$(script_min "$pre")
+imin=$(script_min "$dev")
 xmin=$(sed -n "s/.*var MACFUSE_MIN = '\\([0-9.]*\\)'.*/\\1/p" "$root/packaging/distribution.xml")
-if [ -n "$dmin" ] && [ "$pmin" = "$dmin" ] && [ "$xmin" = "$dmin" ]; then
-	pass "minimum macFUSE $dmin in the daemon, preinstall and distribution.xml"
+if [ -n "$dmin" ] && [ "$pmin" = "$dmin" ] && [ "$xmin" = "$dmin" ] && [ "$imin" = "$dmin" ]; then
+	pass "minimum macFUSE $dmin in the daemon, preinstall, distribution.xml and dev-install.sh"
 else
-	bad "minimum macFUSE differs: daemon '$dmin', preinstall '$pmin', distribution.xml '$xmin'"
+	bad "minimum macFUSE differs: daemon '$dmin', preinstall '$pmin', distribution.xml '$xmin', dev-install.sh '$imin'"
+fi
+# the check itself: from the test for macfuse.fs to the end of the refusal of an old version
+# shellcheck disable=SC2016 # awk patterns of the text of the scripts
+for s in "$pre" "$dev"; do
+	awk '/^if \[ -L "\$macfuse" \]/ { on = 1 } on { print } on && /is too old/ { last = 1 } last && /^fi$/ { exit }' "$s" >"$tmp/mfcheck.${s##*/}"
+done
+if [ -s "$tmp/mfcheck.preinstall" ] && cmp -s "$tmp/mfcheck.preinstall" "$tmp/mfcheck.dev-install.sh"; then
+	pass "dev-install.sh has the macFUSE check of preinstall"
+else
+	bad "the macFUSE check differs between preinstall and dev-install.sh (or is missing)"
+	diff "$tmp/mfcheck.preinstall" "$tmp/mfcheck.dev-install.sh" | sed 's/^/  /'
 fi
 
 # ---- e. conflict classification ----
@@ -167,6 +183,13 @@ for n in ufsd_NTFS.fs tuxera_ntfs.fs ntfs.fs ntfsmac; do
 	grep -q "\"$n\"" "$root/src/daemon/conflict.c" || bad "conflict.c no longer names $n; check preinstall against it"
 done
 pass "preinstall classifies bundle names as conflict.c does (15 names)"
+sed -n '/^conflict() {$/,/^}$/p' "$dev" >"$tmp/conflict.dev"
+if [ -s "$tmp/conflict.sh" ] && cmp -s "$tmp/conflict.sh" "$tmp/conflict.dev"; then
+	pass "dev-install.sh has the function conflict of preinstall"
+else
+	bad "conflict differs between preinstall and dev-install.sh (or is missing)"
+	diff "$tmp/conflict.sh" "$tmp/conflict.dev" | sed 's/^/  /'
+fi
 
 # ---- f. the right ----
 sed -n "/^cat >\"\$stage\/right.plist\" <<'EOF'\$/,/^EOF\$/p" "$root/packaging/dev-install.sh" | sed '1d;$d' >"$tmp/right.dev"
@@ -979,7 +1002,6 @@ fi
 
 # ---- m. the installed version: receipt and BUILD-INFO (U-PKG-14, T-M7-48) ----
 ip=0
-dev=$root/packaging/dev-install.sh
 sed -n '/^installed_pick() {$/,/^}$/p' "$pre" >"$tmp/pick.pre"
 sed -n '/^installed_pick() {$/,/^}$/p' "$dev" >"$tmp/pick.dev"
 sed -n '/^ver_older() {$/,/^}$/p' "$dev" >"$tmp/ver.dev"

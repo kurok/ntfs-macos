@@ -39,6 +39,7 @@ clone)
 	mkdir "$g/$3" || exit 1
 	[ -z "${STUB_CLONE_HANGS:-}" ] || exec sleep 60 ;;
 delete)
+	[ -z "${STUB_DELETE_FAILS:-}" ] || { echo "no delete" >&2; exit 1; }
 	: >"$g/$2/deleting"
 	n=0; while [ -n "${STUB_DELETE_WAITS:-}" ] && [ ! -e "$STUB_DIR/go" ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n + 1)); done
 	rm -rf "${g:?}/$2" ;;
@@ -405,6 +406,22 @@ echo $$ >"$slot_dir/slot-1/pid"
         self.assertEqual([rel for rel, s in slots], ["scripts/repro-check.sh"])
         for rel, s in slots:
             self.assertEqual(os.listdir(os.path.join(s.d, "slots")), [], "%s did not give its slot back" % rel)
+
+    def test_a_guest_that_is_left_is_reported_with_the_reason(self):
+        # the list of VMs fails, or the delete does: the text of tart.sh is not thrown away (T-M7-128)
+        for rel in ("scripts/repro-check.sh", "scripts/release-local.sh"):
+            part = re.search(r"^cleanup\(\) \{.*?^guest_traps cleanup$", read(rel), re.M | re.S).group(0)
+            for fail, reason in (("STUB_LIST_FAILS=all", "tart list failed: no answer"), ("STUB_DELETE_FAILS=1", "no delete")):
+                with self.subTest(script=rel, fail=fail):
+                    s = Stub(self)
+                    sh = self.BEFORE + part + '\n"$tart_sh" clone "$name" --from golden\nexport %s STUB_DELETE_FAILS=1\n' % fail
+                    r = subprocess.run(["sh", "-c", sh, "sh", REPO], env=s.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT, timeout=60)
+                    out = r.stdout.decode()
+                    self.assertEqual(s.guests(), ["ntfsmac-two"], out)
+                    self.assertIn("WARNING: could not delete ntfsmac-two", out)
+                    self.assertIn(reason, out)
+            self.assertEqual(re.findall(r"guest_delete [^\n]*/dev/null", read(rel)), [], rel)
 
     def test_the_real_scripts(self):
         skip_without_tarball(self)

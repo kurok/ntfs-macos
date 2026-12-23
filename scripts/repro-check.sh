@@ -424,7 +424,7 @@ git -c tar.umask=022 -c core.autocrlf=false -c core.eol=lf archive --format=tar 
 vms=
 cleanup() {
 	for vm in $vms; do
-		guest_delete repro-check "$vm" /dev/null
+		guest_delete repro-check "$vm"
 	done
 	vm_slot_release_all "$slot_dir"
 }
@@ -449,7 +449,7 @@ for side in a b; do
 	fi
 	gexec "$vm" 'cd ~/ntfsmac/dist && tar -cf - .' | tar -xf - -C "$work/$side"
 	(cd "$work/$side" && shasum -a 256 -c SHA256SUMS >/dev/null) || die "the copied build $side does not match its checksums"
-	guest_delete repro-check "$vm" /dev/null
+	guest_delete repro-check "$vm"
 done
 cleanup
 trap - EXIT

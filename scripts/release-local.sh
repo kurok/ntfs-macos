@@ -188,7 +188,7 @@ cleanup() {
 	rm -rf "${rl_tmp:?}"
 	[ "$keep_vm" -eq 1 ] && { echo "release-local: kept $build_vm $verify_vm (delete with $tart_sh delete NAME)" >&2; return; }
 	for vm in "$build_vm" "$verify_vm"; do
-		guest_delete release-local "$vm" /dev/null
+		guest_delete release-local "$vm"
 	done
 }
 guest_traps cleanup
@@ -250,7 +250,7 @@ cmp -s "$rl_tmp/SHA256SUMS.host" "$rl_tmp/SHA256SUMS.guest" ||
 	printf '%s\n' "$names" | grep -qxF BUILD-INFO || (cd "$out" && shasum -a 256 BUILD-INFO)
 } >"$out/SHA256SUMS"
 printf 'release-local: checksums computed on the host; the guest'"'"'s SHA256SUMS agrees\n'
-[ "$keep_vm" -eq 1 ] || guest_delete release-local "$build_vm" /dev/null
+[ "$keep_vm" -eq 1 ] || guest_delete release-local "$build_vm"
 
 log "source release archive"
 srcrel

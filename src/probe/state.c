@@ -14,11 +14,6 @@
 	 RS(HIBER_SIGNATURE) | RS(HIBER_WAKE) | RS(HIBER_SHORT) | RS(HIBER_UNREADABLE) |       \
 	 RS(VERSION_UNKNOWN))
 
-int probe_state_rank(ntfsmac_probe_state s)
-{
-	return ntfsmac_probe_state_severity(s);
-}
-
 ntfsmac_probe_state probe_state_of_reason(ntfsmac_probe_reason r)
 {
 	switch (r) {
@@ -66,7 +61,7 @@ ntfsmac_probe_state probe_state_of_reasons(uint32_t reasons)
 		if (!(reasons & NTFSMAC_PROBE_REASON_BIT(r)))
 			continue;
 		s = probe_state_of_reason((ntfsmac_probe_reason)r);
-		if (probe_state_rank(s) > probe_state_rank(best))
+		if (ntfsmac_probe_state_severity(s) > ntfsmac_probe_state_severity(best))
 			best = s;
 	}
 	return best;

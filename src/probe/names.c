@@ -63,7 +63,6 @@
 
 #include "devio.h"
 #include "nfc.h"
-#include "probe_core.h"
 #include "state.h"
 #include "text.h"
 
@@ -1128,7 +1127,7 @@ void names_scan(ntfs_volume *vol, int64_t budget_ms, uint32_t reasons, names_res
 	r->hiberfile = NTFSMAC_PROBE_HIBERFILE_UNREADABLE; /* until the root has been listed */
 	s.vol = vol;
 	s.r = r;
-	s.budget_ms = budget_ms < 0 ? NTFSMAC_PROBE_DEFAULT_SCAN_BUDGET_MS : budget_ms;
+	s.budget_ms = budget_ms;
 	if (clock_gettime(CLOCK_MONOTONIC, &s.t0) != 0)
 		goto out;
 	for (i = 0; i < sizeof(hiberfile_name) - 1; i++)

@@ -113,10 +113,10 @@ static void test_state(void)
 
 	CHECK(sizeof(order) / sizeof(order[0]) == (size_t)NTFSMAC_PROBE_STATE_COUNT_);
 	for (i = 0; i + 1 < sizeof(order) / sizeof(order[0]); i++)
-		CHECK(probe_state_rank(order[i]) == probe_state_rank(order[i + 1]) + 1);
-	CHECK(probe_state_rank(NTFSMAC_PROBE_STATE_CLEAN) == 0);
-	CHECK(probe_state_rank(NTFSMAC_PROBE_STATE_COUNT_) == -1);
-	CHECK(probe_state_rank((ntfsmac_probe_state)-1) == -1);
+		CHECK(ntfsmac_probe_state_severity(order[i]) == ntfsmac_probe_state_severity(order[i + 1]) + 1);
+	CHECK(ntfsmac_probe_state_severity(NTFSMAC_PROBE_STATE_CLEAN) == 0);
+	CHECK(ntfsmac_probe_state_severity(NTFSMAC_PROBE_STATE_COUNT_) == -1);
+	CHECK(ntfsmac_probe_state_severity((ntfsmac_probe_state)-1) == -1);
 
 	/* Every reason code stands for one state, never clean. */
 	for (i = 0; i < (unsigned)NTFSMAC_PROBE_REASON_COUNT_; i++)
@@ -133,11 +133,11 @@ static void test_state(void)
 
 			if (!(set & (UINT32_C(1) << i)))
 				continue;
-			r = probe_state_rank(probe_state_of_reason((ntfsmac_probe_reason)i));
+			r = ntfsmac_probe_state_severity(probe_state_of_reason((ntfsmac_probe_reason)i));
 			if (r > best)
 				best = r;
 		}
-		if (probe_state_rank(st) != best || ((st == NTFSMAC_PROBE_STATE_CLEAN) != (set == 0))) {
+		if (ntfsmac_probe_state_severity(st) != best || ((st == NTFSMAC_PROBE_STATE_CLEAN) != (set == 0))) {
 			CHECK(0 && "state is the most severe member");
 			break;
 		}

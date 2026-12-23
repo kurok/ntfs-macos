@@ -18,10 +18,6 @@
 
 #include "ntfsmac/probe.h"
 
-/* Severity rank of a state, higher is more severe; -1 if out of range.
- * Same as ntfsmac_probe_state_severity(). */
-int probe_state_rank(ntfsmac_probe_state s);
-
 /* The state a single reason code stands for. */
 ntfsmac_probe_state probe_state_of_reason(ntfsmac_probe_reason r);
 

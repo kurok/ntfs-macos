@@ -60,7 +60,8 @@
 #include "vdev.h"
 #include "volmark_int.h"
 
-static const char *const mode_name[] = { "set", "clear", "clear-repair", "sync-mirror" };
+/* By volmark_mode. VOLMARK_SYNC_MIRROR is not here: volmark_run() leaves it to volmark_sync_mirror(). */
+static const char *const mode_name[] = { "set", "clear", "clear-repair" };
 
 static bool debug;
 

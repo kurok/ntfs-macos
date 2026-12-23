@@ -73,7 +73,6 @@ typedef struct probe {
 	const ntfsmac_probe_opts *opts;
 	devio d;
 	ntfsmac_mm_geometry g;
-	bool g_ok;
 } probe;
 
 static void say(const probe *p, const char *what, const char *detail)
@@ -404,8 +403,7 @@ int ntfsmac_probe_run(int fd, const ntfsmac_probe_opts *opts, ntfsmac_probe_verd
 	v->is_ntfs = true;
 
 	/* Check 2: geometry, size against the device, then the mount. */
-	p.g_ok = ntfsmac_mm_parse_boot(boot, &p.g) == 0;
-	if (!p.g_ok) {
+	if (ntfsmac_mm_parse_boot(boot, &p.g) != 0) {
 		say(&p, "boot sector geometry is not usable", "");
 		v->reason_codes |= RS(MOUNT_FAILED);
 		finish(v);

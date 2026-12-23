@@ -539,6 +539,21 @@ ntfsmac_um_request ntfsmac_unmount_request_decide(bool stopping, ntfsmac_vol_sta
 	return state == NTFSMAC_VOL_MOUNTED && mounted_here ? NTFSMAC_UMRQ_CALL : NTFSMAC_UMRQ_WRONG_STATE;
 }
 
+ntfsmac_ume_step ntfsmac_unmount_error_decide(const ntfsmac_ume_in *in)
+{
+	if (in->tries < NTFSMAC_UME_PLAIN_TRIES)
+		return NTFSMAC_UME_PLAIN;
+	if (in->tries == NTFSMAC_UME_PLAIN_TRIES)
+		return NTFSMAC_UME_FORCE;
+	if (in->mount_seen == 0)
+		return NTFSMAC_UME_WAIT; /* nothing is left to unmount: the end of the worker comes next */
+	if (in->tries > NTFSMAC_UME_PLAIN_TRIES + NTFSMAC_UME_FORCE_AGAIN)
+		return NTFSMAC_UME_STOP;
+	if (in->child_left || in->since_ms < NTFSMAC_UME_FORCE_PAUSE_MS)
+		return NTFSMAC_UME_WAIT;
+	return NTFSMAC_UME_FORCE;
+}
+
 bool ntfsmac_unmount_seen(bool mount_gone, bool daemon_requested, bool da_volume_gone)
 {
 	return mount_gone && (daemon_requested || da_volume_gone);

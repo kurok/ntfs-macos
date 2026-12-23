@@ -30,6 +30,7 @@
 static pthread_mutex_t g_pend_mu = PTHREAD_MUTEX_INITIALIZER;
 static pid_t g_pend[MW_PENDING_MAX];
 static unsigned g_npend;
+static _Thread_local pid_t t_handed; /* ntfsmac_mw_take_handed_over() */
 
 bool ntfsmac_mw_track_unreaped(pid_t pid)
 {
@@ -40,11 +41,20 @@ bool ntfsmac_mw_track_unreaped(pid_t pid)
 	if (taken)
 		g_pend[g_npend++] = pid;
 	pthread_mutex_unlock(&g_pend_mu);
+	t_handed = taken ? pid : -1;
 	/* A full list means 64 children stuck at once: the 65th stays unreaped, the daemon goes on. */
 	if (!taken)
 		NTFSMAC_LOGW("the list of unreaped children is full (%u): pid %d stays unreaped", MW_PENDING_MAX,
 			     (int)pid);
 	return taken;
+}
+
+pid_t ntfsmac_mw_take_handed_over(void)
+{
+	pid_t pid = t_handed;
+
+	t_handed = 0;
+	return pid;
 }
 
 bool ntfsmac_mw_pending_has(pid_t pid)

@@ -1073,13 +1073,13 @@ static void test_stray_failed_start(void)
 
 /*
  * U-DMN-MW-22 (T-M7-78 review): which mount a stray unmount may take (ntfsmac_mw_stray_unmount_ok).
- * The unmount goes by path. A stray mount (99) lies over the user's own mount (77), which is in the
- * baseline: only a listed f_fsid of a known stray mount allows an unmount, and once the stray one is
- * gone, a second request for the same path leaves 77 alone. A table that cannot be read allows none.
+ * The unmount goes by path and takes the upper mount. A stray mount (99) can be at the path of the user's own
+ * mount (77), over it or below it: only a listed f_fsid of a known stray mount allows an unmount, and only while
+ * no other mount is at the path (T-M7-145). A table that cannot be read allows none.
  * unmount_top() is the kernel: it takes the upper mount at the path.
  *
  * test_stray_second_mount: between the watcher's look (99) and the kill the worker mounts again (100),
- * in the place of 99, over it, or at another path. The watcher's request alone leaves one of them for
+ * in the place of 99, over it, or at another path. The watcher's request alone leaves one or both for
  * the next baseline (control); the last look of the teardown knows it, and its request takes it.
  */
 static const char g_sshfs[] = "/Users/u/sshfs";
@@ -1103,7 +1103,7 @@ static size_t stray_request(ntfsmac_mw_mount *t, size_t n, const char (*paths)[N
 	size_t i;
 
 	for (i = 0; i < known; i++)
-		if (ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, n, UID_A, paths[i], paths, ids, known) ==
+		if (ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, n, UID_A, paths[i], paths, ids, known, NULL) ==
 		    NTFSMAC_MW_SU_UNMOUNT)
 			n = unmount_top(t, n, paths[i]);
 	return n;
@@ -1115,62 +1115,101 @@ static void test_stray_unmount_ok(void)
 	const char (*p)[NTFSMAC_MW_PATH_MAX] = (const char (*)[NTFSMAC_MW_PATH_MAX])paths;
 	uint64_t ids[3] = { 99, 100, 98 };
 	ntfsmac_mw_mount t[4];
-	size_t n;
+	const uint64_t own = 50;
+	size_t n, k;
 
 	snprintf(paths[0], sizeof paths[0], "%s", g_sshfs);
 	snprintf(paths[1], sizeof paths[1], "%s", g_sshfs);
 	snprintf(paths[2], sizeof paths[2], "%s", "/Users/u/x");
 
-	/* stacked, in both table orders: the stray one is listed */
-	mnt(&t[0], g_sshfs, UID_A, true, 77);
-	mnt(&t[1], g_sshfs, UID_A, true, 99);
-	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1),
-		     NTFSMAC_MW_SU_UNMOUNT);
+	/* alone at its path, whatever is mounted elsewhere */
 	mnt(&t[0], g_sshfs, UID_A, true, 99);
-	mnt(&t[1], g_sshfs, UID_A, true, 77);
-	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1),
+	mnt(&t[1], "/Users/u/other", UID_A, false, 77);
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1, NULL),
 		     NTFSMAC_MW_SU_UNMOUNT);
-	/* only the user's own mount is left at the path */
-	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, &t[1], 1, UID_A, g_sshfs, p, ids, 1),
+	/*
+	 * T-M7-145: another mount at the path, in both orders of the table: a FUSE mount of the user (sshfs), a disk
+	 * image of the user, a mount of root. Which one is the upper one is not known, so nothing is unmounted.
+	 */
+	for (n = 0; n < 6; n++) {
+		mnt(&t[n % 2], g_sshfs, UID_A, true, 99);
+		mnt(&t[1 - n % 2], g_sshfs, n / 2 == 2 ? 0 : UID_A, n / 2 == 0, 77);
+		CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1, NULL),
+			     NTFSMAC_MW_SU_NOT_ALONE);
+	}
+	/* two stray mounts, both known: any order; and with the user's own mount there, none of them */
+	for (n = 0; n < 2; n++) {
+		mnt(&t[n], g_sshfs, UID_A, true, 99);
+		mnt(&t[1 - n], g_sshfs, UID_A, true, 100);
+		mnt(&t[2], g_sshfs, UID_A, true, 77);
+		CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 2, NULL),
+			     NTFSMAC_MW_SU_UNMOUNT);
+		CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 3, UID_A, g_sshfs, p, ids, 2, NULL),
+			     NTFSMAC_MW_SU_NOT_ALONE);
+	}
+	/* at the mount point of the volume that is being taken down: its own mount goes too, any other stays */
+	for (n = 0; n < 2; n++) {
+		mnt(&t[n], g_sshfs, UID_A, true, 99);
+		mnt(&t[1 - n], g_sshfs, UID_A, true, 50);
+		CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1, &own),
+			     NTFSMAC_MW_SU_UNMOUNT);
+		CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1, NULL),
+			     NTFSMAC_MW_SU_NOT_ALONE);
+		mnt(&t[2], g_sshfs, UID_A, false, 50); /* a disk image with a number like that */
+		CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 3, UID_A, g_sshfs, p, ids, 1, &own),
+			     NTFSMAC_MW_SU_NOT_ALONE);
+		mnt(&t[2], g_sshfs, UID_A, true, 77); /* a FUSE mount of the user */
+		CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 3, UID_A, g_sshfs, p, ids, 1, &own),
+			     NTFSMAC_MW_SU_NOT_ALONE);
+	}
+	mnt(&t[0], g_sshfs, UID_A, true, 50); /* only the volume's own is left: not for this unmount */
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 1, UID_A, g_sshfs, p, ids, 1, &own),
 		     NTFSMAC_MW_SU_GONE);
-	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 0, UID_A, g_sshfs, p, ids, 1),
+	mnt(&t[1], g_sshfs, UID_A, true, 77);
+	/* only the user's own mount is left at the path */
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, &t[1], 1, UID_A, g_sshfs, p, ids, 1, NULL),
+		     NTFSMAC_MW_SU_GONE);
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 0, UID_A, g_sshfs, p, ids, 1, NULL),
 		     NTFSMAC_MW_SU_GONE);
 	/* the f_fsid at another path, of another user or of another type is not that mount */
 	mnt(&t[0], "/Users/u/other", UID_A, true, 99);
-	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1),
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1, NULL),
 		     NTFSMAC_MW_SU_GONE);
 	mnt(&t[0], g_sshfs, UID_B, true, 99);
-	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1),
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1, NULL),
 		     NTFSMAC_MW_SU_GONE);
 	mnt(&t[0], g_sshfs, UID_A, false, 99);
-	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1),
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 2, UID_A, g_sshfs, p, ids, 1, NULL),
 		     NTFSMAC_MW_SU_GONE);
 	/* an f_fsid known for another path says nothing about this one */
 	mnt(&t[0], g_sshfs, UID_A, true, 98);
-	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 1, UID_A, g_sshfs, p, ids, 3),
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_OK, t, 1, UID_A, g_sshfs, p, ids, 3, NULL),
 		     NTFSMAC_MW_SU_GONE);
 	/* a table that was not read, or is too large to be read, allows nothing, whatever the rows say */
 	mnt(&t[0], g_sshfs, UID_A, true, 99);
-	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_FAILED, NULL, 0, UID_A, g_sshfs, p, ids, 1),
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_FAILED, NULL, 0, UID_A, g_sshfs, p, ids, 1, NULL),
 		     NTFSMAC_MW_SU_UNREADABLE);
-	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_TOO_BIG, t, 1, UID_A, g_sshfs, p, ids, 1),
+	CHECK_EQ_INT(ntfsmac_mw_stray_unmount_ok(NTFSMAC_MW_READ_TOO_BIG, t, 1, UID_A, g_sshfs, p, ids, 1, NULL),
 		     NTFSMAC_MW_SU_UNREADABLE);
 
-	/* the failed start and the queued request of the watcher, one after the other: 77 stays */
+	/* the failed start and the queued request of the watcher, one after the other, with a mount of the user
+	 * at the same path between them: it stays */
+	mnt(&t[0], g_sshfs, UID_A, true, 99);
+	CHECK(stray_request(t, 1, p, ids, 1) == 0);
 	mnt(&t[0], g_sshfs, UID_A, true, 77);
-	mnt(&t[1], g_sshfs, UID_A, true, 99);
-	n = stray_request(t, 2, p, ids, 1);
+	n = stray_request(t, 1, p, ids, 1);
 	CHECK(n == 1 && t[0].id == 77);
-	n = stray_request(t, n, p, ids, 1);
-	CHECK(n == 1 && t[0].id == 77);
-	/* two stray mounts stacked on it: one request takes both, the next one nothing */
-	mnt(&t[0], g_sshfs, UID_A, true, 77);
-	mnt(&t[1], g_sshfs, UID_A, true, 99);
-	mnt(&t[2], g_sshfs, UID_A, true, 100);
-	n = stray_request(t, 3, p, ids, 2);
-	CHECK(n == 1 && t[0].id == 77);
-	n = stray_request(t, n, p, ids, 2);
-	CHECK(n == 1 && t[0].id == 77);
+	/* two stray mounts stacked: one request takes both */
+	mnt(&t[0], g_sshfs, UID_A, true, 99);
+	mnt(&t[1], g_sshfs, UID_A, true, 100);
+	CHECK(stray_request(t, 2, p, ids, 2) == 0);
+	/* what the user has at the path stays, whatever is asked and whatever the order: sshfs, or a disk image */
+	for (k = 0; k < 4; k++) {
+		mnt(&t[k % 2], g_sshfs, UID_A, true, 99);
+		mnt(&t[1 - k % 2], g_sshfs, UID_A, k < 2, 78);
+		n = stray_request(t, 2, p, ids, 1);
+		CHECK(n == 2 && t[1 - k % 2].id == 78);
+	}
 }
 
 static void test_stray_second_mount(void)
@@ -1188,9 +1227,11 @@ static void test_stray_second_mount(void)
 	snprintf(given[0], sizeof given[0], "%s", g_sshfs);
 	for (k = 0; k < 6; k++) {
 		bool newer = k < 3; /* the list of the last look; else the control: the watcher's alone */
+		/* the control leaves the new one, and with both at one path the known one too */
+		int left = newer ? 1 : k % 3 == 1 ? 3 : 2;
 
 		n = nlate = 0;
-		mnt(&t[n++], g_sshfs, UID_A, true, 77);
+		mnt(&t[n++], "/Users/u/own", UID_A, true, 77);
 		if (k % 3 != 0) /* 0: the worker has unmounted 99 itself */
 			mnt(&t[n++], g_sshfs, UID_A, true, 99);
 		mnt(&t[n++], k % 3 == 2 ? "/Users/u/x" : g_sshfs, UID_A, true, 100);
@@ -1202,16 +1243,16 @@ static void test_stray_second_mount(void)
 			n = stray_request(t, n, (const char (*)[NTFSMAC_MW_PATH_MAX])late, late_id, nlate);
 		else
 			n = stray_request(t, n, (const char (*)[NTFSMAC_MW_PATH_MAX])given, given_id, 1);
-		CHECK_EQ_INT((int)n, newer ? 1 : 2);
+		CHECK_EQ_INT((int)n, left);
 		CHECK(t[0].id == 77);
 		/* what the next attach takes as the user's own */
 		memset(&s, 0, sizeof s);
 		CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, t, n, w, 0, (long)UID_A, 0, stray, kill_w, &o));
-		CHECK_EQ_INT((int)s.nbase, newer ? 1 : 2);
+		CHECK_EQ_INT((int)s.nbase, left);
 	}
 
 	/* No last look (the daemon stops): the watcher's list takes the known one, and 77 stays. */
-	mnt(&t[0], g_sshfs, UID_A, true, 77);
+	mnt(&t[0], "/Users/u/own", UID_A, true, 77);
 	mnt(&t[1], g_sshfs, UID_A, true, 99);
 	n = stray_request(t, 2, (const char (*)[NTFSMAC_MW_PATH_MAX])given, given_id, 1);
 	CHECK(n == 1 && t[0].id == 77);
@@ -1532,6 +1573,233 @@ static void test_timer_needed(void)
 	CHECK(ntfsmac_mw_timer_needed(NULL));
 }
 
+static void rec(ntfsmac_journal_entry *e, const char *label, uid_t owner, uint64_t fsid)
+{
+	memset(e, 0, sizeof *e);
+	snprintf(e->label, sizeof e->label, "%s", label);
+	e->marker = NTFSMAC_JOURNAL_MARKER_SET;
+	e->has_mount = true;
+	e->mount_owner = owner;
+	e->mount_fsid = fsid;
+	snprintf(e->mount_from, sizeof e->mount_from, "ntfs-3g@macfuse0");
+}
+
+static void mnt_from(ntfsmac_mw_mount *m, const char *path, uid_t owner, uint64_t id)
+{
+	mnt(m, path, owner, true, id);
+	snprintf(m->from, sizeof m->from, "ntfs-3g@macfuse0");
+}
+
+/*
+ * U-DMN-MW-28 (T-M7-145): the mount of an earlier session that comes back after a restart of the daemon. The
+ * session of disk A has a journal entry with its mount (f_fsid 10); disk B (11) is mounted by this daemon.
+ * Without the list, A's mount is stray and B's worker is stopped (the control below). With it, only the mount
+ * that matches the whole record is left out.
+ */
+static void test_returned_mount(void)
+{
+	ntfsmac_journal_entry e[2];
+	ntfsmac_mw_mount m[3];
+	ntfsmac_mw_worker w[2];
+	ntfsmac_mw_watch s;
+	ntfsmac_mw_step_out o;
+	bool stray[3], kill_w[2];
+	size_t n, n_e = 2, k;
+
+	rec(&e[0], "C", UID_A, 30);
+	rec(&e[1], "A", UID_A, 10);
+	wrk_id(&w[0], UID_A, "/Volumes/B", true, 11);
+
+	/* control: the table judged as it is */
+	mnt_from(&m[0], "/Volumes/A", UID_A, 10);
+	mnt_from(&m[1], "/Volumes/B", UID_A, 11);
+	memset(&s, 0, sizeof s);
+	CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, m, 2, w, 1, -1, 0, stray, kill_w, &o));
+	CHECK(o.nstray == 1 && kill_w[0]);
+
+	/* not stray, B goes on, and an attach does not take the row as known */
+	n = ntfsmac_mw_drop_returned(m, 2, w, 1, e, &n_e, false);
+	CHECK_EQ_INT((int)n, 1);
+	CHECK_EQ_INT((int)n_e, 2);
+	CHECK(strcmp(m[0].path, "/Volumes/B") == 0);
+	CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, m, n, w, 1, (long)UID_A, 0, stray, kill_w, &o));
+	CHECK(o.nstray == 0 && !kill_w[0]);
+	CHECK_EQ_INT((int)s.nbase, 0);
+
+	/* each part of the record counts: another f_fsid, owner, source or name is judged as before */
+	for (k = 0; k < 5; k++) {
+		mnt_from(&m[0], k == 3 ? "/Volumes/X" : k == 4 ? "/Users/u/A" : "/Volumes/A", k == 1 ? UID_B : UID_A,
+			 k == 0 ? 12 : 10);
+		if (k == 2)
+			snprintf(m[0].from, sizeof m[0].from, "ntfs-3g@macfuse1");
+		mnt_from(&m[1], "/Volumes/B", UID_A, 11);
+		n = ntfsmac_mw_drop_returned(m, 2, w, 1, e, &n_e, false);
+		if (n != 2)
+			fprintf(stderr, "U-DMN-MW-28: part %zu\n", k);
+		CHECK_EQ_INT((int)n, 2);
+		CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, m, n, w, 1, -1, 0, stray, kill_w, &o));
+		CHECK(k == 1 || (o.nstray == 1 && kill_w[0])); /* k 1: a mount of another user stops nobody */
+	}
+
+	/* it comes back at the path that B has by now: B goes on. B's own row is judged as B's */
+	wrk_id(&w[0], UID_A, "/Volumes/A", true, 11);
+	mnt_from(&m[0], "/Volumes/A", UID_A, 11);
+	mnt_from(&m[1], "/Volumes/A", UID_A, 10);
+	n = ntfsmac_mw_drop_returned(m, 2, w, 1, e, &n_e, false);
+	CHECK_EQ_INT((int)n, 1);
+	CHECK(m[0].id == 11);
+
+	/* the numbers are used again: a mount that this daemon recorded is its own, whatever an old entry says */
+	wrk_id(&w[1], UID_A, "/Volumes/A", false, 10);
+	mnt_from(&m[0], "/Volumes/A", UID_A, 10);
+	n = ntfsmac_mw_drop_returned(m, 1, w, 2, e, &n_e, false);
+	CHECK_EQ_INT((int)n, 1);
+
+	/* after the later look the list keeps the entry whose mount is still there, and nothing once it is gone */
+	mnt_from(&m[0], "/Volumes/A", UID_A, 10);
+	n = ntfsmac_mw_drop_returned(m, 1, w, 1, e, &n_e, true);
+	CHECK_EQ_INT((int)n, 0);
+	CHECK_EQ_INT((int)n_e, 1);
+	CHECK(strcmp(e[0].label, "A") == 0);
+	mnt_from(&m[0], "/Volumes/A", UID_A, 12);
+	n = ntfsmac_mw_drop_returned(m, 1, w, 1, e, &n_e, true);
+	CHECK_EQ_INT((int)n, 1);
+	CHECK_EQ_INT((int)n_e, 0);
+}
+
+/*
+ * U-DMN-MW-29 (T-M7-145): may the mount of an earlier session be unmounted by force? The unmount goes by path. With
+ * another mount at the path, of any type and in any order, it could take that one: a disk image of the user would
+ * lose data.
+ */
+static void test_old_unmount_ok(void)
+{
+	static const char a[] = "/Volumes/A";
+	ntfsmac_mw_mount m[3];
+	ntfsmac_mw_old_um r;
+	size_t k;
+
+	mnt(&m[0], "/", 0, false, 1);
+	mnt(&m[1], a, UID_A, true, 10);
+	mnt(&m[2], "/Volumes/AA", UID_A, false, 11); /* another path */
+	CHECK_EQ_INT(ntfsmac_mw_old_unmount_ok(NTFSMAC_MW_READ_OK, m, 3, a, UID_A, 10, false), NTFSMAC_MW_OLD_UNMOUNT);
+	CHECK_EQ_INT(ntfsmac_mw_old_unmount_ok(NTFSMAC_MW_READ_OK, m, 3, a, UID_A, 10, true), NTFSMAC_MW_OLD_VOLUME);
+	/* another mount over it or below it: a FUSE one, an APFS disk image of the user, one of root */
+	for (k = 0; k < 6; k++) {
+		mnt(&m[1 + k % 2], a, UID_A, true, 10);
+		mnt(&m[2 - k % 2], a, k / 2 == 2 ? 0 : UID_A, k / 2 == 0, 11);
+		CHECK_EQ_INT(ntfsmac_mw_old_unmount_ok(NTFSMAC_MW_READ_OK, m, 3, a, UID_A, 10, false),
+			     NTFSMAC_MW_OLD_NOT_ALONE);
+	}
+	/* it is not there: whatever is at the path is not ours */
+	for (k = 0; k < 4; k++) {
+		mnt(&m[1], k == 0 ? "/Volumes/B" : a, k == 1 ? UID_B : UID_A, k != 2, k == 3 ? 12 : 10);
+		CHECK_EQ_INT(ntfsmac_mw_old_unmount_ok(NTFSMAC_MW_READ_OK, m, 2, a, UID_A, 10, false),
+			     NTFSMAC_MW_OLD_GONE);
+	}
+	/* a table that was not read allows nothing, and the log must not name another reason */
+	mnt(&m[1], a, UID_A, true, 10);
+	CHECK_EQ_INT(ntfsmac_mw_old_unmount_ok(NTFSMAC_MW_READ_FAILED, NULL, 0, a, UID_A, 10, false),
+		     NTFSMAC_MW_OLD_UNREADABLE);
+	CHECK_EQ_INT(ntfsmac_mw_old_unmount_ok(NTFSMAC_MW_READ_TOO_BIG, m, 2, a, UID_A, 10, false),
+		     NTFSMAC_MW_OLD_UNREADABLE);
+	CHECK(strstr(ntfsmac_mw_old_um_text(NTFSMAC_MW_OLD_UNREADABLE), "cannot be read") != NULL);
+	for (r = NTFSMAC_MW_OLD_UNMOUNT; r < NTFSMAC_MW_OLD_UNREADABLE; r++)
+		CHECK(strstr(ntfsmac_mw_old_um_text(r), "cannot be read") == NULL);
+}
+
+/* The two rows at the check of the mount table, with disk B mounted by this daemon: is B's worker stopped? */
+static bool back_check(const ntfsmac_mw_back *b, uint64_t now, bool listed, ntfsmac_journal_entry *e, size_t *n_e)
+{
+	ntfsmac_mw_mount m[2];
+	ntfsmac_mw_worker w[1];
+	ntfsmac_mw_watch s;
+	ntfsmac_mw_step_out o;
+	bool stray[2], kill_w[1];
+	size_t n = 0;
+
+	wrk_id(&w[0], UID_A, "/Volumes/B", true, 11);
+	mnt_from(&m[n++], "/Volumes/B", UID_A, 11);
+	if (listed)
+		mnt_from(&m[n++], "/Volumes/A", UID_A, 10);
+	n = ntfsmac_mw_drop_returned(m, n, w, 1, e, n_e, ntfsmac_mw_back_prune(b, now));
+	memset(&s, 0, sizeof s);
+	CHECK(ntfsmac_mw_step(&s, NTFSMAC_MW_READ_OK, m, n, w, 1, -1, now, stray, kill_w, &o));
+	return kill_w[0];
+}
+
+/*
+ * U-DMN-MW-30 (T-M7-145): how long the entry of an earlier session is kept. The unmount of a look times out, the
+ * mount leaves the table, the watcher looks, and the mount is back: B's worker goes on, and another look follows,
+ * which removes the mount. With an unmount that never ends well the looks and the time have a limit.
+ */
+static void test_back_kept(void)
+{
+	const uint64_t s90 = (uint64_t)NTFSMAC_MW_BACK_S * 1000u;
+	ntfsmac_journal_entry e[1];
+	ntfsmac_mw_back b;
+	uint64_t t = 1000;
+	size_t n_e = 1;
+	unsigned k;
+
+	/* nothing came back: one look, and the list is empty after it */
+	rec(&e[0], "A", UID_A, 10);
+	memset(&b, 0, sizeof b);
+	CHECK(!back_check(&b, t, false, e, &n_e) && n_e == 1); /* before the look every entry is kept */
+	CHECK(!ntfsmac_mw_back_look_done(&b, t));
+	CHECK(!back_check(&b, t, false, e, &n_e) && n_e == 0);
+	CHECK(back_check(&b, t, true, e, &n_e)); /* the limit: unknown from then on, so stray */
+
+	/* the look finds it, and its unmount times out: the mount goes out of the table and comes back */
+	rec(&e[0], "A", UID_A, 10);
+	n_e = 1;
+	memset(&b, 0, sizeof b);
+	ntfsmac_mw_back_open(&b, t);
+	CHECK(ntfsmac_mw_back_look_done(&b, t)); /* another look */
+	CHECK(!back_check(&b, t + 2000, false, e, &n_e) && n_e == 1);
+	CHECK(!back_check(&b, t + 60000, true, e, &n_e) && n_e == 1);
+	/* the next look removes it: done */
+	t += s90;
+	CHECK(!ntfsmac_mw_back_look_done(&b, t));
+	CHECK(!back_check(&b, t, false, e, &n_e) && n_e == 0);
+
+	/* no unmount ends well: three looks, then kept for the time in which it can still come back, and no longer */
+	rec(&e[0], "A", UID_A, 10);
+	n_e = 1;
+	memset(&b, 0, sizeof b);
+	for (k = 1; k <= NTFSMAC_MW_BACK_LOOKS; k++) {
+		t += s90;
+		ntfsmac_mw_back_open(&b, t);
+		CHECK_EQ_INT(ntfsmac_mw_back_look_done(&b, t), k < NTFSMAC_MW_BACK_LOOKS);
+	}
+	CHECK_EQ_INT((int)k - 1, 3);
+	CHECK(!back_check(&b, t + s90 - 1, false, e, &n_e) && n_e == 1);
+	CHECK(!back_check(&b, t + s90 + 5000, true, e, &n_e) && n_e == 1); /* there: kept as long as it is */
+	CHECK(!back_check(&b, t + s90 + 7000, false, e, &n_e) && n_e == 0);
+}
+
+/*
+ * U-DMN-MW-31 (T-M7-145): what is at the mount point of a volume that attaches. A mount of an earlier session that
+ * came back there fails the attach like every other row, but it does not stop the other workers of the user.
+ */
+static void test_foreign_stops(void)
+{
+	ntfsmac_journal_entry e[2];
+	ntfsmac_mw_mount row;
+
+	rec(&e[0], "C", UID_A, 30);
+	rec(&e[1], "A", UID_A, 10);
+	mnt_from(&row, "/Volumes/A", UID_A, 10);
+	CHECK(!ntfsmac_mw_foreign_stops(&row, e, 2));
+	CHECK(ntfsmac_mw_foreign_stops(&row, e, 1)); /* not its entry */
+	CHECK(ntfsmac_mw_foreign_stops(&row, NULL, 0));
+	row.id = 12;
+	CHECK(ntfsmac_mw_foreign_stops(&row, e, 2));
+	row.fuse = false;
+	CHECK(!ntfsmac_mw_foreign_stops(&row, e, 2));
+	CHECK_EQ_INT(ntfsmac_mw_prespawn_reason(1, 0), NTFSMAC_VREASON_MOUNT_POINT);
+}
+
 static unsigned g_tracked_calls;
 
 static void tracked_fn(void)
@@ -1605,6 +1873,10 @@ int main(void)
 	test_lookup_reader();
 	test_timer_needed();
 	test_unreaped_wakes();
+	test_returned_mount();
+	test_old_unmount_ok();
+	test_back_kept();
+	test_foreign_stops();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

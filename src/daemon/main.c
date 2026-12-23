@@ -56,6 +56,7 @@
 #include <sys/event.h>
 #include <sys/proc_info.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <sys/wait.h>
 #include <sys/time.h>
 #include <time.h>
@@ -1006,6 +1007,20 @@ static int mount_look(const vol *v)
 static pthread_mutex_t g_mw_mu = PTHREAD_MUTEX_INITIALIZER;
 static ntfsmac_mw_watch g_mw;
 
+/*
+ * T-M7-145: the journal entries of the earlier daemon whose recorded mount can come back
+ * (ntfsmac_reconcile_mount_may_return()). Filled by the first look of the restart reconciliation, before the
+ * watcher runs; from then on under g_mw_mu. mw_check() does not judge the mounts of these entries. After the
+ * last look (`life`, ntfsmac_mw_back) an entry stays only while its mount is in the table: no look could remove
+ * it, and it must not stop a worker afterwards either.
+ */
+static struct {
+	ntfsmac_journal_entry *e;
+	size_t n;
+	ntfsmac_mw_back life;
+	bool said; /* the log says that such a mount is there; again after the last look */
+} g_back;
+
 typedef struct stray_arg {
 	vol *v;
 	uid_t uid; /* the worker's user and group when the mounts were found: the unmounts are made as them, */
@@ -1207,6 +1222,19 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 	}
 	pthread_mutex_unlock(&g_mu);
 
+	if (rd == NTFSMAC_MW_READ_OK && g_back.n > 0) {
+		size_t all = nm;
+
+		nm = ntfsmac_mw_drop_returned(m, nm, w, nw, g_back.e, &g_back.n,
+					      ntfsmac_mw_back_prune(&g_back.life, ntfsmac_mw_now_ms()));
+		if (nm != all && !g_back.said) {
+			g_back.said = true;
+			NTFSMAC_LOGW("%zu mount(s) of the earlier daemon in the mount table, %s; no worker is stopped "
+				     "for this", all - nm,
+				     g_back.life.last ? "which no look has removed: left alone"
+						      : "left to the later look of the restart reconciliation");
+		}
+	}
 	ok = ntfsmac_mw_step(&g_mw, rd, m, nm, w, nw, uid_to_baseline, ntfsmac_mw_now_ms(), stray,
 			     kill_w, &so);
 	kept = so.kept <= nm ? so.kept : nm; /* the step keeps rows of this listing only */
@@ -1433,7 +1461,8 @@ static size_t stray_for_uid(vol *except, const ntfsmac_mw_mount *row)
 /*
  * T-M7-31: the rows of the mount table at the mount point of `v` when none of them can be its
  * worker's (before the spawn, or after the mount wait refused them). Each row is logged; a FUSE
- * row marks the live workers of its owner on other volumes (stray_for_uid). Returns the number of
+ * row marks the live workers of its owner on other volumes (stray_for_uid), unless it is a mount of the
+ * earlier daemon that came back (ntfsmac_mw_foreign_stops(), T-M7-145). Returns the number of
  * rows at the path (any type), -1 when the table cannot be read; `*marked` counts the workers
  * marked.
  */
@@ -1447,13 +1476,21 @@ static long foreign_at_mount_point(vol *v, const char *when, size_t *marked, boo
 	if (!v->mp_valid || ntfsmac_mw_list(&m, &n) != NTFSMAC_DMN_OK)
 		return -1;
 	for (i = 0; i < n; i++) {
+		bool stops;
+
 		if (strcmp(m[i].path, v->mp.path) != 0)
 			continue;
 		rows++;
+		pthread_mutex_lock(&g_mw_mu);
+		stops = ntfsmac_mw_foreign_stops(&m[i], g_back.e, g_back.n);
+		pthread_mutex_unlock(&g_mw_mu);
 		NTFSMAC_LOGE("%s: %s, %s is mounted already (%s, owner %u, f_fsid %016llx): not the worker's mount%s",
 			     v->bsd, when, v->mp.path, m[i].fuse ? "FUSE" : "not FUSE", (unsigned)m[i].owner,
-			     (unsigned long long)m[i].id, mark ? "" : " (log only: no other volume is stopped)");
-		if (m[i].fuse && mark)
+			     (unsigned long long)m[i].id,
+			     !mark                  ? " (log only: no other volume is stopped)"
+			     : m[i].fuse && !stops ? " (a mount of the earlier daemon: no other volume is stopped)"
+						   : "");
+		if (stops && mark)
 			*marked += stray_for_uid(v, &m[i]);
 	}
 	free(m);
@@ -2107,7 +2144,8 @@ static bool other_volume_mount_point(const vol *v, const char *path)
  *
  * The table is read right before each unmount: two requests can hold the same mount (the last look
  * and the watcher's, or those of two volumes of one user), and the user's own mount can be below it.
- * Only a mount that the look found is unmounted (ntfsmac_mw_stray_unmount_ok).
+ * Only a mount that the look found is unmounted, and only while no other one is at its path but the own
+ * mount of `v` (ntfsmac_mw_stray_unmount_ok).
  *
  * Never at the mount point of another volume: stray_for_uid() gives one of those, and that volume
  * unmounts it itself. This request can have waited for the queue of `v` through a whole mount wait, so
@@ -2130,6 +2168,8 @@ static void stray_unmount(const vol *v, const stray_arg *sa, bool teardown)
 		ntfsmac_mw_read rd;
 		ntfsmac_mw_stray_um um;
 		ntfsmac_dmn_status st;
+		uint64_t own;
+		bool has_own;
 
 		if (!teardown && stopping()) {
 			NTFSMAC_LOGW("%s: the daemon is stopping: up to %zu stray mount(s) are not unmounted", v->bsd,
@@ -2137,12 +2177,19 @@ static void stray_unmount(const vol *v, const stray_arg *sa, bool teardown)
 			return;
 		}
 		rd = ntfsmac_mw_list(&m, &n) == NTFSMAC_DMN_OK ? NTFSMAC_MW_READ_OK : NTFSMAC_MW_READ_FAILED;
+		pthread_mutex_lock(&g_mu);
+		own = v->mnt_id;
+		has_own = v->mnt_has_id && strcmp(v->mountpoint, sa->paths[i]) == 0;
+		pthread_mutex_unlock(&g_mu);
 		um = ntfsmac_mw_stray_unmount_ok(rd, m, n, sa->uid, sa->paths[i],
-						 (const char (*)[NTFSMAC_MW_PATH_MAX])sa->paths, sa->ids, sa->npaths);
+						 (const char (*)[NTFSMAC_MW_PATH_MAX])sa->paths, sa->ids, sa->npaths,
+						 has_own ? &own : NULL);
 		free(m);
 		if (um == NTFSMAC_MW_SU_UNREADABLE)
 			NTFSMAC_LOGE("%s: the mount table cannot be read: a stray mount is left, because what is "
 				     "at its path now is not known", v->bsd);
+		if (um == NTFSMAC_MW_SU_NOT_ALONE)
+			NTFSMAC_LOGE("%s: a stray mount is left, because another mount is at its path too", v->bsd);
 		if (um != NTFSMAC_MW_SU_UNMOUNT)
 			continue;
 		if (other_volume_mount_point(v, sa->paths[i])) {
@@ -5274,22 +5321,94 @@ static const ntfsmac_ctl_ops g_ops = {
 /* Start and stop                                                      */
 /* ------------------------------------------------------------------ */
 
-/* `ctx` is non-NULL for the second look (T-M7-43), which stops at once when the daemon stops. */
+static int64_t g_boot; /* when the Mac started, for ntfsmac_reconcile_mount_may_return(); set before the first look */
+
+/* In seconds since the epoch. INT64_MAX when it is not known: then no record counts, and nothing is removed later. */
+static int64_t boot_time(void)
+{
+	int mib[2] = { CTL_KERN, KERN_BOOTTIME };
+	struct timeval tv;
+	size_t len = sizeof tv;
+
+	if (sysctl(mib, 2, &tv, &len, NULL, 0) != 0 || len != sizeof tv) {
+		NTFSMAC_LOGW("the time when the Mac started is not known: no look for mounts that come back");
+		return INT64_MAX;
+	}
+	return tv.tv_sec;
+}
+
+/* The first look, before the watcher runs: remember an entry whose recorded mount can come back (T-M7-145). */
+static void back_add(const ntfsmac_journal_entry *e)
+{
+	ntfsmac_journal_entry *p;
+
+	if (!ntfsmac_reconcile_mount_may_return(e, g_boot))
+		return;
+	p = realloc(g_back.e, (g_back.n + 1) * sizeof *p);
+	if (p == NULL) {
+		NTFSMAC_LOGW("no memory to remember a mount of the earlier daemon: if it comes back, it is stray");
+		return;
+	}
+	g_back.e = p;
+	g_back.e[g_back.n++] = *e;
+}
+
+/*
+ * Right before a forced unmount of the reconciliation: may this mount go now (ntfsmac_mw_old_unmount_ok())? The
+ * volumes are looked at after the table: a volume names its mount point before its mount is there.
+ */
+static ntfsmac_mw_old_um old_mount_look(const ntfsmac_live_mount *lm)
+{
+	ntfsmac_mw_mount *m = NULL;
+	size_t n = 0;
+	ntfsmac_mw_read rd = ntfsmac_mw_list(&m, &n) == NTFSMAC_DMN_OK ? NTFSMAC_MW_READ_OK : NTFSMAC_MW_READ_FAILED;
+	ntfsmac_mw_old_um r;
+	bool vol_has_path = false;
+	const vol *v;
+
+	pthread_mutex_lock(&g_mu);
+	for (v = g_vols; v != NULL && !vol_has_path; v = v->next)
+		vol_has_path = strcmp(v->mountpoint, lm->mount_point) == 0;
+	pthread_mutex_unlock(&g_mu);
+	r = ntfsmac_mw_old_unmount_ok(rd, m, n, lm->mount_point, lm->owner, lm->fsid, vol_has_path);
+	free(m);
+	return r;
+}
+
+/* Not every mount of the earlier daemon is gone for good (ntfsmac_mw_back_open()). */
+static void back_open(void)
+{
+	pthread_mutex_lock(&g_mw_mu);
+	ntfsmac_mw_back_open(&g_back.life, ntfsmac_mw_now_ms());
+	pthread_mutex_unlock(&g_mw_mu);
+}
+
+/* `ctx` is non-NULL for the later looks (T-M7-43, T-M7-145), which stop at once when the daemon stops. */
 static int reconcile_cb(const ntfsmac_journal_entry *e, ntfsmac_reconcile_action action,
 			const ntfsmac_live_mount *m, void *ctx)
 {
 	ntfsmac_dmn_status st;
+	ntfsmac_mw_old_um um;
 
-	(void)e;
 	if (ctx != NULL && stopping())
 		return 1;
+	if (ctx == NULL)
+		back_add(e);
 	if (action == NTFSMAC_RECONCILE_KEEP_ENTRY) {
 		NTFSMAC_LOGI("restart: a journal entry without a live mount stays (the next mount is read-only)");
+		return 0;
+	}
+	um = old_mount_look(m);
+	if (um != NTFSMAC_MW_OLD_UNMOUNT) {
+		NTFSMAC_LOGW("restart: a mount of the earlier daemon is left alone: %s", ntfsmac_mw_old_um_text(um));
+		back_open();
 		return 0;
 	}
 	/* No re-adoption: a worker of the earlier daemon is not looked up, so its mount is removed. */
 	st = ntfsmac_mw_force_unmount(m->mount_point, FORCE_UNMOUNT_MS);
 	NTFSMAC_LOGW("restart: forced unmount of a mount of the earlier daemon: %s", ntfsmac_dmn_status_name(st));
+	if (st != NTFSMAC_DMN_OK)
+		back_open(); /* a time-out: macOS is still busy, and the mount can go now and come back */
 	return 0;
 }
 
@@ -5304,8 +5423,12 @@ static void notify_left_mounted(void *arg)
  * T-M7-43: the second look of the restart reconciliation. A worker that the earlier daemon started
  * may mount after the first look (the earlier daemon waited up to MOUNT_WAIT_S for it), so when the
  * first look kept an entry that may still get a mount (marker `set` or `pending`, no mount record),
- * the run is made once more, on the journal queue, RECONCILE_AGAIN_S after the first. There is no
- * third look.
+ * the run is made once more, on the journal queue, RECONCILE_AGAIN_S after the first.
+ *
+ * T-M7-145: the same function, NTFSMAC_MW_BACK_S after the first look, looks for the recorded mounts that came
+ * back (`back` of ntfsmac_reconcile_opts). In the VM such a mount was back up to 60 s after its unmount began, and
+ * the unmount began before this daemon started. When it could not remove every such mount for good, it looks
+ * again, at most NTFSMAC_MW_BACK_LOOKS times in all (ntfsmac_mw_back_look_done()).
  */
 #define RECONCILE_AGAIN_S (MOUNT_WAIT_S + 5u)
 #define RECONCILE_LIVE_MAX MAX_VOLS
@@ -5340,7 +5463,15 @@ static size_t live_sessions_locked(ntfsmac_reconcile_live *live, size_t n, size_
  * holds the journal queue meanwhile, as the first look holds the start; that is accepted: it
  * happens only for a mount whose owner, f_fsid and source match an entry's record.
  */
-static void reconcile_again(void *arg)
+static void reconcile_again(void *arg);
+
+static void back_look_plan(void)
+{
+	dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, (int64_t)NTFSMAC_MW_BACK_S * NSEC_PER_SEC), g_journal_q,
+			 &g_back, reconcile_again);
+}
+
+static void reconcile_again(void *arg) /* NULL: the second look; &g_back: the look for mounts that came back */
 {
 	/* the sessions are taken twice, before and after the mount table is read, so that a session
 	 * that starts or ends in between is still left alone */
@@ -5350,9 +5481,10 @@ static void reconcile_again(void *arg)
 	ntfsmac_reconcile_out out;
 	ntfsmac_dmn_status st;
 	size_t n_live, n = 0, before;
-	static int second_look = 1;
+	static int later_look = 1;
+	bool back = arg != NULL;
+	const char *what = back ? "look for mounts that came back" : "second look";
 
-	(void)arg;
 	if (stopping())
 		return; /* the stop closes the journal once this queue ran dry; nothing is looked at */
 	memset(live, 0, sizeof live);
@@ -5368,8 +5500,10 @@ static void reconcile_again(void *arg)
 	o.live = live;
 	o.n_live = n_live;
 	o.second = true;
+	o.back = back;
+	o.boot = g_boot;
 	if (st == NTFSMAC_DMN_OK) {
-		st = ntfsmac_reconcile_run_opts(g_journal, mounts, n, &o, reconcile_cb, &second_look, &out);
+		st = ntfsmac_reconcile_run_opts(g_journal, mounts, n, &o, reconcile_cb, &later_look, &out);
 	} else {
 		/* the table could not be read: the run failed, which doctor and status show */
 		size_t sk = 0;
@@ -5379,10 +5513,27 @@ static void reconcile_again(void *arg)
 	}
 	free(mounts);
 	if (st != NTFSMAC_DMN_OK)
-		NTFSMAC_LOGW("restart reconciliation, second look: %s", ntfsmac_dmn_status_name(st));
+		NTFSMAC_LOGW("restart reconciliation, %s: %s", what, ntfsmac_dmn_status_name(st));
+	else if (back)
+		NTFSMAC_LOGI("restart reconciliation, %s: done", what);
 	else
-		NTFSMAC_LOGI("restart reconciliation, second look: %zu writable mount(s) left mounted",
+		NTFSMAC_LOGI("restart reconciliation, %s: %zu writable mount(s) left mounted", what,
 			     out.left_mounted);
+	if (back) {
+		bool again;
+
+		if (st != NTFSMAC_DMN_OK)
+			back_open(); /* nobody knows whether one is there */
+		pthread_mutex_lock(&g_mw_mu);
+		again = ntfsmac_mw_back_look_done(&g_back.life, ntfsmac_mw_now_ms());
+		if (!again)
+			g_back.said = false;
+		pthread_mutex_unlock(&g_mw_mu);
+		if (again) {
+			NTFSMAC_LOGI("restart reconciliation, %s: again in %u s", what, NTFSMAC_MW_BACK_S);
+			back_look_plan();
+		}
+	}
 	/* One notification: only when the first look had none to tell. */
 	if (before == 0 && ntfsmac_reconcile_left_mounted() > 0 && !stopping())
 		dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), NULL, notify_left_mounted);
@@ -5846,8 +5997,11 @@ int main(int argc, char **argv)
 	/* Restart reconciliation, before anything new can attach (section 7). */
 	{
 		ntfsmac_reconcile_out rout;
+		ntfsmac_reconcile_opts ropts;
 
-		st = ntfsmac_reconcile_run_live(g_journal, NULL, reconcile_cb, NULL, &rout);
+		memset(&ropts, 0, sizeof ropts);
+		ropts.boot = g_boot = boot_time();
+		st = ntfsmac_reconcile_run_live(g_journal, &ropts, reconcile_cb, NULL, &rout);
 		if (st != NTFSMAC_DMN_OK)
 			NTFSMAC_LOGW("restart reconciliation: %s", ntfsmac_dmn_status_name(st));
 		/* T-M7-43: a worker of the earlier daemon may still mount: one more look later. */
@@ -5856,6 +6010,12 @@ int main(int argc, char **argv)
 				     rout.late, rout.late == 1 ? "y" : "ies", RECONCILE_AGAIN_S);
 			dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, (int64_t)RECONCILE_AGAIN_S * NSEC_PER_SEC),
 					 g_journal_q, NULL, reconcile_again);
+		}
+		/* T-M7-145: and a mount that is out of the table now can come back, without a worker. */
+		if (st == NTFSMAC_DMN_OK && rout.back > 0) {
+			NTFSMAC_LOGI("restart reconciliation: %zu entr%s with a mount that can come back; a look for it in %u s",
+				     rout.back, rout.back == 1 ? "y" : "ies", NTFSMAC_MW_BACK_S);
+			back_look_plan();
 		}
 	}
 	/* Owner decision 2026-11-26 (#9): such a mount stays; doctor and status show it, and the

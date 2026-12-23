@@ -220,7 +220,11 @@ These are recorded in the repository and are not part of the table above.
   that had been paused (T-M7-138). No later start of the daemon removes it. macOS can also end that
   unmount without success. Then the mount is in the table again, but no program serves it, and every
   access to it fails. The next start of the daemon removes the mount of a read/write session, if it is
-  back by then. Any other stays until you unmount it or restart the Mac.
+  back by then or within 90 s (T-M7-145). Any other stays until you unmount it or restart the Mac: the
+  mount of a read-only session, and one that comes back later. The new daemon does not know such a mount.
+  If it appears while another NTFS volume of the same user is mounted, the daemon takes it for a mount
+  that a worker made and stops the worker of that volume. Data that this other volume has not written
+  to its disk yet can then be lost, and the volume can be read-only the next time it is mounted.
 - **What to do.** First look at the output of `mount`: when a line names the folder, a volume is
   mounted there, so do not delete anything in it. Restart the Mac to remove a mount that is left over.
   Without a restart, use `sudo umount -f "/Volumes/<name>"`, but only when all of this is true: the
@@ -231,6 +235,22 @@ These are recorded in the repository and are not part of the table above.
   it needs no restart.
 - **Source.** `src/daemon/mountpoint.c` (`ntfsmac_mountpoint_remove()`, `ntfsmac_mountpoint_release()`),
   `docs/ARCHITECTURE.md` section 4.5, tests `U-DMN-MP-09` and `I-DMN-33`.
+
+### A dead mount can stay in a folder where another volume of yours is mounted (T-M7-145)
+
+- **Behaviour.** When a worker process makes a mount that is not its volume, which no normal worker
+  does, the daemon stops the worker and unmounts that mount. It does not do so when another mount is
+  in the same folder, for example an sshfs volume or a disk image of yours. An unmount takes the
+  upper one of the two, and the daemon cannot tell for certain which one that is, so it could take
+  yours, and data could be lost. The mount of the worker then stays, and the daemon logs "a stray mount
+  is left, because another mount is at its path too". No program serves it any more. When it is the
+  upper one, every access to the folder fails, and your own volume cannot be reached there.
+- **What to do.** Restart the Mac. Without a restart, look at the output of `mount`: it has two or more
+  lines with the folder. Only when `ls` of the folder answers "Device not configured", and one of the
+  lines says `(macfuse`, use `umount -f` with the folder, once, and look again. When `ls` shows files,
+  the upper mount is alive: do not use `-f`; unmount that volume in the normal way first.
+- **Source.** `src/daemon/mountwatch.c` (`ntfsmac_mw_stray_unmount_ok()`), `docs/ARCHITECTURE.md`
+  section 6, test `U-DMN-MW-22`.
 
 ### The reparse tag in a directory entry can stay old when the reparse data is long (T-M7-45)
 

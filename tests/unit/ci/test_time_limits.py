@@ -99,6 +99,16 @@ class SuperviseTest(unittest.TestCase):
         self.assertLess(self.took, 15)
         self.assert_gone("cmd")
 
+    def test_the_last_lines_of_a_log_survive_the_limit(self):
+        # dmn_vm.sh writes the log of the kill and the perf suite through tee, which is in the group that gets the TERM
+        m = re.search(r"^\trun_all 2>&1 (\|.*)$", read("tests", "integration", "daemon", "dmn_vm.sh"), re.M)
+        self.assertIsNotNone(m, "the line with the log in dmn_vm.sh")
+        r = self.sup(3, 'out=$1/log; trap "exit 143" TERM\nrun_all() { trap "sleep 0.5; echo last; exit 1" TERM; echo first; '
+                        'sleep 30 & wait; }\nrun_all ' + m.group(1))
+        self.assertEqual((r.returncode, r.stdout), (124, b"first\nlast\n"))
+        with open(self.path("log")) as f:
+            self.assertEqual(f.read(), "first\nlast\n")
+
     def test_a_signal_is_130_and_the_command_gets_one_term(self):
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             for f in ("ready", "terms"):

@@ -310,7 +310,9 @@ run_all() {
 	done
 }
 if [ -n "$out" ]; then
-	run_all 2>&1 | tee "$out"
+	# A time limit sends TERM to the whole process group (scripts/lib/supervise.pl). tee ignores it and ends with the output:
+	# otherwise the last lines are lost.
+	run_all 2>&1 | (trap '' TERM; exec tee "$out")
 else
 	run_all 2>&1
 fi

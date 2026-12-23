@@ -7,7 +7,8 @@
 # Usage: perl scripts/lib/supervise.pl SECONDS CMD [ARG...]
 # CMD runs in a process group of its own and keeps the stdin, stdout and stderr of this program. At the limit, or when
 # this program gets INT, TERM or HUP, the group gets SIGTERM once, so that the trap of a driver can delete its guest (a
-# second one would break off that clean-up). SIGKILL follows when the command has not ended NTFSMAC_KILL_WAIT seconds
+# second one would break off that clean-up). A `tee` in the group gets it too: one that writes a log must ignore TERM, or the
+# last lines are lost (tests/integration/daemon/dmn_vm.sh). SIGKILL follows when the command has not ended NTFSMAC_KILL_WAIT seconds
 # later (default 180). A HUP that was ignored at the start (nohup) stays ignored, here and in CMD.
 # Exit: the status of CMD (128 + N when signal N ended it), 124 at the limit, 130 on a signal to this program, 127 when CMD
 # could not be started, 2 usage error.

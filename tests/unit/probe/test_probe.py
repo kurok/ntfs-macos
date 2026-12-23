@@ -31,8 +31,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import asan_reports  # noqa: E402
 from ntfsrec import (FILE_ATTR_I30_INDEX_PRESENT, FILE_ATTR_SYSTEM, add_unnamed_data,  # noqa: E402
-                     damage_directory_record, damage_index_block, find_attr, geometry, mft_free_record_offset,
-                     hide_index_block, mutate_record,
+                     clear_record_flags, damage_directory_record, damage_index_block, directory_record_offset,
+                     find_attr, geometry, mft_free_record_offset, hide_index_block, mutate_record,
                      set_key_attributes, set_name_type, set_volume_flags, set_volume_version, synth_split)
 
 ARGS = None
@@ -889,12 +889,13 @@ class Probe(unittest.TestCase):
         slow = ["--scan-budget-ms", str(budget_ms), "--read-delay-us", str(delay_ms * 1000)] + list(extra)
         r = run_raw(img, tool=ARGS.probe_test, extra=["--debug"] + slow, stderr_ok=True)
         self.assertEqual(r.returncode, 0, r.stderr[:200])
-        m = re.search(r"name scan: (\d+) directories, .*, (complete|not complete|left out), (\d+) ms\n",
+        m = re.search(r"name scan: (\d+) directories, (\d+) names, .*, (complete|not complete|left out), (\d+) ms\n",
                       r.stderr.decode())
         self.assertIsNotNone(m, r.stderr[:400])
+        self.names_seen = int(m.group(2))
         v = Verdict(json.loads(r.stdout))
         v.raw = r.stdout
-        return v, int(m.group(1)), m.group(2), int(m.group(3))
+        return v, int(m.group(1)), m.group(3), int(m.group(4))
 
     def budgets_around_the_end(self, img, delay_ms, extra=()):
         """Time budgets in steps of half a seek around the time that the scan of this volume needs. The
@@ -944,43 +945,37 @@ class Probe(unittest.TestCase):
         self.assertEqual((v["reason_codes"], end), (["NAMES_TIMED_OUT"], "not complete"))
         self.assertGreater(dirs, 0)
 
-    def test_names_08d_time_runs_out_and_something_is_wrong(self):
-        # The new code is given only when the time limit was the whole cause. Each volume here is dirty and
-        # has something wrong in the way of the scan; one of the runs meets the fault in the very read that
-        # also uses up the time.
+    def test_names_08d_time_runs_out_and_a_read_fails(self):
+        # The new code is given only when the time limit was the whole cause. This volume is dirty and has a
+        # record of $MFT that cannot be read (a free one, which only the $MFT pass reads); one of the runs
+        # meets the fault in the very read that also uses up the time.
         delay = 25
         img = os.path.join(TMP, "slow-bad.img")
-        for tag in ("read-error", "damaged-directory"):
-            with self.subTest(fault=tag):
-                shutil.copy(fx("names-nfd"), img)
-                set_volume_flags(img, 0x0001)
-                extra = []
-                if tag == "read-error":  # in a free record, which only the $MFT pass reads
-                    off = mft_free_record_offset(img, first=16)
-                    self.assertIsNotNone(off, "no free record of $MFT below its initialized size")
-                    extra = ["--read-error-at", str(off + 100)]
-                else:
-                    self.assertTrue(damage_directory_record(img, "sub"), "record of the directory not found")
-                late = met = both = 0
-                for budget in self.budgets_around_the_end(img, delay, extra):
-                    v, _, end, ms = self.slow_scan(img, budget, delay, extra)
-                    self.assertEqual(end, "not complete")
-                    if v["reason_codes"] == ["FLAG_DIRTY", "NAMES_TIMED_OUT"]:
-                        late += 1  # the fault was not reached
-                        continue
-                    self.assertEqual(self.gates(v), ("ro",) + self.REFUSED)
-                    if "HIBER_UNREADABLE" in v["reason_codes"]:  # not even the root was listed
-                        self.assertIn("CHECK_FAILED", v["reason_codes"])
-                        continue
-                    self.assertEqual(v["reason_codes"], ["FLAG_DIRTY", "CHECK_FAILED"])
-                    met += 1
-                    both += ms >= budget
-                    if late and both and met > both:
-                        break
-                self.assertGreater(late, 0)
-                self.assertGreater(both, 0, "no run in which the time ran out at the fault")
-                self.assertGreater(met, both)
-                os.unlink(img)
+        shutil.copy(fx("names-nfd"), img)
+        set_volume_flags(img, 0x0001)
+        off = mft_free_record_offset(img, first=16)
+        self.assertIsNotNone(off, "no free record of $MFT below its initialized size")
+        extra = ["--read-error-at", str(off + 100)]
+        late = met = both = 0
+        for budget in self.budgets_around_the_end(img, delay, extra):
+            v, _, end, ms = self.slow_scan(img, budget, delay, extra)
+            self.assertEqual(end, "not complete")
+            if v["reason_codes"] == ["FLAG_DIRTY", "NAMES_TIMED_OUT"]:
+                late += 1  # the fault was not reached
+                continue
+            self.assertEqual(self.gates(v), ("ro",) + self.REFUSED)
+            if "HIBER_UNREADABLE" in v["reason_codes"]:  # not even the root was listed
+                self.assertIn("CHECK_FAILED", v["reason_codes"])
+                continue
+            self.assertEqual(v["reason_codes"], ["FLAG_DIRTY", "CHECK_FAILED"])
+            met += 1
+            both += ms >= budget
+            if late and both and met > both:
+                break
+        self.assertGreater(late, 0)
+        self.assertGreater(both, 0, "no run in which the time ran out at the fault")
+        self.assertGreater(met, both)
+        os.unlink(img)
 
     def test_names_08e_time_runs_out_at_an_unlisted_directory(self):
         # The volume of 07g, dirty: every directory of the tree is listed, and the check for directories
@@ -1008,6 +1003,159 @@ class Probe(unittest.TestCase):
         self.assertGreater(late, 0)
         self.assertGreater(seen, 0, "no run in which the time ran out after the last directory")
         os.unlink(img)
+
+    def repairable(self, src, img, split):
+        """A copy of the fixture `src` that shows one damage that a repair accepts: (codes, gates)."""
+        shutil.copy(fx(src), img)
+        if split:
+            synth_split(img)
+            return ["MFTMIRR_STALE"], ("refuse", self.REFUSED[0], "allowed")
+        set_volume_flags(img, 0x0001)
+        return ["FLAG_DIRTY"], ("ro", "allowed", self.REFUSED[1])
+
+    def assertCodes(self, v, codes, msg=None):
+        self.assertEqual(sorted(v["reason_codes"]), sorted(codes), msg)
+
+    def test_names_08f_damaged_entry_of_the_root_before_the_time_runs_out(self):
+        # An entry of the root with the system attribute whose record cannot be opened: the listing for
+        # check 5 has met it, and the walk would fail at it. Wherever the time ends after that, the codes
+        # are those of the complete walk, and no repair is allowed.
+        delay = 25
+        img = os.path.join(TMP, "slow-root.img")
+        for split in (False, True):
+            codes, allowed = self.repairable("names-sysdir", img, split)
+            end_ms = self.slow_scan(img, 60000, delay)[3]
+            late = [b for b in range(delay, end_ms + delay, delay)
+                    if "NAMES_TIMED_OUT" in self.slow_scan(img, b, delay)[0]["reason_codes"]]
+            self.assertGreater(len(late), 0, "no budget that ends after the root")
+            late = sorted({late[0], late[len(late) // 2], late[-1]})
+            for tag in ("torn-record", "read-error", "free-record"):
+                with self.subTest(split=split, fault=tag):
+                    self.repairable("names-sysdir", img, split)
+                    extra = []
+                    if tag == "torn-record":
+                        self.assertTrue(damage_directory_record(img, "sysdir"), "record not found")
+                    elif tag == "read-error":
+                        off = directory_record_offset(img, "sysdir")
+                        self.assertIsNotNone(off, "record not found")
+                        extra = ["--read-error-at", str(off + 100)]
+                    else:
+                        self.assertEqual(clear_record_flags(img, "sysdir", 1), 1)
+                    for budget in late + [60000]:
+                        v, _, end, _ = self.slow_scan(img, budget, delay, extra)
+                        self.assertEqual(end, "not complete")
+                        self.assertCodes(v, codes + ["HIBER_UNREADABLE", "CHECK_FAILED"], budget)
+                        self.assertEqual(self.gates(v), (allowed[0],) + self.REFUSED)
+            os.unlink(img)
+
+    def test_names_08f_hibernation_comes_before_a_damaged_entry(self):
+        # The root holds an entry whose record cannot be opened and a hiberfil.sys (here too short for one:
+        # HIBER_SHORT). The answer of check 5 stays, alone, wherever the damaged entry is in the listing.
+        img = os.path.join(TMP, "hiber-root.img")
+        for bad, hib in ((0, 1), (1, 0)):
+            with self.subTest(damaged=bad):
+                self.repairable("names-nfc", img, False)
+                name = "nfc-%02d-\u00fc.txt"
+                self.assertTrue(set_key_attributes(img, name % hib, rename="hiberfil.sys"))
+                self.assertCodes(run_probe(img), ["FLAG_DIRTY", "HIBER_SHORT"])
+                self.assertTrue(set_key_attributes(img, name % bad, set_bits=FILE_ATTR_SYSTEM))
+                self.assertEqual(clear_record_flags(img, name % bad, 1), 1)
+                v = run_probe(img)
+                self.assertCodes(v, ["FLAG_DIRTY", "HIBER_SHORT"])
+                self.assertEqual(self.gates(v), ("ro",) + self.REFUSED)
+        os.unlink(img)
+
+    def test_names_08g_damage_met_in_the_listing_that_the_clock_ends(self):
+        # The clock is read at every 256th entry. The entry in hand is judged first: here it is a file of
+        # /big with the system attribute whose record is free, so that nobody can say what it is. The other
+        # two: a directory of /big whose record is free, noted before the time ended, under a DOS name or
+        # queued under its own. Before, all three gave NAMES_TIMED_OUT.
+        delay = 50
+        img = os.path.join(TMP, "slow-entry.img")
+        # The entries of the root are seen twice (check 5, then the walk), so the 256th entry is the name
+        # number 256 - root of the walk. The two counts: the walk fails at the directory after them.
+        counts = []
+        for name in ("$Extend", "big"):
+            shutil.copy(fx("names-bitmap"), img)
+            self.assertEqual(clear_record_flags(img, name, 2), 1)
+            self.slow_scan(img, 60000, 0)
+            counts.append(self.names_seen)
+        root, before = counts
+        big = ["a-dir"] + ["f-%03d-with-a-long-name-to-fill-the-index-block.txt" % i for i in range(300)]
+        at_clock = 256 - root
+        self.assertIn(at_clock - before, range(100, 300), "the 256th entry is not in the middle of /big")
+        for split in (False, True):
+            codes, allowed = self.repairable("names-bitmap", img, split)
+            end_ms = self.slow_scan(img, 60000, delay)[3]
+            late = []
+            for budget in range(end_ms, end_ms - 10 * delay, -delay):
+                v, _, end, _ = self.slow_scan(img, budget, delay)
+                if end != "complete" and before < self.names_seen < before + len(big):
+                    self.assertCodes(v, codes + ["NAMES_TIMED_OUT"])
+                    # counted, or (before) not yet
+                    self.assertIn(self.names_seen, (at_clock, at_clock - 1), "the clock was read elsewhere")
+                    late.append(budget)
+                    if len(late) == 4:
+                        break
+            self.assertGreater(len(late), 0, "no budget that ends inside /big")
+            for tag in ("entry",) if split else ("entry", "dos-directory", "directory"):
+                with self.subTest(split=split, fault=tag):
+                    self.repairable("names-bitmap", img, split)
+                    bad = big[at_clock - before - 1] if tag == "entry" else "a-dir"
+                    if tag == "entry":
+                        self.assertTrue(set_key_attributes(img, bad, set_bits=FILE_ATTR_SYSTEM))
+                    elif tag == "dos-directory":
+                        self.assertTrue(set_name_type(img, bad, "dos"))
+                    self.assertEqual(clear_record_flags(img, bad, 1), 1)
+                    met = 0
+                    for budget in late:
+                        v, _, end, ms = self.slow_scan(img, budget, delay)
+                        self.assertEqual(end, "not complete")
+                        if self.names_seen <= before:
+                            continue  # a busy machine: the time was over before /big
+                        self.assertCodes(v, codes + ["CHECK_FAILED"], budget)
+                        self.assertEqual(self.gates(v), (allowed[0],) + self.REFUSED)
+                        met += ms >= budget
+                    self.assertGreater(met, 0, "no run in which the time was over inside /big")
+            os.unlink(img)
+
+    def test_names_08h_known_directory_that_is_damaged(self):
+        # /sub is known from the listing of the root, and the $MFT pass has read its record: it is torn,
+        # free, or not a directory. The walk has not come to it when the time ends. That is known damage,
+        # not a part that was not read: only a run that ends before the pass has read the record may say
+        # NAMES_TIMED_OUT.
+        delay = 50
+        img = os.path.join(TMP, "slow-known.img")
+        for tag in ("torn", "free", "file"):
+            with self.subTest(fault=tag):
+                codes, allowed = self.repairable("names-nfd", img, False)
+                if tag == "torn":
+                    self.assertTrue(damage_directory_record(img, "sub"), "record not found")
+                else:
+                    self.assertEqual(clear_record_flags(img, "sub", 1 if tag == "free" else 2), 1)
+                v, dirs, _, end_ms = self.slow_scan(img, 60000, delay)
+                self.assertCodes(v, codes + ["CHECK_FAILED"])
+                self.assertGreater(dirs, 1)
+                seen = {}
+                for budget in 2 * list(range(delay // 2, end_ms + delay, delay // 2)):
+                    v, dirs, end, ms = self.slow_scan(img, budget, delay)
+                    self.assertEqual(end, "not complete")
+                    if "NAMES_TIMED_OUT" in v["reason_codes"]:
+                        self.assertCodes(v, codes + ["NAMES_TIMED_OUT"])
+                        self.assertEqual(dirs, 0, budget)
+                        seen["unread"] = True
+                        continue
+                    self.assertEqual(self.gates(v), (allowed[0],) + self.REFUSED)
+                    if "HIBER_UNREADABLE" in v["reason_codes"]:  # not even the root was listed
+                        continue
+                    self.assertCodes(v, codes + ["CHECK_FAILED"])
+                    if ms >= budget:
+                        seen["root" if dirs == 0 else "walk"] = True
+                    if len(seen) == 3:
+                        break
+                # the time ended: before the record was read, before the root was walked, during the walk
+                self.assertEqual(sorted(seen), ["root", "unread", "walk"])
+                os.unlink(img)
 
     def test_names_02_dirty_with_nfd_name(self):
         v = self.verdict("names-dirty")

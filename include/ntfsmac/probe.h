@@ -104,8 +104,10 @@ extern "C" {
  * with state `mirror_split` (ADR-021) and NAMES_NOT_NFC with state
  * `names_not_nfc` (ADR-023). NAMES_TIMED_OUT (T-M7-81, ADR-023 amendment of
  * 2026-12-22) says that only the time limit ended the name walk, and that
- * nothing bad was found until then; every other check that did not finish is
- * CHECK_FAILED. The difference matters to the two repair gates (policy.h).
+ * everything the probe had read until then was judged and was good; every
+ * other check that did not finish is CHECK_FAILED. It says nothing about
+ * what an earlier probe found. The difference matters to the two repair
+ * gates (policy.h).
  * Adding a code is a
  * coordinator-scheduled change to this header and to the schema together.
  * Text for each code lives in the daemon and the CLI, never in the probe.

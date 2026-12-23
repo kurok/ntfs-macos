@@ -10,10 +10,16 @@
  * that stops the walk (directory count, name memory, time) makes it
  * incomplete, which the caller reports as `unknown`, never as `clean`.
  *
- * Every step says how it ended (`step`): the caller reports a walk that only the time
- * budget ended with a code of its own, and both repairs accept that one (T-M7-81). So
- * STEP_LATE is given at the place that read the clock, and only when nothing else went
- * wrong; whatever is not known to be the time is STEP_FAILED.
+ * The caller reports a walk that only the time budget ended with a code of its own,
+ * NAMES_TIMED_OUT, and both repairs accept that one (T-M7-81). THE RULE for it: everything
+ * that was read until then was judged, and was good. Damage that was met, or something that
+ * was read and that nobody has looked at yet, is CHECK_FAILED, whether the time ran out or
+ * not. Three things keep the rule:
+ *   - every step says how it ended (`step`), and STEP_LATE is given only at the place that
+ *     read the clock; whatever is not known to be the time is STEP_FAILED;
+ *   - an entry is judged before the clock is looked at (fill()), and check 5 judges what
+ *     ntfs_readdir() could not open (the root is read long before it is walked);
+ *   - what no step could judge yet is judged when the time has run out (only_the_time()).
  *
  * The root is listed before the walk, for check 5: that needs no other directory and
  * not the $MFT pass below. When check 5 or a check before it has set a code that both
@@ -97,7 +103,8 @@ typedef struct scan {
 	int64_t budget_ms;
 	struct timespec t0;
 	unsigned ticks;
-	step stop; /* why fill() stopped the listing; STEP_DONE: it did not */
+	step stop;       /* why fill() stopped the listing; STEP_DONE: it did not */
+	bool bad_record; /* the $MFT pass read a record in use that is damaged */
 
 	dir_ent *dirs;
 	size_t ndirs, cap_dirs;
@@ -109,8 +116,12 @@ typedef struct scan {
 
 	uint8_t *dirmap; /* bit k: record k is in use and has MFT_RECORD_IS_DIRECTORY */
 	uint64_t dirmap_recs;
-	bool check5;     /* the listing of the root for check 5: look for hiberfil.sys only */
+	uint64_t mft_read; /* the pass has read the records below this one */
+	bool walk;       /* check 5a follows, unless check 5 finds something */
+	bool check5;     /* the listing of the root for check 5: see check5_entry() */
+	bool root_bad;   /* check 5: an entry of the root whose record cannot be opened */
 	bool keep_root;  /* the walk takes the root from `root`; false: it reads the root again */
+	bool root_lost;  /* the entries were not kept: they are not judged until they are read again */
 	root_ent *root;
 	size_t nroot, cap_root;
 	ntfschar *rootname; /* their names, at most MAX_ARENA_UNITS */
@@ -333,8 +344,12 @@ static void build_path(const scan *s, size_t dir, const uint16_t *name, size_t l
  * order, about 1 KiB per file, and it decides at the time of the listing, so the walk still
  * queues the directory under its real path and check 5a reports its names, not only `unknown`.
  * The flags are in the first sector of a record, which the update sequence never changes, so
- * no fix-up is needed; a record that is marked but cannot be opened (a torn record) is queued
- * and then fails the walk, as any directory that cannot be listed does. ntfs_attr_pread() gives
+ * the map needs no fix-up; a record that is marked but cannot be opened (a torn record) is queued
+ * and then fails the walk, as any directory that cannot be listed does. But the walk may never
+ * come to it, so the pass also notes that a record in use is damaged (`bad_record`, for
+ * only_the_time()). Any record, not only a directory: it may hold a part of one, and what the
+ * flags of a damaged record say is not certain. That alone does not fail the walk: a complete walk
+ * says itself which directories it could not list. ntfs_attr_pread() gives
  * zeros for the part of $MFT beyond its initialized size, so those records are not marked; the
  * engine refuses to read them at all (ntfs_mft_records_read(): ESPIPE), so the worker cannot open
  * them either. Any read error, a $MFT of more than MAX_MFT_RECORDS records or the time budget
@@ -373,12 +388,18 @@ static step mft_dirs(scan *s)
 			return st;
 		}
 		for (j = 0; j < n; j++) {
-			const MFT_RECORD *m = (const MFT_RECORD *)(const void *)(buf + j * rs);
+			MFT_RECORD *m = (MFT_RECORD *)(void *)(buf + j * rs);
 
-			if ((m->flags & MFT_RECORD_IN_USE) && (m->flags & MFT_RECORD_IS_DIRECTORY))
+			if (!(m->flags & MFT_RECORD_IN_USE))
+				continue;
+			if (m->flags & MFT_RECORD_IS_DIRECTORY)
 				s->dirmap[(k + j) >> 3] |= (uint8_t)(1u << ((k + j) & 7));
+			if (!ntfs_is_file_record(m->magic) ||
+			    ntfs_mst_post_read_fixup_warn((NTFS_RECORD *)(void *)m, rs, FALSE) != 0)
+				s->bad_record = true;
 		}
 		k += n;
+		s->mft_read = k;
 	}
 	free(buf);
 	return STEP_DONE;
@@ -484,6 +505,19 @@ static bool orphan_dirs(scan *s)
 	return ok;
 }
 
+/* Whether record `rec` is a directory, from the record itself: 1 yes, 0 no, -1 it cannot be opened. */
+static int opened_is_dir(const scan *s, uint64_t rec)
+{
+	ntfs_inode *ni = ntfs_inode_open(s->vol, MK_MREF(rec, 0));
+	bool is_dir;
+
+	if (!ni)
+		return -1;
+	is_dir = (ni->mrec->flags & MFT_RECORD_IS_DIRECTORY) != 0;
+	ntfs_inode_close(ni);
+	return is_dir ? 1 : 0;
+}
+
 /*
  * Whether the entry is a directory: 1 yes, 0 no, -1 the walk fails.
  *
@@ -507,15 +541,10 @@ static int entry_is_dir(scan *s, MFT_REF mref, unsigned dt_type)
 	if (dt_type == NTFS_DT_DIR)
 		return 1;
 	if (dt_type == NTFS_DT_UNKNOWN || dt_type == NTFS_DT_LNK || dt_type == NTFS_DT_REPARSE) {
-		ntfs_inode *ni = ntfs_inode_open(s->vol, MK_MREF(MREF(mref), 0));
-		bool is_dir;
+		int is_dir = opened_is_dir(s, MREF(mref));
 
-		if (!ni)
-			return -1;
-		is_dir = (ni->mrec->flags & MFT_RECORD_IS_DIRECTORY) != 0;
-		ntfs_inode_close(ni);
-		if (is_dir)
-			return 1;
+		if (is_dir != 0)
+			return is_dir;
 	}
 	return dir_record(s, MREF(mref)) ? 1 : 0;
 }
@@ -606,14 +635,21 @@ static void drop_root(scan *s)
 	s->keep_root = false;
 }
 
-/* Keep an entry for the walk. Too many, or no memory: keep none, the walk reads the root again. */
+/* Too many entries, or no memory: keep none, the walk reads the root again. */
+static void lose_root(scan *s)
+{
+	drop_root(s);
+	s->root_lost = true;
+}
+
+/* Keep an entry for the walk. */
 static void keep_entry(scan *s, const ntfschar *name, size_t len, int name_type, MFT_REF mref,
 		       unsigned dt_type)
 {
 	root_ent *e;
 
 	if (s->nroot >= MAX_DIRS || s->rootname_len + len > MAX_ARENA_UNITS) {
-		drop_root(s);
+		lose_root(s);
 		return;
 	}
 	if (s->nroot == s->cap_root) {
@@ -621,7 +657,7 @@ static void keep_entry(scan *s, const ntfschar *name, size_t len, int name_type,
 		root_ent *n = realloc(s->root, ncap * sizeof(*n));
 
 		if (!n) {
-			drop_root(s);
+			lose_root(s);
 			return;
 		}
 		s->root = n;
@@ -632,7 +668,7 @@ static void keep_entry(scan *s, const ntfschar *name, size_t len, int name_type,
 		ntfschar *n = realloc(s->rootname, ncap * sizeof(*n));
 
 		if (!n) {
-			drop_root(s);
+			lose_root(s);
 			return;
 		}
 		s->rootname = n;
@@ -650,54 +686,53 @@ static void keep_entry(scan *s, const ntfschar *name, size_t len, int name_type,
 
 /* ---- the listing callback ------------------------------------------------ */
 
-static int fill(void *ctx, const ntfschar *name, const int name_len, const int name_type,
-		const s64 pos, const MFT_REF mref, const unsigned dt_type)
+/*
+ * An entry of the root for check 5: hiberfil.sys in the root directory, any case, in every
+ * namespace. It must find every file that ntfs_volume_check_hiberfile() finds (volmark and the
+ * engine use it): that one looks the name up by collation in the root index whatever namespace the
+ * entry has, so a DOS (8.3) name counts here too (T-M7-18). Its lookup is case sensitive on a mount
+ * without ignore_case; this check ignores case, so it finds more, never less. A record with a Win32
+ * and a DOS name is one candidate, not two.
+ *
+ * The names and the directories are for the walk, which comes later or never: the time can run out
+ * first. So an entry that ntfs_readdir() could not give a type (it opens the record of an entry with
+ * the reparse or system attribute, see entry_is_dir()) is judged here, and the walk does not open it
+ * again. The listing goes on: a hibernation file behind a damaged entry comes first.
+ */
+static void check5_entry(scan *s, const ntfschar *name, size_t len, int name_type, MFT_REF mref,
+			 unsigned dt_type)
 {
-	scan *s = ctx;
-	uint16_t u[NTFSMAC_NFC_MAX_UNITS];
-	int i, nfc, is_dir;
+	unsigned k = 0;
 
-	(void)pos;
-	if (name_len <= 0 || name_len > (int)NTFSMAC_NFC_MAX_UNITS)
-		return 0; /* the library never delivers these; nothing to compare */
-	for (i = 0; i < name_len; i++)
-		u[i] = le16_to_cpu(name[i]);
-	if ((name_len == 1 && u[0] == '.') || (name_len == 2 && u[0] == '.' && u[1] == '.'))
-		return 0; /* the "." and ".." entries ntfs_readdir() makes up */
+	if (s->walk && dt_type == NTFS_DT_UNKNOWN) {
+		int is_dir = opened_is_dir(s, MREF(mref));
 
-	if ((++s->ticks & 0xFFu) == 0) {
-		s->stop = check_time(s);
-		if (s->stop != STEP_DONE)
-			return -1;
-	}
-
-	/*
-	 * Check 5: hiberfil.sys in the root directory, any case, in every namespace. It must find
-	 * every file that ntfs_volume_check_hiberfile() finds (volmark and the engine use it): that
-	 * one looks the name up by collation in the root index whatever namespace the entry has, so
-	 * a DOS (8.3) name counts here too (T-M7-18). Its lookup is case sensitive on a mount
-	 * without ignore_case; this check ignores case, so it finds more, never less. A record with
-	 * a Win32 and a DOS name is one candidate, not two.
-	 */
-	if (s->check5) {
-		unsigned k = 0;
-
-		if (s->keep_root) /* the names and the directories are for the walk */
-			keep_entry(s, name, (size_t)name_len, name_type, mref, dt_type);
-		if (name_len != (int)(sizeof(hiberfile_name) - 1) ||
-		    !ntfs_names_are_equal(name, (size_t)name_len, s->hibname, sizeof(hiberfile_name) - 1,
-					  IGNORE_CASE, s->vol->upcase, s->vol->upcase_len))
-			return 0;
-		while (k < s->nhib && s->hib[k] != MREF(mref))
-			k++;
-		if (k < s->nhib)
-			; /* the other name of a record that is listed already */
-		else if (s->nhib < MAX_HIBER_CANDIDATES)
-			s->hib[s->nhib++] = MREF(mref);
+		if (is_dir < 0)
+			s->root_bad = true;
 		else
-			s->hib_overflow = true;
-		return 0;
+			dt_type = is_dir ? NTFS_DT_DIR : NTFS_DT_REG;
 	}
+	if (s->keep_root)
+		keep_entry(s, name, len, name_type, mref, dt_type);
+	if (len != sizeof(hiberfile_name) - 1 ||
+	    !ntfs_names_are_equal(name, len, s->hibname, sizeof(hiberfile_name) - 1, IGNORE_CASE,
+				  s->vol->upcase, s->vol->upcase_len))
+		return;
+	while (k < s->nhib && s->hib[k] != MREF(mref))
+		k++;
+	if (k < s->nhib)
+		; /* the other name of a record that is listed already */
+	else if (s->nhib < MAX_HIBER_CANDIDATES)
+		s->hib[s->nhib++] = MREF(mref);
+	else
+		s->hib_overflow = true;
+}
+
+/* An entry of the directory s->cur for check 5a. False: it is damaged, or a limit was met. */
+static bool walk_entry(scan *s, const uint16_t *u, size_t len, int name_type, MFT_REF mref,
+		       unsigned dt_type)
+{
+	int is_dir;
 
 	/*
 	 * A DOS name is the short alias of a Win32 name (or of nothing, on a crafted volume). It is
@@ -708,32 +743,47 @@ static int fill(void *ctx, const ntfschar *name, const int name_len, const int n
 	 */
 	if (name_type == FILE_NAME_DOS) {
 		is_dir = entry_is_dir(s, mref, dt_type);
-		if (is_dir < 0 || (is_dir && !note_dos(s, MREF(mref), u, (size_t)name_len))) {
-			s->stop = STEP_FAILED;
-			return -1;
-		}
-		return 0;
+		return is_dir == 0 || (is_dir > 0 && note_dos(s, MREF(mref), u, len));
 	}
 
-	/* Check 5a. */
 	s->r->names_seen++;
-	nfc = ntfsmac_nfc_is_normalized(u, (size_t)name_len);
-	if (nfc == 0) {
+	if (ntfsmac_nfc_is_normalized(u, len) == 0) {
 		names_result *r = s->r;
 
 		if (r->nonnfc_count < UINT32_MAX)
 			r->nonnfc_count++;
 		if (r->path_count < NTFSMAC_PROBE_MAX_NONNFC_PATHS)
-			build_path(s, s->cur, u, (size_t)name_len, r->paths[r->path_count++]);
+			build_path(s, s->cur, u, len, r->paths[r->path_count++]);
 	}
 
 	/* Which entries are directories: the record decides, see entry_is_dir(). */
 	is_dir = entry_is_dir(s, mref, dt_type);
-	if (is_dir < 0 || (is_dir && !add_dir(s, MREF(mref), (uint32_t)s->cur, u, (size_t)name_len))) {
+	return is_dir == 0 || (is_dir > 0 && add_dir(s, MREF(mref), (uint32_t)s->cur, u, len));
+}
+
+static int fill(void *ctx, const ntfschar *name, const int name_len, const int name_type,
+		const s64 pos, const MFT_REF mref, const unsigned dt_type)
+{
+	scan *s = ctx;
+	uint16_t u[NTFSMAC_NFC_MAX_UNITS];
+	int i;
+
+	(void)pos;
+	if (name_len <= 0 || name_len > (int)NTFSMAC_NFC_MAX_UNITS)
+		return 0; /* the library never delivers these; nothing to compare */
+	for (i = 0; i < name_len; i++)
+		u[i] = le16_to_cpu(name[i]);
+	if ((name_len == 1 && u[0] == '.') || (name_len == 2 && u[0] == '.' && u[1] == '.'))
+		return 0; /* the "." and ".." entries ntfs_readdir() makes up */
+
+	if (s->check5)
+		check5_entry(s, name, (size_t)name_len, name_type, mref, dt_type);
+	else if (!walk_entry(s, u, (size_t)name_len, name_type, mref, dt_type))
 		s->stop = STEP_FAILED;
-		return -1;
-	}
-	return 0;
+	/* The clock last: this entry was read, so what it says about the volume counts (see the top). */
+	if (s->stop == STEP_DONE && (++s->ticks & 0xFFu) == 0)
+		s->stop = check_time(s);
+	return s->stop == STEP_DONE ? 0 : -1;
 }
 
 /* ---- hiberfil.sys -------------------------------------------------------- */
@@ -879,11 +929,46 @@ static bool check_hiberfile(scan *s)
 	return true;
 }
 
+/* A directory that the walk has still to list, and whose record was read already: it is not one. */
+static bool known_bad_dir(const scan *s, uint64_t rec)
+{
+	return rec >= s->dirmap_recs || (rec < s->mft_read && !dir_record(s, rec));
+}
+
+/*
+ * The time has run out: is that all? The rule is at the top of this file. The steps have judged
+ * every entry that they came to; this judges the rest of what was read:
+ *   - the records of the $MFT pass: none in use is damaged;
+ *   - every directory that is known by a name and was not listed yet (queued, noted under a DOS
+ *     name, or an entry of the root that the walk had not come to): its record, if the pass has read
+ *     it, is a directory in use, and it is inside $MFT. If not, ntfs_inode_open() or ntfs_readdir()
+ *     would refuse it, and the walk would have failed there;
+ *   - the entries of the root were not lost before the walk could judge them.
+ * In memory only: no read, and no clock.
+ */
+static bool only_the_time(const scan *s)
+{
+	size_t i;
+
+	if (s->bad_record || (s->root_lost && s->cur == 0))
+		return false;
+	for (i = s->cur; i < s->ndirs; i++)
+		if (known_bad_dir(s, s->dirs[i].rec))
+			return false;
+	for (i = 0; i < s->ndos; i++)
+		if (known_bad_dir(s, s->dos[i].rec))
+			return false;
+	for (i = 0; i < s->nroot; i++)
+		if (s->root[i].dt_type == NTFS_DT_DIR && known_bad_dir(s, MREF(s->root[i].mref)))
+			return false;
+	return true;
+}
+
 void names_scan(ntfs_volume *vol, int64_t budget_ms, uint32_t reasons, names_result *r)
 {
 	scan s;
 	unsigned i;
-	step st;
+	step st = STEP_FAILED;
 
 	memset(&s, 0, sizeof(s));
 	memset(r, 0, sizeof(*r));
@@ -898,39 +983,40 @@ void names_scan(ntfs_volume *vol, int64_t budget_ms, uint32_t reasons, names_res
 	/* A volume that is not what ntfs_device_mount() leaves would hide names. */
 	if (!NVolCaseSensitive(vol) || !NVolShowHidFiles(vol) || !NVolShowSysFiles(vol))
 		goto out;
-	s.keep_root = !probe_repairs_refused(reasons);
+	s.walk = s.keep_root = !probe_repairs_refused(reasons);
 	if (!add_dir(&s, FILE_root, UINT32_MAX, NULL, 0) || !check_hiberfile(&s))
 		goto out;
 	if (probe_repairs_refused(reasons | r->hiber_reasons)) {
 		r->left_out = true;
 		goto out;
 	}
-	/* Without the map no entry can be called a file, so check 5a cannot finish. */
-	st = mft_dirs(&s);
-	if (st != STEP_DONE) {
-		r->timed_out = st == STEP_LATE;
+	/*
+	 * An entry of the root that is damaged, so that nobody can say what it is: the answer of check 5
+	 * is not trusted either. The walk could only fail at it, so it ends here, with the same result
+	 * whatever the time is.
+	 */
+	if (s.root_bad) {
+		r->hiberfile = NTFSMAC_PROBE_HIBERFILE_UNREADABLE;
 		goto out;
 	}
+	/* Without the map no entry can be called a file, so check 5a cannot finish. */
+	st = mft_dirs(&s);
+	if (st != STEP_DONE)
+		goto out;
 
 	for (s.cur = 0; s.cur < s.ndirs; s.cur++) {
 		st = s.cur == 0 && s.keep_root ? list_kept_root(&s) : list_dir(&s);
 		if (st != STEP_DONE) {
-			/*
-			 * An entry of the root that is damaged, so that nobody can say what it is:
-			 * check 5 does not look at that, so its answer is not trusted either. Not so
-			 * when only the time ran out.
-			 */
+			/* The same for an entry that failed only now. Not so when only the time ran out. */
 			if (s.cur == 0 && st != STEP_LATE)
 				r->hiberfile = NTFSMAC_PROBE_HIBERFILE_UNREADABLE;
-			r->timed_out = st == STEP_LATE;
 			goto out;
 		}
 		r->dirs_listed++;
 	}
-	if (!orphan_dirs(&s))
-		goto out;
-	r->complete = true;
+	r->complete = orphan_dirs(&s); /* `st` stays STEP_DONE: out of time there is a failure, see it */
 out:
+	r->timed_out = st == STEP_LATE && only_the_time(&s);
 	if (!r->complete && r->hiberfile == NTFSMAC_PROBE_HIBERFILE_UNREADABLE)
 		r->hiber_reasons |= NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_HIBER_UNREADABLE);
 	free(s.dirs);

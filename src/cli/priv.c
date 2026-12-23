@@ -23,6 +23,7 @@
 
 #include "cli.h"
 #include "json.h"
+#include "ntfsmac/probe.h"
 
 #define PRIV_LABEL_MAX 255u /* the daemon's limit for confirm_label (decoded bytes) */
 
@@ -147,8 +148,14 @@ static void print_scan_facts(const ntfsmac_cli_ctx *ctx, const json_node *status
 {
 	const json_node *codes = json_member(json_member(status, "probe"), "reason_codes");
 	const json_node *c = codes != NULL && codes->type == JSON_ARRAY ? codes->first : NULL;
+	static const char *const code[] = {
+#define X(id, str) [NTFSMAC_PROBE_REASON_##id] = str,
+		NTFSMAC_PROBE_REASON_LIST(X)
+#undef X
+	};
 
-	while (c != NULL && !(c->type == JSON_STRING && strcmp(c->text, "NAMES_TIMED_OUT") == 0))
+	while (c != NULL &&
+	       !(c->type == JSON_STRING && strcmp(c->text, code[NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT]) == 0))
 		c = c->next;
 	if (c != NULL)
 		fputs("Warning: the last check of the file names on this volume did not finish in its "

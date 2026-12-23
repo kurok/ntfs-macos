@@ -50,11 +50,11 @@ static ntfsmac_dmn_status op_jc(void *ctx, const ntfsmac_ctl_peer *peer, const c
 }
 
 static ntfsmac_dmn_status op_rp(void *ctx, const ntfsmac_ctl_peer *peer, const char *bsd,
-				const char *action, const char *label, const char *serial, char *reply,
-				size_t cap)
+				ntfsmac_ctl_repair_action action, const char *label, const char *serial,
+				char *reply, size_t cap)
 {
 	(void)ctx;
-	note("repair", peer, bsd, action, label, serial);
+	note("repair", peer, bsd, ntfsmac_ctl_repair_action_name(action), label, serial);
 	snprintf(reply, cap, "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"none\",\"warning\":\"none\"}");
 	return NTFSMAC_DMN_OK;
 }

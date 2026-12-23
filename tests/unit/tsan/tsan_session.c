@@ -334,8 +334,8 @@ static void *priv_main(void *arg)
 		snprintf(serial, sizeof serial, "%08X", (unsigned)((BASE + t_serial_idx) & 0xFFFFFFFFu));
 		if ((rs >> 20) % 3 == 0) {
 			/* repair on a clean volume: refused by the gate, never writes */
-			st = ntfsmac_priv_repair(&priv, &peer, "disk4s1", "clear_dirty", label, serial, reply,
-						 sizeof reply);
+			st = ntfsmac_priv_repair(&priv, &peer, "disk4s1", NTFSMAC_CTL_REPAIR_CLEAR_DIRTY, label,
+						 serial, reply, sizeof reply);
 			CHECK(st == NTFSMAC_DMN_E_DENIED);
 		} else {
 			st = ntfsmac_priv_journal_clear(&priv, &peer, "disk4s1", label, serial, reply,

@@ -5038,7 +5038,8 @@ static ntfsmac_dmn_status op_doctor(void *ctx, char *reply, size_t cap)
 
 typedef struct priv_call {
 	const ntfsmac_ctl_peer *peer;
-	const char *bsd, *action, *label, *serial;
+	const char *bsd, *label, *serial;
+	ntfsmac_ctl_repair_action action; /* NONE: journal_clear */
 	char *reply;
 	size_t cap;
 	bool is_repair;
@@ -5097,7 +5098,7 @@ static void repair_end_run(void *p)
 }
 
 static ntfsmac_dmn_status op_repair(void *ctx, const ntfsmac_ctl_peer *peer, const char *bsd,
-				    const char *action, const char *label, const char *serial,
+				    ntfsmac_ctl_repair_action action, const char *label, const char *serial,
 				    char *reply, size_t cap)
 {
 	priv_call c;

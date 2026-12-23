@@ -384,7 +384,7 @@ static ntfsmac_dmn_status op_journal_clear(void *ctx, const ntfsmac_ctl_peer *pe
 }
 
 static ntfsmac_dmn_status op_repair(void *ctx, const ntfsmac_ctl_peer *peer, const char *bsd,
-				    const char *action, const char *label, const char *serial,
+				    ntfsmac_ctl_repair_action action, const char *label, const char *serial,
 				    char *reply, size_t cap)
 {
 	(void)ctx;

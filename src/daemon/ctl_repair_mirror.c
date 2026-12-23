@@ -29,7 +29,7 @@ static const char *fresh_state(const ntfsmac_priv *p, const char *bsd, const cha
 {
 	static ntfsmac_probe_verdict after; /* serialised by the caller's mutex */
 	ntfsmac_priv_bind b;
-	const char *state = "unknown";
+	const char *state = ntfsmac_probe_state_name(NTFSMAC_PROBE_STATE_UNKNOWN);
 
 	memset(&after, 0, sizeof after);
 	b.fd = -1;
@@ -103,10 +103,12 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 	 * M7-F06 review: a volmark killed and not reaped (E_BUSY, -4) may still be writing the device:
 	 * no new probe on it; the state is unknown.
 	 */
-	state = ws == NTFSMAC_DMN_E_BUSY && vexit == -4 ? "unknown" : fresh_state(p, bsd, &name_check);
+	state = ws == NTFSMAC_DMN_E_BUSY && vexit == -4 ? ntfsmac_probe_state_name(NTFSMAC_PROBE_STATE_UNKNOWN)
+							: fresh_state(p, bsd, &name_check);
 	if (ws == NTFSMAC_DMN_OK) {
 		snprintf(reply, cap,
-			 "{\"ok\":true,\"result\":\"repaired\",\"state\":\"%s\",\"journal_entry\":\"untouched\"%s}",
+			 "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_REPAIRED
+			 "\",\"state\":\"%s\",\"journal_entry\":\"" NTFSMAC_CTL_ENTRY_UNTOUCHED "\"%s}",
 			 state, name_check);
 		return NTFSMAC_DMN_OK;
 	}

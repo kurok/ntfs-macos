@@ -855,7 +855,8 @@ static ntfsmac_dmn_status priv_rp(const char *label, const char *serial, char *r
 	memset(&p, 0, sizeof(p));
 	p.uid = g_uid;
 	p.admin = true;
-	return ntfsmac_priv_repair(&g_priv, &p, "disk99s1", "clear_dirty", label, serial, reply, cap);
+	return ntfsmac_priv_repair(&g_priv, &p, "disk99s1", NTFSMAC_CTL_REPAIR_CLEAR_DIRTY, label, serial, reply,
+				   cap);
 }
 
 static void serial8(const ntfsmac_probe_verdict *v, char out[16])

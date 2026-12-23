@@ -254,9 +254,9 @@ static void test_privileged_each_check(void)
 		CHECK_EQ_INT(g.o.peer.uid, 501);
 		CHECK_EQ_INT(g.o.peer.pid, 500);
 		if (i == 1)
-			CHECK(strcmp(g.o.action, "clear_dirty") == 0);
+			CHECK_EQ_INT(g.o.action, NTFSMAC_CTL_REPAIR_CLEAR_DIRTY);
 		if (i == 2)
-			CHECK(strcmp(g.o.action, "sync_mirror") == 0);
+			CHECK_EQ_INT(g.o.action, NTFSMAC_CTL_REPAIR_SYNC_MIRROR);
 		CHECK_EQ_INT(g.s.authz_calls, 1);
 		CHECK(strcmp(g.reply, "{\"ok\":true,\"result\":\"cleared\"}") == 0);
 
@@ -275,7 +275,7 @@ static void test_privileged_each_check(void)
 		CHECK_EQ_INT(run(&g, "{\"cmd\":\"repair\",\"bsd\":\"disk3s2\",\"action\":\"sync_mirror\","
 				     "\"confirm_label\":\"L\",\"confirm_serial\":\"00000001\"" AUTH_FIELD "}"),
 			     NTFSMAC_DMN_OK);
-		CHECK(strcmp(g.o.action, "sync_mirror") == 0);
+		CHECK_EQ_INT(g.o.action, NTFSMAC_CTL_REPAIR_SYNC_MIRROR);
 	}
 }
 
@@ -442,7 +442,7 @@ static void test_channels_and_fallback(void)
 	CHECK_EQ_INT(g.o.calls[NTFSMAC_CTL_CMD_REPAIR], 1);
 	CHECK_EQ_INT(run(&g, LINE_MIRROR("")), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(g.o.calls[NTFSMAC_CTL_CMD_REPAIR], 2);
-	CHECK(strcmp(g.o.action, "sync_mirror") == 0);
+	CHECK_EQ_INT(g.o.action, NTFSMAC_CTL_REPAIR_SYNC_MIRROR);
 	CHECK_EQ_INT(g.s.authz_calls + g.s.right_calls, 0);
 	/* not root: refused, whatever form comes with it */
 	g.peer.uid = 501;

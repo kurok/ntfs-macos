@@ -137,23 +137,37 @@ static const ntfsmac_journal_entry *load_entry(ntfsmac_journal *j, const ntfsmac
 
 static const char *warning_name(ntfsmac_policy_clear_warning w);
 
+/* NULL for a value that is no marker. */
+static const char *marker_name(ntfsmac_journal_marker m)
+{
+	switch (m) {
+#define X(id, word)                         \
+	case NTFSMAC_JOURNAL_MARKER_##id:   \
+		return word;
+		NTFSMAC_CTL_JOURNAL_MARKER_LIST(X)
+#undef X
+	}
+	return NULL;
+}
+
 size_t ntfsmac_priv_journal_member(const ntfsmac_journal_entry *e, const ntfsmac_probe_verdict *last,
 				   char *buf, size_t cap)
 {
-	static const char *const marker[] = {"pending", "set", "failed", "none"};
 	struct tm tm;
 	time_t t;
 	char when[32];
 	int n;
 
-	if (e == NULL || buf == NULL || (unsigned)e->marker > NTFSMAC_JOURNAL_MARKER_NONE)
+	if (e == NULL || buf == NULL || marker_name(e->marker) == NULL)
 		return 0;
 	t = (time_t)e->created;
 	if (gmtime_r(&t, &tm) == NULL || strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", &tm) == 0)
-		snprintf(when, sizeof when, "unknown");
+		snprintf(when, sizeof when, NTFSMAC_CTL_JOURNAL_LEFT_OPEN_UNKNOWN);
 	n = snprintf(buf, cap,
 		     "\"journal\":{\"marker\":\"%s\",\"state\":\"%s\",\"warning\":\"%s\",\"left_open\":\"%s\"}",
-		     marker[e->marker], e->state == NTFSMAC_JOURNAL_STATE_WRITE_ERROR ? "write_error" : "open",
+		     marker_name(e->marker),
+		     e->state == NTFSMAC_JOURNAL_STATE_WRITE_ERROR ? NTFSMAC_CTL_JOURNAL_STATE_WRITE_ERROR
+								   : NTFSMAC_CTL_JOURNAL_STATE_OPEN,
 		     warning_name(ntfsmac_policy_journal_clear_warning(e, last)), when);
 	return n > 0 && (size_t)n < cap ? (size_t)n : 0;
 }
@@ -227,7 +241,7 @@ ntfsmac_dmn_status ntfsmac_priv_journal_clear(void *ctx, const ntfsmac_ctl_peer 
 		st = ntfsmac_priv_failed(reply, cap, NTFSMAC_DMN_E_IO, NTFSMAC_CTL_REASON_JOURNAL);
 		goto out;
 	}
-	snprintf(reply, cap, "{\"ok\":true,\"result\":\"cleared\",\"warning\":\"%s\"}",
+	snprintf(reply, cap, "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_CLEARED "\",\"warning\":\"%s\"}",
 		 warning_name(ntfsmac_policy_journal_clear_warning(ep, v)));
 	st = NTFSMAC_DMN_OK;
 out:
@@ -243,7 +257,7 @@ const char *ntfsmac_priv_name_check_member(const ntfsmac_probe_verdict *v)
 }
 
 ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, const char *bsd,
-				       const char *action, const char *confirm_label,
+				       ntfsmac_ctl_repair_action action, const char *confirm_label,
 				       const char *confirm_serial, char *reply, size_t cap)
 {
 	ntfsmac_priv *p = ctx;
@@ -259,10 +273,9 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 	static ntfsmac_probe_verdict verdict;
 
 	if (p == NULL || p->sys == NULL || p->journal == NULL || peer == NULL || bsd == NULL ||
-	    action == NULL || confirm_label == NULL || confirm_serial == NULL || reply == NULL ||
-	    cap == 0)
+	    confirm_label == NULL || confirm_serial == NULL || reply == NULL || cap == 0)
 		return NTFSMAC_DMN_E_INVAL;
-	if (strcmp(action, ntfsmac_ctl_repair_action_name(NTFSMAC_CTL_REPAIR_SYNC_MIRROR)) == 0) {
+	if (action == NTFSMAC_CTL_REPAIR_SYNC_MIRROR) {
 		ntfsmac_dmn_status ms;
 
 		pthread_mutex_lock(&g_priv_mu);
@@ -270,7 +283,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 		pthread_mutex_unlock(&g_priv_mu);
 		return ms;
 	}
-	if (strcmp(action, ntfsmac_ctl_repair_action_name(NTFSMAC_CTL_REPAIR_CLEAR_DIRTY)) != 0) {
+	if (action != NTFSMAC_CTL_REPAIR_CLEAR_DIRTY) {
 		reply[0] = '\0'; /* not an action of this daemon: the dispatcher answers "not implemented" */
 		return NTFSMAC_DMN_E_NOTIMPL;
 	}
@@ -336,8 +349,11 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 						    p->sys->now(p->sys->ctx)) == NTFSMAC_JOURNAL_OK;
 	}
 	snprintf(reply, cap,
-		 "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"%s\",\"warning\":\"%s\"%s}",
-		 !present ? "none" : removed ? "removed" : "kept",
+		 "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_REPAIRED
+		 "\",\"journal_entry\":\"%s\",\"warning\":\"%s\"%s}",
+		 !present  ? NTFSMAC_CTL_ENTRY_NONE
+		 : removed ? NTFSMAC_CTL_ENTRY_REMOVED
+			   : NTFSMAC_CTL_ENTRY_KEPT,
 		 present ? NTFSMAC_CTL_WARNING_JOURNAL_ENTRY : NTFSMAC_CTL_WARNING_NONE,
 		 ntfsmac_priv_name_check_member(v));
 	st = NTFSMAC_DMN_OK;

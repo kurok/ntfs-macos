@@ -2452,6 +2452,7 @@ static void vol_teardown(vol *v, const td_args *a)
 		tf.clear_interrupted = ea.res.clear_interrupted;
 		tf.device_held = device_held;
 		tf.write_error_told = v->write_error_noted;
+		tf.entry_gone = ea.res.entry_gone;
 		tf.report = ea.res.report;
 		note = ntfsmac_teardown_notice(&tf);
 		report = tf.report;
@@ -2817,7 +2818,7 @@ static bool settle_failed_spawn(vol *v, int rd, int wr, bool *stray)
  * The worker never started (T-M7-21): ntfsmac_spawn_worker() returned before any program of its
  * start chain ran (`child.ran` false), so nothing but volmark wrote to the volume. The session
  * ends the clean way (device sync, volmark clear, entry removal: ntfsmac_session_abort_unstarted);
- * a step that fails keeps the entry and the marker, as for a worker that ran (section 7). True
+ * a step that fails ends it as "not clean", as for a worker that ran (section 7). True
  * when the device is proven free afterwards, as for settle_failed_spawn().
  */
 static bool settle_unstarted(vol *v, ntfsmac_child *child, int rd, int wr)
@@ -2835,7 +2836,9 @@ static bool settle_unstarted(vol *v, ntfsmac_child *child, int rd, int wr)
 	dispatch_sync_f(g_journal_q, &aa, jq_abort);
 	vm_free = volmark_end_note(v, &aa.res);
 	NTFSMAC_LOGI("%s: the worker did not start; the session was ended (%s)", v->bsd,
-		     aa.res.entry_removed ? "marker cleared, entry removed" : "the entry and the marker stay");
+		     aa.res.entry_removed ? "marker cleared, entry removed"
+		     : aa.res.entry_gone  ? "marker cleared, entry removed, but a power cut may bring it back"
+					  : "its journal entry, if it has one, stays");
 	ntfsmac_session_free(v->session);
 	v->session = NULL;
 	/*

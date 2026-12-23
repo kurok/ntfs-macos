@@ -202,7 +202,9 @@ static const struct {
 	 "partly written and the volume may not mount. Run Windows chkdsk before you use the volume "
 	 "again. To see its state on this Mac, eject the disk and attach it again, then run "
 	 "`ntfsmac status`."},
-	{NTFSMAC_CTL_REASON_JOURNAL, "The journal entry could not be moved. Nothing else was changed."},
+	{NTFSMAC_CTL_REASON_JOURNAL,
+	 "The journal entry could not be moved, or this Mac could not confirm that the move was saved. Nothing "
+	 "else was changed. Try again: if the volume has no entry then, it was moved."},
 	{NTFSMAC_CTL_REASON_ENTRY_CHANGED, "The journal entry changed while the request was handled (another session started), so it was not touched."},
 	{NTFSMAC_CTL_REASON_BINDING, "The device is not the volume that was checked (or another driver has it mounted)."},
 	{NTFSMAC_CTL_REASON_DEVICE_BUSY,

@@ -1475,7 +1475,8 @@ ntfsmac_entry_found ntfsmac_session_entry(ntfsmac_journal *j, uint64_t serial, u
  * ntfsmac_policy_decide() decide, and apply the journal action `remove` (rule 2, evidence of an
  * external check) through ntfsmac_journal_remove_if(), unless `session_live` (may be NULL) says
  * the entry's session is live. The stand-in for an entry that cannot be read blocks rw and rule 2.
- * A removal that fails leaves the entry in place. The decision is never rw while an entry exists.
+ * After a removal that failed the entry counts as still there (`evidence_removed` false), also when only a
+ * sync failed and it is in cleared/ (journal.h, ERR_IO). The decision is never rw while an entry exists.
  */
 /*
  * "same_serial" when the entry that led to the decision belongs to a live session (another attached disk
@@ -1500,6 +1501,13 @@ ntfsmac_dmn_status ntfsmac_session_decide(const ntfsmac_session_config *cfg, ntf
 ntfsmac_journal_status ntfsmac_journal_remove_if(ntfsmac_journal *j,
 						 const ntfsmac_journal_entry *expected,
 						 ntfsmac_journal_removal path, int64_t now);
+/*
+ * T-M7-151: after a removal that did not return OK: has the volume of `expected` no entry any more? True when
+ * only a sync failed after the rename (journal.h, ERR_IO): the next attach finds no entry, but a power cut may
+ * bring it back, so the removal is still not "done". False when an entry is there or cannot be read. For what
+ * the user is told, never for a decision about the volume.
+ */
+bool ntfsmac_journal_entry_gone(ntfsmac_journal *j, const ntfsmac_journal_entry *expected);
 
 /* Binding (ADR-020), pure parts. */
 typedef enum ntfsmac_bind_result {
@@ -1603,13 +1611,15 @@ typedef enum ntfsmac_session_report {
 	NTFSMAC_SREPORT_RO_CLOSED = 0,  /* ro session: nothing to settle */
 	NTFSMAC_SREPORT_CLEAN,          /* "all data written" */
 	NTFSMAC_SREPORT_CLEAN_NO_FLUSH, /* clean, but the drive did not confirm the flush (W or flush failed) */
-	NTFSMAC_SREPORT_UNCLEAN,        /* no positive proof, or a failed device sync: entry and marker stay */
+	NTFSMAC_SREPORT_UNCLEAN,        /* no positive proof, or a failed device sync: entry and marker stay;
+					 * or a failed removal of the entry: the marker is clear, `entry_gone` */
 	NTFSMAC_SREPORT_CLEAR_FAILED    /* proof held, volmark clear failed: marker stays set, run chkdsk */
 } ntfsmac_session_report;
 
 typedef struct ntfsmac_session_end_result {
 	ntfsmac_session_report report;
 	bool entry_removed;
+	bool entry_gone; /* UNCLEAN only: the removal failed, but the entry is not there (ntfsmac_journal_entry_gone()) */
 	bool clear_interrupted; /* volmark clear failed or was cut after the go byte: the residual text of section 3.6 */
 	/* T-M7-30: `volmark clear` was killed and not reaped (E_BUSY, exit code -4); see device_held above */
 	bool device_held;
@@ -1650,8 +1660,9 @@ ntfsmac_vol_mode ntfsmac_begin_publish(ntfsmac_dmn_status st, const ntfsmac_sess
  * End a session whose worker never started (T-M7-21): no worker process existed, so only volmark
  * wrote to the volume. The clean path of ntfsmac_session_end() without the proof of section 7:
  * device sync, `volmark clear` (skipped when marker=none), then the removal of the entry, in that
- * order; the first that fails stops it, and the entry and the marker stay (UNCLEAN after a failed
- * sync or removal, CLEAR_FAILED after a failed clear). An entry that is not in state `open`, or
+ * order; the first that fails stops it (UNCLEAN after a failed sync or removal, CLEAR_FAILED after a
+ * failed clear). After a failed sync or clear the entry and the marker stay; after a failed removal the
+ * marker is clear, and the entry stays or, with `entry_gone`, is in cleared/. An entry that is not in state `open`, or
  * whose marker is neither `set` nor `none`, stays (UNCLEAN). A ro session has nothing to settle (RO_CLOSED). Closes the descriptor.
  */
 ntfsmac_dmn_status ntfsmac_session_abort_unstarted(ntfsmac_session *s,
@@ -2429,6 +2440,7 @@ typedef enum ntfsmac_notify_kind {
 	NTFSMAC_NOTIFY_MIRROR_SPLIT,
 	NTFSMAC_NOTIFY_STRAY_MOUNT, /* T-M4-08: the worker mounted another file system (H1) */
 	NTFSMAC_NOTIFY_MOUNTS_UNCHECKED, /* T-M7-89: stopped because the mounts could not be checked */
+	NTFSMAC_NOTIFY_END_NOT_SAVED, /* T-M7-151: a clean end, but the removal of the entry is not proven to be on the disk */
 	NTFSMAC_NOTIFY_LEFT_MOUNTED /* #9: a writable mount with a journal entry's name was left mounted */
 } ntfsmac_notify_kind;
 
@@ -2466,7 +2478,8 @@ ntfsmac_notify_kind ntfsmac_notify_refused_kind(const ntfsmac_probe_verdict *pv,
  * of the marker that was cut (the volume may not mount any more, so its remedy goes before all that is
  * said about the end of the session); then the report of the session. A session that did not end clean is
  * told with the holder of the device when there was one, else not at all when the write error that caused
- * it was told already. A read-only session has no notice. `reason` is for ntfsmac_notify_post(). Pure.
+ * it was told already; one whose entry is gone all the same gets a text of its own, because the next mount is
+ * read/write unless a power cut brings the entry back. A read-only session has no notice. `reason` is for ntfsmac_notify_post(). Pure.
  */
 typedef struct ntfsmac_teardown_facts {
 	bool stray;             /* the worker mounted another file system */
@@ -2475,6 +2488,7 @@ typedef struct ntfsmac_teardown_facts {
 	bool clear_interrupted; /* ntfsmac_session_end_result.clear_interrupted */
 	bool device_held;       /* the device check found a holder */
 	bool write_error_told;  /* the notice of the first E record was sent */
+	bool entry_gone;        /* ntfsmac_session_end_result.entry_gone */
 	ntfsmac_session_report report;
 } ntfsmac_teardown_facts;
 

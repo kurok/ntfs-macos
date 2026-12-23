@@ -218,7 +218,7 @@ static void test_known_codes(void)
  */
 static void test_teardown_notice(void)
 {
-	enum { STRAY = 1, UNSETTLED = 2, CUT_CLEAR = 4, DEV_HELD = 8, ERR_TOLD = 16, UNCHECKED = 32 };
+	enum { STRAY = 1, UNSETTLED = 2, CUT_CLEAR = 4, DEV_HELD = 8, ERR_TOLD = 16, UNCHECKED = 32, GONE = 64 };
 	static const struct {
 		unsigned set;
 		ntfsmac_session_report report;
@@ -246,6 +246,9 @@ static void test_teardown_notice(void)
 		{ERR_TOLD, NTFSMAC_SREPORT_UNCLEAN, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
 		{ERR_TOLD, NTFSMAC_SREPORT_CLEAR_FAILED, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
 		{ERR_TOLD, NTFSMAC_SREPORT_CLEAN, true, NTFSMAC_NOTIFY_UNMOUNTED_CLEAN, NULL},
+		/* T-M7-151: the entry is gone although its removal failed: not "will be read-only next time" */
+		{GONE, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_END_NOT_SAVED, NULL},
+		{GONE | DEV_HELD, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_SESSION_UNCLEAN, HELD},
 		/* the order: stray, not checked, not settled, the cut clean-up, the holder, the write error */
 		{STRAY | UNCHECKED, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL},
 		{UNCHECKED | UNSETTLED, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_MOUNTS_UNCHECKED, NULL},
@@ -271,6 +274,7 @@ static void test_teardown_notice(void)
 		f.clear_interrupted = (rows[i].set & CUT_CLEAR) != 0;
 		f.device_held = (rows[i].set & DEV_HELD) != 0;
 		f.write_error_told = (rows[i].set & ERR_TOLD) != 0;
+		f.entry_gone = (rows[i].set & GONE) != 0;
 		f.report = rows[i].report;
 		n = ntfsmac_teardown_notice(&f);
 		if (n.post != rows[i].post ||
@@ -288,27 +292,27 @@ static void test_teardown_eject_clean(void)
 {
 	static const struct {
 		const char *what;
-		ntfsmac_teardown_facts f; /* stray, unchecked, settled, clear cut, device held, write error, report */
+		ntfsmac_teardown_facts f; /* stray, unchecked, settled, clear cut, device held, write error, entry gone, report */
 		bool by_force, killed;
 		int exit_status;
 		bool clean;
 	} rows[] = {
-		{"clean", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_CLEAN}, 0, 0, 0, true},
-		{"no flush", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_CLEAN_NO_FLUSH}, 0, 0, 0, true},
-		{"read-only", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, true},
-		{"unclean", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_UNCLEAN}, 0, 0, 0, false},
-		{"marker left", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_CLEAR_FAILED}, 0, 0, 0, false},
+		{"clean", {0, 0, 1, 0, 0, 0, 0, NTFSMAC_SREPORT_CLEAN}, 0, 0, 0, true},
+		{"no flush", {0, 0, 1, 0, 0, 0, 0, NTFSMAC_SREPORT_CLEAN_NO_FLUSH}, 0, 0, 0, true},
+		{"read-only", {0, 0, 1, 0, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, true},
+		{"unclean", {0, 0, 1, 0, 0, 0, 0, NTFSMAC_SREPORT_UNCLEAN}, 0, 0, 0, false},
+		{"marker left", {0, 0, 1, 0, 0, 0, 0, NTFSMAC_SREPORT_CLEAR_FAILED}, 0, 0, 0, false},
 		/* read-only from here: its report never says no */
-		{"stray", {1, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
-		{"unchecked", {0, 1, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
-		{"not settled", {0, 0, 0, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
-		{"clear cut", {0, 0, 1, 1, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
-		{"device held", {0, 0, 1, 0, 1, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
-		{"write error", {0, 0, 1, 0, 0, 1, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
-		{"by force", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 1, 0, 0, false},
-		{"killed", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 1, 0, false},
-		{"exit 1", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 1, false},
-		{"no exit", {0, 0, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, -1, false},
+		{"stray", {1, 0, 1, 0, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
+		{"unchecked", {0, 1, 1, 0, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
+		{"not settled", {0, 0, 0, 0, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
+		{"clear cut", {0, 0, 1, 1, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
+		{"device held", {0, 0, 1, 0, 1, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
+		{"write error", {0, 0, 1, 0, 0, 1, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 0, false},
+		{"by force", {0, 0, 1, 0, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 1, 0, 0, false},
+		{"killed", {0, 0, 1, 0, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 1, 0, false},
+		{"exit 1", {0, 0, 1, 0, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, 1, false},
+		{"no exit", {0, 0, 1, 0, 0, 0, 0, NTFSMAC_SREPORT_RO_CLOSED}, 0, 0, -1, false},
 	};
 	size_t i;
 

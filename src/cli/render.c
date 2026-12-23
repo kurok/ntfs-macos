@@ -10,35 +10,12 @@
 
 #include "cli.h"
 #include "json.h"
+#include "ntfsmac/label_cp.h"
 #include "reason_text.h"
 
 /* ------------------------------------------------------------------ */
 /* Safe printing                                                       */
 /* ------------------------------------------------------------------ */
-
-/* Length of a valid UTF-8 sequence at s (NUL terminated string), or 0. */
-static size_t utf8_len(const unsigned char *s)
-{
-	unsigned char b = s[0];
-
-	if (b >= 0xC2 && b <= 0xDF)
-		return (s[1] & 0xC0) == 0x80 ? 2 : 0;
-	if (b >= 0xE0 && b <= 0xEF) {
-		if ((s[1] & 0xC0) != 0x80 || (s[2] & 0xC0) != 0x80)
-			return 0;
-		if ((b == 0xE0 && s[1] < 0xA0) || (b == 0xED && s[1] >= 0xA0))
-			return 0;
-		return 3;
-	}
-	if (b >= 0xF0 && b <= 0xF4) {
-		if ((s[1] & 0xC0) != 0x80 || (s[2] & 0xC0) != 0x80 || (s[3] & 0xC0) != 0x80)
-			return 0;
-		if ((b == 0xF0 && s[1] < 0x90) || (b == 0xF4 && s[1] >= 0x90))
-			return 0;
-		return 4;
-	}
-	return 0;
-}
 
 /*
  * Code points that can change how a terminal shows text, so they are escaped:
@@ -72,12 +49,15 @@ static bool risky_sequence(const unsigned char *s, size_t n)
 static size_t emit(FILE *f, const char *str)
 {
 	const unsigned char *s = (const unsigned char *)str;
+	const unsigned char *end;
 	size_t cols = 0;
 
 	if (str == NULL)
 		return 0; /* nothing to show */
-	while (*s != '\0') {
-		size_t n = *s < 0x80 ? 1 : utf8_len(s);
+	end = s + strlen(str);
+	while (s < end) {
+		uint32_t cp;
+		size_t n = *s < 0x80 ? 1 : ntfsmac_utf8_decode(s, (size_t)(end - s), &cp);
 		size_t i;
 
 		if (n == 1 && *s >= 0x20 && *s != 0x7F) {

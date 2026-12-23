@@ -231,7 +231,7 @@ build_tools() {
 	cc -std=c17 -O2 -I include -I src/daemon -I src/cli -o "$work/bin/dmn-peer-client" tests/integration/daemon/dmn_peer_client.c \
 		src/cli/authz.c src/cli/cli.c src/cli/client.c src/cli/cmd_journal.c src/cli/cmd_repair.c src/cli/json.c \
 		src/cli/priv.c src/cli/reasons.c src/cli/render.c src/cli/req.c src/cli/xpc_client.c src/daemon/ctl_parse.c \
-		src/daemon/reason_text.c -framework Security -framework CoreFoundation || { echo "FAIL: dmn-peer-client did not build"; exit 2; }
+		src/daemon/reason_text.c src/common/label_cp.c -framework Security -framework CoreFoundation || { echo "FAIL: dmn-peer-client did not build"; exit 2; }
 	for t in setvolflags logfile_mark; do
 		# shellcheck disable=SC2086
 		cc -std=c17 -O2 -D_DARWIN_C_SOURCE=1 $ntfs -o "$work/bin/$t" "tests/tools/$t.c" $nlibs -framework CoreFoundation ||

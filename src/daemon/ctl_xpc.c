@@ -16,7 +16,8 @@
  * The message is a dictionary with one string, the same JSON line as on the socket
  * (NTFSMAC_CTL_XPC_KEY_REQUEST), and the reply is a dictionary with the reply line
  * (NTFSMAC_CTL_XPC_KEY_REPLY). Everything after that is ntfsmac_ctl_handle_line_env(), the same
- * code the socket uses, with channel XPC: it serves journal_clear and repair and nothing else.
+ * code the socket uses, with channel XPC: it looks at the peer, parses the line once, and serves
+ * journal_clear and repair and nothing else.
  *
  * The part that can be tested without a Mach service, ntfsmac_xpc_check_request(), is plain C.
  * The listener needs launchd to know the service name (the MachServices entry of the plist,
@@ -28,29 +29,16 @@
 
 #include "ctl_priv.h"
 
-ntfsmac_ctl_parse_result ntfsmac_xpc_check_request(const char *line, size_t len,
-						   ntfsmac_ctl_request *out, bool *wrong_channel)
+ntfsmac_ctl_parse_result ntfsmac_xpc_check_request(const char *line, size_t len)
 {
-	ntfsmac_ctl_parse_result pr;
-
-	if (wrong_channel != NULL)
-		*wrong_channel = false;
-	if (line == NULL || out == NULL)
-		return NTFSMAC_CTL_PARSE_BAD_JSON;
+	if (line == NULL)
+		return NTFSMAC_CTL_PARSE_BAD_FIELD;
 	if (len > NTFSMAC_CTL_LINE_MAX)
 		return NTFSMAC_CTL_PARSE_TOO_LONG;
 	/* One message is one request: no line ends and no NUL inside. */
 	if (memchr(line, '\n', len) != NULL || memchr(line, '\r', len) != NULL ||
 	    memchr(line, '\0', len) != NULL)
 		return NTFSMAC_CTL_PARSE_BAD_JSON;
-	pr = ntfsmac_ctl_parse_request(line, len, out);
-	if (pr != NTFSMAC_CTL_PARSE_OK)
-		return pr;
-	if (out->cmd != NTFSMAC_CTL_CMD_JOURNAL_CLEAR && out->cmd != NTFSMAC_CTL_CMD_REPAIR) {
-		if (wrong_channel != NULL)
-			*wrong_channel = true;
-		return NTFSMAC_CTL_PARSE_UNKNOWN_COMMAND;
-	}
 	return NTFSMAC_CTL_PARSE_OK;
 }
 
@@ -74,8 +62,7 @@ struct ntfsmac_xpc {
 	const ntfsmac_ctl_ops *ops;
 	void *ctx;
 	ntfsmac_ctl_env env;
-	char requirement[1024];
-	bool has_requirement;
+	char requirement[1024]; /* set before the listener exists, for every connection */
 	bool stopped; /* set on the queue by ntfsmac_xpc_stop(): later messages are ignored */
 	char reply[NTFSMAC_CTL_REPLY_MAX];
 };
@@ -101,52 +88,37 @@ static void handle_message(struct ntfsmac_xpc *x, xpc_object_t message)
 	audit_token_t token;
 	const char *line;
 	size_t len;
+	ntfsmac_ctl_parse_result pr;
 
-	if (xpc_get_type(message) != XPC_TYPE_DICTIONARY)
+	if (xpc_get_type(message) != XPC_TYPE_DICTIONARY || x->stopped)
 		return;
 	line = xpc_dictionary_get_string(message, NTFSMAC_CTL_XPC_KEY_REQUEST);
-	if (line == NULL) {
-		send_reply(message, "{\"ok\":false,\"error\":\"bad_field\"}");
+	len = line != NULL ? strnlen(line, NTFSMAC_CTL_LINE_MAX + 1u) : 0;
+	pr = ntfsmac_xpc_check_request(line, len);
+	if (pr != NTFSMAC_CTL_PARSE_OK) {
+		ntfsmac_ctl_put_parse_error(x->reply, sizeof x->reply, pr);
+		send_reply(message, x->reply);
 		return;
-	}
-	len = strnlen(line, NTFSMAC_CTL_LINE_MAX + 1u);
-	if (x->stopped)
-		return;
-	{
-		/* One message, one request, the right command for this door: before anything else. */
-		ntfsmac_ctl_request req;
-		bool wrong = false;
-		ntfsmac_ctl_parse_result pr = ntfsmac_xpc_check_request(line, len, &req, &wrong);
-
-		if (pr != NTFSMAC_CTL_PARSE_OK) {
-			send_reply(message, wrong ? "{\"ok\":false,\"error\":\"denied\",\"reason\":\"wrong_channel\"}"
-				   : pr == NTFSMAC_CTL_PARSE_TOO_LONG ? "{\"ok\":false,\"error\":\"line_too_long\"}"
-				   : pr == NTFSMAC_CTL_PARSE_BAD_FIELD ? "{\"ok\":false,\"error\":\"bad_field\"}"
-				   : pr == NTFSMAC_CTL_PARSE_UNKNOWN_COMMAND ? "{\"ok\":false,\"error\":\"unknown_command\"}"
-				   : "{\"ok\":false,\"error\":\"bad_json\"}");
-			return;
-		}
 	}
 
 	memset(&token, 0, sizeof token);
 	xpc_dictionary_get_audit_token(message, &token);
 	if (x->env.sys->peer_from_token == NULL ||
-	    x->env.sys->peer_from_token(x->env.sys->ctx, (const uint32_t *)&token, &peer) != 0) {
+	    x->env.sys->peer_from_token(x->env.sys->ctx, (const uint32_t *)&token, &peer) != 0)
 		/* Cannot tell who sent it: refuse, and say it the way every check does. */
-		send_reply(message, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"check_unavailable\"}");
-		return;
-	}
-	/* A request that does not parse is answered by handle_line_env() with its own error. */
-	(void)ntfsmac_ctl_handle_line_env(&x->env, x->ops, x->ctx, &peer, line, len, x->reply,
-					  sizeof x->reply);
+		ntfsmac_ctl_put_error(x->reply, sizeof x->reply, NTFSMAC_CTL_ERR_DENIED,
+				      (int)NTFSMAC_CTL_REFUSE_CHECK_UNAVAILABLE);
+	else
+		/* The peer first, then the parser, the door and checks 1 to 4, as on the socket. */
+		(void)ntfsmac_ctl_handle_line_env(&x->env, x->ops, x->ctx, &peer, line, len, x->reply,
+						  sizeof x->reply);
 	send_reply(message, x->reply);
 }
 
 static void accept_connection(struct ntfsmac_xpc *x, xpc_connection_t conn)
 {
 	/* A requirement the system refuses to set means no identity check: drop the connection. */
-	if (x->has_requirement &&
-	    xpc_connection_set_peer_code_signing_requirement(conn, x->requirement) != 0) {
+	if (xpc_connection_set_peer_code_signing_requirement(conn, x->requirement) != 0) {
 		xpc_connection_cancel(conn);
 		return;
 	}
@@ -188,7 +160,6 @@ ntfsmac_dmn_status ntfsmac_xpc_start(const char *service, const ntfsmac_ctl_ops 
 		free(x);
 		return NTFSMAC_DMN_E_DENIED;
 	}
-	x->has_requirement = true;
 	/* Which implementation of check 4 is active, once, so that a log shows a fallback build. */
 	fprintf(stderr, "ntfsmacd: privileged requests on %s, check 4 of ADR-019: %s\n", service,
 		ntfsmac_ctl_authz_name(env->authz));

@@ -41,8 +41,7 @@
 /* Reply helpers                                                       */
 /* ------------------------------------------------------------------ */
 
-/* {"ok":false,"error":"<code>"} or, for a refusal, with ,"reason":"<id>". */
-static void put_error(char *reply, size_t cap, ntfsmac_ctl_error e, int refusal)
+void ntfsmac_ctl_put_error(char *reply, size_t cap, ntfsmac_ctl_error e, int refusal)
 {
 	if (refusal >= 0 && refusal < (int)NTFSMAC_CTL_REFUSE_COUNT_)
 		snprintf(reply, cap, "{\"ok\":false,\"error\":\"%s\",\"reason\":\"%s\"}",
@@ -50,6 +49,16 @@ static void put_error(char *reply, size_t cap, ntfsmac_ctl_error e, int refusal)
 			 ntfsmac_ctl_refusal_name((ntfsmac_ctl_refusal)refusal));
 	else
 		snprintf(reply, cap, "{\"ok\":false,\"error\":\"%s\"}", ntfsmac_ctl_error_name(e));
+}
+
+void ntfsmac_ctl_put_parse_error(char *reply, size_t cap, ntfsmac_ctl_parse_result pr)
+{
+	ntfsmac_ctl_put_error(reply, cap,
+			      pr == NTFSMAC_CTL_PARSE_TOO_LONG		? NTFSMAC_CTL_ERR_LINE_TOO_LONG
+			      : pr == NTFSMAC_CTL_PARSE_UNKNOWN_COMMAND ? NTFSMAC_CTL_ERR_UNKNOWN_COMMAND
+			      : pr == NTFSMAC_CTL_PARSE_BAD_FIELD	? NTFSMAC_CTL_ERR_BAD_FIELD
+									: NTFSMAC_CTL_ERR_BAD_JSON,
+			      -1);
 }
 
 /* The status word is one of our fixed names, never a string from the request. */
@@ -128,26 +137,20 @@ ntfsmac_dmn_status ntfsmac_ctl_handle_line_env(const ntfsmac_ctl_env *env,
 		return NTFSMAC_DMN_E_INVAL;
 	reply[0] = '\0';
 	if (env == NULL || ops == NULL || peer == NULL || line == NULL) {
-		put_error(reply, cap, NTFSMAC_CTL_ERR_INTERNAL, -1);
+		ntfsmac_ctl_put_error(reply, cap, NTFSMAC_CTL_ERR_INTERNAL, -1);
 		return NTFSMAC_DMN_E_INVAL;
 	}
 
 	/* Gate: who may talk to the daemon at all. Before any parsing. */
 	refusal = ntfsmac_ctl_check_peer_allowed(peer);
 	if (refusal != NTFSMAC_CTL_PASS) {
-		put_error(reply, cap, NTFSMAC_CTL_ERR_DENIED, (int)refusal);
+		ntfsmac_ctl_put_error(reply, cap, NTFSMAC_CTL_ERR_DENIED, (int)refusal);
 		return NTFSMAC_DMN_E_DENIED;
 	}
 
 	pr = ntfsmac_ctl_parse_request(line, len, &req);
 	if (pr != NTFSMAC_CTL_PARSE_OK) {
-		ntfsmac_ctl_error e = pr == NTFSMAC_CTL_PARSE_TOO_LONG ? NTFSMAC_CTL_ERR_LINE_TOO_LONG
-				    : pr == NTFSMAC_CTL_PARSE_UNKNOWN_COMMAND
-					    ? NTFSMAC_CTL_ERR_UNKNOWN_COMMAND
-				    : pr == NTFSMAC_CTL_PARSE_BAD_FIELD ? NTFSMAC_CTL_ERR_BAD_FIELD
-									: NTFSMAC_CTL_ERR_BAD_JSON;
-
-		put_error(reply, cap, e, -1);
+		ntfsmac_ctl_put_parse_error(reply, cap, pr);
 		return NTFSMAC_DMN_E_INVAL;
 	}
 
@@ -157,7 +160,7 @@ ntfsmac_dmn_status ntfsmac_ctl_handle_line_env(const ntfsmac_ctl_env *env,
 	 * serves nothing else.
 	 */
 	if (is_privileged(req.cmd) != (env->channel == NTFSMAC_CTL_CHAN_XPC)) {
-		put_error(reply, cap, NTFSMAC_CTL_ERR_DENIED, (int)NTFSMAC_CTL_REFUSE_WRONG_CHANNEL);
+		ntfsmac_ctl_put_error(reply, cap, NTFSMAC_CTL_ERR_DENIED, (int)NTFSMAC_CTL_REFUSE_WRONG_CHANNEL);
 		return NTFSMAC_DMN_E_DENIED;
 	}
 
@@ -165,7 +168,7 @@ ntfsmac_dmn_status ntfsmac_ctl_handle_line_env(const ntfsmac_ctl_env *env,
 	if (is_privileged(req.cmd)) {
 		refusal = ntfsmac_ctl_authorise_privileged(env, ops, ctx, peer, &req);
 		if (refusal != NTFSMAC_CTL_PASS) {
-			put_error(reply, cap, NTFSMAC_CTL_ERR_DENIED, (int)refusal);
+			ntfsmac_ctl_put_error(reply, cap, NTFSMAC_CTL_ERR_DENIED, (int)refusal);
 			return NTFSMAC_DMN_E_DENIED;
 		}
 	}
@@ -426,7 +429,7 @@ static void serve_connection(struct ntfsmac_ctl *c, int fd, long long accepted_m
 		size_t linelen;
 
 		if (nl == NULL && have == sizeof buf) {
-			put_error(c->reply, sizeof c->reply, NTFSMAC_CTL_ERR_LINE_TOO_LONG, -1);
+			ntfsmac_ctl_put_error(c->reply, sizeof c->reply, NTFSMAC_CTL_ERR_LINE_TOO_LONG, -1);
 			send_reply(c, fd);
 			return; /* the rest of the stream cannot be trusted to be framed */
 		}

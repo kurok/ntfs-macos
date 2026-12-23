@@ -4,12 +4,14 @@
 # inner.sh - the probe tests inside Environment A (the container). Called by run.sh.
 #
 # Usage (inside the container, repo at /work, read-only):
-#   sh /work/tests/unit/probe/inner.sh [--tar] [--no-asan] [--big] [--quick-fixtures] [--cpus=N]
+#   sh /work/tests/unit/probe/inner.sh [--tar] [--no-asan] [--big] [--quick-fixtures] [--coverage] [--cpus=N]
 #
 # Stages (a stage that fails ends the run with exit 1 after the summary):
 #   deps-release  static libntfs-3g from the pinned tarball (scripts/build-ntfs3g.sh)
 #   deps-asan     the same with -fsanitize=address,undefined
 #   fixtures      tests/fixtures/gen/{unsafe,clean,names,mirror,vmk}.sh --inner
+#   coverage      only with --coverage, and then the last stage: a build of gcc with counters, the tests probe.* and
+#                 volmark.*, and the table of scripts/lib/coverage.py in coverage/ (scripts/coverage.sh --linux)
 #   release       cmake build, ctest without the label scripts: the tests of scripts do not use libntfs-3g,
 #                 and linux-build-test of ci-local.sh runs them in this image (T-M7-123)
 #   asan          the probe and its tests built with AddressSanitizer and UBSan (libntfs-3g: ASan);
@@ -30,6 +32,7 @@ out=/tmp/probe-out
 tar_out=0
 do_asan=1
 do_big=0
+do_cov=0
 quick=0
 cpus=
 for a in "$@"; do
@@ -38,6 +41,7 @@ for a in "$@"; do
 	--no-asan) do_asan=0 ;;
 	--big) do_big=1 ;;
 	--quick-fixtures) quick=1 ;;
+	--coverage) do_cov=1; do_asan=0 ;;
 	--cpus=*) cpus=${a#--cpus=} ;;
 	*) echo "inner.sh: unknown option $a" >&2; exit 2 ;;
 	esac
@@ -83,6 +87,7 @@ finish() {
 	if [ "$do_asan" -eq 1 ]; then _left="ASan stage runs without the journal.* tests"; else _left="ASan stage not run (--no-asan)"; fi
 	[ "$do_big" -eq 1 ] || _left="$_left; no 1,000,000-entry stage"
 	[ "$quick" -eq 0 ] || _left="$_left; clean fixtures other than clean-64m-4k and clean-64m-64k (--quick-fixtures)"
+	[ "$do_cov" -eq 0 ] || _left="$_left; no release stage (--coverage)"
 	echo "probe tests: PASSED (left out: the label scripts; $_left)"
 	exit 0
 }
@@ -127,6 +132,24 @@ for d in ntfsmac-unsafe ntfsmac-names ntfsmac-mirror ntfsmac-vmk; do
 	[ -d "/tmp/$d" ] && find "/tmp/$d" -maxdepth 1 \( -name '*results*.txt' -o -name '*record3.txt' \) -exec cp {} "$out/" \; 2>/dev/null
 done
 true
+
+# ---- coverage (T-M7-120) ---------------------------------------------------------------------------
+# The option NTFSMAC_COVERAGE is for clang on macOS; the tests that run here have no program that checks its own flags.
+# The volmark tests need the volmark_test of the fault layer, which gen/vmk.sh has built.
+if [ "$do_cov" -eq 1 ]; then
+	coverage() {
+		PKG_CONFIG_PATH=/tmp/deps-rel/lib/pkgconfig cmake -S "$work" -B /tmp/bld-cov -G Ninja -DCMAKE_C_COMPILER=gcc \
+			-DCMAKE_BUILD_TYPE=Debug "-DCMAKE_C_FLAGS=--coverage -fprofile-update=atomic" \
+			"-DNTFSMAC_PROBE_FIXTURES=$fix_dirs" "-DNTFSMAC_VOLMARK_FIXTURES=$fix_dirs" \
+			-DNTFSMAC_VOLMARK_FAULT_BIN=/tmp/bld-fio/src/volmark/volmark_test &&
+			cmake --build /tmp/bld-cov &&
+			python3 -I -B "$work/scripts/lib/coverage.py" --gcov --root "$work" --build /tmp/bld-cov --out "$out/coverage" \
+				--files src/probe/ --files src/volmark/ --files src/common/mftmirr.c -- \
+				env NTFSMAC_COVERAGE_BUILD=1 ctest --test-dir /tmp/bld-cov -R '^(probe|volmark)\.' -LE scripts --output-on-failure -j "$ctest_jobs"
+	}
+	stage coverage coverage
+	finish
+fi
 
 # ---- release build and tests --------------------------------------------------------------------
 release() {

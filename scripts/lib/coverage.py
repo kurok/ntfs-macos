@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """coverage.py - which lines, branches and functions of the source a test command runs (scripts/coverage.sh).
 
-Usage: coverage.py --root ROOT --build BUILD --out OUT -- CMD [ARG...]
+Usage: coverage.py --root ROOT --build BUILD --out OUT [--gcov] [--files PREFIX]... -- CMD [ARG...]
 ROOT holds src/ and include/; BUILD is a CMake build of it with the option NTFSMAC_COVERAGE. Runs CMD, reads the counters that the programs of BUILD wrote, and writes to OUT:
   coverage.txt    lines, branches and functions of each file, the totals, and the source files that BUILD does not
                   compile: they have no number and are not in the totals
   never-run.txt   the functions that were not run, as FILE:LINE NAME
   coverage.lcov   the sums, for other tools
+--files PREFIX: only the files whose path below ROOT starts with it. --gcov: BUILD is a build of gcc with the C flag
+--coverage; its counters are read with gcov (Environment A, coverage.sh --linux).
 Exit: 0, or 1 when CMD failed (the numbers are written, and may be too low) or a tool did, 2 usage error.
 
 Three things make a simple measurement wrong:
@@ -23,7 +25,12 @@ Three things make a simple measurement wrong:
 
 Functions are told apart by file and line: a static inline function of a header has another name in each file that
 includes it. A count is right for a block, not for each statement: when a process ends inside a function that the block
-calls, the rest of the block counts as run too. The tests themselves (test_*.c, also below src/) are not counted. macOS only (Mach-O, the tools of Xcode).
+calls, the rest of the block counts as run too. The tests themselves (test_*.c, also below src/) are not counted. Without
+--gcov macOS only (Mach-O, the tools of Xcode).
+
+With --gcov each object file has its own counters, so rules two and three hold without more work. Rule one does not: gcc
+keeps the counters over fork() and exec, but a process that ends by _exit() or a signal loses them. gcc also counts other
+branches than clang: do not compare the two numbers.
 """
 import argparse
 import collections
@@ -38,10 +45,11 @@ import tempfile
 # %c: continuous mode; %m: one number for each program; %p: the process id
 PATTERN = "%c%m-%p.profraw"
 NAMES = ("__DATA", "__llvm_prf_names")  # the section with the names of the functions that have counters
+FILES = ["src/", "include/"]  # what is measured (--files)
 
 
-def tool(*argv, **kw):
-    r = subprocess.run(("xcrun",) + argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+def tool(*argv, start=("xcrun",)):
+    r = subprocess.run((*start, *argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if r.returncode != 0:
         sys.exit("coverage: %s failed:\n%s" % (" ".join(argv[:3]), r.stderr.decode(errors="replace")[-2000:]))
     return r.stdout
@@ -139,7 +147,7 @@ def add_lcov(text, root, total):
 
 
 def is_source(rel):
-    return rel.startswith(("src/", "include/")) and not os.path.basename(rel).startswith("test_")
+    return rel.startswith(tuple(FILES)) and not os.path.basename(rel).startswith("test_")
 
 
 def measure(root, build, raw, tmp):
@@ -182,6 +190,36 @@ def measure(root, build, raw, tmp):
     if negative:
         note += "\n%d counts below zero taken as 0: two processes counted into one file" % negative
     return total, note
+
+
+def add_gcov(doc, root, total):
+    """Adds one JSON document of gcov (one object file) to TOTAL."""
+    for f in doc["files"]:
+        rel = os.path.relpath(os.path.realpath(os.path.join(doc["current_working_directory"], f["file"])), root)
+        if not is_source(rel):
+            continue
+        src = total.setdefault(rel, Source())
+        for fn in f["functions"]:
+            src.funcs[fn["start_line"]] += fn["execution_count"]
+            src.names[fn["start_line"]] = fn["name"]
+        for line in f["lines"]:
+            src.lines[line["line_number"]] += line["count"]
+            for i, b in enumerate(line["branches"]):
+                src.branches[(line["line_number"], 0, i)] += b["count"]
+
+
+def measure_gcov(root, build):
+    total = {}
+    objects = sorted(glob.glob(os.path.join(build, "**", "*.gcno"), recursive=True))
+    if not objects:
+        sys.exit("coverage: no object file with counters in %s" % build)
+    for path in objects:  # without a .gcda file beside it no program with this object file ran: every count is 0
+        for doc in tool("gcov", "--json-format", "--stdout", "--branch-probabilities", path, start=()).splitlines():
+            add_gcov(json.loads(doc), root, total)
+    if not total:
+        sys.exit("coverage: gcov has no counters for the files that are measured")
+    ran = sum(1 for p in objects if os.path.exists(p[:-len("gcno")] + "gcda"))
+    return total, "%d object files, %d of them in a program that ran" % (len(objects), ran)
 
 
 def share(counts):
@@ -231,15 +269,21 @@ def main():
     ap = argparse.ArgumentParser(usage=re.search(r"Usage: (.*)", __doc__).group(1))
     for name in ("--root", "--build", "--out"):
         ap.add_argument(name, required=True, type=os.path.realpath)
+    ap.add_argument("--gcov", action="store_true")
+    ap.add_argument("--files", action="append")
     ap.add_argument("cmd", nargs="+")
     a = ap.parse_args()
+    FILES[:] = a.files or FILES
     raw = os.path.join(a.out, "profraw")
     os.makedirs(raw, exist_ok=True)
     for old in glob.glob(os.path.join(raw, "*.profraw")):
         os.unlink(old)
     rc = subprocess.run(a.cmd, env=dict(os.environ, LLVM_PROFILE_FILE=os.path.join(raw, PATTERN))).returncode
-    with tempfile.TemporaryDirectory(prefix="ntfsmac-coverage.") as tmp:
-        total, note = measure(a.root, a.build, raw, tmp)
+    if a.gcov:
+        total, note = measure_gcov(a.root, a.build)
+    else:
+        with tempfile.TemporaryDirectory(prefix="ntfsmac-coverage.") as tmp:
+            total, note = measure(a.root, a.build, raw, tmp)
     for old in glob.glob(os.path.join(raw, "*.profraw")):  # some hundred MB
         os.unlink(old)
     print(write(a.root, total, a.out, note))

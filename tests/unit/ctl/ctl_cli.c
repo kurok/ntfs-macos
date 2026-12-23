@@ -4,6 +4,7 @@
  * U-CTL-CLI-09 (T-M7-77): every volume reason has a sentence in a failed `mount` and in `status`.
  * U-CTL-CLI-11 (T-M7-141): docs/REASONS.md has every reason word of the code, and no other.
  * U-CTL-CLI-12 (T-M7-104): the help text fits the build, and one time limit for the socket.
+ * U-CTL-CLI-13 (T-M7-106): a wrong disk name is a usage error of every command, and nothing is sent.
  *   01 reason, refusal and error text tables cover every code
  *   02 request builder: escaping and the size limit
  *   03 safe printing of strings that are not trustworthy
@@ -1242,14 +1243,27 @@ static void test_end_to_end(void)
 	cap_free(&c);
 	s.socket_peer = good_peer();
 
-	/* a bad BSD name is refused by the daemon (bad_field), not sent on */
+	/*
+	 * The CLI refuses a bad BSD name itself (U-CTL-CLI-13); the daemon refuses one that another
+	 * client sends, and does not hand it on
+	 */
 	{
-		int before = o.calls[NTFSMAC_CTL_CMD_STATUS];
+		static const char *const line[] = {
+			"{\"cmd\":\"status\",\"bsd\":\"../../etc\"}",
+			"{\"cmd\":\"mount\",\"bsd\":\"disk4s\"}",
+			"{\"cmd\":\"unmount\",\"bsd\":\"/dev/disk4\"}",
+			"{\"cmd\":\"status\",\"bsd\":\"disk1234567\"}",
+		};
+		char reply[256], why[256];
+		int before = fake_total_calls(&o);
+		size_t k;
 
-		RUN("status", "../../etc");
-		CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
-		CHECK_EQ_INT(o.calls[NTFSMAC_CTL_CMD_STATUS], before);
-		cap_free(&c);
+		for (k = 0; k < sizeof line / sizeof line[0]; k++) {
+			CHECK_EQ_INT(ntfsmac_cli_exchange(path, line[k], 5000, reply, sizeof reply, why,
+							  sizeof why), 0);
+			CHECK(strcmp(reply, "{\"ok\":false,\"error\":\"bad_field\"}") == 0);
+		}
+		CHECK_EQ_INT(fake_total_calls(&o), before);
 	}
 
 	/*
@@ -2017,6 +2031,68 @@ static void test_help_and_limit(void)
 	cap_free(&c);
 }
 
+/* ---------------- 13 ---------------- */
+
+/*
+ * U-CTL-CLI-13 (T-M7-106): every command that takes the name of a disk refuses a wrong one with exit
+ * status 2 and an example, before a connect (there is no daemon at the path, which would be status 3),
+ * before anything is typed and before a request. The longest good name gets past the check.
+ */
+static void test_disk_names(void)
+{
+	static const char *const bad[] = {"foo", "", "disk", "disks1", "disk4s", "disk4s1s2", "disk4 ",
+					  "../../etc", "/dev/disk4s1", "rdisk4", "disk1234567",
+					  "disk4s1234567"};
+	static const struct {
+		const char *cmd, *opt;
+		bool priv;
+	} k[] = {
+		{"status", NULL, false},       {"mount", NULL, false},
+		{"mount", "--ro", false},      {"unmount", NULL, false},
+		{"unmount", "--force", false}, {"journal-clear", NULL, true},
+		{"repair", "--clear-dirty", true}, {"repair", "--sync-mirror", true},
+	};
+	ntfsmac_cli_priv_hooks hk = {pf_acquire, pf_release, pf_xchg, pf_is_root, pf_sock, NULL,
+				     pf_root_only};
+	size_t i, n;
+
+	for (i = 0; i < sizeof k / sizeof k[0]; i++)
+		for (n = 0; n <= sizeof bad / sizeof bad[0]; n++) {
+			bool good = n == sizeof bad / sizeof bad[0];
+			char *a[10];
+			int argc = 0, rc;
+			cap c;
+
+			a[argc++] = (char *)"ntfsmac";
+			if (!k[i].priv) {
+				a[argc++] = (char *)"--socket";
+				a[argc++] = (char *)"/nonexistent/ntfsmac-test";
+			}
+			a[argc++] = (char *)k[i].cmd;
+			if (k[i].opt != NULL)
+				a[argc++] = (char *)k[i].opt;
+			if (k[i].priv) {
+				a[argc++] = (char *)"--label";
+				a[argc++] = (char *)"L";
+				a[argc++] = (char *)"--serial";
+				a[argc++] = (char *)"12345678";
+			}
+			a[argc++] = (char *)(good ? "disk123456s123456" : bad[n]);
+			rc = run_priv(&c, &hk, NULL, argc, a);
+			if (good) {
+				CHECK_EQ_INT(rc, k[i].priv ? NTFSMAC_CLI_EXIT_OK : NTFSMAC_CLI_EXIT_UNAVAILABLE);
+				CHECK_EQ_INT(g_pf.xchg_calls, k[i].priv ? 1 : 0);
+			} else {
+				if (rc != NTFSMAC_CLI_EXIT_USAGE)
+					fprintf(stderr, "%s \"%s\": exit %d\n", k[i].cmd, bad[n], rc);
+				CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_USAGE);
+				CHECK(strstr(c.err, "for example disk4s1") != NULL);
+				CHECK_EQ_INT(g_status_calls + g_pf.acquire_calls + g_pf.xchg_calls, 0);
+			}
+			cap_free(&c);
+		}
+}
+
 int main(void)
 {
 	test_tables();
@@ -2029,6 +2105,7 @@ int main(void)
 	test_server_uid();
 	test_privileged();
 	test_help_and_limit();
+	test_disk_names();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

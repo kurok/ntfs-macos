@@ -201,10 +201,12 @@ static void test_fields(void)
 
 static void test_bsd(void)
 {
-	static const char *const good[] = {"disk0", "disk4", "disk4s1", "disk123s456", "disk999999999"};
+	static const char *const good[] = {"disk0", "disk4", "disk4s1", "disk123s456", "disk999999",
+					   "disk123456s123456"};
 	static const char *const bad[] = {"", "disk", "disks1", "disk4s", "disk4s1s", "disk4s1s2", "Disk4",
 					  "/dev/disk4", "../disk4", "disk4 ", " disk4", "disk4\n", "disk-1",
-					  "rdisk4", "disk4s1/", "disk4/../x", "disk1234567890", "disk4s1234567890",
+					  "rdisk4", "disk4s1/", "disk4/../x", "disk1234567", "disk4s1234567",
+					  "disk1234567890",
 					  "disk٣", "disk4;ls", "disk4\"", "diskx"};
 	size_t i;
 

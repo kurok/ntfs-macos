@@ -42,36 +42,6 @@ bool ntfsmac_cli_ctx_root_only(const ntfsmac_cli_ctx *ctx)
 	return h != NULL && h->root_only != NULL ? h->root_only() != 0 : ntfsmac_cli_root_only() != 0;
 }
 
-static size_t digits_at(const char *s, size_t *i)
-{
-	size_t n = 0;
-
-	while (isdigit((unsigned char)s[*i])) {
-		(*i)++;
-		n++;
-	}
-	return n;
-}
-
-/* "disk" digits, optionally "s" digits (at most 9 each): the daemon checks it again. */
-static bool bsd_shape(const char *s)
-{
-	size_t i = 4, n;
-
-	if (strncmp(s, "disk", 4) != 0)
-		return false;
-	n = digits_at(s, &i);
-	if (n == 0 || n > 9)
-		return false;
-	if (s[i] == 's') {
-		i++;
-		n = digits_at(s, &i);
-		if (n == 0 || n > 9)
-			return false;
-	}
-	return s[i] == '\0';
-}
-
 /*
  * The re-check of a busy device 5 s, two probes of 20 s (sync-mirror probes again after the write),
  * volmark up to 20 s + 120 s: 185 s, and the daemon's own work.
@@ -275,7 +245,7 @@ int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const 
 			return NTFSMAC_CLI_EXIT_USAGE;
 		}
 	}
-	if (bsd == NULL || !bsd_shape(bsd)) {
+	if (!ntfsmac_ctl_bsd_valid(bsd)) {
 		fputs("ntfsmac: a BSD name is needed, for example disk4s1.\n", ctx->err);
 		usage_priv(ctx, name, flag);
 		return NTFSMAC_CLI_EXIT_USAGE;

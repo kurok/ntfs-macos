@@ -18,7 +18,7 @@
 extern "C" {
 #endif
 
-/* "diskN" or "diskNsM", digits only, N and M at most 6 digits. */
+/* "diskN" or "diskNsM": ntfsmac_ctl_bsd_valid() of ntfsmac/ctl_proto.h, where the rule is written. */
 bool ntfsmac_da_bsd_name_valid(const char *name);
 
 /*

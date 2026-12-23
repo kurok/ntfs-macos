@@ -59,7 +59,7 @@ static void test_macfuse_backing(void)
 
 static void test_names(void)
 {
-	/* U-DMN-DA-02 */
+	/* U-DMN-DA-02; the rule is ntfsmac_ctl_bsd_valid(), the one of the requests (T-M7-106) */
 	CHECK(ntfsmac_da_bsd_name_valid("disk0"));
 	CHECK(ntfsmac_da_bsd_name_valid("disk12"));
 	CHECK(ntfsmac_da_bsd_name_valid("disk4s1"));

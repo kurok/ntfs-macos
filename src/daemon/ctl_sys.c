@@ -18,7 +18,6 @@
 #define _GNU_SOURCE /* struct ucred for SO_PEERCRED */
 #endif
 #include <errno.h>
-#include <fcntl.h>
 #include <grp.h>
 #include <pwd.h>
 #include <stdio.h>
@@ -30,6 +29,7 @@
 #include <unistd.h>
 
 #include "ctl_priv.h"
+#include "trusted_file.h"
 
 #if defined(__APPLE__)
 #include <Security/Security.h>
@@ -210,21 +210,11 @@ static ntfsmac_ctl_sys_proc real_proc_parent(void *ctx, pid_t pid, pid_t *ppid, 
 /* Read the one-line requirement from the installer's file, with the same owner rules as a config. */
 static bool read_requirement(const ntfsmac_ctl_sys_real *r, char *buf, size_t cap)
 {
-	struct stat st;
-	ssize_t n;
-	int fd = open(r->requirement_file, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	size_t n;
 
-	if (fd < 0)
-		return false;
-	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
-	    (size_t)st.st_size >= cap || (st.st_mode & (S_IWGRP | S_IWOTH)) != 0 ||
-	    (st.st_uid != 0 && !r->allow_any_owner)) {
-		close(fd);
-		return false;
-	}
-	n = read(fd, buf, cap - 1);
-	close(fd);
-	if (n <= 0)
+	if (cap < 2 || ntfsmac_trusted_read(r->requirement_file, 0,
+					    r->allow_any_owner ? NTFSMAC_TRUSTED_ANY_OWNER : 0, buf,
+					    cap - 1, &n) != NTFSMAC_TRUSTED_OK)
 		return false;
 	buf[n] = '\0';
 	while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r'))

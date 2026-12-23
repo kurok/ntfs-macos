@@ -9,21 +9,16 @@
  * Plain POSIX: no Disk Arbitration, no CoreFoundation.
  */
 #include "internal.h"
+#include "trusted_file.h"
 
-#include <errno.h>
-#include <fcntl.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 ntfsmac_cfg_status ntfsmac_cfg_automount_read(const char *path, uid_t owner, bool *ro,
 					      const char **why)
 {
 	char buf[NTFSMAC_CFG_AUTOMOUNT_MAX];
 	const char *w = NULL;
-	struct stat st;
-	size_t n = 0;
-	int fd;
+	size_t n;
 
 	if (why != NULL)
 		*why = NULL;
@@ -32,40 +27,18 @@ ntfsmac_cfg_status ntfsmac_cfg_automount_read(const char *path, uid_t owner, boo
 			*why = "no path";
 		return NTFSMAC_CFG_INVALID;
 	}
-	/* O_NONBLOCK: a FIFO in its place must not stop the daemon at the open */
-	fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
-	if (fd < 0) {
-		if (errno == ENOENT)
-			return NTFSMAC_CFG_ABSENT;
-		if (why != NULL)
-			*why = errno == ELOOP ? "it is a symbolic link" : "it cannot be opened";
-		return NTFSMAC_CFG_INVALID;
-	}
-	if (fstat(fd, &st) != 0)
-		w = "it cannot be read";
-	else if (!S_ISREG(st.st_mode))
-		w = "it is not a regular file";
-	else if (st.st_uid != owner)
-		w = "it is not owned by root";
-	else if ((st.st_mode & (S_IWGRP | S_IWOTH)) != 0)
-		w = "it is writable by group or others";
-	else if (st.st_size > (off_t)sizeof buf)
-		w = "it is too long";
-	while (w == NULL && n < sizeof buf) {
-		ssize_t r = read(fd, buf + n, sizeof buf - n);
-
-		if (r < 0 && errno == EINTR)
-			continue;
-		if (r < 0) {
-			w = "it cannot be read";
-			break;
-		}
-		if (r == 0)
-			break;
-		n += (size_t)r;
-	}
-	(void)close(fd);
-	if (w == NULL) {
+	switch (ntfsmac_trusted_read(path, owner, 0, buf, sizeof buf, &n)) {
+	case NTFSMAC_TRUSTED_ABSENT:
+		return NTFSMAC_CFG_ABSENT;
+	case NTFSMAC_TRUSTED_LINK: w = "it is a symbolic link"; break;
+	case NTFSMAC_TRUSTED_UNOPENED: w = "it cannot be opened"; break;
+	case NTFSMAC_TRUSTED_NOT_REGULAR: w = "it is not a regular file"; break;
+	case NTFSMAC_TRUSTED_NOT_OWNER: w = "it is not owned by root"; break;
+	case NTFSMAC_TRUSTED_WRITABLE: w = "it is writable by group or others"; break;
+	case NTFSMAC_TRUSTED_TOO_LONG: w = "it is too long"; break;
+	case NTFSMAC_TRUSTED_UNREADABLE: w = "it cannot be read"; break;
+	case NTFSMAC_TRUSTED_EMPTY: w = "its content is not ro or auto"; break;
+	case NTFSMAC_TRUSTED_OK:
 		/* exactly `ro` or `auto`, with an optional final newline; nothing else */
 		if ((n == 2 || (n == 3 && buf[2] == '\n')) && memcmp(buf, "ro", 2) == 0) {
 			*ro = true;

@@ -264,6 +264,25 @@ These are recorded in the repository and are not part of the table above.
 - **Source.** `src/daemon/mountwatch.c` (`ntfsmac_mw_stray_unmount_ok()`), `docs/ARCHITECTURE.md`
   section 6, test `U-DMN-MW-22`.
 
+### After a crash of the daemon, a read/write volume is unmounted by force (T-M7-107)
+
+- **Behaviour.** When the daemon `ntfsmacd` crashes, or is killed, the volumes stay mounted and usable at
+  first. macOS starts the daemon again within seconds, and the new daemon unmounts by force the
+  read/write volumes of the daemon before it, also when a program has a file open on one. That program
+  gets errors for the file, and data that it has not written yet is lost. The new daemon then mounts
+  the volume again, but read-only: the session did not end cleanly, and nothing can prove afterwards
+  that all its data reached the disk. A volume that was mounted read-only is not unmounted by this.
+  In rare cases a read/write volume stays mounted too, for example when the daemon crashed before it
+  had recorded the mount; `ntfsmac doctor` and `ntfsmac status` then say so. A recorded volume also stays
+  mounted when another mount, for example a disk image, is at the same path: a forced unmount could take
+  the wrong one of the two. This is only in the log of the daemon ("a mount of the earlier daemon is left
+  alone"); `ntfsmac doctor` and `ntfsmac status` do not report it.
+- **What to do.** Close the programs that used the volume. For read/write again, follow "Back to read/write"
+  in [REASONS.md](REASONS.md), as for any volume that this Mac left open.
+- **Status.** Decided by the owner on 2026-12-23: the new daemon does not take such a volume over.
+- **Source.** `docs/TECHNICAL_DECISIONS.md` ADR-018 (amendment), `docs/ARCHITECTURE.md` section 7,
+  `src/daemon/reconcile.c`, test `I-DMN-15`.
+
 ### The reparse tag in a directory entry can stay old when the reparse data is long (T-M7-45)
 
 - **Behaviour.** A symbolic link, junction or other reparse point whose reparse data is too long

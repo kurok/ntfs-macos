@@ -22,7 +22,7 @@ int main(void)
 	/* An empty channel never proves a session clean (parser tests: errwatch_test.c). */
 	ntfsmac_errwatch_init(&w);
 	ntfsmac_errwatch_eof(&w);
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 
 	CHECK(ntfsmac_dmn_status_name(NTFSMAC_DMN_OK)[0] != '?');
 	if (g_failures != 0) {

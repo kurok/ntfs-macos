@@ -836,8 +836,8 @@ ntfsmac_dmn_status ntfsmac_session_end(ntfsmac_session *s, const ntfsmac_errwatc
 	/* Rule 1 of section 3.5, one condition after the other; the first that fails keeps the entry. */
 	if (force_unclean) /* best effort; the report does not depend on the journal write */
 		(void)ntfsmac_session_note_write_error(s);
-	if (force_unclean || w == NULL || !ntfsmac_errwatch_clean_proof(w, unmount_seen_first, false,
-						       worker_exit_status) ||
+	if (force_unclean || w == NULL ||
+	    !ntfsmac_errwatch_clean_proof(w, unmount_seen_first, worker_exit_status) ||
 	    s->entry.state != NTFSMAC_JOURNAL_STATE_OPEN) {
 		res->report = NTFSMAC_SREPORT_UNCLEAN;
 		sess_close(s);

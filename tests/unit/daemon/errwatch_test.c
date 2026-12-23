@@ -30,7 +30,7 @@ static bool proof_of(const char *s)
 	ntfsmac_errwatch_init(&w);
 	(void)feed_str(&w, s);
 	ntfsmac_errwatch_eof(&w);
-	return ntfsmac_errwatch_clean_proof(&w, true, false, 0);
+	return ntfsmac_errwatch_clean_proof(&w, true, 0);
 }
 
 static uint32_t flags_of(const char *s)
@@ -69,9 +69,9 @@ static void test_records(void)
 	CHECK((w.flags & NTFSMAC_EW_SAW_U0) != 0u);
 	CHECK((w.flags & NTFSMAC_EW_SAW_U) != 0u);
 	CHECK_EQ_INT(w.records, 3);
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0)); /* no EOF yet */
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0)); /* no EOF yet */
 	ntfsmac_errwatch_eof(&w);
-	CHECK(ntfsmac_errwatch_clean_proof(&w, true, false, 0)); /* a W record does not spoil it */
+	CHECK(ntfsmac_errwatch_clean_proof(&w, true, 0)); /* a W record does not spoil it */
 
 	CHECK(proof_of("S rw\nU 0\n"));
 	CHECK(flags_of("S ro\n") == NTFSMAC_EW_SAW_S_RO);
@@ -138,7 +138,7 @@ static void test_grammar(void)
 		CHECK_EQ_INT(feed_str(&w, "U 0\n"), NTFSMAC_DMN_E_STATE);
 		CHECK((w.flags & NTFSMAC_EW_SAW_U0) == 0u);
 		ntfsmac_errwatch_eof(&w);
-		CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+		CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 	}
 }
 
@@ -226,7 +226,7 @@ static void test_bounds(void)
 		CHECK_EQ_INT(feed_str(&w, "U 0\n"), NTFSMAC_DMN_OK);
 		CHECK_EQ_INT(w.records, 64);
 		ntfsmac_errwatch_eof(&w);
-		CHECK(ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+		CHECK(ntfsmac_errwatch_clean_proof(&w, true, 0));
 
 		/* 65 records: S, 63 W, U 0. */
 		ntfsmac_errwatch_init(&w);
@@ -238,7 +238,7 @@ static void test_bounds(void)
 		CHECK((w.flags & NTFSMAC_EW_PROTOCOL_ERROR) != 0u);
 		CHECK((w.flags & NTFSMAC_EW_SAW_U0) == 0u);
 		ntfsmac_errwatch_eof(&w);
-		CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+		CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 		/* 65 records that all are good but the last: the 65th W is also refused. */
 		ntfsmac_errwatch_init(&w);
 		CHECK_EQ_INT(ntfsmac_errwatch_feed(&w, all, n), NTFSMAC_DMN_OK);
@@ -322,13 +322,12 @@ static void test_proof(void)
 	ntfsmac_errwatch_init(&w);
 	(void)feed_str(&w, good);
 	ntfsmac_errwatch_eof(&w);
-	CHECK(ntfsmac_errwatch_clean_proof(&w, true, false, 0));
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, false, false, 0)); /* unmount not seen first */
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, true, 0));   /* re-adopted */
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 1));  /* non-zero exit */
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, -1)); /* killed by a signal */
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 256));
-	CHECK(!ntfsmac_errwatch_clean_proof(NULL, true, false, 0));
+	CHECK(ntfsmac_errwatch_clean_proof(&w, true, 0));
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, false, 0)); /* unmount not seen first */
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 1));  /* non-zero exit */
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, -1)); /* killed by a signal */
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 256));
+	CHECK(!ntfsmac_errwatch_clean_proof(NULL, true, 0));
 
 	/* Silence, a missing S or U, a partial line, no EOF, data after EOF. */
 	CHECK(!proof_of(""));
@@ -339,23 +338,23 @@ static void test_proof(void)
 	CHECK(!proof_of("S rw\nU 0\nU 0"));
 	ntfsmac_errwatch_init(&w);
 	(void)feed_str(&w, good); /* EOF never came */
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 	ntfsmac_errwatch_eof(&w);
 	CHECK_EQ_INT(feed_str(&w, "x"), NTFSMAC_DMN_E_STATE); /* byte after EOF */
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 	ntfsmac_errwatch_init(&w);
 	(void)feed_str(&w, good);
 	ntfsmac_errwatch_eof(&w);
 	CHECK_EQ_INT(feed_str(&w, ""), NTFSMAC_DMN_OK); /* an empty read after EOF is harmless */
-	CHECK(ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(ntfsmac_errwatch_clean_proof(&w, true, 0));
 	ntfsmac_errwatch_eof(&w); /* twice */
-	CHECK(ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(ntfsmac_errwatch_clean_proof(&w, true, 0));
 
 	/* An empty watcher is never clean, also at EOF; NULL arguments are safe. */
 	ntfsmac_errwatch_init(&w);
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 	ntfsmac_errwatch_eof(&w);
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 	ntfsmac_errwatch_init(NULL);
 	ntfsmac_errwatch_eof(NULL);
 	CHECK_EQ_INT(ntfsmac_errwatch_feed(NULL, "x", 1), NTFSMAC_DMN_E_INVAL);
@@ -366,16 +365,16 @@ static void test_proof(void)
 	ntfsmac_errwatch_init(&w);
 	w.flags = NTFSMAC_EW_SAW_S_RW | NTFSMAC_EW_SAW_U0 | NTFSMAC_EW_EOF; /* no SAW_U */
 	w.records = 2;
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 	w.flags |= NTFSMAC_EW_SAW_U;
-	CHECK(ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(ntfsmac_errwatch_clean_proof(&w, true, 0));
 	w.records = 0;
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 	w.records = 65;
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 	w.records = 2;
 	w.line_len = 1;
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 }
 
 /* U-DMN-EW-06: pipe hygiene. */
@@ -437,7 +436,7 @@ static void test_reading(void)
 	t0 = now_ms();
 	CHECK_EQ_INT(ntfsmac_errwatch_drain(&w, rd, NTFSMAC_ERRWATCH_EOF_WAIT_MS), NTFSMAC_DMN_OK);
 	CHECK(now_ms() - t0 < 1000u);
-	CHECK(ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(ntfsmac_errwatch_clean_proof(&w, true, 0));
 	CHECK_EQ_INT(ntfsmac_errwatch_pump(&w, rd), NTFSMAC_DMN_OK); /* again at EOF */
 	close(rd);
 
@@ -452,7 +451,7 @@ static void test_reading(void)
 	dt = now_ms() - t0;
 	CHECK(dt >= 290u && dt < 1500u);
 	CHECK((w.flags & NTFSMAC_EW_EOF) == 0u);
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 	/* EOF that comes later than the deadline is not retroactively accepted by drain, but a
 	 * later pump sees it. */
 	close(wr);
@@ -472,7 +471,7 @@ static void test_reading(void)
 	close(wr);
 	ntfsmac_errwatch_init(&w);
 	CHECK_EQ_INT(ntfsmac_errwatch_drain(&w, rd, NTFSMAC_ERRWATCH_EOF_WAIT_MS), NTFSMAC_DMN_OK);
-	CHECK(ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(ntfsmac_errwatch_clean_proof(&w, true, 0));
 	waitpid(pid, &st, 0);
 	close(rd);
 
@@ -503,7 +502,7 @@ static void test_reading(void)
 	waitpid(pid, &st, 0);
 	/* The writer is gone: the rest is read to EOF. */
 	CHECK_EQ_INT(ntfsmac_errwatch_drain(&w, rd, NTFSMAC_ERRWATCH_EOF_WAIT_MS), NTFSMAC_DMN_OK);
-	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, false, 0));
+	CHECK(!ntfsmac_errwatch_clean_proof(&w, true, 0));
 	close(rd);
 
 	/* Bad arguments and a closed descriptor. */

@@ -5292,7 +5292,7 @@ static int reconcile_cb(const ntfsmac_journal_entry *e, ntfsmac_reconcile_action
 		back_open();
 		return 0;
 	}
-	/* No re-adoption: a worker of the earlier daemon is not looked up, so its mount is removed. */
+	/* A worker of the earlier daemon is not looked up: its mount is removed (section 7). */
 	st = ntfsmac_mw_force_unmount(m->mount_point, FORCE_UNMOUNT_MS);
 	NTFSMAC_LOGW("restart: forced unmount of a mount of the earlier daemon: %s", ntfsmac_dmn_status_name(st));
 	if (st != NTFSMAC_DMN_OK)

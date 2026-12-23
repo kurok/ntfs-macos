@@ -369,7 +369,7 @@ static void run_session(const char *tag, const char *worker, bool channel, bool 
 		CHECK(st == NTFSMAC_DMN_OK, "%s: end-of-file within %d ms of the exit (%s, %llu ms)", tag,
 		      NTFSMAC_ERRWATCH_EOF_WAIT_MS, ntfsmac_dmn_status_name(st), (unsigned long long)(now_ms() - t0));
 	}
-	res->proof = ntfsmac_errwatch_clean_proof(&res->w, true, false, exited ? res->exit_status : -1);
+	res->proof = ntfsmac_errwatch_clean_proof(&res->w, true, exited ? res->exit_status : -1);
 	{
 		char line[200];
 

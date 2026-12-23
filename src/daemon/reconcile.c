@@ -8,16 +8,12 @@
  *
  *   KEEP_ENTRY      no writable live mount belongs to the entry. The entry
  *                   stays. The next mount of that volume is read-only.
- *   READOPT         one writable mount, served by a live worker, and the
- *                   entry says the dirty marker was set (or the marker step
- *                   is off). The daemon takes the mount over. The read end of
- *                   the session channel died with the old daemon, so this
- *                   session can never be proven clean: the entry and the
- *                   marker stay when it ends.
- *   FORCE_UNMOUNT   a writable mount exists but it cannot be re-adopted
- *                   (no live worker, an inconsistent entry, or the mount
- *                   cannot be told apart from another one). The daemon
- *                   unmounts it with the forced path. The entry stays.
+ *   FORCE_UNMOUNT   a writable mount belongs to the entry. The daemon
+ *                   unmounts it with the forced path. The entry stays. The
+ *                   daemon never takes such a mount over, also when its worker
+ *                   still runs: the read end of the session channel died with
+ *                   the old daemon, so the session could not be proven clean
+ *                   (owner decision 2026-12-23, T-M7-107).
  *
  * This module never removes or changes a journal entry. Only the four paths
  * of section 3.5 remove entries, and none of them is a restart.
@@ -32,10 +28,9 @@
  * served file system, section 4.1 step 8), and a live mount belongs to the
  * entry only when all three are the same now. An entry without that record
  * (format 1, or a daemon that stopped before writing it) matches no mount: its
- * mount is left alone and logged. Two entries that claim one mount remain
- * ambiguous; ambiguity is resolved towards safety: such a writable mount is
- * force-unmounted, never re-adopted. The entry stays in every case, so the
- * volume is read-only on the next mount.
+ * mount is left alone and logged. A writable mount that two entries claim is
+ * force-unmounted once. The entry stays in every case, so the volume is
+ * read-only on the next mount.
  *
  * The decision code is pure. Only ntfsmac_reconcile_list_mounts() calls the
  * system, and only on macOS; ntfsmac_reconcile_run_with() logs.
@@ -280,17 +275,6 @@ void ntfsmac_mount_from_copy(char *dst, size_t cap, const char *src, size_t srcs
 	dst[n] = '\0';
 }
 
-/*
- * Entry facts that allow re-adoption of a writable session. `pending`: the
- * worker starts only after `volmark set`, so a live writable mount with
- * `pending` is inconsistent. `failed`: that session was to be read-only.
- */
-static bool marker_allows_readopt(const ntfsmac_journal_entry *e)
-{
-	return e->marker == NTFSMAC_JOURNAL_MARKER_SET ||
-	       e->marker == NTFSMAC_JOURNAL_MARKER_NONE;
-}
-
 static void put_item(ntfsmac_reconcile_item *it, size_t entry, ntfsmac_reconcile_action a,
 		     long mount)
 {
@@ -305,8 +289,7 @@ size_t ntfsmac_reconcile_plan(const ntfsmac_journal_entry *entries, size_t n_ent
 {
 	size_t out = 0;
 	size_t i, m;
-	unsigned char *emitted;
-	unsigned *claims;
+	unsigned char *emitted; /* a mount that two entries claim is unmounted once */
 
 	if (n_entries == 0 || entries == NULL || items == NULL)
 		return 0;
@@ -316,46 +299,11 @@ size_t ntfsmac_reconcile_plan(const ntfsmac_journal_entry *entries, size_t n_ent
 		return 0;
 
 	emitted = calloc(n_mounts != 0 ? n_mounts : 1, 1);
-	claims = calloc(n_mounts != 0 ? n_mounts : 1, sizeof *claims);
-	if (emitted == NULL || claims == NULL) {
-		free(emitted);
-		free(claims);
+	if (emitted == NULL)
 		return 0;
-	}
-
-	/* How many entries claim each mount. */
-	for (i = 0; i < n_entries; i++)
-		for (m = 0; m < n_mounts; m++)
-			if (ntfsmac_reconcile_mount_matches(&entries[i], &mounts[m]))
-				claims[m]++;
 
 	for (i = 0; i < n_entries; i++) {
-		size_t candidates = 0, writable = 0, first_writable = 0;
 		size_t before = out;
-
-		for (m = 0; m < n_mounts; m++) {
-			if (!ntfsmac_reconcile_mount_matches(&entries[i], &mounts[m]))
-				continue;
-			candidates++;
-			if (!mounts[m].read_only) {
-				if (writable == 0)
-					first_writable = m;
-				writable++;
-			}
-		}
-
-		if (writable == 0) {
-			/* No mount, or only read-only mounts: nothing to adopt. */
-			put_item(&items[out++], i, NTFSMAC_RECONCILE_KEEP_ENTRY, -1);
-			continue;
-		}
-
-		if (candidates == 1 && claims[first_writable] == 1 &&
-		    mounts[first_writable].worker_pid > 0 && marker_allows_readopt(&entries[i])) {
-			put_item(&items[out++], i, NTFSMAC_RECONCILE_READOPT, (long)first_writable);
-			emitted[first_writable] = 1;
-			continue;
-		}
 
 		for (m = 0; m < n_mounts; m++) {
 			if (mounts[m].read_only || emitted[m] ||
@@ -364,14 +312,12 @@ size_t ntfsmac_reconcile_plan(const ntfsmac_journal_entry *entries, size_t n_ent
 			put_item(&items[out++], i, NTFSMAC_RECONCILE_FORCE_UNMOUNT, (long)m);
 			emitted[m] = 1;
 		}
-		if (out == before) {
-			/* Every writable mount was already taken by another entry. */
+		/* No mount, only read-only mounts, or every writable one was taken by another entry. */
+		if (out == before)
 			put_item(&items[out++], i, NTFSMAC_RECONCILE_KEEP_ENTRY, -1);
-		}
 	}
 
 	free(emitted);
-	free(claims);
 	return out;
 }
 
@@ -507,14 +453,6 @@ static ntfsmac_dmn_status run_core(ntfsmac_journal *j, ntfsmac_live_mount *mount
 	n_items = ntfsmac_reconcile_plan(c.v, c.n, mounts, n_mounts, items, c.n + n_mounts);
 	if (n_items > c.n + n_mounts) /* the plan writes no more than its capacity */
 		n_items = c.n + n_mounts;
-	/*
-	 * A cut listing does not show every entry, so a mount that looks claimed by one entry only may
-	 * be claimed by an unlisted one too (the "only one claim" rule of the plan cannot be checked).
-	 * No mount is adopted then: each READOPT becomes FORCE_UNMOUNT, the fail-closed choice.
-	 */
-	for (i = 0; info.unlisted != 0 && i < n_items; i++)
-		if (items[i].action == NTFSMAC_RECONCILE_READOPT)
-			items[i].action = NTFSMAC_RECONCILE_FORCE_UNMOUNT;
 	for (i = 0; i < n_items; i++) {
 		const ntfsmac_reconcile_item *it = &items[i];
 		const ntfsmac_live_mount *m = it->mount_index >= 0 ? &mounts[it->mount_index] : NULL;
@@ -683,14 +621,6 @@ ntfsmac_dmn_status ntfsmac_reconcile_list_mounts(ntfsmac_live_mount **out, size_
 		memcpy(&v[used].fsid, &fs[i].f_fsid, sizeof v[used].fsid);
 		ntfsmac_mount_from_copy(v[used].from, sizeof v[used].from, fs[i].f_mntfromname,
 					sizeof fs[i].f_mntfromname);
-		/*
-		 * No worker is looked up. Finding the process that serves a mount
-		 * needs the process table and the worker's arguments, and a wrong
-		 * guess would re-adopt a session we cannot vouch for. With
-		 * worker_pid 0 every writable mount is force-unmounted, which is
-		 * the fallback that section 7 allows. A later task may fill this.
-		 */
-		v[used].worker_pid = 0;
 		used++;
 	}
 	free(fs);

@@ -9,6 +9,7 @@
 #ifndef NTFSMAC_TEST_SPAWN_KILL_GUARD_H
 #define NTFSMAC_TEST_SPAWN_KILL_GUARD_H
 
+#include <stdbool.h>
 #include <sys/types.h>
 
 extern unsigned g_kill_sent;    /* signals that were sent: not 0 shows that the product code comes here */
@@ -21,5 +22,11 @@ extern unsigned g_kill_refused; /* signals that were not sent: a test ends with 
  */
 extern const char *g_kill_guard_exe;
 extern const char *g_kill_guard_file;
+
+/*
+ * Did this test start `pid`, itself or through a child? Decided by the same facts, and also right in a child that
+ * the code under test has forked. False for a process that is gone. For g_proc_mine of proc_hook.h.
+ */
+bool kill_guard_mine(pid_t pid);
 
 #endif /* NTFSMAC_TEST_SPAWN_KILL_GUARD_H */

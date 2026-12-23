@@ -655,70 +655,12 @@ static uint64_t mw_now_ms(void)
 	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
 }
 
-/*
- * In the child, after fork(). The daemon has threads, and the child holds a copy of every
- * descriptor of the daemon (O_CLOEXEC only acts at exec, and the child never execs): a session's
- * block device descriptor in it keeps the disk busy for as long as the child lives, for example
- * in a forced unmount that blocks. Closing is only close(2), which is async-signal-safe; the
- * limit `max` (the descriptor table size) is read by the parent before the fork.
- * Descriptors 0..2 stay.
- */
-static void close_inherited_fds(int max)
-{
-	int fd;
-
-	for (fd = 3; fd < max; fd++)
-		(void)close(fd);
-}
-
-/* As ntfsmac_mw_run_bounded(), and `*code` is the exit code of the child (fn's value, 0..255). */
-static ntfsmac_dmn_status run_bounded_code(int (*fn)(void *), void *arg, unsigned timeout_ms, bool (*stop)(void),
-					   int *code)
-{
-	uint64_t born;
-	pid_t pid;
-	int st = 0;
-	long openmax;
-
-	*code = -1;
-	if (fn == NULL)
-		return NTFSMAC_DMN_E_INVAL;
-	(void)ntfsmac_mw_reap_pending();
-	openmax = sysconf(_SC_OPEN_MAX);
-	if (openmax < 256 || openmax > 1048576)
-		openmax = openmax < 256 ? 256 : 1048576;
-	pid = fork();
-	if (pid < 0)
-		return NTFSMAC_DMN_E_IO;
-	if (pid == 0) {
-		/* Own group, so that nothing else the daemon does can signal it by mistake. */
-		(void)setpgid(0, 0);
-		close_inherited_fds((int)openmax);
-		_exit(fn(arg) & 0xff);
-	}
-	born = ntfsmac_proc_born(pid);
-	switch (ntfsmac_reap_within(pid, timeout_ms, &st, stop)) {
-	case NTFSMAC_REAP_DONE:
-		if (!WIFEXITED(st))
-			return NTFSMAC_DMN_E_IO;
-		*code = WEXITSTATUS(st);
-		return NTFSMAC_DMN_OK;
-	case NTFSMAC_REAP_LOST:
-		return NTFSMAC_DMN_E_IO; /* nobody knows what the child did: not a success (T-M7-96) */
-	case NTFSMAC_REAP_RUNNING:
-		break;
-	}
-	if (ntfsmac_reap_ours(pid, born))
-		(void)kill(pid, SIGKILL);
-	if (ntfsmac_reap_within(pid, 1000u, &st, NULL) == NTFSMAC_REAP_RUNNING)
-		ntfsmac_mw_track_unreaped(pid);
-	return NTFSMAC_DMN_E_TIMEOUT;
-}
+#define CHILD_END_MS 1000u /* for the end of a child that was killed */
 
 ntfsmac_dmn_status ntfsmac_mw_run_bounded(int (*fn)(void *), void *arg, unsigned timeout_ms)
 {
 	int code;
-	ntfsmac_dmn_status st = run_bounded_code(fn, arg, timeout_ms, NULL, &code);
+	ntfsmac_dmn_status st = ntfsmac_mw_run_child(fn, arg, timeout_ms, CHILD_END_MS, NULL, &code);
 
 	if (st != NTFSMAC_DMN_OK)
 		return st;
@@ -743,7 +685,7 @@ ntfsmac_dmn_status ntfsmac_mw_remove_mountpoint(const ntfsmac_mountpoint *mp, un
 	if (mp == NULL)
 		return NTFSMAC_DMN_E_INVAL;
 	copy = *mp;
-	st = run_bounded_code(do_remove_mountpoint, &copy, timeout_ms, stop, &code);
+	st = ntfsmac_mw_run_child(do_remove_mountpoint, &copy, timeout_ms, CHILD_END_MS, stop, &code);
 	return st == NTFSMAC_DMN_OK ? (ntfsmac_dmn_status)code : NTFSMAC_DMN_E_TIMEOUT;
 }
 
@@ -767,7 +709,7 @@ ntfsmac_dmn_status ntfsmac_mw_probe_mountpoint(const char *parent, const char *l
 	probe_args a = { parent != NULL ? parent : NTFSMAC_VOLUMES_DIR, label, label_len, serial };
 	int code;
 
-	if (run_bounded_code(do_probe_mountpoint, &a, timeout_ms, stop, &code) != NTFSMAC_DMN_OK)
+	if (ntfsmac_mw_run_child(do_probe_mountpoint, &a, timeout_ms, CHILD_END_MS, stop, &code) != NTFSMAC_DMN_OK)
 		return NTFSMAC_DMN_E_TIMEOUT;
 	return (ntfsmac_dmn_status)code;
 }
@@ -873,7 +815,7 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_bounded_ex(const char *path, bool force, u
 	a.path = path;
 	a.opts.force = force;
 	a.opts.retries = retries;
-	rs = run_bounded_code(do_unmount, &a, timeout_ms, NULL, &code);
+	rs = ntfsmac_mw_run_child(do_unmount, &a, timeout_ms, CHILD_END_MS, NULL, &code);
 	st = um_map(rs, code);
 	if (info != NULL) {
 		info->child_code = rs == NTFSMAC_DMN_OK ? code : -1;
@@ -904,5 +846,5 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_as_user(const char *path, uid_t uid, gid_t
 	a.drop = true;
 	a.uid = uid;
 	a.gid = gid;
-	return um_map(run_bounded_code(do_unmount, &a, timeout_ms, NULL, &code), code);
+	return um_map(ntfsmac_mw_run_child(do_unmount, &a, timeout_ms, CHILD_END_MS, NULL, &code), code);
 }

@@ -373,7 +373,8 @@ typedef struct ntfsmac_mw_timer_in {
 	bool live;     /* a worker is live: only then can a mount be stray */
 	bool kept;     /* a mount point outlived its teardown: is its mount still in the table? (T-M7-138) */
 	bool unreaped; /* the list of unreaped children is not empty: the check reaps it (T-M7-33) */
-	bool recheck;  /* a volume still waits for the end of such a child, to look at its device again */
+	bool recheck;  /* a volume waits to look at its device again: for the end of such a child, or for the time of
+			* the next look after one without an answer (T-M7-149) */
 } ntfsmac_mw_timer_in;
 
 /* Must the timer run? The rule is the same when the system gives no mount events. NULL: it must. */

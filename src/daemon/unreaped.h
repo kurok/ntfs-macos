@@ -11,6 +11,8 @@
 #include <stdint.h>
 #include <sys/types.h>
 
+#include "internal.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -104,6 +106,18 @@ bool ntfsmac_mw_pending_has(pid_t pid);
  * reaped.
  */
 unsigned ntfsmac_mw_reap_pending(void);
+
+/*
+ * Run `fn(arg)` in a child, for a call that the kernel can hold for longer than the daemon may wait, and wait at
+ * most `timeout_ms`, or until `stop` (NULL: none) says true. The child has only the descriptors 0 to 2. The daemon
+ * has threads, so `fn` may use only what is safe after a fork: no malloc(), no log. It answers with its exit code
+ * (0..255, `*code`), or in memory that both have (mmap() with MAP_SHARED), which the parent may read only after OK.
+ * OK: the child ended by itself. E_TIMEOUT: no answer in time; the child got SIGKILL, and one that has not ended
+ * `end_ms` later is on the list of unreaped children (ntfsmac_mw_take_handed_over()). E_IO: no child, or it crashed, or
+ * nobody knows how it ended.
+ */
+ntfsmac_dmn_status ntfsmac_mw_run_child(int (*fn)(void *), void *arg, unsigned timeout_ms, unsigned end_ms,
+					bool (*stop)(void), int *code);
 
 #ifdef __cplusplus
 }

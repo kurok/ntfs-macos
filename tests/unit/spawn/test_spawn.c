@@ -24,10 +24,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#if defined(__APPLE__)
+#include <libproc.h>
+#endif
 
 #include "check.h"
 #include "kill_guard.h"
@@ -35,6 +40,7 @@
 #include "wait_hook.h"
 #include "unreaped.h"
 #include "spawn_config.h"
+#include "spawn_holder.h"
 #include "ntfsmac/log.h"
 
 static char g_dir[256];
@@ -185,6 +191,7 @@ static ntfsmac_spawn_config base_config(void)
 	c.mount_poll_ms = 10;
 	c.volmark_write_wait_s = 1;
 	c.mount_lookup = fake_lookup;
+	c.look_ms = 20000; /* a look at a busy host is slow; the real limits are in U-SPN-51 and U-SPN-63 */
 	return c;
 }
 
@@ -584,6 +591,8 @@ static void test_no_report(void)
 
 		if (setsid() < 0 || freopen(path, "w", stderr) == NULL)
 			_exit(3);
+		/* No buffer: the case forks, and with ThreadSanitizer _exit() writes a copied buffer once more. */
+		(void)setvbuf(stderr, NULL, _IONBF, 0);
 		g_failures = 0;
 		orphan_exec_case("worker-noreport", open_device(O_RDWR), &c, &child);
 		fflush(stderr);
@@ -1205,7 +1214,7 @@ static void test_worker(void)
 	close(dev);
 }
 
-/* The log lines of the spawn module about holders of the device (U-SPN-49, U-SPN-50). */
+/* The log lines of the spawn module about holders of the device (U-SPN-49, 50) and looks without an answer (63). */
 static char g_log[64][256];
 static unsigned g_nlog;
 
@@ -1213,7 +1222,7 @@ static void log_keep(ntfsmac_log_level level, const char *msg, void *ctx)
 {
 	(void)level;
 	(void)ctx;
-	if (strncmp(msg, "device holder", 13) == 0 && g_nlog < sizeof g_log / sizeof g_log[0])
+	if ((strncmp(msg, "device holder", 13) == 0 || strstr(msg, "not proven free: the look at") != NULL) && g_nlog < sizeof g_log / sizeof g_log[0])
 		snprintf(g_log[g_nlog++], sizeof g_log[0], "%s", msg);
 }
 
@@ -1339,28 +1348,44 @@ static void test_retry_guard(void)
 }
 
 /*
+ * What a hook of proc_hook.h tells the test and a reader. In memory that all of them have: a look runs in a
+ * child of the test (T-M7-149), which has none of its descriptors above 2 either.
+ */
+static struct shared {
+	volatile unsigned looks;
+	volatile unsigned in_daemon; /* questions that the daemon itself asked, not a child */
+	volatile bool reader_waits, reader_go, reader_gone;
+} *g_sh;
+static pid_t g_test_pid;
+
+static bool shared_wait(volatile bool *flag)
+{
+	uint64_t end = now_ms() + 10000u;
+
+	while (!*flag && now_ms() < end)
+		(void)poll(NULL, 0, 1);
+	return *flag;
+}
+
+/*
  * The looks of the device sweep, counted by the first question about the descriptors of g_watch,
  * which holds the device: one for each look. Each look then takes SLOW_LOOK_MS at least, as on a
- * Mac with many processes. At the second look a reader that waits for the end of g_reader_go is
- * let go and has ended before the look goes on.
+ * Mac with many processes. At the second look a reader that waits is let go and has closed the
+ * device before the look goes on.
  */
-#define SLOW_LOOK_MS 300u
+#define SLOW_LOOK_MS 100u
+#define LOOK_ROOM_MS (NTFSMAC_HOLDER_GAP_MS + NTFSMAC_DEVICE_LOOK_MS + NTFSMAC_DEVICE_LOOK_END_MS)
 static pid_t g_watch = -1;
-static unsigned g_looks;
-static int g_reader_go = -1;
-static int g_reader_status;
 
 static int count_looks(proc_ask what, pid_t pid)
 {
 	if (what != PROC_ASK_FDS_SIZE || pid != g_watch)
 		return 0;
-	g_looks++;
+	g_sh->looks++;
 	(void)poll(NULL, 0, (int)SLOW_LOOK_MS);
-	if (g_reader_go >= 0 && g_looks == 2) {
-		close(g_reader_go);
-		g_reader_go = -1;
-		while (waitpid(pid, &g_reader_status, 0) < 0 && errno == EINTR)
-			;
+	if (g_sh->reader_waits && g_sh->looks == 2) {
+		g_sh->reader_go = true;
+		(void)shared_wait(&g_sh->reader_gone);
 	}
 	return 0;
 }
@@ -1380,8 +1405,8 @@ static void test_device_wait(void)
 	ntfsmac_child child, next;
 	pid_t t[3] = { 0, 0, 0 }, reader;
 	uint64_t t0, waited;
-	unsigned killed = 99;
-	int dev, status = 0, i, go[2];
+	unsigned killed = 99, looked;
+	int dev, status = 0, i;
 	bool ro = true, exited = false;
 
 	link_as("worker-orphan-exec");
@@ -1399,23 +1424,26 @@ static void test_device_wait(void)
 	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(read_tagged(g_err_path, "orphan", t, 2), 2);
 	g_watch = t[1];
-	g_looks = 0;
+	g_sh->looks = 0;
 	g_proc_hook = count_looks;
 	for (i = 0; i < 300 && !exited; i++) {
 		usleep(10000);
 		(void)ntfsmac_child_poll(&child, &exited, &status);
 	}
 	CHECK(exited);
-	CHECK_EQ_INT(g_looks, 1);
-	g_looks = 0;
+	CHECK_EQ_INT(g_sh->looks, 1);
+	g_sh->looks = 0;
+	looked = child.looked_ms;
+	CHECK(looked >= SLOW_LOOK_MS);
 	t0 = now_ms();
 	CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_E_BUSY);
 	waited = now_ms() - t0;
-	fprintf(stderr, "U-SPN-50: the check took %llu ms, %u looks\n", (unsigned long long)waited, g_looks);
-	CHECK(waited >= NTFSMAC_DEVICE_CHECK_WAIT_MS);
-	CHECK(g_looks >= 2);
+	fprintf(stderr, "U-SPN-50: the check took %llu ms, %u looks\n", (unsigned long long)waited, g_sh->looks);
+	/* it began a look for as long as one fits into the limit, less what the look at the end had taken */
+	CHECK(waited + looked + LOOK_ROOM_MS >= NTFSMAC_DEVICE_CHECK_WAIT_MS);
+	CHECK(g_sh->looks >= 2);
 	/* the last look begins within the limit; one more for the rounding of the clock */
-	CHECK(g_looks <= NTFSMAC_DEVICE_CHECK_WAIT_MS / SLOW_LOOK_MS + 2u);
+	CHECK(g_sh->looks <= NTFSMAC_DEVICE_CHECK_WAIT_MS / SLOW_LOOK_MS + 2u);
 	g_proc_hook = NULL;
 	CHECK_EQ_INT(killed, 0);
 	CHECK_EQ_INT(child.leftovers_killed, 0);
@@ -1437,36 +1465,32 @@ static void test_device_wait(void)
 	CHECK(ntfsmac_spawn_retry_device_ok(&next));
 
 	/* a reader that ends between the first look and the second */
-	if (pipe(go) != 0)
-		exit(2);
+	g_sh->reader_go = g_sh->reader_gone = false;
 	reader = fork();
 	if (reader < 0) {
 		perror("fork");
 		exit(2);
 	}
 	if (reader == 0) {
-		char b;
+		bool go = shared_wait(&g_sh->reader_go);
 
-		close(go[1]);
-		_exit(read(go[0], &b, 1) == 0 ? 0 : 1);
+		close(dev);
+		g_sh->reader_gone = true;
+		_exit(go ? 0 : 1);
 	}
-	close(go[0]);
-	g_reader_go = go[1];
-	g_reader_status = -1;
+	g_sh->reader_waits = true;
 	g_watch = reader;
-	g_looks = 0;
+	g_sh->looks = 0;
 	g_proc_hook = count_looks;
 	CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_OK);
 	g_proc_hook = NULL;
-	CHECK_EQ_INT(g_looks, 2);
+	CHECK_EQ_INT(g_sh->looks, 2);
 	CHECK_EQ_INT(killed, 0);
-	CHECK(WIFEXITED(g_reader_status) && WEXITSTATUS(g_reader_status) == 0);
 	CHECK_EQ_INT(log_count("device holder not killed", reader), 1);
-	if (g_reader_go >= 0) { /* reported above: there was no second look */
-		close(g_reader_go);
-		g_reader_go = -1;
-		(void)ended(reader, &status);
-	}
+	g_sh->reader_waits = false;
+	g_sh->reader_go = true; /* if there was no second look */
+	CHECK(ended(reader, &status));
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 	ntfsmac_log_set_sink(NULL, NULL);
 	close(dev);
 }
@@ -1567,6 +1591,208 @@ static void test_failed_question(void)
 	}
 	close(dev);
 }
+
+/* How a look fails to answer: at its first question about the descriptors of g_watch. */
+typedef enum mute {
+	MUTE_HANGS,  /* the call does not return, as for a file of a volume whose unmount macOS has not ended */
+	MUTE_CRASHES,
+	MUTE_SHORT   /* the child ends as if all was well, but has not said everything */
+} mute;
+static mute g_mute;
+
+static int mute_look(proc_ask what, pid_t pid)
+{
+	if (what != PROC_ASK_FDS_SIZE || pid != g_watch)
+		return 0;
+	g_sh->looks++;
+	if (getpid() == g_test_pid) { /* no child: a call that does not return would hold the daemon */
+		g_sh->in_daemon++;
+		return 0;
+	}
+	(void)alarm(60); /* if nobody kills it */
+	while (g_mute == MUTE_HANGS)
+		(void)pause();
+	if (g_mute == MUTE_CRASHES)
+		(void)raise(SIGKILL);
+	_exit(0);
+}
+
+/*
+ * U-SPN-63 (T-M7-149): a look at the device that gives no answer. The daemon does not wait in it, the device
+ * is not free (E_TIMEOUT: the volume stays busy), nothing gets a signal, no worker is started again, and
+ * the next look, which answers, finds the leftover. The same for the one look at the end of a worker.
+ */
+static void test_mute_look(void)
+{
+	static const struct {
+		const char *name;
+		mute how;
+	} t[] = {
+		{ "the look hangs", MUTE_HANGS },
+		{ "the look crashes", MUTE_CRASHES },
+		{ "the look ends without its whole answer", MUTE_SHORT },
+	};
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_child child;
+	int dev = open_device(O_RDWR), status = 0;
+	bool ro = true;
+	size_t i;
+
+	link_as("worker-exit21");
+	link_as("holder");
+	g_polls = 0;
+	g_polls_until_mount = -1;
+	run = worker_run(dev, -1, false, 5);
+	for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+		const int before = g_failures;
+		unsigned killed = 99, sent;
+		bool busy = false;
+		pid_t late;
+		uint64_t t0;
+
+		c.worker_path = path_of("worker-exit21");
+		ntfsmac_spawn_config_set(&c);
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+		CHECK(ntfsmac_spawn_retry_device_ok(&child));
+		late = start_holder(dev, path_of("holder"));
+		g_watch = late;
+		g_mute = t[i].how;
+		c.look_ms = 0; /* the real limits, which only a look that hangs reaches */
+		ntfsmac_spawn_config_set(&c);
+		g_nlog = 0;
+		ntfsmac_log_set_sink(log_keep, NULL);
+		g_sh->looks = g_sh->in_daemon = 0;
+		sent = g_kill_sent;
+		g_proc_hook = mute_look;
+		t0 = now_ms();
+		CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_E_TIMEOUT);
+		CHECK(now_ms() - t0 < 30000); /* the limit is 2 s; the rest is for a busy host */
+		ntfsmac_log_set_sink(NULL, NULL);
+		/* one line, with the process that the question was about */
+		CHECK_EQ_INT(g_nlog, 1);
+		CHECK_EQ_INT(log_count("the device is not proven free: the look at the open files", late), 1);
+		CHECK_EQ_INT(killed, 0);
+		CHECK_EQ_INT(g_sh->looks, 1); /* no second look that would wait too */
+		CHECK_EQ_INT(g_sh->in_daemon, 0);
+		CHECK_EQ_INT(g_kill_sent - sent, t[i].how == MUTE_HANGS ? 1 : 0); /* its own child */
+		CHECK_EQ_INT(child.look_pid, 0); /* that child is reaped */
+		CHECK(!ntfsmac_spawn_retry_device_ok(&child));
+		g_proc_hook = NULL;
+		ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_E_TIMEOUT, false);
+		CHECK(busy);
+		CHECK(test_kill(late, 0) == 0);
+
+		c.look_ms = 20000;
+		ntfsmac_spawn_config_set(&c);
+		CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_OK);
+		CHECK_EQ_INT(killed, 1);
+		CHECK(ended(late, &status));
+		CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+		CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_OK); /* nobody any more */
+		CHECK_EQ_INT(killed, 0);
+
+		/* the look at the end of a worker */
+		late = start_holder(dev, path_of("holder"));
+		g_watch = late;
+		c.look_ms = 0;
+		ntfsmac_spawn_config_set(&c);
+		g_proc_hook = mute_look;
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+		g_proc_hook = NULL;
+		CHECK_EQ_INT(g_sh->in_daemon, 0);
+		CHECK_EQ_INT(child.leftovers_killed, 0);
+		CHECK(child.look_unknown);
+		CHECK(test_kill(late, SIGKILL) == 0);
+		CHECK(ended(late, &status));
+		c.look_ms = 20000;
+		ntfsmac_spawn_config_set(&c);
+		CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_OK);
+		CHECK(!ntfsmac_spawn_retry_device_ok(&child));
+		if (g_failures != before)
+			fprintf(stderr, "U-SPN-63: in the case \"%s\"\n", t[i].name);
+	}
+	g_watch = -1;
+	close(dev);
+}
+
+#if defined(__APPLE__)
+/*
+ * The holder g_watch ends when the look has written down all about it and goes on with the next process, which
+ * there is: the system lists the newest one first.
+ */
+static int ends_meanwhile(proc_ask what, pid_t pid)
+{
+	static bool seen; /* in the child of the look */
+	struct proc_bsdinfo b;
+	int i;
+
+	if (what == PROC_ASK_EXE && pid == g_watch)
+		seen = true;
+	if (!seen || what != PROC_ASK_FDS_SIZE || g_sh->reader_go)
+		return 0;
+	g_sh->reader_go = true;
+	(void)shared_wait(&g_sh->reader_gone);
+	for (i = 0; i < 5000 && proc_pidinfo(g_watch, PROC_PIDTBSDINFO, 0, &b, (int)sizeof b) == (int)sizeof b; i++)
+		(void)poll(NULL, 0, 1);
+	return 0;
+}
+
+/*
+ * U-SPN-65 (T-M7-149): the child of a look only reports; the daemon sends the signal, later. A leftover that has
+ * ended meanwhile gets none: its pid can be a stranger's by then, and the start time says that it is not the same
+ * process. It had the device open, so no worker is started again. The holder runs this program, which the case
+ * gives out as the worker's.
+ */
+static void test_holder_ends_meanwhile(void)
+{
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_child child;
+	int dev = open_device(O_RDWR), status = 0;
+	unsigned killed = 99, sent;
+	char self[PROC_PIDPATHINFO_MAXSIZE];
+	bool ro = true;
+	pid_t reader;
+
+	link_as("worker-exit21");
+	c.worker_path = path_of("worker-exit21");
+	ntfsmac_spawn_config_set(&c);
+	g_polls = 0;
+	g_polls_until_mount = -1;
+	run = worker_run(dev, -1, false, 5);
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+	CHECK(proc_pidpath(getpid(), self, sizeof self) > 0);
+	c.worker_path = self;
+	ntfsmac_spawn_config_set(&c);
+
+	g_sh->reader_go = g_sh->reader_gone = false;
+	reader = fork();
+	if (reader < 0) {
+		perror("fork");
+		exit(2);
+	}
+	if (reader == 0) {
+		(void)shared_wait(&g_sh->reader_go);
+		g_sh->reader_gone = true;
+		_exit(0);
+	}
+	g_watch = reader;
+	g_proc_hook = ends_meanwhile;
+	sent = g_kill_sent;
+	CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_OK);
+	g_proc_hook = NULL;
+	CHECK(g_sh->reader_gone); /* the look did see it */
+	CHECK_EQ_INT(g_kill_sent, sent);
+	CHECK_EQ_INT(killed, 0);
+	CHECK(child.look_unknown);
+	g_sh->reader_go = true;
+	CHECK(ended(reader, &status));
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	g_watch = -1;
+	close(dev);
+}
+#endif
 
 /*
  * U-SPN-54 (T-M7-79): the look at the end of the worker cannot tell whether a leftover holds the
@@ -1701,6 +1927,63 @@ static bool reaped_from_list(pid_t pid)
 		usleep(10000);
 	errno = 0;
 	return waitpid(pid, NULL, WNOHANG) == -1 && errno == ECHILD;
+}
+
+/*
+ * U-SPN-64 (T-M7-149): the child of a look is held in the kernel, so SIGKILL does not end it. It goes to the
+ * list of unreaped children, the handle knows its pid, and while it is there a check answers E_TIMEOUT without
+ * a new look. Once it is reaped the check looks again.
+ */
+static void test_stuck_look(void)
+{
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_child child;
+	int dev = open_device(O_RDWR), status = 0, i;
+	unsigned killed = 99;
+	bool ro = true;
+	pid_t late, stuck;
+
+	link_as("worker-exit21");
+	link_as("holder");
+	c.worker_path = path_of("worker-exit21");
+	ntfsmac_spawn_config_set(&c);
+	g_polls = 0;
+	g_polls_until_mount = -1;
+	run = worker_run(dev, -1, false, 5);
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+	late = start_holder(dev, path_of("holder"));
+	g_watch = late;
+	g_mute = MUTE_HANGS;
+	g_sh->looks = g_sh->in_daemon = 0;
+	g_proc_hook = mute_look;
+	ntfsmac_test_reap_set(reap_never);
+	CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_E_TIMEOUT);
+	ntfsmac_test_reap_set(NULL);
+	stuck = child.look_pid;
+	CHECK_EQ_INT(g_sh->in_daemon, 0);
+	CHECK(stuck > 1);
+	if (stuck > 1) {
+		g_wait_away = stuck; /* the list cannot reap it either */
+		g_sh->looks = 0;
+		for (i = 0; i < 3; i++) {
+			CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_E_TIMEOUT);
+			CHECK_EQ_INT(killed, 0);
+			CHECK_EQ_INT(child.look_pid, stuck);
+			CHECK(!ntfsmac_spawn_retry_device_ok(&child));
+		}
+		CHECK_EQ_INT(g_sh->looks, 0);
+		CHECK(ntfsmac_mw_pending_has(stuck));
+		g_wait_away = 0;
+		CHECK(reaped_from_list(stuck));
+	}
+	g_proc_hook = NULL;
+	CHECK_EQ_INT(ntfsmac_child_device_check(&child, &killed), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(killed, 1);
+	CHECK_EQ_INT(child.look_pid, 0);
+	CHECK(ended(late, &status));
+	g_watch = -1;
+	close(dev);
 }
 
 static void test_unreaped(void)
@@ -2445,6 +2728,10 @@ int main(void)
 	make_device();
 	signal(SIGPIPE, SIG_IGN); /* as a daemon would: the child must still get the default */
 	g_kill_guard_exe = SPAWN_STUB_PATH;
+	g_proc_mine = kill_guard_mine;
+	g_test_pid = getpid();
+	g_sh = mmap(NULL, sizeof *g_sh, PROT_READ | PROT_WRITE, MAP_ANON | MAP_SHARED, -1, 0);
+	REQUIRE(g_sh != MAP_FAILED);
 
 	test_probe();
 	test_volmark();
@@ -2455,6 +2742,11 @@ int main(void)
 	test_failed_question();
 	test_first_look_unknown();
 	test_failed_children();
+	test_mute_look();
+#if defined(__APPLE__)
+	test_holder_ends_meanwhile();
+#endif
+	test_stuck_look();
 	test_unreaped();
 	test_lost_status();
 	test_debugged_worker();

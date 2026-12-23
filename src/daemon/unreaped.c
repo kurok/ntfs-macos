@@ -29,6 +29,7 @@
 #include <string.h>
 #include <sys/wait.h>
 #include <time.h>
+#include <unistd.h>
 #if defined(__APPLE__)
 #include <libproc.h>
 #endif
@@ -234,4 +235,71 @@ unsigned ntfsmac_mw_reap_pending(void)
 	left = g_npend;
 	pthread_mutex_unlock(&g_pend_mu);
 	return left;
+}
+
+/*
+ * In the child, after fork(). The daemon has threads, and the child holds a copy of every
+ * descriptor of the daemon (O_CLOEXEC only acts at exec, and the child never execs): a session's
+ * block device descriptor in it keeps the disk busy for as long as the child lives, for example
+ * in a forced unmount that blocks. Closing is only close(2), which is async-signal-safe; the
+ * limit `max` (the descriptor table size) is read by the parent before the fork. On macOS the
+ * kernel says how large the table of this process is, which is less when the limit is high: a
+ * million calls take 0.1 s, and a look at the device (spawn.c) is made up to 100 times.
+ * Descriptors 0..2 stay.
+ */
+static void close_inherited_fds(int max)
+{
+	int fd;
+
+#if defined(__APPLE__)
+	/* without a buffer the answer is the size of the whole table, with room for some more */
+	fd = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, NULL, 0) / (int)sizeof(struct proc_fdinfo);
+	if (fd > 0 && fd < max)
+		max = fd;
+#endif
+	for (fd = 3; fd < max; fd++)
+		(void)close(fd);
+}
+
+ntfsmac_dmn_status ntfsmac_mw_run_child(int (*fn)(void *), void *arg, unsigned timeout_ms, unsigned end_ms,
+					bool (*stop)(void), int *code)
+{
+	uint64_t born;
+	pid_t pid;
+	int st = 0;
+	long openmax;
+
+	*code = -1;
+	if (fn == NULL)
+		return NTFSMAC_DMN_E_INVAL;
+	(void)ntfsmac_mw_reap_pending();
+	openmax = sysconf(_SC_OPEN_MAX);
+	if (openmax < 256 || openmax > 1048576)
+		openmax = openmax < 256 ? 256 : 1048576;
+	pid = fork();
+	if (pid < 0)
+		return NTFSMAC_DMN_E_IO;
+	if (pid == 0) {
+		/* Own group, so that nothing else the daemon does can signal it by mistake. */
+		(void)setpgid(0, 0);
+		close_inherited_fds((int)openmax);
+		_exit(fn(arg) & 0xff);
+	}
+	born = ntfsmac_proc_born(pid);
+	switch (ntfsmac_reap_within(pid, timeout_ms, &st, stop)) {
+	case NTFSMAC_REAP_DONE:
+		if (!WIFEXITED(st))
+			return NTFSMAC_DMN_E_IO;
+		*code = WEXITSTATUS(st);
+		return NTFSMAC_DMN_OK;
+	case NTFSMAC_REAP_LOST:
+		return NTFSMAC_DMN_E_IO; /* nobody knows what the child did: not a success (T-M7-96) */
+	case NTFSMAC_REAP_RUNNING:
+		break;
+	}
+	if (ntfsmac_reap_ours(pid, born))
+		(void)kill(pid, SIGKILL);
+	if (ntfsmac_reap_within(pid, end_ms, &st, NULL) == NTFSMAC_REAP_RUNNING)
+		ntfsmac_mw_track_unreaped(pid);
+	return NTFSMAC_DMN_E_TIMEOUT;
 }

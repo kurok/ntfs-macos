@@ -8,6 +8,7 @@
 #ifndef NTFSMAC_TEST_SPAWN_PROC_HOOK_H
 #define NTFSMAC_TEST_SPAWN_PROC_HOOK_H
 
+#include <stdbool.h>
 #include <sys/types.h>
 
 /* Linux has PIDS_SIZE (the list of all processes) and FDS_SIZE (one process), one call each. */
@@ -27,5 +28,12 @@ typedef enum proc_ask {
  */
 typedef int (*proc_hook_fn)(proc_ask what, pid_t pid);
 extern proc_hook_fn g_proc_hook; /* NULL: none */
+
+/*
+ * Not NULL: every process for which it says no has just ended, for the first question about its descriptors. A
+ * process of somebody else that cannot be asked at the moment (a set-uid program that has just started) makes a look
+ * at the device a failed one, so a test that wants another answer must not depend on such processes.
+ */
+extern bool (*g_proc_mine)(pid_t pid);
 
 #endif /* NTFSMAC_TEST_SPAWN_PROC_HOOK_H */

@@ -216,6 +216,8 @@ typedef struct ntfsmac_spawn_config {
 	 * can wait unread in the pipe until the first limit has run out.
 	 */
 	unsigned volmark_read_hold_ms;
+	/* T-M7-149: the time limit of one look at the device, in ms (0: ntfsmac_holder_look_ms()), for a busy host. */
+	unsigned look_ms;
 #endif
 } ntfsmac_spawn_config;
 

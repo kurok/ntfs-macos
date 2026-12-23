@@ -88,14 +88,41 @@ static char *read_all(const char *path)
  */
 static void test_wait_limit(const char *architecture)
 {
+	/* the last time at which one more look, its limit and the end of its child fit into the whole */
+	const unsigned room = NTFSMAC_HOLDER_GAP_MS + NTFSMAC_DEVICE_LOOK_MS + NTFSMAC_DEVICE_LOOK_END_MS;
+	const unsigned last = NTFSMAC_DEVICE_CHECK_WAIT_MS - room;
+	const unsigned first = NTFSMAC_DEVICE_LOOK_MS + NTFSMAC_DEVICE_LOOK_END_MS; /* the look at the worker's end */
 	char want[96], *doc = read_all(architecture);
+	unsigned before, w;
 
 	CHECK(ntfsmac_holder_look_again(1, 0));
 	CHECK(ntfsmac_holder_look_again(1, 60000)); /* one slow look is not enough */
-	CHECK(ntfsmac_holder_look_again(2, NTFSMAC_DEVICE_CHECK_WAIT_MS - 1u));
-	CHECK(!ntfsmac_holder_look_again(2, NTFSMAC_DEVICE_CHECK_WAIT_MS));
-	CHECK(ntfsmac_holder_look_again(1000, NTFSMAC_DEVICE_CHECK_WAIT_MS - 1u)); /* no limit in looks */
+	CHECK(ntfsmac_holder_look_again(2, last));
+	CHECK(!ntfsmac_holder_look_again(2, last + 1u));
+	CHECK(ntfsmac_holder_look_again(1000, last)); /* no limit in looks */
 	CHECK(!ntfsmac_holder_look_again(1000, 60000));
+
+	/*
+	 * T-M7-149: with every look at its limit, whatever the look at the worker's end took, two looks fit into
+	 * the whole, and none has less than NTFSMAC_DEVICE_LOOK_MS.
+	 */
+	CHECK_EQ_INT(ntfsmac_holder_look_ms(false, 0, 0), NTFSMAC_DEVICE_LOOK_MS);
+	for (before = 0; before <= first; before += 10u) {
+		unsigned looks = 0;
+
+		for (w = before; looks == 0 || ntfsmac_holder_look_again(looks, w); looks++) {
+			unsigned ms;
+
+			w += looks == 0 ? 0u : NTFSMAC_HOLDER_GAP_MS;
+			ms = ntfsmac_holder_look_ms(true, looks, w);
+			CHECK(ms >= NTFSMAC_DEVICE_LOOK_MS);
+			w += ms; /* it answers at the last moment, or it does not and its child has to end */
+			CHECK(w + NTFSMAC_DEVICE_LOOK_END_MS <= NTFSMAC_DEVICE_CHECK_WAIT_MS);
+		}
+		CHECK_EQ_INT(looks, 2);
+	}
+	CHECK_EQ_INT(ntfsmac_holder_look_ms(true, 1, 60000), NTFSMAC_DEVICE_LOOK_MS);
+	CHECK_EQ_INT(ntfsmac_holder_look_ms(true, 1, UINT64_MAX), NTFSMAC_DEVICE_LOOK_MS);
 
 	snprintf(want, sizeof(want), "for at most %u ms (`NTFSMAC_DEVICE_CHECK_WAIT_MS`", NTFSMAC_DEVICE_CHECK_WAIT_MS);
 	CHECK(doc != NULL);

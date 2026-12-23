@@ -322,6 +322,78 @@ static void *other_thread(void *p)
 }
 
 /*
+ * U-DMN-CLM-18 (T-M7-149): when a device whose check gave no answer (E_TIMEOUT) is checked again. Not while the
+ * child of that look is still held in the kernel, then once, and at most NTFSMAC_RELOOKS_MAX times in a row; any
+ * other answer, and the first check of a new clean-up, start the count anew. Until an OK the device stays busy.
+ * A child that never ends: the same end after the same time, and not a silent wait.
+ */
+static void test_relook(void)
+{
+	static const ntfsmac_dmn_status answers[] = { NTFSMAC_DMN_OK, NTFSMAC_DMN_E_BUSY, NTFSMAC_DMN_E_IO,
+						      NTFSMAC_DMN_E_STATE };
+	ntfsmac_relook r;
+	uint64_t now = 5000, gap = 0, all;
+	bool busy = false;
+	unsigned i, made = 0;
+
+	memset(&r, 0, sizeof r);
+	CHECK(!ntfsmac_relook_due(&r, false, now));
+	for (i = 0; i < sizeof answers / sizeof answers[0]; i++) {
+		ntfsmac_relook_note(&r, answers[i], 0, false, now);
+		CHECK(!ntfsmac_relook_due(&r, false, now));
+	}
+
+	/* no answer; the child is held, then reaped */
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_TIMEOUT, 4242, false, now);
+	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_E_TIMEOUT, false);
+	CHECK(busy);
+	CHECK(!ntfsmac_relook_due(&r, true, now));
+	CHECK(ntfsmac_relook_due(&r, false, now));
+	/* the child was reaped at once: another child in the list says nothing about it */
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_TIMEOUT, 0, false, now);
+	CHECK(ntfsmac_relook_due(&r, true, now));
+
+	/* never an answer: a limited number of times, each after a longer pause, for longer than macOS was seen busy */
+	while (r.wanted && made < 100) {
+		uint64_t t = now;
+
+		while (!ntfsmac_relook_due(&r, false, now) && now - t < 600000)
+			now += 1000;
+		if (made > 1)
+			CHECK(now - t == 2 * gap);
+		gap = now - t;
+		made++;
+		ntfsmac_relook_note(&r, NTFSMAC_DMN_E_TIMEOUT, 0, true, now);
+	}
+	CHECK_EQ_INT(made, NTFSMAC_RELOOKS_MAX);
+	all = now - 5000;
+	CHECK(all >= 60000 && all < 180000);
+	CHECK(!ntfsmac_relook_due(&r, false, UINT64_MAX));
+	CHECK(busy);
+
+	/* the child of the look is never reaped: one more check, which makes no look (device_free()), is the last */
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_TIMEOUT, 4242, false, now);
+	CHECK(!ntfsmac_relook_due(&r, true, now + all - 1000));
+	CHECK(ntfsmac_relook_due(&r, true, now + all));
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_TIMEOUT, 4242, true, now + all);
+	CHECK(!r.wanted);
+	CHECK(!ntfsmac_relook_due(&r, true, UINT64_MAX));
+	/* but when it was reaped meanwhile, and the look of that check hangs as well, the tries go on */
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_TIMEOUT, 4242, false, now);
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_TIMEOUT, 4243, true, now + all);
+	CHECK(r.wanted);
+	CHECK(ntfsmac_relook_due(&r, false, now + all + 4000));
+	/* a new clean-up, or a repair request, begins again */
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_TIMEOUT, 0, false, now);
+	CHECK(ntfsmac_relook_due(&r, false, now));
+	/* the answer of the re-check decides, also when it is "held" */
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_BUSY, 0, true, now);
+	CHECK(!ntfsmac_relook_due(&r, false, now));
+	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_E_BUSY, false);
+	CHECK(busy);
+}
+
+/*
  * U-DMN-CLM-11 (T-M7-33): the re-check of the busy state after a worker that was not reaped in
  * time has been reaped from the list of unreaped children. The rule ntfsmac_devbusy_recheck_due()
  * on its own and with the real list (a child that exits at once, handed over, then reaped); then
@@ -817,6 +889,7 @@ int main(void)
 	test_busy_cause_ends();
 	test_last_look_and_publish();
 	test_volmark_held();
+	test_relook();
 	test_devbusy_recheck();
 	test_other_fs_at_start();
 	test_apple_ntfs_taken_over();

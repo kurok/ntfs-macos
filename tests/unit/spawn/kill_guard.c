@@ -221,6 +221,35 @@ static bool own_process(pid_t pid, const look *l)
 	return own;
 }
 
+/* The test itself, for kill_guard_mine(): in a child that the code under test has forked getpid() is another. */
+static pid_t g_test;
+static uint64_t g_test_start;
+
+__attribute__((constructor)) static void remember_the_test(void)
+{
+	look l;
+
+	g_test = getpid();
+	g_test_start = look_at(g_test, &l) ? l.start : UINT64_MAX;
+}
+
+bool kill_guard_mine(pid_t pid)
+{
+	look l, up;
+	unsigned i;
+
+	if (pid <= 1 || !look_at(pid, &l) || l.start < g_test_start)
+		return false;
+	up = l;
+	for (i = 0; i < 64u && up.ppid > 1; i++) { /* up the chain of the parents */
+		if (up.ppid == g_test)
+			return true;
+		if (!look_at(up.ppid, &up))
+			break;
+	}
+	return runs_stand_in(pid) || holds_test_file(pid);
+}
+
 static int refuse(const char *what, long id, int sig)
 {
 	fprintf(stderr, "FAIL kill_guard: signal %d to %s %ld is not sent: the test did not start it\n", sig, what, id);

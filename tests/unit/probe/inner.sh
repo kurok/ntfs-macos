@@ -20,7 +20,7 @@
 #                 a read delay, then 200 (big02_dirs) and 2,000 with --read-delay-us 10000
 # Everything lands in /tmp/probe-out (logs, ctest JUnit, summary.txt); with --tar it is
 # streamed as a gzip tar on the original stdout.
-# --quick-fixtures leaves out the 256 MiB clean fixtures (development only).
+# --quick-fixtures makes only two of the clean fixtures, clean-64m-4k and clean-64m-64k (development only).
 # --cpus=N is the processor cap of the container (NTFS_LINUX_CPUS), which nproc does not see: ctest runs at most N
 # tests at the same time.
 set -eu
@@ -82,7 +82,7 @@ finish() {
 	_left=
 	if [ "$do_asan" -eq 1 ]; then _left="ASan stage runs without the journal.* tests"; else _left="ASan stage not run (--no-asan)"; fi
 	[ "$do_big" -eq 1 ] || _left="$_left; no 1,000,000-entry stage"
-	[ "$quick" -eq 0 ] || _left="$_left; clean fixtures other than clean-64m-4k (--quick-fixtures)"
+	[ "$quick" -eq 0 ] || _left="$_left; clean fixtures other than clean-64m-4k and clean-64m-64k (--quick-fixtures)"
 	echo "probe tests: PASSED (left out: the label scripts; $_left)"
 	exit 0
 }
@@ -109,7 +109,11 @@ stage fixtures-names gen names
 stage fixtures-mirror gen mirror
 if [ "$quick" -eq 1 ]; then
 	export NTFSMAC_PROBE_ALLOW_MISSING_FIXTURES=1 # the development mode: missing clean fixtures skip (test_probe.py)
-	stage fixtures-clean sh "$work/tests/fixtures/gen/clean.sh" --inner --only clean-64m-4k
+	quick_clean() { # the image of the vmk fixtures, and the one with 64 KiB clusters that probe.mftmirr needs
+		sh "$work/tests/fixtures/gen/clean.sh" --inner --only clean-64m-4k &&
+			sh "$work/tests/fixtures/gen/clean.sh" --inner --only clean-64m-64k
+	}
+	stage fixtures-clean quick_clean
 else
 	stage fixtures-clean gen clean
 fi

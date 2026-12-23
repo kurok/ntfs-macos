@@ -656,7 +656,7 @@ bool ntfsmac_spawn_retry_device_ok(ntfsmac_child *child);
 
 typedef struct ntfsmac_probe_run {
 	int device_fd;            /* descriptor A, O_RDONLY, O_CLOEXEC */
-	unsigned timeout_s;       /* 20 in production (section 4.1 step 4) */
+	unsigned timeout_s;       /* NTFSMAC_PROBE_LIMIT_S in production (section 4.1 step 4) */
 } ntfsmac_probe_run;
 
 /*
@@ -671,7 +671,7 @@ typedef struct ntfsmac_volmark_run {
 	int device_fd;            /* descriptor B, O_RDWR */
 	uint64_t serial;          /* --expect-serial */
 	uint64_t total_sectors;   /* --expect-sectors */
-	unsigned timeout_s;       /* 20 before the first write (section 3) */
+	unsigned timeout_s;       /* NTFSMAC_VOLMARK_LIMIT_S before the first write (section 3) */
 } ntfsmac_volmark_run;
 
 /*
@@ -1369,7 +1369,7 @@ typedef struct ntfsmac_session_config {
 #if defined(NTFSMAC_TEST_SEAMS)
 	bool marker_disabled;       /* test seam: marker=none, volmark is not run (absent in `product`) */
 #endif
-	unsigned volmark_timeout_s; /* 0 means 20 */
+	unsigned volmark_timeout_s; /* 0 means NTFSMAC_VOLMARK_LIMIT_S */
 } ntfsmac_session_config;
 
 /*

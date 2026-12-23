@@ -22,6 +22,12 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "ntfsmac/options.h"
+
+/* The names made here are the names that the argv validator accepts (T-M7-113). */
+_Static_assert(NTFSMAC_LEAF_SIZE == NTFSMAC_LEAF_MAX_BYTES + 1u,
+	       "the leaf and the argv validator must have the same limit");
+
 /* Name number n (1 to NTFSMAC_LEAF_SUFFIX_MAX): `name` holds the base of blen bytes, and gets " n" from 2 on. */
 static void nth_name(char *name, size_t blen, unsigned n)
 {

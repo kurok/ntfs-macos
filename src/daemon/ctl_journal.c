@@ -21,6 +21,7 @@
 
 #include "internal.h"
 #include "ntfsmac/ctl_proto.h"
+#include "ntfsmac/time_limits.h"
 #include "sanitize.h"
 
 /* One privileged request at a time: probe, gate and write form one step. */
@@ -393,7 +394,7 @@ static ntfsmac_dmn_status real_probe_fresh(void *ctx, const char *bsd, ntfsmac_p
 	snprintf(bind->media_path, sizeof bind->media_path, "%s", di.media_path);
 	memset(&run, 0, sizeof run);
 	run.device_fd = fd;
-	run.timeout_s = 20;
+	run.timeout_s = NTFSMAC_PROBE_LIMIT_S;
 	st = ntfsmac_spawn_probe(&run, out);
 	if (st != NTFSMAC_DMN_OK) {
 		r->ss->close_fd(r->ss->ctx, fd);
@@ -426,7 +427,7 @@ static ntfsmac_dmn_status real_bound_write(void *ctx, const char *bsd, const ntf
 	in.probe_fd = bind->fd;
 	memcpy(in.block0, bind->block0, sizeof in.block0);
 	snprintf(in.media_path, sizeof in.media_path, "%s", bind->media_path);
-	st = ntfsmac_session_marker_write(r->ss, &in, op, 20, exit_code);
+	st = ntfsmac_session_marker_write(r->ss, &in, op, NTFSMAC_VOLMARK_LIMIT_S, exit_code);
 	bind->fd = -1;
 	return st;
 }

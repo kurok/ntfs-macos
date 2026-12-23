@@ -20,6 +20,7 @@
 #include <sys/types.h>
 
 #include "ntfsmac/label_cp.h"
+#include "ntfsmac/probe.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,7 +33,10 @@ extern "C" {
 #define NTFSMAC_LEAF_SUFFIX_MIN 2u
 #define NTFSMAC_LEAF_SUFFIX_MAX 99u
 
-/* Buffer size for ntfsmac_leaf_create(): 64 bytes, a suffix of 3 bytes, NUL. */
+/*
+ * Buffer size for ntfsmac_leaf_create(): 64 bytes, a suffix of 3 bytes, NUL. leaf.c checks that it agrees
+ * with NTFSMAC_LEAF_MAX_BYTES (options.h), the limit of the argv validator.
+ */
 #define NTFSMAC_LEAF_SIZE (NTFSMAC_LABEL_PART_MAX_BYTES + 3u + 1u)
 
 /*
@@ -42,7 +46,7 @@ extern "C" {
  * code point at most 10 (`\u{10FFFF}`). 512 * 8 plus NUL always suffices for
  * such a path.
  */
-#define NTFSMAC_PATH_DISPLAY_SIZE (512u * 8u + 1u)
+#define NTFSMAC_PATH_DISPLAY_SIZE (NTFSMAC_PROBE_NONNFC_PATH_MAX_BYTES * 8u + 1u)
 
 /*
  * Label sanitiser (ADR-016 decision 2). Maps the raw label label[0..len) to the leaf

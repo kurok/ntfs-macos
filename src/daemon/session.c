@@ -29,6 +29,7 @@
 
 #include "ctl_priv.h"
 #include "internal.h"
+#include "ntfsmac/time_limits.h"
 #include "sanitize.h"
 
 #if defined(__APPLE__)
@@ -638,7 +639,7 @@ ntfsmac_dmn_status ntfsmac_session_begin(const ntfsmac_session_sys *sys,
 
 	/* 3. volmark set, then the first 4096 bytes again, then marker=set; then the worker. */
 	if (s->entry.marker == NTFSMAC_JOURNAL_MARKER_PENDING) {
-		unsigned t = cfg->volmark_timeout_s != 0 ? cfg->volmark_timeout_s : 20u;
+		unsigned t = cfg->volmark_timeout_s != 0 ? cfg->volmark_timeout_s : NTFSMAC_VOLMARK_LIMIT_S;
 
 		memset(&run, 0, sizeof run);
 		run.device_fd = s->fd;
@@ -774,7 +775,7 @@ static ntfsmac_dmn_status end_settle(ntfsmac_session *s, bool saw_w, ntfsmac_ses
 		return NTFSMAC_DMN_OK;
 	}
 	if (s->entry.marker == NTFSMAC_JOURNAL_MARKER_SET) {
-		unsigned t = s->cfg.volmark_timeout_s != 0 ? s->cfg.volmark_timeout_s : 20u;
+		unsigned t = s->cfg.volmark_timeout_s != 0 ? s->cfg.volmark_timeout_s : NTFSMAC_VOLMARK_LIMIT_S;
 
 		memset(&run, 0, sizeof run);
 		run.device_fd = s->fd;

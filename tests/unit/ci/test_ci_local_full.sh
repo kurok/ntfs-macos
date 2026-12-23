@@ -1046,6 +1046,29 @@ if [ "$rc" -eq 130 ] && [ "$(evn "$ev" "start package")" -eq 0 ] && [ "$(evn "$e
 	grep -q 'ci-local: INTERRUPTED' "$work/out" && grep -q '^package  *NOTRUN' "$work/out"; then r=0; else r=1; echo "rc=$rc"; cat "$ev" | tr '\n' ';'; sed 's/^/    | /' "$work/out" | tail -12; fi
 check "G7: a signal before the second group has started stops the first and starts no stage of the second" "$r"
 
+# a list of processes that cannot be read is not "no processes": the stage itself still gets TERM (its trap runs when its
+# foreground sleep ends). The stand-in for ps fails for the list only; the questions about one process are answered.
+mkdir -p "$work/psbin"
+cat >"$work/psbin/ps" <<STUB
+#!/bin/sh
+case \$1 in -axww) echo "ps: no list" >>"$work/psbin/log"; exit 1 ;; esac
+exec "$(command -v ps)" "\$@"
+STUB
+chmod +x "$work/psbin/ps"
+: >"$ev"
+export STUB_SLEEP="A:10" STUB_CLEANUP="A:1" STUB_EVENTS=$ev CI_LOCAL_TEST_OWN=1
+rc=0
+PATH="$work/psbin:$PATH" "$work/r/scripts/ci-local.sh" --results-dir "$work/ressig3" --slot-dir "$slots" >"$work/out" 2>&1 &
+cpid=$!
+i=0
+while [ "$i" -lt 60 ] && [ "$(evn "$ev" "start A")" -eq 0 ]; do sleep 1; i=$((i + 1)); done
+kill -TERM "$cpid"
+wait "$cpid" || rc=$?
+unset STUB_SLEEP STUB_CLEANUP STUB_EVENTS CI_LOCAL_TEST_OWN
+if [ "$rc" -eq 130 ] && [ -s "$work/psbin/log" ] && [ "$(evn "$ev" "term A")" -gt 0 ] && [ "$(evn "$ev" "cleaned A")" -gt 0 ] &&
+	[ "$(evn "$ev" "end A")" -eq 0 ]; then r=0; else r=1; echo "rc=$rc"; cat "$ev" | tr '\n' ';'; sed 's/^/    | /' "$work/out" | tail -12; fi
+check "G7: the list of processes cannot be read: the running stage still gets TERM and cleans up" "$r"
+
 # the CPU cap is clamped to the CPUs of Docker
 : >"$ev"
 export CI_LOCAL_TEST_OWN_EVENTS=$ev CI_LOCAL_DOCKER_CPUS=64 CI_LOCAL_TEST_DOCKER_NCPU=8

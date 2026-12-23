@@ -35,9 +35,9 @@
 # for the slot (two runs waiting for each other's slot could never finish). INT/TERM stop every stage of
 # both lanes and delete every guest.
 #
-# Time limits: a stage that does not end in its limit is stopped as on a signal (TERM to its whole process tree, so that
-# its own traps delete its guest; KILL after NTFSMAC_TERM_WAIT seconds, default 300; then a guest or a slot that is left
-# is removed) and recorded as failed with the note "time limit of N s"; the other lane and the later stages go on. Only a
+# Time limits: a stage that does not end in its limit is stopped as on a signal (TERM to its whole process tree, the output
+# filters excepted, so that its own traps delete its guest; KILL after NTFSMAC_TERM_WAIT seconds, default 300; then a guest
+# or a slot that is left is removed) and recorded as failed with the note "time limit of N s"; the other lane and the later stages go on. Only a
 # guest that is named after a process of the stage, is of a kind that the stage makes and was not there when the stage
 # started is deleted, and none whose number a process of somebody else has got since. The defaults are
 # about three times the longest measured time and at least 900 s (docs/TEST_STRATEGY.md section 9), and above the limit
@@ -112,6 +112,8 @@ vm_slot_who=run-suite
 . "$root/scripts/lib/vm-slot.sh"
 # shellcheck source=../../scripts/lib/preflight.sh
 . "$root/scripts/lib/preflight.sh"
+# shellcheck source=../../scripts/lib/proctree.sh
+. "$root/scripts/lib/proctree.sh"
 [ -n "$slot_dir" ] || slot_dir=$(vm_slot_default) ||
 	die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or pass --slot-dir DIR"
 case $slot_dir in /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
@@ -176,13 +178,14 @@ record() { # NAME STATUS SECONDS NOTE [LOG]
 # ---- stopping stages (a signal: every stage; a time limit: one stage) -----------------------------------------
 # A process is named by its ID here, PID@START-TIME: a stage gets up to NTFSMAC_TERM_WAIT seconds to stop, and under load the
 # PIDs of this Mac come round again in less than two minutes. A PID alone could then be a process of somebody else.
-# procs: pr_table = one line "ID PARENT-PID" for every process, all of one moment. A process whose start time cannot be read
-# has no line, so it is never stopped. 1 when there is no list at all.
+# procs: pr_table = one line "ID PARENT-PID COMMAND" for every process, all of one moment. A process whose start time cannot be
+# read has no line, so it is never stopped. 1 when there is no list at all.
 procs() {
 	if command -v ps >/dev/null 2>&1; then
-		pr_table=$(LC_ALL=C TZ=UTC0 ps -axo pid=,ppid=,lstart= 2>/dev/null | awk 'NF == 7 { print $1 "@" $4 $5 "_" $6 "_" $7, $2 }')
+		pr_table=$(LC_ALL=C TZ=UTC0 ps -axwwo pid=,ppid=,lstart=,comm= 2>/dev/null |
+			awk '$6 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/ && $7 ~ /^[0-9]+$/ { print $1 "@" $4 $5 "_" $6 "_" $7, $2, $8 }')
 	else # Linux without ps: the container that runs the unit tests of this script
-		pr_table=$(cat /proc/[0-9]*/stat 2>/dev/null | sed 's/^\([0-9]*\) (.*) /\1 /' | awk 'NF > 20 { print $1 "@" $21, $3 }')
+		pr_table=$(cat /proc/[0-9]*/stat 2>/dev/null | sed 's/^\([0-9]*\) (\(.*\)) \(.*\)$/\1 \3 \2/' | awk 'NF > 21 { print $1 "@" $21, $3, $NF }')
 	fi
 	[ -n "$pr_table" ]
 }
@@ -208,18 +211,11 @@ living() {
 		BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) own[w[i]] = 1 }
 		$1 in own { printf "%s ", $1 }')
 }
-# tree_of ID...: tree_all = those of the processes that are in pr_table, and all their descendants there
+# tree_of ID...: tree_all = those of the processes that are in pr_table, and all their descendants there; tree_stop = those of
+# them that may get TERM: not the output filters (scripts/lib/proctree.sh)
 tree_of() {
-	tree_all=$(printf '%s\n' "$pr_table" | awk -v want="$*" '
-		BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) own[w[i]] = 1 }
-		{ id[NR] = $1; parent[NR] = $2; pid[NR] = $1; sub(/@.*/, "", pid[NR]); if ($1 in own) tree[pid[NR]] = 1 }
-		END {
-			do {
-				more = 0
-				for (i = 1; i <= NR; i++) if (!(pid[i] in tree) && (parent[i] in tree)) { tree[pid[i]] = 1; more = 1 }
-			} while (more)
-			for (i = 1; i <= NR; i++) if (pid[i] in tree) printf "%s ", id[i]
-		}')
+	tree_all=$(printf '%s\n' "$pr_table" | proc_tree all "$@" | tr '\n' ' ')
+	tree_stop=$(printf '%s\n' "$pr_table" | proc_tree stop "$@" | tr '\n' ' ')
 }
 # gone_wait SECONDS ID...: 0 when none of the processes is alive any more, 1 after SECONDS
 gone_wait() {
@@ -340,18 +336,19 @@ drop_slots() {
 # claim_end NAME: 0 for the first that asks. A stage is ended once: by its own end, its time limit or a signal. A second TERM
 # would break off the clean-up that the first one began, and a stage that has ended must not be stopped.
 claim_end() { mkdir "$work/end/$1" 2>/dev/null; }
-# term_stage NAME: TERM to the command of the stage and all its descendants (their own traps delete their guests); their IDs
-# go to tree/NAME. 1 when the stage has no command yet, is not ours to end, or the list of processes cannot be read.
+# term_stage NAME: TERM to the command of the stage and all its descendants but the output filters, which end by themselves
+# (the traps of the scripts delete their guests); the IDs of all go to tree/NAME. 1 when the stage has no command yet, is not
+# ours to end, or the list of processes cannot be read.
 term_stage() {
 	[ -s "$work/pid/$1" ] && [ ! -d "$work/end/$1" ] || return 1
 	procs_try || { echo "run-suite: WARNING: the list of processes cannot be read: stage $1 is not stopped" >&2; return 1; }
 	claim_end "$1" || return 1
-	tree_all=
+	tree_all='' tree_stop=''
 	# a command that has ended (its status is there) has no processes
 	[ -e "$work/rc/$1" ] || tree_of "$(cat "$work/pid/$1")"
 	echo "$tree_all" >"$work/tree/$1"
 	# shellcheck disable=SC2086
-	pids_of $tree_all
+	pids_of $tree_stop
 	# shellcheck disable=SC2086
 	kill -TERM $pi_out 2>/dev/null || true
 }

@@ -177,7 +177,7 @@ class DmnAllTest(unittest.TestCase):
             put(os.path.join(dd, s + ".sh"), DRIVER_STUB)
         put(os.path.join(self.fake, "vm", "macos", "tart.sh"), TART_STUB)
         os.makedirs(os.path.join(self.fake, "scripts", "lib"))
-        for f in ("guest.sh", "vm-slot.sh"):
+        for f in ("guest.sh", "proctree.sh", "vm-slot.sh"):
             shutil.copy(os.path.join(REPO, "scripts", "lib", f), os.path.join(self.fake, "scripts", "lib"))
         self.sd = os.path.join(d, "stub")
         os.makedirs(self.sd)
@@ -717,8 +717,9 @@ class DmnAllTest(unittest.TestCase):
         lines = self.interrupt([], "dmn=60,spawn-sbx=60", ["spawn"], main_only=True)
         self.assertEqual([LINE_RE.match(x).group(1) for x in lines], ["spawn"])
 
-    def signal_when(self, ready, **env):
-        """Start a run with two guests, send TERM to its whole process group when ready() is true, check the end."""
+    def signal_when(self, ready, group=True, **env):
+        """Start a run with two guests, send TERM to its whole process group (or to its main shell only) when ready() is
+        true, check the end."""
         argv = ["sh", os.path.join(self.fake, "tests", "integration", "daemon", "dmn_all.sh"), "--fixtures", self.fx,
                 "--out-dir", self.out, "--slot-dir", self.slots]
         e = dict(os.environ, STUB_DIR=self.sd, TMPDIR=self.tmpdir, **env)
@@ -728,7 +729,10 @@ class DmnAllTest(unittest.TestCase):
         while time.time() < deadline and not ready():
             time.sleep(0.02)
         self.assertTrue(ready(), "the run did not come to the point of the signal")
-        os.killpg(p.pid, signal.SIGTERM)  # as run-suite's stop_stages: the whole tree
+        if group:
+            os.killpg(p.pid, signal.SIGTERM)  # as a Ctrl-C: the whole tree
+        else:
+            p.send_signal(signal.SIGTERM)
         p.communicate(timeout=60)
         self.assertNotEqual(p.returncode, 0)
         self.assert_clean_end()
@@ -754,6 +758,22 @@ class DmnAllTest(unittest.TestCase):
         # a real delete takes seconds (a clean shutdown first), so the TERM that dmn_all.sh sends to its drivers after
         # the one to the whole group finds it running
         self.signal_when(self.two_guests, STUB_SLEEP="dmn=60,spawn=60", STUB_DELETE_SLEEP="1.5")
+
+    def test_the_clean_up_of_a_driver_that_writes_through_a_filter_arrives_whole(self):
+        # dmn_vm.sh writes through `tee`: a TERM to the filter would end its clean-up with a SIGPIPE (T-M7-128)
+        put(os.path.join(self.fake, "tests", "integration", "daemon", "dmn_vm.sh"), r'''#!/bin/sh
+trap 'exit 143' TERM
+{
+	trap 'i=0; while [ $i -lt 20 ]; do echo "clean-up $i"; sleep 0.05; i=$((i + 1)); done; echo "clean-up done"; exit 143' TERM
+	: >"$STUB_DIR/ready"
+	i=0; while [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+} 2>&1 | tee "$STUB_DIR/tee.txt"
+''')
+        self.signal_when(lambda: os.path.exists(os.path.join(self.sd, "ready")), group=False)
+        want = ["clean-up %d" % i for i in range(20)] + ["clean-up done"]
+        for path in (os.path.join(self.sd, "tee.txt"), os.path.join(self.out, "dmn.log")):
+            with open(path) as f:
+                self.assertEqual([x for x in f.read().splitlines() if x.startswith("clean-up")], want, path)
 
     def test_a_signal_while_the_shared_guest_is_deleted(self):
         # the shared group has ended and its guest is being deleted in the normal course when the signal comes

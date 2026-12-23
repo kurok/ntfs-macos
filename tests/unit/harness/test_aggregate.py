@@ -659,7 +659,8 @@ class TestAllStubbedTest(unittest.TestCase):
     def test_unit_stages_run_ctest_in_parallel(self):
         """T-M7-84: both unit stages give ctest -j with the number of processors, at most 12, and keep the preset
         (its outputOnFailure names a failed test with its output). T-M7-123: only the sanitizer stage leaves the
-        tests of scripts out, and only its note says so."""
+        tests of scripts out, and only its note says so. Between them the product build runs one test: its daemon
+        refuses the test options (T-M7-118)."""
         log = os.path.join(self.d, "ctest.log")
         for cpus, jobs in (("5", "5"), ("64", "12")):
             put(log, "")
@@ -668,14 +669,17 @@ class TestAllStubbedTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr.decode())
             with open(log) as f:
                 calls = f.read().splitlines()
-            self.assertEqual(calls, ["--preset release -j " + jobs, "--preset asan -LE scripts -j " + jobs])
+            self.assertEqual(calls, ["--preset release -j " + jobs,
+                                     r"--test-dir build/product -R ^daemon\.options$ --no-tests=error --output-on-failure",
+                                     "--preset asan -LE scripts -j " + jobs])
             _doc, by = self.result("r%s.json" % cpus)
             self.assertEqual(by["STAGE-HOST-UNIT-RELEASE"]["note"], "100% tests passed, 0 tests failed out of 3")
             self.assertEqual(by["STAGE-HOST-UNIT-ASAN"]["note"], "100% tests passed, 0 tests failed out of 3; "
                              "left out: the label scripts (run in unit-release)")
 
     def test_product_build_makes_the_programs(self):
-        """T-M7-124: the stage builds the daemon program and the CLI. The library ntfsmac_daemon leaves main.c out."""
+        """T-M7-124: the stage builds the daemon program and the CLI. The library ntfsmac_daemon leaves main.c out.
+        A failure of its one test fails the stage (T-M7-118)."""
         log = os.path.join(self.d, "cmake.log")
         r = self.run_all(dict(HOST_STUBS, cmake='echo "$*" >>"%s"' % log), "--env", "host", "--quick",
                          "--out", os.path.join(self.d, "r.json"))
@@ -685,6 +689,11 @@ class TestAllStubbedTest(unittest.TestCase):
         self.assertIn("--build --preset product --target ntfsmacd ntfsmac", calls)
         _doc, by = self.result()
         self.assertEqual(by["STAGE-HOST-PRODUCT-BUILD"]["status"], "pass")
+        bad = 'case "$*" in *build/product*) exit 8 ;; esac; ' + HOST_STUBS["ctest"]
+        self.run_all(dict(HOST_STUBS, ctest=bad), "--env", "host", "--quick", "--out", os.path.join(self.d, "bad.json"))
+        _doc, by = self.result("bad.json")
+        self.assertEqual(by["STAGE-HOST-PRODUCT-BUILD"]["status"], "fail")
+        self.assertEqual(by["STAGE-HOST-UNIT-RELEASE"]["status"], "pass")
 
     def test_mode_record_full_quick_cases(self):
         """STAGE-HOST-MODE says which kind of run wrote the file (ci-local --verify-result accepts only full)."""
@@ -756,7 +765,8 @@ class TestAllStubbedTest(unittest.TestCase):
 
     def test_failure_does_not_stop_the_run(self):
         out = os.path.join(self.d, "r.json")
-        r = self.run_all(HOST_STUBS, "--env", "host", "--quick", "--out", out, STUB_CTEST_RC="1")
+        stubs = dict(HOST_STUBS, ctest='case "$*" in "--preset release"*) STUB_CTEST_RC=1 ;; esac; ' + HOST_STUBS["ctest"])
+        r = self.run_all(stubs, "--env", "host", "--quick", "--out", out)
         self.assertEqual(r.returncode, 1)
         _doc, by = self.result()
         self.assertEqual(by["STAGE-HOST-UNIT-RELEASE"]["status"], "fail")

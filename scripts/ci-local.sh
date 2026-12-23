@@ -1516,8 +1516,10 @@ stage bootstrap "$here/bootstrap.sh"
 stage configure cmake --preset "$preset" -B "$build_dir"
 stage build cmake --build "$build_dir"
 # T-M4-06, T-M7-124: the daemon and the CLI must also build without the test seams (the shipping configuration).
-# The programs, not the libraries: main.c is in none of them.
-stage product sh -c 'cmake --preset product -B "$1" >/dev/null && cmake --build "$1" --target ntfsmacd ntfsmac' sh "$root/build/product"
+# The programs, not the libraries: main.c is in none of them. daemon.options then checks that this daemon refuses each
+# test option (T-M7-118).
+stage product sh -c 'cmake --preset product -B "$1" >/dev/null && cmake --build "$1" --target ntfsmacd ntfsmac &&
+	ctest --test-dir "$1" -R "^daemon\.options\$" --no-tests=error --output-on-failure' sh "$root/build/product"
 # the tests run in parallel; those that check times still run alone (RUN_SERIAL, TEST_STRATEGY.md section 9)
 # shellcheck source=lib/jobs.sh
 jobs=$(. "$here/lib/jobs.sh" && ntfsmac_ctest_jobs) || die "cannot tell the number of ctest jobs"

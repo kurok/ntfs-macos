@@ -87,7 +87,11 @@ FAKE
 cat >"$work/fakebin/ctest" <<'FAKE'
 #!/bin/sh
 echo "ctest $*" >>"$FAKE_DIR/calls"
-[ "ctest" != "${FAKE_FAIL:-}" ] || { echo "fake ctest: tests fail"; exit 1; }
+case " $* " in
+*/build/product\ *) st=product-test ;;
+*) st=ctest ;;
+esac
+[ "$st" != "${FAKE_FAIL:-}" ] || { echo "fake ctest: tests fail"; exit 1; }
 exit 0
 FAKE
 # the processors that the number of ctest jobs is taken from (scripts/lib/jobs.sh asks nproc first)
@@ -101,11 +105,19 @@ quick() { # FAIL-STAGE ("" = none)
 	PATH="$work/fakebin:$PATH" FAKE_FAIL="$1" "$work/q/scripts/ci-local.sh" --quick --build-dir "$work/q-build" >"$work/out" 2>&1 || rc=$?
 }
 quick ""
-if [ $rc -eq 0 ] && grep -q 'ci-local --quick: PASSED' "$work/out" && [ "$(grep -c '^ctest ' "$work/calls")" -eq 1 ]; then r=0; else r=1; tail -12 "$work/out"; fi
+if [ $rc -eq 0 ] && grep -q 'ci-local --quick: PASSED' "$work/out" && [ "$(grep -c '^ctest ' "$work/calls")" -eq 2 ]; then r=0; else r=1; tail -12 "$work/out"; fi
 check "quick mode with passing stages exits 0 and runs all stages (fake cmake and ctest)" "$r"
 # the programs, not only the library: main.c is in neither library (T-M7-124)
 if grep -q '^cmake --build .*/build/product --target ntfsmacd ntfsmac$' "$work/calls"; then r=0; else r=1; grep '^cmake ' "$work/calls" || true; fi
 check "quick mode: the product build makes the programs ntfsmacd and ntfsmac" "$r"
+# and its daemon must refuse the test options (T-M7-118)
+product_test='^ctest --test-dir .*/build/product -R ^daemon\\.options\$ --no-tests=error'
+if grep -q -e "$product_test" "$work/calls"; then r=0; else r=1; grep '^ctest ' "$work/calls" || true; fi
+check "quick mode: the options of the product daemon are tested" "$r"
+quick product-test
+if [ $rc -eq 1 ] && grep -q '^product  *FAIL ' "$work/out" && [ "$(grep -c '^ctest ' "$work/calls")" -eq 1 ]; then r=0; else r=1; tail -12 "$work/out"; fi
+check "quick mode: a product daemon that takes a test option fails the product stage" "$r"
+quick ""
 # the tests run in parallel: one job for each processor, at most 12 (T-M7-84)
 if grep -q '^ctest .*--output-on-failure.* -j 5$' "$work/calls"; then r=0; else r=1; grep '^ctest ' "$work/calls" || true; fi
 check "quick mode: ctest gets -j with the number of processors" "$r"

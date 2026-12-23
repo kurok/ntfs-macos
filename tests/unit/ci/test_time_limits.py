@@ -87,13 +87,14 @@ class SuperviseTest(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"in\n", b"err\n"))
 
     def test_the_limit_is_124_and_the_trap_of_the_command_runs(self):
-        r = self.sup(1, 'trap "echo cleaned; exit 143" TERM; sleep 30 & echo $! >"$1/child"; wait')
+        # 3 s, here and in the next test: the command must have written its file by then, also on a busy machine
+        r = self.sup(3, 'trap "echo cleaned; exit 143" TERM; sleep 30 & echo $! >"$1/child"; wait')
         self.assertEqual((r.returncode, r.stdout), (124, b"cleaned\n"))
         self.assertLess(self.took, 15)
         self.assert_gone("child")  # the whole process group
 
     def test_a_command_that_ignores_term_is_killed_after_the_grace_time(self):
-        r = self.sup(1, 'trap "" TERM; echo $$ >"$1/cmd"; while :; do sleep 0.2; done', NTFSMAC_KILL_WAIT="1")
+        r = self.sup(3, 'trap "" TERM; echo $$ >"$1/cmd"; while :; do sleep 0.2; done', NTFSMAC_KILL_WAIT="1")
         self.assertEqual(r.returncode, 124)
         self.assertLess(self.took, 15)
         self.assert_gone("cmd")

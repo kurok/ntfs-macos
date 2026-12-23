@@ -37,7 +37,7 @@ static const struct reason_row {
 	{"ro_requested", false, "read-only was requested"},
 	{"external_check", false, "checked on another system; re-attach or `ntfsmac mount` for read/write"},
 	{"same_serial", false, "another attached volume has the same serial number (a clone?); this one is read-only. Detach one of them, or give one a new serial number on Windows"},
-	{"unclean_session", false, "the last session on this Mac did not end cleanly; run chkdsk on Windows, then attach it again"},
+	{"unclean_session", false, "the last session on this Mac did not end cleanly; run chkdsk /f on Windows, then `sudo ntfsmac journal-clear` on this Mac, then unmount and mount it again"},
 	{"dirty_flag", false, "the volume is marked dirty; run chkdsk on Windows"},
 	{"dirty_flag_journal", false, "this Mac left the volume open and writes from that session may be incomplete; run chkdsk on Windows"},
 	{"unclean_log", false, "the NTFS journal shows an unclean shutdown; run chkdsk on Windows"},

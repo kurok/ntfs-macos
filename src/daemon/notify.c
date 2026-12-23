@@ -125,7 +125,8 @@ size_t ntfsmac_notify_text(ntfsmac_notify_kind kind, const char *label, const ch
 	case NTFSMAC_NOTIFY_SESSION_UNCLEAN:
 		n = snprintf(buf, cap,
 			     "%s did not end its session cleanly. The volume will be read-only next "
-			     "time; run chkdsk on Windows, then attach it again.%s%s",
+			     "time; run chkdsk /f on Windows, then attach it to this Mac, run sudo "
+			     "ntfsmac journal-clear, and unmount and mount it again.%s%s",
 			     vol, why[0] != '\0' ? " " : "", why);
 		break;
 	case NTFSMAC_NOTIFY_WRITE_ERROR:

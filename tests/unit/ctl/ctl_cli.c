@@ -432,6 +432,8 @@ static void test_render(void)
 	CHECK(strstr(c.out, "problem: The macFUSE file system extension is not approved") != NULL);
 	CHECK(strstr(c.out, "problem: Paragon NTFS (ufsd_NTFS.fs) is installed. ntfsmac is passive") != NULL);
 	CHECK(strstr(c.out, "problem: 2 volume(s) were left open by this Mac") != NULL);
+	/* T-M7-146: chkdsk alone does not end the read-only state */
+	CHECK(strstr(c.out, "Windows chkdsk /f has run and, after it, `sudo ntfsmac journal-clear` on this Mac.") != NULL);
 	CHECK(strstr(c.out, "problem: finding 99 (value 7)\n") != NULL); /* an unknown code is shown, not hidden */
 	CHECK(strstr(c.out, "code:") == NULL);                           /* not the raw dump */
 	cap_free(&c);

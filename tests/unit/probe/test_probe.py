@@ -33,8 +33,9 @@ import asan_reports  # noqa: E402
 from ntfsrec import (FILE_ATTR_I30_INDEX_PRESENT, FILE_ATTR_SYSTEM, add_unnamed_data,  # noqa: E402
                      clear_record_flags, damage_directory_record, damage_index_block,
                      directory_record_offset, directory_records, edit_protected, find_attr, geometry,
-                     hide_index_block, index_blocks, mft_free_record_offset, mutate_record,
-                     set_key_attributes, set_name_type, set_volume_flags, set_volume_version, synth_split)
+                     hide_index_block, index_blocks, index_root_entries, mft_free_record_offset,
+                     mutate_record, set_key_attributes, set_name_type, set_volume_flags,
+                     set_volume_version, synth_split)
 
 ARGS = None
 FIX = {}        # fixture name -> image path
@@ -1118,12 +1119,14 @@ class Probe(unittest.TestCase):
             late = []
             for budget in range(end_ms + delay, 0, -delay // 2):
                 v, _, end, _ = self.slow_scan(img, budget, delay)
-                if end != "complete" and start[at] < self.names_seen <= start[at + 1]:
-                    self.assertCodes(v, codes + ["NAMES_TIMED_OUT"])
-                    stops.add(self.names_seen)
-                    late.append(budget)
-                elif late:
+                if end == "complete" or self.names_seen > start[-1]:
+                    continue
+                if self.names_seen < start[0]:  # /big was not started
                     break
+                self.assertCodes(v, codes + ["NAMES_TIMED_OUT"])
+                stops.add(self.names_seen)
+                if start[at] < self.names_seen <= start[at + 1]:
+                    late.append(budget)
             self.assertGreater(len(late), 0, "no budget that ends in the block")
             for tag in ("entry", "long-name", "zero-length", "dos-directory", "directory"):
                 with self.subTest(split=split, fault=tag):
@@ -1152,7 +1155,9 @@ class Probe(unittest.TestCase):
                         self.assertEqual(self.gates(v), (allowed[0],) + self.REFUSED)
                         met += ms >= budget
                     self.assertGreater(met, 0, "no run in which the time was over in the block")
-        self.assertEqual(stops, {start[at + 1]}, "the clock was looked at inside a block")
+        self.assertEqual(stops - set(start), set(), "the clock was looked at inside a block")
+        # after the index root of /big, before its first block, and after the block with the 256th entry
+        self.assertEqual({start[0], start[at + 1]} - stops, set(), "the clock was not looked at there")
         os.unlink(img)
 
     def test_names_08h_known_directory_that_is_damaged(self):
@@ -1313,6 +1318,67 @@ class Probe(unittest.TestCase):
                     met += 1
                 self.assertGreater(met, 0, "no run in which the time was over in the walk")
                 os.unlink(img)
+
+    def test_names_08i_damage_behind_a_record_that_needs_a_read(self):
+        # To list a directory, the library opens the record of an entry with the system attribute. The first
+        # entry of /$Extend has it, and leads here to the record of /big, whose attribute list is outside the
+        # record: the $MFT pass does not have it, and reads nothing for it. That is no damage, and it does
+        # not hide damage in the next entries. $Extend is listed at once after the root, so the time has to
+        # end in the pass; a run that ends before the pass says NAMES_TIMED_OUT in both cases.
+        delay = 50
+        img = os.path.join(TMP, "slow-refused.img")
+        for split in (False, True):
+            for damaged in (False, True):
+                with self.subTest(split=split, damaged=damaged):
+                    codes, allowed = self.repairable("names-bitmap", img, split)
+                    with open(img, "rb") as f:
+                        f.seek(directory_records(img, "big")[0])
+                        big = f.read(1024)
+                    ref = struct.unpack_from("<I", big, 0x2C)[0] | struct.unpack_from("<H", big, 0x10)[0] << 48
+
+                    def edit(rec):
+                        entries = index_root_entries(rec)
+                        self.assertGreater(len(entries), 1)
+                        self.assertTrue(struct.unpack_from("<I", rec, entries[0] + 0x48)[0] & FILE_ATTR_SYSTEM)
+                        struct.pack_into("<Q", rec, entries[0], ref)
+                        if damaged:
+                            rec[entries[-1] + 0x50] = 255  # a name longer than the entry
+
+                    edit_protected(img, directory_records(img, "$Extend")[0], 1024, edit)
+                    self.assertCodes(self.slow_scan(img, 60000, 0)[0],
+                                     codes + ["CHECK_FAILED" if damaged else "NAMES_NOT_NFC"])
+                    found = 0
+                    for _ in range(3 if damaged else 1):
+                        for budget in range(delay // 2, 20 * delay, delay // 2):
+                            v, dirs, _, _ = self.slow_scan(img, budget, delay)
+                            if dirs > 0 or found:
+                                break  # the walk has started
+                            if damaged and "CHECK_FAILED" in v["reason_codes"]:
+                                self.assertCodes(v, codes + ["CHECK_FAILED"], budget)
+                                self.assertEqual(self.gates(v), (allowed[0],) + self.REFUSED)
+                                found = 1
+                            else:
+                                self.assertCodes(v, codes + ["NAMES_TIMED_OUT"], budget)
+                    self.assertEqual(found, damaged, "no run in which the time was over in the pass")
+                    os.unlink(img)
+
+    def test_names_08i_extension_record_that_says_directory(self):
+        # The flag for a directory in the extension record of /big, as another driver may set it. The library
+        # does not open such a record by its number, and that is no damage: nothing changes.
+        img = os.path.join(TMP, "slow-extension.img")
+        codes, allowed = self.repairable("names-bitmap", img, False)
+        off = directory_records(img, "big")[1]
+
+        def flag(rec):
+            self.assertNotEqual(struct.unpack_from("<Q", rec, 0x20)[0], 0, "not an extension record")
+            struct.pack_into("<H", rec, 0x16, struct.unpack_from("<H", rec, 0x16)[0] | 2)
+
+        edit_protected(img, off, 1024, flag)
+        v, _, end, _ = self.slow_scan(img, 60000, 0)
+        self.assertEqual(end, "complete")
+        self.assertCodes(v, codes + ["NAMES_NOT_NFC"])
+        self.late_budgets(img, codes, 25, 2)  # NAMES_TIMED_OUT in each of them
+        os.unlink(img)
 
     def test_names_02_dirty_with_nfd_name(self):
         v = self.verdict("names-dirty")

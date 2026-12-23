@@ -868,7 +868,7 @@ static void jq_note_mount(void *p)
 typedef struct jq_peek_arg {
 	uint64_t serial;
 	uint64_t total_sectors; /* with the serial, the volume's identity (T-M7-13) */
-	bool present;
+	ntfsmac_entry_found found;
 	ntfsmac_journal_entry e;
 } jq_peek_arg;
 
@@ -876,7 +876,7 @@ static void jq_peek(void *p)
 {
 	jq_peek_arg *a = p;
 
-	a->present = ntfsmac_journal_get(g_journal, a->serial, a->total_sectors, &a->e) == NTFSMAC_JOURNAL_OK;
+	a->found = ntfsmac_session_entry(g_journal, a->serial, a->total_sectors, &a->e);
 }
 
 /* ------------------------------------------------------------------ */
@@ -4626,7 +4626,7 @@ static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, siz
 	vol_view view;
 	ntfsmac_report_vol rv;
 	vol *v;
-	bool have_pv = false, have_entry = false;
+	bool have_pv = false, have_entry = false, session;
 	uint64_t serial = 0;
 	jq_peek_arg pk;
 	size_t n;
@@ -4646,6 +4646,7 @@ static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, siz
 		have_pv = true;
 		serial = pv.serial;
 	}
+	session = v->session_id != 0;
 	pthread_mutex_unlock(&g_mu);
 	memset(&pk, 0, sizeof pk);
 	if (have_pv && serial != 0) {
@@ -4662,19 +4663,22 @@ static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, siz
 				 NTFSMAC_CTL_REASON_JOURNAL_BUSY);
 			return NTFSMAC_DMN_E_BUSY;
 		}
-		have_entry = pk.present;
+		have_entry = pk.found != NTFSMAC_ENTRY_NONE;
 		/*
 		 * The entry of a session that is running now is not a "left open" one: its marker and
 		 * its lost-flush warning describe what a crash would leave, so the member is left out
-		 * while the session is live (it shows again when the session has ended).
+		 * while the session is live (it shows again when the session has ended). An entry that
+		 * cannot be read does not name its session: it is this volume's own while it has one.
 		 */
-		if (have_entry && session_live_cb(NULL, pk.e.session_id))
+		if (pk.found == NTFSMAC_ENTRY_UNREADABLE)
+			have_entry = !session;
+		else if (have_entry && session_live_cb(NULL, pk.e.session_id))
 			have_entry = false;
 	}
 	rv_of(&view, &rv);
 	n = ntfsmac_report_status_ex(&rv, have_pv ? &pv : NULL, have_entry ? &pk.e : NULL,
-				     ntfsmac_reconcile_left_mounted(), ntfsmac_reconcile_incomplete(NULL), reply,
-				     cap);
+				     pk.found == NTFSMAC_ENTRY_UNREADABLE, ntfsmac_reconcile_left_mounted(),
+				     ntfsmac_reconcile_incomplete(NULL), reply, cap);
 	pthread_mutex_unlock(&mu);
 	return n > 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 }

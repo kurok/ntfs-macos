@@ -110,8 +110,18 @@ static void test_status(void)
 	CHECK(strstr(buf, "restart_left_mounted") == NULL);
 	CHECK_EQ_INT(ntfsmac_report_status(NULL, NULL, NULL, buf, sizeof buf), 0);
 
+	/* T-M7-103: an entry that could not be read is not "no entry", and its times are not known. */
+	e.created = 0;
+	CHECK(ntfsmac_report_status_ex(&v, &pv, &e, true, 0, false, buf, sizeof buf) > 0);
+	root = parse(buf, &d);
+	j = root != NULL ? json_member(root, "journal") : NULL;
+	CHECK(j != NULL && strcmp(json_member_str(j, "state"), "unreadable") == 0);
+	CHECK(j != NULL && strcmp(json_member_str(j, "warning"), "unreadable") == 0);
+	CHECK(j != NULL && json_member(j, "left_open") == NULL && json_member(j, "marker") == NULL);
+	json_free(d);
+
 	/* #9: the restart left writable mounts mounted: a daemon-wide count, valid JSON. */
-	CHECK(ntfsmac_report_status_ex(&v, NULL, NULL, 2, false, buf, sizeof buf) > 0);
+	CHECK(ntfsmac_report_status_ex(&v, NULL, NULL, false, 2, false, buf, sizeof buf) > 0);
 	d = json_parse(buf, strlen(buf));
 	CHECK(d != NULL && json_root(d) != NULL);
 	{
@@ -120,12 +130,12 @@ static void test_status(void)
 		CHECK(n != NULL && n->type == JSON_NUMBER && strcmp(n->text, "2") == 0);
 	}
 	json_free(d);
-	CHECK(ntfsmac_report_status_ex(&v, NULL, NULL, 0, false, buf, sizeof buf) > 0);
+	CHECK(ntfsmac_report_status_ex(&v, NULL, NULL, false, 0, false, buf, sizeof buf) > 0);
 	CHECK(strstr(buf, "restart_left_mounted") == NULL);
 	CHECK(strstr(buf, "restart_reconcile_incomplete") == NULL);
 
 	/* T-M7-43: the restart could not check every entry: a daemon-wide flag, valid JSON. */
-	CHECK(ntfsmac_report_status_ex(&v, NULL, NULL, 0, true, buf, sizeof buf) > 0);
+	CHECK(ntfsmac_report_status_ex(&v, NULL, NULL, false, 0, true, buf, sizeof buf) > 0);
 	d = json_parse(buf, strlen(buf));
 	CHECK(d != NULL && json_root(d) != NULL);
 	{

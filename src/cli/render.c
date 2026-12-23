@@ -231,11 +231,6 @@ static void dump_skip(FILE *f, const json_node *n, unsigned depth, const char *s
 	}
 }
 
-static void dump(FILE *f, const json_node *n, unsigned depth)
-{
-	dump_skip(f, n, depth, NULL);
-}
-
 /* ------------------------------------------------------------------ */
 /* list: a table                                                       */
 /* ------------------------------------------------------------------ */
@@ -362,7 +357,7 @@ static long pid_of(const json_node *obj)
 	return v;
 }
 
-/* False if the reply has no findings array in the shape the daemon sends (then dump() shows it). */
+/* False if the reply has no findings array in the shape the daemon sends (then dump_skip() shows it). */
 static bool render_doctor(FILE *f, const json_node *root)
 {
 	const json_node *arr = json_member(root, "findings");
@@ -407,6 +402,11 @@ static void print_word(FILE *f, const char *what, const char *word)
 }
 
 int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const char *reply)
+{
+	return ntfsmac_cli_render_skip(ctx, cmd, reply, NULL);
+}
+
+int ntfsmac_cli_render_skip(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const char *reply, const char *skip)
 {
 	json_doc *doc = json_parse(reply, strlen(reply));
 	const json_node *root = json_root(doc);
@@ -506,7 +506,7 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 		else if (cmd == NTFSMAC_CTL_CMD_DOCTOR && render_doctor(ctx->out, root))
 			; /* printed */
 		else
-			dump(ctx->out, root, 0);
+			dump_skip(ctx->out, root, 0, skip);
 		if (cmd == NTFSMAC_CTL_CMD_STATUS && number_of(root, "restart_left_mounted") > 0)
 			fprintf(ctx->out,
 				"warning: %ld read/write volume(s) were left mounted since the last daemon "

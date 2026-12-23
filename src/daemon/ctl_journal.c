@@ -113,28 +113,6 @@ bool ntfsmac_priv_confirmation_ok(const ntfsmac_probe_verdict *v, const char *la
 	return strcmp(label, want_label) == 0 && strcmp(serial, want_serial) == 0;
 }
 
-/* The entry for the verdict's serial; a corrupt or unreadable one stands in (section 3.5). */
-static const ntfsmac_journal_entry *load_entry(ntfsmac_journal *j, const ntfsmac_probe_verdict *v,
-					       ntfsmac_journal_entry *buf, bool *present)
-{
-	/* the entry of the probed volume (serial and total_sectors, T-M7-13), or a format-1 one */
-	ntfsmac_journal_status js = ntfsmac_journal_get(j, v->serial, v->total_sectors, buf);
-
-	*present = true;
-	if (js == NTFSMAC_JOURNAL_OK)
-		return buf;
-	if (js == NTFSMAC_JOURNAL_ERR_NOT_FOUND) {
-		*present = false;
-		return NULL;
-	}
-	memset(buf, 0, sizeof *buf);
-	buf->serial = v->serial;
-	buf->total_sectors = v->total_sectors;
-	buf->marker = NTFSMAC_JOURNAL_MARKER_FAILED;
-	buf->state = NTFSMAC_JOURNAL_STATE_WRITE_ERROR;
-	return buf;
-}
-
 static const char *warning_name(ntfsmac_policy_clear_warning w);
 
 /* NULL for a value that is no marker. */
@@ -150,8 +128,8 @@ static const char *marker_name(ntfsmac_journal_marker m)
 	return NULL;
 }
 
-size_t ntfsmac_priv_journal_member(const ntfsmac_journal_entry *e, const ntfsmac_probe_verdict *last,
-				   char *buf, size_t cap)
+size_t ntfsmac_priv_journal_member(const ntfsmac_journal_entry *e, bool unreadable,
+				   const ntfsmac_probe_verdict *last, char *buf, size_t cap)
 {
 	struct tm tm;
 	time_t t;
@@ -160,6 +138,11 @@ size_t ntfsmac_priv_journal_member(const ntfsmac_journal_entry *e, const ntfsmac
 
 	if (e == NULL || buf == NULL || marker_name(e->marker) == NULL)
 		return 0;
+	if (unreadable) {
+		n = snprintf(buf, cap, "\"journal\":{\"state\":\"%s\",\"warning\":\"%s\"}",
+			     NTFSMAC_CTL_JOURNAL_STATE_UNREADABLE, NTFSMAC_CTL_WARNING_UNREADABLE);
+		return n > 0 && (size_t)n < cap ? (size_t)n : 0;
+	}
 	t = (time_t)e->created;
 	if (gmtime_r(&t, &tm) == NULL || strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", &tm) == 0)
 		snprintf(when, sizeof when, NTFSMAC_CTL_JOURNAL_LEFT_OPEN_UNKNOWN);
@@ -214,7 +197,9 @@ ntfsmac_dmn_status ntfsmac_priv_journal_clear(void *ctx, const ntfsmac_ctl_peer 
 		goto out;
 	}
 	ntfsmac_priv_release_bind(p, &bind); /* journal-clear writes nothing to the volume */
-	ep = load_entry(p->journal, v, &e, &present);
+	/* an entry that cannot be read may still be moved away: the stand-in goes through the gate */
+	present = ntfsmac_session_entry(p->journal, v->serial, v->total_sectors, &e) != NTFSMAC_ENTRY_NONE;
+	ep = present ? &e : NULL;
 
 	memset(&in, 0, sizeof in);
 	in.entry = ep;
@@ -325,7 +310,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 	 * The entry that path 4 will remove must not belong to a live session (a clone of a volume
 	 * that another disk has mounted rw): the same condition as the journal-clear gate.
 	 */
-	(void)load_entry(p->journal, v, &e, &present);
+	present = ntfsmac_session_entry(p->journal, v->serial, v->total_sectors, &e) != NTFSMAC_ENTRY_NONE;
 	if (present && e.session_id != 0 && p->sys->session_live(p->sys->ctx, e.session_id)) {
 		st = ntfsmac_priv_refuse(reply, cap, ntfsmac_priv_gate_name(NTFSMAC_GATE_LIVE_SESSION));
 		goto out;

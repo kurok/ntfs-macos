@@ -170,6 +170,8 @@ size_t ntfsmac_cli_print_safe(FILE *f, const char *s);
  * for text that is not a reply.
  */
 int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const char *reply);
+/* The same, without the member `skip` of a reply that is ok (NULL: every member is shown). */
+int ntfsmac_cli_render_skip(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const char *reply, const char *skip);
 
 /* ------------------------------------------------------------------ */
 /* Socket client (client.c)                                            */

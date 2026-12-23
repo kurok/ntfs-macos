@@ -325,7 +325,7 @@ static void test_wire_words(void)
 		     "invalid_input no_entry probe_not_clean mounted_rw live_session probe_not_dirty_flag "
 		     "log_not_clean hiberfile flags mounted peer confirmation probe_not_mirror_split "
 		     "earlier_finding ") == 0);
-	CHECK(strcmp(NTFSMAC_CTL_WARNING_LIST(X1), "write_error lost_flush journal_entry ") == 0);
+	CHECK(strcmp(NTFSMAC_CTL_WARNING_LIST(X1), "write_error lost_flush journal_entry unreadable ") == 0);
 #undef X1
 #undef X2
 #define X(member, word, cmd) #member ":" word ":" #cmd " "

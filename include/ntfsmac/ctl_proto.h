@@ -225,15 +225,18 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
  *   write_error    the session that left the entry ended with a write error
  *   lost_flush     the marker is gone, but nothing shows that the volume was checked
  *   journal_entry  repair: this Mac had left the volume open
+ *   unreadable     `status`: there is an entry, but it is corrupt or could not be read (T-M7-103)
  */
 #define NTFSMAC_CTL_WARNING_NONE "none"
 #define NTFSMAC_CTL_WARNING_WRITE_ERROR "write_error"
 #define NTFSMAC_CTL_WARNING_LOST_FLUSH "lost_flush"
 #define NTFSMAC_CTL_WARNING_JOURNAL_ENTRY "journal_entry"
-#define NTFSMAC_CTL_WARNING_LIST(X)         \
-	X(NTFSMAC_CTL_WARNING_WRITE_ERROR)  \
-	X(NTFSMAC_CTL_WARNING_LOST_FLUSH)   \
-	X(NTFSMAC_CTL_WARNING_JOURNAL_ENTRY)
+#define NTFSMAC_CTL_WARNING_UNREADABLE "unreadable"
+#define NTFSMAC_CTL_WARNING_LIST(X)          \
+	X(NTFSMAC_CTL_WARNING_WRITE_ERROR)   \
+	X(NTFSMAC_CTL_WARNING_LOST_FLUSH)    \
+	X(NTFSMAC_CTL_WARNING_JOURNAL_ENTRY) \
+	X(NTFSMAC_CTL_WARNING_UNREADABLE)
 
 /* The member `name_check` of a repair that was done: the check of the names ran out of time (T-M7-81). */
 #define NTFSMAC_CTL_NAME_CHECK_TIMED_OUT "timed_out"
@@ -254,6 +257,7 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
  * The members `marker`, `state` and `left_open` of the `journal` object in `status` (section 3.5).
  * X(ID, word), ID the suffix of NTFSMAC_JOURNAL_MARKER_* in journal.h; a marker that is missing here
  * does not compile in ctl_journal.c. `left_open` is a time, or this word when it cannot be written.
+ * The state `unreadable` comes without a marker and a time: nobody could read them (T-M7-103).
  */
 #define NTFSMAC_CTL_JOURNAL_MARKER_LIST(X) \
 	X(PENDING, "pending")              \
@@ -262,6 +266,7 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
 	X(NONE, "none")
 #define NTFSMAC_CTL_JOURNAL_STATE_OPEN "open"
 #define NTFSMAC_CTL_JOURNAL_STATE_WRITE_ERROR "write_error"
+#define NTFSMAC_CTL_JOURNAL_STATE_UNREADABLE "unreadable"
 #define NTFSMAC_CTL_JOURNAL_LEFT_OPEN_UNKNOWN "unknown"
 
 /*

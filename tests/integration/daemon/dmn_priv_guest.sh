@@ -207,6 +207,28 @@ priv "$CLI" journal-clear --label "$LB" --serial "$S8" "$bsd"
 check "I-DMN-19 no entry: refused (exit $prc)" test "$prc" -ne 0
 check "I-DMN-19 no entry: the text says so" contains "$pout" "no session journal entry"
 unmount_wait "$bsd"; detach_image "$bsd"; rm -f "$img"
+# 19.h an entry that cannot be read (T-M7-103): `status` and the text before the request say so, without a date
+reset_journal
+img=$(fresh_image clean-64m-4k)
+leave_entry "$img"
+set_flags "I-DMN-19 unreadable entry" "$img" 0x0000 --clear DIRTY
+sudo -n sh -c "for f in $JDIR/*; do [ -f \"\$f\" ] && echo garbage >\"\$f\"; done; true"
+check "I-DMN-19 unreadable entry: the damaged file is there" [ "$(journal_count)" = 1 ]
+bsd=$(attach_settle "$img")
+eq "I-DMN-19 unreadable entry: ro (state mode)" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted ro"
+st=$(status_of "$bsd")
+echo "$st" | sed 's/^/   /'
+check "I-DMN-19 unreadable entry: status says so" contains "$st" "state: unreadable"
+check "I-DMN-19 unreadable entry: status has no date" lacks "$st" "left_open"
+S8=$(serial8 "$bsd"); LB=$(sget "$bsd" label)
+priv "$CLI" journal-clear --label "$LB" --serial "$S8" "$bsd"
+echo "$pout" | sed 's/^/   /'
+check "I-DMN-19 unreadable entry: the text before the request says so" contains "$pout" "could not be read"
+check "I-DMN-19 unreadable entry: no date is made up" lacks "$pout" "left the volume open on"
+check "I-DMN-19 unreadable entry: no write error is made up" lacks "$pout" "ended with a write error"
+check "I-DMN-19 unreadable entry: it can still be moved away (exit $prc)" test "$prc" -eq 0
+check "I-DMN-19 unreadable entry: the file is gone" [ "$(journal_count)" = 0 ]
+unmount_wait "$bsd"; detach_image "$bsd"; rm -f "$img"
 
 # =========================================================== I-DMN-20: LSN changed (rule off)
 echo "== I-DMN-20: flag cleared and the LSN advanced; the evidence rule is off in the daemon"

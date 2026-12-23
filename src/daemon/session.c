@@ -313,44 +313,48 @@ const char *ntfsmac_session_serial_token(const ntfsmac_session_decision *d)
 	}
 }
 
+ntfsmac_entry_found ntfsmac_session_entry(ntfsmac_journal *j, uint64_t serial, uint64_t total_sectors,
+					  ntfsmac_journal_entry *e)
+{
+	switch (ntfsmac_journal_get(j, serial, total_sectors, e)) {
+	case NTFSMAC_JOURNAL_OK:
+		return NTFSMAC_ENTRY_READ;
+	case NTFSMAC_JOURNAL_ERR_NOT_FOUND:
+		return NTFSMAC_ENTRY_NONE;
+	default:
+		break;
+	}
+	/*
+	 * Corrupt or unreadable: it is never repaired silently and blocks removal paths 1 and 2 (section
+	 * 3.5). Any entry makes the policy answer ro, and the marker `failed` blocks the evidence rule.
+	 */
+	memset(e, 0, sizeof *e);
+	e->serial = serial;
+	e->total_sectors = total_sectors; /* it stands in for this volume's entry */
+	e->marker = NTFSMAC_JOURNAL_MARKER_FAILED;
+	e->state = NTFSMAC_JOURNAL_STATE_WRITE_ERROR;
+	return NTFSMAC_ENTRY_UNREADABLE;
+}
+
 ntfsmac_dmn_status ntfsmac_session_decide(const ntfsmac_session_config *cfg, ntfsmac_journal *j,
 					  const ntfsmac_probe_verdict *v, bool automatic,
 					  bool request_ro, int64_t now,
 					  bool (*session_live)(void *, uint64_t), void *live_ctx,
 					  ntfsmac_session_decision *out)
 {
-	ntfsmac_journal_entry e, synth;
-	const ntfsmac_journal_entry *ep = NULL;
+	ntfsmac_journal_entry e;
+	const ntfsmac_journal_entry *ep;
+	ntfsmac_entry_found found;
 	ntfsmac_policy_input in;
-	ntfsmac_journal_status js;
 	bool live;
 
 	if (cfg == NULL || j == NULL || v == NULL || out == NULL)
 		return NTFSMAC_DMN_E_INVAL;
 	memset(out, 0, sizeof *out);
 
-	/*
-	 * The entry of this volume: serial and total_sectors (T-M7-13). An entry of another volume
-	 * with the same serial is not looked at and not touched; a format-1 entry of the serial has
-	 * no identity and applies, as before.
-	 */
-	js = ntfsmac_journal_get(j, v->serial, v->total_sectors, &e);
-	if (js == NTFSMAC_JOURNAL_OK) {
-		ep = &e;
-	} else if (js != NTFSMAC_JOURNAL_ERR_NOT_FOUND) {
-		/*
-		 * Corrupt or unreadable: it is never repaired silently and blocks rules 1 and 2
-		 * (section 3.5). A stand-in with marker `failed` blocks the evidence rule, and
-		 * any entry makes the policy answer ro.
-		 */
-		memset(&synth, 0, sizeof synth);
-		synth.serial = v->serial;
-		synth.total_sectors = v->total_sectors; /* it stands in for this volume's entry */
-		synth.marker = NTFSMAC_JOURNAL_MARKER_FAILED;
-		synth.state = NTFSMAC_JOURNAL_STATE_WRITE_ERROR;
-		ep = &synth;
-		out->entry_corrupt = true;
-	}
+	found = ntfsmac_session_entry(j, v->serial, v->total_sectors, &e);
+	ep = found != NTFSMAC_ENTRY_NONE ? &e : NULL;
+	out->entry_corrupt = found == NTFSMAC_ENTRY_UNREADABLE;
 
 	memset(&in, 0, sizeof in);
 	in.verdict = v;

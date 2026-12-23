@@ -180,15 +180,17 @@ static void print_scan_result(const ntfsmac_cli_ctx *ctx, const json_node *reply
 
 /*
  * What is special about the journal entry (ADR-017): the `journal` member of the `status` reply
- * (the entry's state, the lost-flush pattern, the time this Mac left the volume open).
+ * (the entry's state, the lost-flush pattern, the time this Mac left the volume open). An entry that
+ * the daemon could not read has no time, only the warning that says so (T-M7-103); true for such an
+ * entry.
  */
-static void print_entry_facts(const ntfsmac_cli_ctx *ctx, const json_node *status)
+static bool print_entry_facts(const ntfsmac_cli_ctx *ctx, const json_node *status)
 {
 	const json_node *jn = json_member(status, "journal");
-	const char *when;
+	const char *when, *state;
 
 	if (jn == NULL || jn->type != JSON_OBJECT)
-		return;
+		return false;
 	when = json_member_str(jn, "left_open");
 	if (when != NULL) {
 		fputs("This Mac left the volume open on ", ctx->err);
@@ -198,6 +200,19 @@ static void print_entry_facts(const ntfsmac_cli_ctx *ctx, const json_node *statu
 		      ctx->err);
 	}
 	print_warning(ctx, jn);
+	state = json_member_str(jn, "state");
+	return state != NULL && strcmp(state, NTFSMAC_CTL_JOURNAL_STATE_UNREADABLE) == 0;
+}
+
+/*
+ * The answer to `journal-clear` for an entry that the daemon could not read is `write_error`: a word that
+ * every older `ntfsmac` has its strongest text for. But nobody knows how that session ended (T-M7-103).
+ */
+static bool end_not_known(const json_node *reply, bool unreadable)
+{
+	const char *word = json_member_str(reply, "warning");
+
+	return unreadable && word != NULL && strcmp(word, NTFSMAC_CTL_WARNING_WRITE_ERROR) == 0;
 }
 
 int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd,
@@ -220,6 +235,7 @@ int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd,
 	FILE *in = (h != NULL && h->in != NULL) ? h->in : stdin;
 	bool root = h != NULL && h->is_root != NULL ? h->is_root() != 0 : geteuid() == 0;
 	bool root_only = ntfsmac_cli_ctx_root_only(ctx);
+	bool unreadable = false; /* the entry, as `status` said before the confirmation */
 	int rc, i;
 
 	for (i = 0; i < argc; i++) {
@@ -282,7 +298,7 @@ int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd,
 		json_doc *status = ask_status(ctx, h, bsd);
 
 		if (!mirror) /* --sync-mirror does not touch the journal */
-			print_entry_facts(ctx, json_root(status));
+			unreadable = print_entry_facts(ctx, json_root(status));
 		if (cmd == NTFSMAC_CTL_CMD_REPAIR)
 			print_scan_facts(ctx, json_root(status));
 		json_free(status);
@@ -373,17 +389,23 @@ int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd,
 		}
 	}
 	/* 5. Show it. */
-	rc = ntfsmac_cli_render(ctx, cmd, reply);
 	{
 		json_doc *doc = json_parse(reply, strlen(reply));
 		const json_node *obj = json_root(doc);
+		const bool not_known = end_not_known(obj, unreadable);
 
-		if (rc == NTFSMAC_CLI_EXIT_OK && mirror)
+		rc = ntfsmac_cli_render_skip(ctx, cmd, reply, not_known ? "warning" : NULL);
+		if (rc == NTFSMAC_CLI_EXIT_OK && mirror) {
 			print_mirror_result(ctx, obj);
-		else if (rc == NTFSMAC_CLI_EXIT_OK)
+		} else if (rc == NTFSMAC_CLI_EXIT_OK && not_known) {
+			/* the word and the text of before the confirmation, in place of those of the reply */
+			fputs("warning: " NTFSMAC_CTL_WARNING_UNREADABLE "\n", ctx->out);
+			fprintf(ctx->err, "%s\n", ntfsmac_cli_warning_text(NTFSMAC_CTL_WARNING_UNREADABLE));
+		} else if (rc == NTFSMAC_CLI_EXIT_OK) {
 			print_warning(ctx, obj);
-		else if (mirror)
+		} else if (mirror) {
 			print_mirror_state(ctx, obj);
+		}
 		if (rc == NTFSMAC_CLI_EXIT_OK && cmd == NTFSMAC_CTL_CMD_REPAIR)
 			print_scan_result(ctx, obj);
 		json_free(doc);

@@ -5,12 +5,14 @@ target_include_directories(ntfsmac_common PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(ntfsmac_common PRIVATE ntfsmac_options)
 
 add_executable(test_log test_log.c)
+target_include_directories(test_log PRIVATE ${PROJECT_SOURCE_DIR}/tests/common)
 target_link_libraries(test_log PRIVATE ntfsmac_common ntfsmac_options)
 add_test(NAME common.log COMMAND test_log)
 
 # T-M7-109: devread.h, the reads, the device size and the overlay table that the probe and volmark
 # share. A header only (no library), see its first comment. Needs no libntfs-3g.
 add_executable(test_devread test_devread.c)
+target_include_directories(test_devread PRIVATE ${PROJECT_SOURCE_DIR}/tests/common)
 target_link_libraries(test_devread PRIVATE ntfsmac_options)
 add_test(NAME common.devread COMMAND test_devread)
 
@@ -21,6 +23,7 @@ target_include_directories(ntfsmac_mftmirr PUBLIC ${PROJECT_SOURCE_DIR}/include 
 target_link_libraries(ntfsmac_mftmirr PRIVATE ntfsmac_options)
 
 add_executable(test_mm_geometry test_mm_geometry.c)
+target_include_directories(test_mm_geometry PRIVATE ${PROJECT_SOURCE_DIR}/tests/common)
 target_link_libraries(test_mm_geometry PRIVATE ntfsmac_mftmirr ntfsmac_options)
 add_test(NAME common.mm_geometry COMMAND test_mm_geometry)
 

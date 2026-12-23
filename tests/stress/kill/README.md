@@ -87,7 +87,7 @@ The long run, on a prepared tar of the guest's NTFS-3G build:
 
 ## Criterion run and its result (M5-F04, M5-F05)
 
-The criterion run is `sh tests/stress/kill/run.sh --out DIR --reps 20` (about 30 min). Case ids: the plain ids (`S-KILL-01` to `S-KILL-05`, `S-KILL-RUN`) are written only by a run at the criterion parameters (at least 20 repetitions of all four targets, controls on (no `--no-control`), the driver ended with status 0 or 1; any other driver status also fails `S-KILL-RUN`).
+The criterion run is `sh tests/stress/kill/run.sh --out DIR --reps 20` (about 30 min). Case ids: the plain ids (`S-KILL-01` to `S-KILL-05`, `S-KILL-RUN`) are written only by a run at the criterion parameters (at least 20 repetitions of all four targets, controls on (no `--no-control`), the driver ended with status 0 or 1; any other driver status also fails `S-KILL-RUN`, and so does status 1 when no case shows a failure).
 Every other run, among them the registered default of `test-all.sh --env B`, writes the same ids with the suffix
 `-SHORT` and the parameters in the case note, and cannot satisfy the milestone list (`tests/gate/M5.cases`).
 To put the criterion run into the record (clean tree; replace DIR):

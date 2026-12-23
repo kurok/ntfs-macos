@@ -729,6 +729,24 @@ So a full run of `ci-local.sh` runs each of them once on macOS and once on Linux
 
 A new test that checks an upper limit of time needs a limit that a loaded machine keeps (a multiple of the time that it needs beside other tests), or `RUN_SERIAL` and a row in this table. Tests that only must not meet each other get a `RESOURCE_LOCK`; none does today: temporary names come from `mktemp` or `mkdtemp` or hold the process id. The sanitizer reports of the container stages are files in `/tmp/asan`; `probe.run`, `volmark.run` and `volmark.syncmirror`, which look for reports, send those of their own child processes to a directory of their own there (`tests/unit/probe/asan_reports.py`, test `probe.asan_reports`), so a report of another test does not make them fail. The stage looks at the whole of `/tmp/asan` at its end.
 
+**Test coverage (T-M7-120).** `scripts/coverage.sh [--out DIR]` builds the preset `coverage`, runs the tests of compiled programs on the host (about two minutes) and writes a table of the lines, branches and functions of each file, the functions that no test ran, and an lcov file. It is a measurement: no limit, no stage of `ci-local.sh`, no part of a gate. 2026-12-23, 75 tests, 77 programs:
+
+| | Lines | Branches | Functions |
+|---|---|---|---|
+| All files that the host builds | 68.2 % (12,877 of 18,873) | 66.5 % (8,642 of 12,986) | 74.5 % (795 of 1,067) |
+| `src/daemon/main.c` | 2.2 % (83 of 3,730) | 4.1 % (76 of 1,860) | 1.6 % (3 of 193) |
+| All without `main.c` | 84.5 % | 77.0 % | 90.6 % |
+
+Two runs differ by some lines and branches, because of the time of day and of tests that end a process at a random point. `main.c` runs in the VM suites, which are not measured.
+
+Three rules for a measurement of this tree; without them it shows zeros for code that a test runs, or the opposite:
+
+1. A child that ends by `_exit()`, an exec or a signal does not write its counters. The profile name must have `%c` (continuous mode, `%c%m-%p`): the counters are then the file itself. With `%c` alone a parent and its child count into the same file after `fork()`. Most lines have no counter, their count is a difference of two others, so lines of the parent that ran show 0, and a count below zero (written as 2^64 - 1) looks like a line that ran. `cmake/coverage_fork.c`, linked into each program of a coverage build, gives the child a file of its own; `coverage.py` takes a count below zero as 0 and says so.
+2. A source file that is in several programs, with other macros (`journal.c` with and without its test hooks), needs one report for each program, added by source line. One report over all programs keeps only the first copy of a function.
+3. A file that is in no program of the build is not in a report. `coverage.sh` counts a compiled file that no program has as not run, and lists by name the files that the host does not compile (`src/probe` and `src/volmark`, the parts with libntfs-3g). Environment A builds and tests those; it is not measured. `src/common/mftmirr.c` has nearly all of its tests there too, so its low number says nothing.
+
+`ci.coverage` (`test_coverage.py`, macOS only) checks the three rules on small C programs.
+
 When to run: `ci-local.sh --quick` before every push, from the day T-M1-07 merges (it starts as bootstrap check, configure, build and `ctest`, and gains static analysis and the Linux stages as their tasks land; T-M5-08 completes it); the full run before each milestone gate and before a release. The result file for each run is committed under `tests/results/` (section 10), so every gate and release points at a recorded local run of the tested commit (section 10 defines the exact rule).
 
 No test in the `macos-build` stage may attach or mount a disk image; that stage only builds and runs unit tests on the host.

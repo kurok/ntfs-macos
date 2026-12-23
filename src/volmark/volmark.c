@@ -31,7 +31,7 @@
  * SIGKILL (which the daemon sends after the go byte only at the 120 s limit)
  * can stop the process inside the write.
  */
-#include "posix.h"
+#include "../common/posix.h"
 #include "volmark.h"
 
 #include <errno.h>

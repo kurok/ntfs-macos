@@ -9,16 +9,9 @@
  * these pids cannot be taken by another reaper and the daemon's other waitpid() calls name their
  * own pid. Kept apart from mountwatch.c so that the spawn module needs nothing else of the watcher.
  */
-#ifndef _DEFAULT_SOURCE
-#define _DEFAULT_SOURCE
-#endif
-#ifndef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L
-#endif
-#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
-#define _DARWIN_C_SOURCE 1
-#endif
+#include "../common/posix.h"
 
+#include "../common/mono.h"
 #include "unreaped.h"
 #include "ntfsmac/log.h"
 
@@ -28,7 +21,6 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <libproc.h>
@@ -42,21 +34,6 @@ static pid_t g_pend[MW_PENDING_MAX];
 static unsigned g_npend;
 static void (*g_on_unreaped)(void); /* under g_pend_mu; called outside it */
 static _Thread_local pid_t t_handed; /* ntfsmac_mw_take_handed_over() */
-
-static uint64_t reap_now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
-
-static void reap_pause(void)
-{
-	struct timespec ts = {0, REAP_LOOK_MS * 1000000L};
-
-	nanosleep(&ts, NULL);
-}
 
 /* A wait call for `pid` has failed (errno): see ntfsmac_reap. */
 static ntfsmac_reap not_waited(pid_t pid)
@@ -113,14 +90,14 @@ static ntfsmac_reap look(pid_t pid)
 
 ntfsmac_reap ntfsmac_reap_exited(pid_t pid, unsigned ms, int *status, ntfsmac_reap_step_fn step)
 {
-	uint64_t end = reap_now_ms() + ms;
+	uint64_t end = ntfsmac_mono_ms() + ms;
 	ntfsmac_reap r;
 	pid_t w;
 
 	if (pid <= 1)
 		return NTFSMAC_REAP_LOST;
-	while ((r = look(pid)) == NTFSMAC_REAP_RUNNING && reap_now_ms() < end)
-		reap_pause();
+	while ((r = look(pid)) == NTFSMAC_REAP_RUNNING && ntfsmac_mono_ms() < end)
+		ntfsmac_sleep_ms(REAP_LOOK_MS);
 	if (r != NTFSMAC_REAP_DONE)
 		return r;
 	if (step != NULL)
@@ -147,7 +124,7 @@ void ntfsmac_test_reap_set(ntfsmac_reap_fn fn)
 
 ntfsmac_reap ntfsmac_reap_within(pid_t pid, unsigned ms, int *status, bool (*stop)(void))
 {
-	uint64_t end = reap_now_ms() + ms;
+	uint64_t end = ntfsmac_mono_ms() + ms;
 
 	if (pid <= 1)
 		return NTFSMAC_REAP_LOST; /* waitpid(-1) would take any child */
@@ -162,9 +139,9 @@ ntfsmac_reap ntfsmac_reap_within(pid_t pid, unsigned ms, int *status, bool (*sto
 			return NTFSMAC_REAP_DONE;
 		if (w < 0 && not_waited(pid) == NTFSMAC_REAP_LOST)
 			return NTFSMAC_REAP_LOST;
-		if (reap_now_ms() >= end || (stop != NULL && stop()))
+		if (ntfsmac_mono_ms() >= end || (stop != NULL && stop()))
 			return NTFSMAC_REAP_RUNNING;
-		reap_pause();
+		ntfsmac_sleep_ms(REAP_LOOK_MS);
 	}
 }
 

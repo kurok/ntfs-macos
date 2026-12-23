@@ -12,16 +12,9 @@
  * the helper for at most 10 s and then kills it. When no one is at the console, or off macOS, the
  * text is only logged.
  */
-#ifndef _DEFAULT_SOURCE
-#define _DEFAULT_SOURCE
-#endif
-#ifndef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L
-#endif
-#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
-#define _DARWIN_C_SOURCE 1
-#endif
+#include "../common/posix.h"
 
+#include "console.h"
 #include "internal.h"
 #include "helper.h"
 
@@ -29,7 +22,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -385,20 +377,19 @@ static ntfsmac_dmn_status banner_not_started(uint64_t seq)
 
 static ntfsmac_dmn_status deliver_banner(const char *text)
 {
-	struct stat sb;
+	uid_t uid;
 	banner *b;
 	pthread_t t;
 	pthread_attr_t at;
 	uint64_t seq;
 
-	/* The owner of /dev/console is the user at the console; root means nobody is logged in. */
-	if (stat("/dev/console", &sb) != 0 || sb.st_uid == 0)
+	if (!ntfsmac_console_uid(&uid)) /* no one is logged in */
 		return NTFSMAC_DMN_E_STATE;
 	seq = ntfsmac_banner_begin();
 	b = calloc(1, sizeof *b);
 	if (b == NULL)
 		return banner_not_started(seq);
-	b->uid = sb.st_uid;
+	b->uid = uid;
 	b->seq = seq;
 	snprintf(b->text, sizeof b->text, "%s", text);
 	if (pthread_attr_init(&at) != 0) {

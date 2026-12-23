@@ -80,7 +80,7 @@ echo "spawn_vm: copying the sources of the module and the driver" >&2
 	src/daemon/spawn_holder.c src/daemon/spawn_holder.h src/daemon/usermap.c src/daemon/usermap.h \
 	src/daemon/usermap_file.c src/daemon/usermap_file.h src/daemon/trusted_file.c src/daemon/trusted_file.h src/daemon/status.c \
 	src/daemon/errwatch.c src/daemon/errwatch_io.c \
-	src/options src/sanitize src/common/label_cp.c src/common/label_cp_data.h src/common/utf8_hex.h src/common/log.c \
+	src/options src/sanitize src/common/label_cp.c src/common/label_cp_data.h src/common/utf8_hex.h src/common/posix.h src/common/mono.h src/common/log.c \
 	src/policy integration/sandbox tests/integration/daemon/spawn_vm.c tests/unit/spawn/spawn_stub.c) |
 	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/spawn && mkdir -p ~/ntfsmac/spawn && tar -xf - -C ~/ntfsmac/spawn'
 

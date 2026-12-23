@@ -4,7 +4,7 @@
  * a build with NTFSMAC_TEST_SEAMS, --read-error-at). Never installed; the product binary is
  * ntfsmac-volmark (main.c).
  */
-#include "posix.h"
+#include "../common/posix.h"
 #include "volmark.h"
 
 int main(int argc, char **argv)

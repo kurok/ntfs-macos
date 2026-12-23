@@ -32,7 +32,7 @@
  * touched. A rerun after any cut that was not inside a record write finishes the job; a second run
  * on a repaired volume finds nothing to do and exits 10.
  */
-#include "posix.h"
+#include "../common/posix.h"
 #include "volmark.h"
 
 #include <errno.h>

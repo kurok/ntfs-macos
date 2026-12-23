@@ -12,21 +12,13 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
-#include <time.h>
 #include <unistd.h>
 
+#include "../common/mono.h"
 #include "internal.h"
 
 #define PUMP_BUF 4096
 #define PUMP_READS_MAX 16 /* one call reads at most 64 KiB, then returns to the loop */
-
-static uint64_t now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
 
 /* A descriptor at 3 or above, with FD_CLOEXEC; closes the old one. */
 static int fd_high_cloexec(int fd)
@@ -105,7 +97,7 @@ ntfsmac_dmn_status ntfsmac_errwatch_pump(ntfsmac_errwatch *w, int rd)
 
 ntfsmac_dmn_status ntfsmac_errwatch_drain(ntfsmac_errwatch *w, int rd, unsigned timeout_ms)
 {
-	uint64_t deadline = now_ms() + timeout_ms;
+	uint64_t deadline = ntfsmac_mono_ms() + timeout_ms;
 
 	if (w == NULL || rd < 0)
 		return NTFSMAC_DMN_E_INVAL;
@@ -118,7 +110,7 @@ ntfsmac_dmn_status ntfsmac_errwatch_drain(ntfsmac_errwatch *w, int rd, unsigned 
 			return st;
 		if ((w->flags & NTFSMAC_EW_EOF) != 0u)
 			return NTFSMAC_DMN_OK;
-		t = now_ms();
+		t = ntfsmac_mono_ms();
 		if (t >= deadline)
 			return NTFSMAC_DMN_E_TIMEOUT; /* some process still holds the write end */
 		p.fd = rd;

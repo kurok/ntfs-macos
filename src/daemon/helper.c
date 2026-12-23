@@ -8,14 +8,13 @@
  * process group of its own (POSIX_SPAWN_SETPGROUP), and every end of a run kills that group before the leader is
  * reaped, so that a process the helper started (sudo's child) does not outlive it.
  */
-#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
-#define _DARWIN_C_SOURCE 1
-#endif
+#include "../common/posix.h"
 
 #include "helper.h"
 
 #if defined(__APPLE__)
 
+#include "../common/mono.h"
 #include "unreaped.h"
 
 #include <errno.h>
@@ -27,20 +26,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 #define EXIT_WAIT_MS 1000u /* from the end of the output to the exit */
 #define KILL_WAIT_MS 1000u /* from SIGKILL to the reap */
 #define TOOL_ARGC_MAX 16u
-
-static uint64_t now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
 
 /* Start argv[0] with stdout on `out_fd`, or on /dev/null when that is -1. Its pid, or -1. */
 static pid_t start(char *const argv[], int out_fd)
@@ -75,7 +65,7 @@ static bool read_output(int fd, char *out, size_t cap, uint64_t deadline, size_t
 {
 	for (;;) {
 		struct pollfd pf = {fd, POLLIN, 0};
-		uint64_t now = now_ms();
+		uint64_t now = ntfsmac_mono_ms();
 		char more;
 		ssize_t r;
 		int n;
@@ -106,7 +96,7 @@ static bool read_output(int fd, char *out, size_t cap, uint64_t deadline, size_t
 
 void ntfsmac_helper_run(char *const argv[], unsigned wait_ms, char *out, size_t cap, ntfsmac_helper_end *end)
 {
-	uint64_t deadline = now_ms() + wait_ms;
+	uint64_t deadline = ntfsmac_mono_ms() + wait_ms;
 	unsigned exit_ms = wait_ms;
 	bool late = out == NULL;
 	int p[2] = {-1, -1};

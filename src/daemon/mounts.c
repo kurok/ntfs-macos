@@ -3,15 +3,7 @@
  * The reader of the mount table (mounts.h). Kept apart from mountwatch.c so that the spawn module
  * needs nothing else of the watcher.
  */
-#ifndef _DEFAULT_SOURCE
-#define _DEFAULT_SOURCE
-#endif
-#ifndef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L
-#endif
-#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
-#define _DARWIN_C_SOURCE 1
-#endif
+#include "../common/posix.h"
 
 #include "mounts.h"
 

@@ -28,6 +28,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "console.h"
 #include "ctl_priv.h"
 #include "trusted_file.h"
 
@@ -55,14 +56,12 @@
 /* Peer identity                                                       */
 /* ------------------------------------------------------------------ */
 
-/* Owner of /dev/console is the user at the console; root means nobody is logged in. */
+/* The owner of /dev/console, also in a build with test seams (console.h). */
 static bool is_console_user(uid_t uid)
 {
-	struct stat st;
+	uid_t console;
 
-	if (stat("/dev/console", &st) != 0)
-		return false;
-	return st.st_uid != 0 && st.st_uid == uid;
+	return ntfsmac_console_uid(&console) && console == uid;
 }
 
 #if defined(__APPLE__)

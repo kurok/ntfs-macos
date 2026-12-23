@@ -79,10 +79,11 @@
 #                    never use it for a gate). Every rejection prints its reason. In gate mode without
 #                    --pre-commit the rules come from this checkout, so they must be those of the commit under
 #                    verification (HEAD or --commit REV): the rule files scripts/ci-local.sh,
-#                    scripts/test-all.sh, vm/macos/run-suite.sh, tests/harness/report.py, tests/gate/*.cases and
-#                    tests/stress/*/{ENVS,run.sh} must equal those of REV in the working tree (no change, no
-#                    untracked file), else it exits 2 and names them without judging any file: run the check
-#                    from a checkout of REV, for example `git worktree add --detach DIR REV` (T-M7-54).
+#                    scripts/test-all.sh, scripts/lib, vm/macos/run-suite.sh, tests/harness/report.py,
+#                    tests/gate/*.cases and tests/stress/*/{ENVS,run.sh} must equal those of REV in the working
+#                    tree (no change, no untracked file), else it exits 2 and names them without judging any
+#                    file: run the check from a checkout of REV, for example `git worktree add --detach DIR REV`
+#                    (T-M7-54).
 #                    --milestone NAME reads tests/gate/NAME.cases of this checkout first: a list that is
 #                    missing or malformed here exits 2 with its own message before that comparison.
 #   --require-case   CASE-ID that must be present and pass in the accepted files (repeatable; a skip,
@@ -386,12 +387,14 @@ target = out.strip()
 # The gate rules are read from this checkout: the stage plans (test-all.sh --dry-run, which prints the plan of
 # run-suite.sh for env B and registers the stress stages from tests/stress/*/ENVS and run.sh), OWN_STAGES and
 # CRITERION_SUITES (report.py), the milestone case lists (tests/gate) and the verifier itself (this script: the
-# skips by design, the kinds of file). A gate is judged only from a checkout whose rule files equal those of the
-# commit under verification (TEST_STRATEGY.md section 10, T-M7-54): elsewhere the tool refuses with exit 2 instead
-# of judging the commit by later rules. Committed gate mode only: --pre-commit checks results this tree has just
-# written, and the CI_LOCAL_TEST_ALL seam (a test copy only, T-M7-52) replaces the plan by a stub by design.
-GATE_RULE_PATHS = ("scripts/ci-local.sh", "scripts/test-all.sh", "vm/macos/run-suite.sh", "tests/harness/report.py",
-                   ":(glob)tests/gate/*.cases", ":(glob)tests/stress/*/ENVS", ":(glob)tests/stress/*/run.sh")
+# skips by design, the kinds of file), with the functions that these scripts read from scripts/lib (T-M7-128). A
+# gate is judged only from a checkout whose rule files equal those of the commit under verification
+# (TEST_STRATEGY.md section 10, T-M7-54): elsewhere the tool refuses with exit 2 instead of judging the commit by
+# later rules. Committed gate mode only: --pre-commit checks results this tree has just written, and the
+# CI_LOCAL_TEST_ALL seam (a test copy only, T-M7-52) replaces the plan by a stub by design.
+GATE_RULE_PATHS = ("scripts/ci-local.sh", "scripts/test-all.sh", "scripts/lib", ":(exclude)scripts/lib/.DS_Store",
+                   "vm/macos/run-suite.sh", "tests/harness/report.py", ":(glob)tests/gate/*.cases",
+                   ":(glob)tests/stress/*/ENVS", ":(glob)tests/stress/*/run.sh")
 if (require or req_cases) and not pre_commit and not os.environ.get("CI_LOCAL_TEST_ALL"):
     rc, out = git("diff", "--name-only", "--no-renames", "-z", target, "--", *GATE_RULE_PATHS, raw=True)
     urc, uout = git("ls-files", "--others", "-z", "--", *GATE_RULE_PATHS, raw=True)

@@ -1245,11 +1245,20 @@ printf '# edited\n' >>"$work/v/scripts/ci-local.sh"
 vgate "$vg" ""
 refused "RULES5: an uncommitted change of the verifier itself refuses" scripts/ci-local.sh
 gv checkout -q -- scripts/ci-local.sh
+printf '# edited\n' >>"$work/v/scripts/lib/preflight.sh"
+vgate "$vg" ""
+refused "RULES5: an uncommitted change of a file that the scripts read from scripts/lib refuses" scripts/lib/preflight.sh
+gv checkout -q -- scripts/lib/preflight.sh
+: >"$work/v/scripts/lib/new.sh"
+vgate "$vg" ""
+refused "RULES5: an untracked file in scripts/lib refuses" scripts/lib/new.sh
+rm -f "$work/v/scripts/lib/new.sh"
 mkdir -p "$work/v/tests/gate"
 : >"$work/v/tests/gate/.DS_Store"
+: >"$work/v/scripts/lib/.DS_Store"
 vgate "$vg" ""
-expect "RULES6: a file under tests/gate that is not a .cases list does not refuse" 0 'verify-result: PASSED'
-rm -rf "$work/v/tests/gate"
+expect "RULES6: a file under tests/gate that is not a .cases list does not refuse, nor what the Finder leaves in scripts/lib" 0 'verify-result: PASSED'
+rm -rf "$work/v/tests/gate" "$work/v/scripts/lib/.DS_Store"
 gv checkout -q --detach "$vh"
 rc=0
 (

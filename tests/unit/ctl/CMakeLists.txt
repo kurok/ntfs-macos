@@ -6,6 +6,9 @@
 # runs in a disposable macOS VM only (see its header). Tests link ntfsmac_cli,
 # which brings the daemon library with it.
 
+# check.h, the CHECK and REQUIRE macros of the unit tests
+include_directories(${PROJECT_SOURCE_DIR}/tests/common)
+
 foreach(t parse peer handle fuzz socket cli xpc)
   add_executable(ctl_${t} ctl_${t}.c)
   target_include_directories(ctl_${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

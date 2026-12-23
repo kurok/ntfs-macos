@@ -22,6 +22,11 @@
  *                              (not 21, which the daemon tries again, and not 0). Not counted from the
  *                              return of fuse_mount(): the first mount after the start of a guest can
  *                              need longer than N to get live, and then there is no mount to find
+ *
+ * dmn_classes_guest.sh (I-DMN-42, T-M7-86) installs it as the worker too, built with
+ *   -DFUSE2_WORKER             mount on the mount point of the vector, always writable, and write the
+ *                              record `S rw` to the session channel (NTFSMAC_ERRFD), as a worker that
+ *                              does not obey `-o ro`; no `U` record at the end
  */
 #define FUSE_USE_VERSION 26
 #define _FILE_OFFSET_BITS 64
@@ -33,6 +38,10 @@
 #include <sys/stat.h>
 #if defined(FUSE2_EXIT_S)
 #include <signal.h>
+#include <unistd.h>
+#endif
+#if defined(FUSE2_WORKER)
+#include <stdlib.h>
 #include <unistd.h>
 #endif
 
@@ -132,6 +141,13 @@ int main(int argc, char **argv)
 	if (argc < 1)
 		return 2;
 	snprintf(dir, sizeof(dir), "%s", FUSE2_DIR);
+#elif defined(FUSE2_WORKER)
+	const char *errfd = getenv("NTFSMAC_ERRFD");
+
+	/* the worker vector: [1] /dev/fd/N, [2] /Volumes/<leaf> */
+	if (argc < 3 || errfd == NULL || strncmp(argv[2], "/Volumes/", 9) != 0 || strlen(argv[2]) >= sizeof(dir))
+		return 2;
+	snprintf(dir, sizeof(dir), "%s", argv[2]);
 #else
 	char *slash;
 
@@ -166,6 +182,13 @@ int main(int argc, char **argv)
 	}
 #if defined(FUSE2_EXIT_S)
 	signal(SIGALRM, on_alarm); /* say_serving() starts the clock */
+#endif
+#if defined(FUSE2_WORKER)
+	if (write(atoi(errfd), "S rw\n", 5) != 5) {
+		fuse_unmount(dir, ch);
+		fprintf(stderr, "FUSE2-RETURN no session channel\n");
+		return 1;
+	}
 #endif
 	fuse = fuse_new(ch, &args, &g_ops, sizeof(g_ops), NULL);
 	if (fuse == NULL) {

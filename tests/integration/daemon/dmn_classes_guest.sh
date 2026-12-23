@@ -24,6 +24,8 @@
 #             session, the clean image unchanged, no journal entry; restored: the next attach is rw
 #   I-DMN-29  nobody at the console (T-M7-23, seam --console-uid-file): Failed no_console_user, no
 #             worker; a user logs in: Mounted rw within 60 s with no `mount` request, one worker
+#   I-DMN-42  a worker that mounts writable after a read-only decision (T-M7-86): Failed
+#             mode_mismatch, no mount, no worker, the journal entry stays
 [ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo "$0: guest only" >&2; exit 2; }
 set -u
 d=${1:?directory}
@@ -501,5 +503,47 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	echo "-- daemon log"
 	logcat | sed -n '1,60p'
 	stop_daemon
+fi
+
+# I-DMN-42 (T-M7-86): the mode that the mount really has decides, not what was asked. The worker is the
+# stand-in of sandbox_fuse.c, which mounts on the volume's mount point and is writable whatever its
+# options say. Its first session, on a clean image, is decided rw and is Mounted: the daemon takes the
+# stand-in for a worker. It writes no `U 0`, so that session does not end clean and its entry stays; the
+# next attach of the same image is therefore decided ro, and the writable mount is a failure.
+if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
+	echo "== I-DMN-42: a read-only decision and a worker that mounts writable"
+	reset_journal
+	# libfuse's pkg-config file comes with macFUSE (build_tools set PKG_CONFIG_PATH to NTFS-3G's)
+	PKG_CONFIG_PATH=$PKG_CONFIG_PATH:/usr/local/lib/pkgconfig
+	# shellcheck disable=SC2046
+	if cc -std=c17 -Wall -Wextra -Werror -O2 $(pkg-config --cflags fuse) -DFUSE2_WORKER -o "$work/bin/standin-rw" \
+		tests/integration/daemon/sandbox_fuse.c $(pkg-config --libs fuse); then
+		sudo -n install -m 755 -o root -g wheel "$work/bin/standin-rw" "$INSTALL/ntfsmac-worker"
+		start_daemon
+		img=$(fresh_image clean-64m-4k)
+		bsd=$(rw_mount "$img")
+		eq "I-DMN-42: precondition: the stand-in is accepted as the worker of a rw session" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
+		detach_image "$bsd"
+		eq "I-DMN-42: precondition: that session left its journal entry" "$(journal_count)" 1
+		n0=$(logcat | wc -l | tr -d ' ')
+		bsd=$(rw_mount "$img")
+		lc=$(logcat | tail -n +"$((n0 + 1))")
+		eq "I-DMN-42: the attach ends Failed, reason mode_mismatch" "$(state_of "$bsd") $(reason_of "$bsd")" "Failed mode_mismatch"
+		check "I-DMN-42: the daemon log says why" contains "$lc" "$bsd: a read-only decision gave a writable mount: stopping it"
+		check "I-DMN-42: the volume was never Mounted" lacks "$lc" "$bsd: MOUNTED -> Mounted"
+		check "I-DMN-42: the notice says that the volume was not mounted, and why" \
+			contains "$(printf '%s\n' "$lc" | grep -F 'notification: ')" "was not mounted: the mount did not have the mode that was decided"
+		check "I-DMN-42: no macFUSE mount is left" wait_for 30 no_fuse_mounts
+		check "I-DMN-42: no worker is left" wait_for 30 no_workers
+		eq "I-DMN-42: the journal entry stays" "$(journal_count)" 1
+		detach_image "$bsd"
+		rm -f "$img"
+		echo "-- daemon log"
+		logcat | sed -n '1,80p'
+		stop_daemon
+		sudo -n install -m 755 -o root -g wheel "$HOME/ntfsmac/deps/bin/ntfs-3g" "$INSTALL/ntfsmac-worker"
+	else
+		failf "I-DMN-42: the stand-in did not build"
+	fi
 fi
 finish

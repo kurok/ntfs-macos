@@ -42,6 +42,10 @@ import threading
 import time
 import traceback
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # tests/
+
+from harness.seeded import sha256_file  # noqa: E402
+
 OPS = ["create", "seqwrite", "randwrite", "truncate", "rename", "mmap", "delete", "mkdir", "rmdir", "dirrename",
        "readdir", "readback", "verify", "sh_create", "sh_rename", "sh_delete", "sh_read", "sh_list", "setup", "stall"]
 OPI = {n: i for i, n in enumerate(OPS)}
@@ -959,17 +963,6 @@ def cmd_run(a):
     return 1 if failures else 0
 
 
-def sha_file(p):
-    h = hashlib.sha256()
-    with open(p, "rb") as f:
-        while True:
-            b = f.read(1 << 20)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()
-
-
 def cmd_verify(a):
     """compare the tree under MP/KIND with the manifests in the state directory"""
     expf, expd, unc = {}, set(), set()
@@ -998,7 +991,7 @@ def cmd_verify(a):
         for fn in fns:
             r = rel + "/" + fn
             try:
-                gotf[r] = (os.path.getsize(os.path.join(dp, fn)), sha_file(os.path.join(dp, fn)))
+                gotf[r] = (os.path.getsize(os.path.join(dp, fn)), sha256_file(os.path.join(dp, fn)))
             except OSError as e:
                 bad.append("%s: %s" % (r, e))
     if unc:

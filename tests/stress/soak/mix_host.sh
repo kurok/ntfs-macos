@@ -184,7 +184,7 @@ for c in $controls; do ncyc=$((ncyc + 1)); done
 budget=$((duration + ncyc * 700 + 400))
 
 echo "$tag: copying the suite into $name" >&2
-(cd "$root" && tar -cf - tests/stress/soak) |
+(cd "$root" && tar -cf - tests/stress/soak tests/harness) |
 	tart exec -i "$name" /bin/sh -c 'mkdir -p ~/ntfsmac/dmn && tar -xf - -C ~/ntfsmac/dmn'
 
 echo "$tag: running in the guest ($duration s, workers $workers, baseline $baseline s, controls: ${controls:-none}${fault:+, fault $fault})" >&2

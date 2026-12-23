@@ -41,6 +41,7 @@ import threading
 import time
 
 from harness import Fail, case
+from harness.seeded import sha256_file
 from harness.volume import detect_macfuse, guest_tool
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -348,14 +349,6 @@ def pattern(n, salt):
         h = hashlib.sha256(h).digest()
         out += h
     return bytes(out[:n])
-
-
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(MIB), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def fmt_table(rows, cols):

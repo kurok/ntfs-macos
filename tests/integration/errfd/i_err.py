@@ -41,6 +41,7 @@ import threading
 import time
 
 from harness import Fail, case
+from harness.seeded import sha256_file
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = os.path.dirname(os.path.dirname(HERE))
@@ -190,14 +191,6 @@ def unclean_log_image(ctx, tag):
             sh(ctx, cc + ["-liconv"])
     sh(ctx, [exe, img, "--init", "--unclean"])
     return img
-
-
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(MIB), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def pattern(n, salt):

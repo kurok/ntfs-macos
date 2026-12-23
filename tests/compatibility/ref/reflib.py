@@ -44,11 +44,10 @@ for _p in (TESTS, os.path.join(TESTS, "integration", "functional"), os.path.join
 
 import fsops  # noqa: E402
 import xattr_ops as xo  # noqa: E402
-from harness import core, transport, volume as hv  # noqa: E402
-from harness.seeded import MACOS_ROOT_METADATA  # noqa: E402
+from harness import crossenv, volume as hv  # noqa: E402
+from harness.seeded import MACOS_ROOT_METADATA, sha256_file  # noqa: E402
 
 MIB = 1 << 20
-EXIT_SKIP = 3
 ATTR_BE = b"system.ntfs_attrib_be"
 TIMES = b"system.ntfs_times"
 FILE_SPARSE = 0x200
@@ -249,17 +248,6 @@ def esc(b):
         return "".join(chr(c) if c < 0x80 and 0x20 <= c != 0x7f and c != 0x5c else "\\x%02x" % c for c in b)
 
 
-def sha_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        while True:
-            b = f.read(MIB)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()
-
-
 def stream_map(path):
     out = {}
     try:
@@ -306,7 +294,7 @@ def dump_tree(mnt):
             elif S.S_ISREG(st.st_mode):
                 e["t"] = "f"
                 e["size"] = st.st_size
-                e["sha"] = sha_file(full)
+                e["sha"] = sha256_file(full)
                 e["blocks"] = st.st_blocks * 512
             elif S.S_ISLNK(st.st_mode):
                 e["t"] = "l"
@@ -329,24 +317,6 @@ def dump_tree(mnt):
 
 
 # ---------------------------------------------------------------- environment helpers
-
-def _phase_ctx(env, work, case_id):
-    c = core.Case(case_id, (env,), None, "reference comparison phase", None)
-    return core.Ctx(c, env, work, os.path.join(work, "evidence"), transport.LocalTransport(), quiet=False)
-
-
-def os_string(t):
-    r = t.run("sw_vers -productName && sw_vers -productVersion && sw_vers -buildVersion && uname -m")
-    if r.rc == 0:
-        n, v, b, a = r.out.decode().split()[:4]
-        return "%s %s (%s) %s" % (n, v, b, a)
-    r = t.run(". /etc/os-release 2>/dev/null && echo \"$PRETTY_NAME $(uname -m)\"")
-    return r.out.decode().strip() if r.rc == 0 and r.out.strip() else "unknown"
-
-
-def sha256_path(path):
-    return sha_file(path)
-
 
 def build_optstr(ctx, repo, rw=True):
     """Compile optstr.c with the product's builder and return its option string for this user."""
@@ -419,7 +389,7 @@ def dump_image(ctx, vol, repo):
                                                                          shlex.quote(rel)))
                 if r.rc == 0:
                     e["xattrs"][name] = "%d:%s" % (len(r.out), hashlib.sha256(r.out).hexdigest())
-    doc["image_sha256"] = sha_file(vol.img)
+    doc["image_sha256"] = sha256_file(vol.img)
     doc["ntfs3g_version"] = hv.detect_ntfs3g(ctx.transport)
     return doc
 
@@ -428,14 +398,14 @@ def dump_image(ctx, vol, repo):
 
 def phase_replay(env, n, work, repo):
     spec = load_ops(n)
-    ctx = _phase_ctx(env, work, spec["id"])
+    ctx = crossenv.phase_ctx(spec["id"], env, work, "reference comparison phase")
     try:
         if env == "B":
             ver = hv.detect_macfuse(ctx.transport)
             missing = [x for x in ("ntfs-3g", "mkntfs", "ntfsfix") if hv.guest_tool(x) is None]
             if ver is None or missing:
                 sys.stderr.write("SKIP: macFUSE %s, missing tools %s\n" % (ver, missing))
-                return EXIT_SKIP, None
+                return crossenv.EXIT_SKIP, None
         else:
             for tool in ("ntfs-3g", "mkntfs", "ntfsfix", "cc", "umount"):
                 if ctx.transport.run("command -v %s" % tool).rc != 0:
@@ -455,7 +425,7 @@ def phase_replay(env, n, work, repo):
             fsops.unmount(ctx, vol)
         t1 = time.time()
         doc = {"env": env, "optstr": optstr, "builder_optstr": builder, "oplog": log, "t_start": t0, "t_end": t1,
-               "os": os_string(ctx.transport), "macfuse_version": hv.detect_macfuse(ctx.transport),
+               "os": crossenv.os_string(ctx.transport), "macfuse_version": hv.detect_macfuse(ctx.transport),
                "ntfs3g_version": hv.detect_ntfs3g(ctx.transport)}
         fsck_tool = hv.guest_tool("ntfsfix") if env == "B" else "ntfsfix"
         fix = ctx.sh("%s -n %s" % (shlex.quote(fsck_tool), shlex.quote(vol.img)), check=False)
@@ -463,7 +433,7 @@ def phase_replay(env, n, work, repo):
         if env == "A":
             doc.update(dump_image(ctx, vol, repo))
         else:
-            doc["image_sha256"] = sha_file(vol.img)
+            doc["image_sha256"] = sha256_file(vol.img)
             doc["image_size"] = os.path.getsize(vol.img)
         return 0, doc
     finally:
@@ -472,15 +442,15 @@ def phase_replay(env, n, work, repo):
 
 def phase_dump(n, work, repo):
     spec = load_ops(n)
-    ctx = _phase_ctx("A", work, spec["id"])
+    ctx = crossenv.phase_ctx(spec["id"], "A", work, "reference comparison phase")
     try:
         vol = hv.LinuxNtfs3g(ctx, 0)
         os.makedirs(vol.mnt, exist_ok=True)
         ctx.add_cleanup(vol.cleanup)
-        sha_in = sha_file(vol.img)
+        sha_in = sha256_file(vol.img)
         doc = dump_image(ctx, vol, repo)
         doc["image_sha256_in"] = sha_in
-        doc["os"] = os_string(ctx.transport)
+        doc["os"] = crossenv.os_string(ctx.transport)
         return doc
     finally:
         ctx.close()

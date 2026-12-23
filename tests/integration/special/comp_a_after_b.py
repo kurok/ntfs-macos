@@ -30,19 +30,14 @@ Run (clones the VM, builds NTFS-3G in it, always deletes the VM):
 Without NTFSMAC_B_VM the case skips with a note.
 """
 
-import argparse
 import hashlib
-import json
 import os
 import shlex
-import shutil
 import struct
 import sys
-import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = os.path.dirname(os.path.dirname(HERE))
-REPO = os.path.dirname(TESTS)
 for p in (TESTS, os.path.join(TESTS, "integration", "functional"), os.path.join(TESTS, "integration", "xattr"),
           os.path.join(TESTS, "integration", "readpath"), HERE):
     if p not in sys.path:
@@ -52,14 +47,12 @@ import fsops  # noqa: E402
 import readlib as rl  # noqa: E402
 import xattr_ops as xo  # noqa: E402
 from fsops import blob  # noqa: E402
-from harness import core, transport, volume as hv  # noqa: E402
-from harness.core import Fail, case  # noqa: E402
+from harness import case, crossenv, volume as hv  # noqa: E402
+from harness.seeded import sha256_file  # noqa: E402
 
 CASE_ID = "I-BIG-COMP-01"
 SHIP = ("harness", "integration/functional", "integration/xattr", "integration/metadata", "integration/readpath",
         "integration/special")
-GUEST_PATH = 'PATH="$HOME/ntfsmac/deps/bin:$HOME/ntfsmac/deps/sbin:$PATH"'
-EXIT_SKIP = 3
 IMG_MIB = 160
 MIB = 1 << 20
 ATTR = "system.ntfs_attrib_be"
@@ -131,38 +124,6 @@ def disk_info(img, names):
     return out
 
 
-def _phase_ctx(env, work):
-    c = core.Case(CASE_ID, (env,), None, "compressed files phase", None)
-    return core.Ctx(c, env, work, os.path.join(work, "evidence"), transport.LocalTransport(), quiet=False)
-
-
-def _os_string(t):
-    r = t.run("sw_vers -productName && sw_vers -productVersion && sw_vers -buildVersion && uname -m")
-    if r.rc == 0:
-        n, v, b, a = r.out.decode().split()[:4]
-        return "%s %s (%s) %s" % (n, v, b, a)
-    r = t.run(". /etc/os-release 2>/dev/null && echo \"$PRETTY_NAME $(uname -m)\"")
-    return r.out.decode().strip() if r.rc == 0 and r.out.strip() else "unknown"
-
-
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        while True:
-            b = f.read(1 << 20)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()
-
-
-def _b_volume(ctx):
-    vol = hv.MacosNtfs3g(ctx, 0)
-    os.makedirs(vol.mnt, exist_ok=True)
-    ctx.add_cleanup(vol.cleanup)
-    return vol
-
-
 def tree_info(root, rels):
     return dict((r, info(os.path.join(root, r))) for r in rels if os.path.exists(os.path.join(root, r)))
 
@@ -170,7 +131,7 @@ def tree_info(root, rels):
 # ---------------------------------------------------------------- phases
 
 def phase_a1(work):
-    ctx = _phase_ctx("A", work)
+    ctx = crossenv.phase_ctx(CASE_ID, "A", work, "compressed files phase")
     try:
         vol = ctx.volume(IMG_MIB * MIB)
         fsops.mount(ctx, vol, extra="")
@@ -196,23 +157,16 @@ def phase_a1(work):
         doc["disk"] = disk_info(vol.img, [os.path.basename(r) for r in files])
         doc["image_sha256"] = sha256_file(vol.img)
         doc["ntfs3g_version"] = hv.detect_ntfs3g(ctx.transport)
-        doc["os"] = _os_string(ctx.transport)
+        doc["os"] = crossenv.os_string(ctx.transport)
         return doc
     finally:
         ctx.close()
 
 
 def phase_b(work):
-    ctx = _phase_ctx("B", work)
+    ctx = crossenv.phase_ctx(CASE_ID, "B", work, "compressed files phase")
     try:
-        ver = hv.detect_macfuse(ctx.transport)
-        missing = [x for x in ("ntfs-3g", "mkntfs", "ntfsfix") if hv.guest_tool(x) is None]
-        if ver is None or missing:
-            sys.stderr.write("SKIP: macFUSE %s, missing tools %s\n" % (ver, missing))
-            return EXIT_SKIP, None
-        vol = _b_volume(ctx)
-        if not os.path.exists(vol.img) or os.path.getsize(vol.img) < MIB:
-            raise RuntimeError("the image from Environment A is missing in the guest")
+        vol = crossenv.arrived_volume(ctx)
         doc = {"sha_in": sha256_file(vol.img), "ops": [], "session": {}}
         files = linux_files()
         state = dict(files)                      # rel -> bytes the file really holds now (None: gone)
@@ -323,16 +277,16 @@ def phase_b(work):
         doc["disk_after_2"] = disk_info(vol.img, [os.path.basename(r) for r, b in state.items() if b is not None])
         doc["final"] = dict((r, fmt(b)) for r, b in state.items() if b is not None)
         doc["image_sha256"] = sha256_file(vol.img)
-        doc["os"] = _os_string(ctx.transport)
+        doc["os"] = crossenv.os_string(ctx.transport)
         doc["macfuse_version"] = hv.detect_macfuse(ctx.transport)
         doc["ntfs3g_version"] = hv.detect_ntfs3g(ctx.transport)
-        return 0, doc
+        return doc
     finally:
         ctx.close()
 
 
 def phase_a2(work, final):
-    ctx = _phase_ctx("A", work)
+    ctx = crossenv.phase_ctx(CASE_ID, "A", work, "compressed files phase")
     try:
         vol = hv.LinuxNtfs3g(ctx, 0)
         os.makedirs(vol.mnt, exist_ok=True)
@@ -359,7 +313,7 @@ def phase_a2(work, final):
         finally:
             fsops.unmount(ctx, vol)
         fsops.fsck(ctx, vol)
-        doc["os"] = _os_string(ctx.transport)
+        doc["os"] = crossenv.os_string(ctx.transport)
         doc["ntfs3g_version"] = hv.detect_ntfs3g(ctx.transport)
         return doc
     finally:
@@ -430,121 +384,18 @@ def judge(a1, b, a2):
     return bad, facts
 
 
-# ---------------------------------------------------------------- the case (host side)
+# ---------------------------------------------------------------- the case
 
-def _tart_sh():
-    return os.path.join(REPO, "vm", "macos", "tart.sh")
-
-
-def _jdump(path, obj):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(obj, f, indent=1, sort_keys=True)
+CASE = crossenv.ThreePhases(CASE_ID, "integration/special/comp_a_after_b.py", SHIP, "bigcomp", phase_a1, phase_b, phase_a2, judge,
+                            "the expected result",
+                            "compressed files made on Linux read equal in B; no update left a file in a mixed state; "
+                            "Linux reads the guest's final state equal", names="final")
 
 
 @case(CASE_ID, envs=("host",), title="NTFS-compressed files made on Linux: read in B equal, updates in B, read again on Linux")
 def i_big_comp_01(ctx):
-    vm_name = os.environ.get("NTFSMAC_B_VM")
-    if not vm_name:
-        ctx.skip("NTFSMAC_B_VM is not set: this case drives a running Environment B guest with NTFS-3G built "
-                 "in it; run tests/harness/run-env-b.sh --orchestrate --cases I-BIG-COMP-01")
-    vm = transport.VmTransport(vm_name, _tart_sh())
-    linux = transport.ContainerTransport(os.path.join(REPO, "vm", "linux", "run.sh"))
-    d = vm.run("mktemp -d /tmp/ntfsmac-comp.XXXXXX")
-    if d.rc != 0:
-        raise RuntimeError("cannot reach the guest: %s" % d.err.decode("utf-8", "replace"))
-    gdir = d.out.decode().strip()
-    ctx.add_cleanup(lambda: vm.run("rm -rf %s" % shlex.quote(gdir)))
-    vm.put_tree(TESTS, SHIP, gdir)
-    build_root = os.path.join(REPO, "build", "bigcomp")
-    os.makedirs(build_root, exist_ok=True)
-    hdir = tempfile.mkdtemp(prefix="run-", dir=build_root)
-    ctx.add_cleanup(lambda: shutil.rmtree(hdir, ignore_errors=True))
-    img1, img2 = os.path.join(hdir, "a.img"), os.path.join(hdir, "b.img")
-    prog = "integration/special/comp_a_after_b.py"
-
-    tar_path = os.path.join(hdir, "a1.tar")
-    r = linux.run_to_file("rm -rf /tmp/bigcomp && mkdir -p /tmp/bigcomp && PYTHONDONTWRITEBYTECODE=1 python3 /work/tests/%s "
-                          "phase-a1 --dir /tmp/bigcomp 1>&2 && tar -cf - -C /tmp/bigcomp vol.img a1.json" % prog, tar_path, timeout=900)
-    ctx.log("phase A1 -> rc=%d\n%s" % (r.rc, r.err.decode("utf-8", "replace")[-3000:]))
-    if r.rc != 0:
-        raise RuntimeError("phase A1 failed (rc=%d)" % r.rc)
-    with open(tar_path, "rb") as f:
-        transport.extract_tar(f.read(), os.path.join(hdir, "a1"))
-    os.remove(tar_path)
-    shutil.move(os.path.join(hdir, "a1", "vol.img"), img1)
-    with open(os.path.join(hdir, "a1", "a1.json"), "r", encoding="utf-8") as f:
-        a1 = json.load(f)
-    if sha256_file(img1) != a1["image_sha256"]:
-        raise Fail("image changed in transit container -> host")
-
-    py = "$(if [ -x /usr/bin/python3 ]; then echo /usr/bin/python3; else echo python3; fi)"
-    cmd = ("cat > %s/vol.img && PYTHONDONTWRITEBYTECODE=1 %s %s %s/%s phase-b --dir %s" % (gdir, GUEST_PATH, py, gdir, prog, gdir))
-    r = vm.run_from_file(cmd, img1, timeout=1800)
-    ctx.log("phase B -> rc=%d\n%s" % (r.rc, r.err.decode("utf-8", "replace")[-6000:]))
-    if r.rc == EXIT_SKIP:
-        ctx.skip("phase B skipped in the guest: %s" % r.err.decode("utf-8", "replace").strip().splitlines()[-1])
-    if r.rc != 0:
-        raise RuntimeError("phase B failed in the guest (rc=%d)" % r.rc)
-    b = json.loads(r.out.decode("utf-8"))
-    ctx.meta.update({"guest_os": b["os"], "macfuse_version": b["macfuse_version"], "ntfs3g_version": b["ntfs3g_version"]})
-    r = vm.run_to_file("cat %s/vol.img" % gdir, img2, timeout=900)
-    if r.rc != 0:
-        raise RuntimeError("copying the image out of the guest failed")
-    if sha256_file(img2) != b["image_sha256"]:
-        raise Fail("image changed in transit guest -> host")
-
-    final = json.dumps(sorted(b["final"]))
-    r = linux.run_from_file("rm -rf /tmp/bigcomp && mkdir -p /tmp/bigcomp && cat > /tmp/bigcomp/vol.img && "
-                            "PYTHONDONTWRITEBYTECODE=1 python3 /work/tests/%s phase-a2 --dir /tmp/bigcomp --final %s" % (
-                                prog, shlex.quote(final)), img2, timeout=900)
-    ctx.log("phase A2 -> rc=%d\n%s" % (r.rc, r.err.decode("utf-8", "replace")[-3000:]))
-    if r.rc != 0:
-        raise RuntimeError("phase A2 failed (rc=%d)" % r.rc)
-    a2 = json.loads(r.out.decode("utf-8"))
-    for p in (img1, img2):
-        os.remove(p)
-
-    _jdump(ctx.evidence_file("phase-a1.json"), a1)
-    _jdump(ctx.evidence_file("phase-b.json"), b)
-    _jdump(ctx.evidence_file("phase-a2.json"), a2)
-    bad, facts = judge(a1, b, a2)
-    for f_ in facts:
-        ctx.log("fact: " + f_)
-    ctx.log("Linux: NTFS-3G %s on %s; macOS: %s, macFUSE %s, NTFS-3G %s" % (
-        a1["ntfs3g_version"], a1["os"], b["os"], b["macfuse_version"], b["ntfs3g_version"]))
-    if bad:
-        for x in bad[:40]:
-            ctx.log("MISMATCH " + x)
-        raise Fail("%d observations differ from the expected result, first: %s" % (len(bad), bad[0]))
-    ctx.log("PASS: compressed files made on Linux read equal in B; no update left a file in a mixed state; "
-            "Linux reads the guest's final state equal")
-
-
-def main(argv):
-    p = argparse.ArgumentParser(prog="comp_a_after_b.py", description="I-BIG-COMP-01 phase programs (internal)")
-    sub = p.add_subparsers(dest="phase", required=True)
-    for name in ("phase-a1", "phase-b", "phase-a2"):
-        s = sub.add_parser(name)
-        s.add_argument("--dir", required=True)
-        if name == "phase-a2":
-            s.add_argument("--final", required=True)
-    args = p.parse_args(argv)
-    work = os.path.abspath(args.dir)
-    os.makedirs(work, exist_ok=True)
-    if args.phase == "phase-a1":
-        doc = phase_a1(work)
-        with open(os.path.join(work, "a1.json"), "w", encoding="utf-8") as f:
-            json.dump(doc, f)
-        return 0
-    if args.phase == "phase-a2":
-        sys.stdout.write(json.dumps(phase_a2(work, json.loads(args.final))))
-        return 0
-    rc, doc = phase_b(work)
-    if rc != 0:
-        return rc
-    sys.stdout.write(json.dumps(doc))
-    return 0
+    CASE.run(ctx)
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(CASE.main(sys.argv[1:]))

@@ -354,17 +354,6 @@ def unmount(mnt, img):
     return rc, msg
 
 
-def sha_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        while True:
-            b = f.read(1 << 20)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()
-
-
 def load_events(path):
     ev = []
     try:
@@ -458,6 +447,11 @@ class Sweep:
         self.lock = threading.Lock()
         self.done = 0
         self.total = 0
+        # Here and not at the top: the fixture generator mirror_make.py imports this module, and the fixtures key
+        # (scripts/run-inputs.sh) does not cover tests/harness.
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(HERE))))  # tests/
+        from harness.seeded import sha256_file
+        self.sha256_file = sha256_file
 
     def make_base(self):
         with open(self.base, "wb") as f:
@@ -465,7 +459,7 @@ class Sweep:
         rc, msg = run([MKNTFS_REL, "-F", "-Q", "-L", "crash", "-s", "512", "-c", "4096", self.base])
         if rc != 0:
             sys.exit("mkntfs failed: %s" % msg)
-        self.base_sha = sha_file(self.base)
+        self.base_sha = self.sha256_file(self.base)
 
     def point(self, wl, tag, plan, n, kind):
         """Run one cut point. kind: count | cut | short | zero."""
@@ -520,7 +514,7 @@ class Sweep:
 
     def verify(self, row, d, img, vmnt, events, n, kind):
         if kind == "zero":
-            same = sha_file(img) == self.base_sha
+            same = self.sha256_file(img) == self.base_sha
             row["image_identical_to_fresh"] = same
             if not same:
                 row["fail"].append("cut:0 changed the image: the fault layer let a write through")

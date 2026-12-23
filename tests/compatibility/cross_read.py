@@ -46,15 +46,14 @@ REPO = os.path.dirname(TESTS)
 if TESTS not in sys.path:
     sys.path.insert(0, TESTS)
 
-from harness import core, transport, volume  # noqa: E402
+from harness import core, crossenv, transport, volume  # noqa: E402
 from harness.core import Fail, case  # noqa: E402
-from harness.seeded import DEFAULT_SEED, MACOS_ROOT_METADATA, MIB, compare, hash_tree, plan_sizes, write_files  # noqa: E402
+from harness.seeded import (  # noqa: E402
+    DEFAULT_SEED, MACOS_ROOT_METADATA, MIB, compare, hash_tree, plan_sizes, sha256_file, write_files)
 
 CASE_ID = "C-REF-01"
 NFILES = 100
 SHIP = ("harness", "compatibility", "tools")
-GUEST_PATH = 'PATH="$HOME/ntfsmac/deps/bin:$HOME/ntfsmac/deps/sbin:$PATH"'
-EXIT_SKIP = 3
 
 # Extra entries beyond the seeded files: Unicode names in NFC (what the generator writes; a
 # normalising layer would show up as a missing or extra file), nesting, an empty file, an empty directory.
@@ -71,17 +70,6 @@ EXTRA_DIRS = ("empty-dir", "uni/empty sub dir")
 
 def _seed():
     return int(os.environ.get("NTFSMAC_SEED", DEFAULT_SEED))
-
-
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        while True:
-            b = f.read(MIB)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()
 
 
 def write_extras(root, seed):
@@ -157,11 +145,6 @@ def judge(manifest, phase_a, image_sha_host):
 
 # ---- phase programs (run inside the guest and the container) ----
 
-def _phase_ctx(env, work):
-    c = core.Case(CASE_ID, (env,), None, "cross-read phase", None)
-    return core.Ctx(c, env, work, os.path.join(work, "evidence"), transport.LocalTransport(), quiet=False)
-
-
 def _build_treedump(ctx):
     src = os.path.join(TESTS, "tools", "treedump.c")
     exe = os.path.join(ctx.work, "treedump")
@@ -173,18 +156,9 @@ def _treedump(ctx, exe, root):
     return ctx.sh("%s %s" % (shlex.quote(exe), shlex.quote(root))).out.decode("utf-8", "surrogateescape")
 
 
-def _os_string(t):
-    r = t.run("sw_vers -productName && sw_vers -productVersion && sw_vers -buildVersion && uname -m")
-    if r.rc == 0:
-        n, v, b, a = r.out.decode().split()[:4]
-        return "%s %s (%s) %s" % (n, v, b, a)
-    r = t.run(". /etc/os-release 2>/dev/null && echo \"$PRETTY_NAME $(uname -m)\"")
-    return r.out.decode().strip() if r.rc == 0 and r.out.strip() else "unknown"
-
-
 def phase_b(out_dir, seed):
     os.makedirs(out_dir, exist_ok=True)
-    ctx = _phase_ctx("B", out_dir)
+    ctx = crossenv.phase_ctx(CASE_ID, "B", out_dir, "cross-read phase")
     try:
         sizes = plan_sizes(seed, NFILES)
         total = sum(sizes) + sum(s for _r, s in EXTRA_FILES)
@@ -195,7 +169,7 @@ def phase_b(out_dir, seed):
         except core.Skip as e:
             ctx.log("skip: %s" % e)
             sys.stderr.write("SKIP: %s\n" % e)
-            return EXIT_SKIP
+            return crossenv.EXIT_SKIP
         exe = _build_treedump(ctx)
         vol.mount(rw=True)
         expected = write_files(vol.mnt, seed, sizes)
@@ -219,7 +193,7 @@ def phase_b(out_dir, seed):
             "treedump": treedump,
             "image_size": os.path.getsize(vol.img),
             "image_sha256": sha256_file(vol.img),
-            "os": _os_string(ctx.transport),
+            "os": crossenv.os_string(ctx.transport),
             "macfuse_version": volume.detect_macfuse(ctx.transport),
             "ntfs3g_version": volume.detect_ntfs3g(ctx.transport),
         }
@@ -234,7 +208,7 @@ def phase_b(out_dir, seed):
 
 
 def phase_a(work):
-    ctx = _phase_ctx("A", work)
+    ctx = crossenv.phase_ctx(CASE_ID, "A", work, "cross-read phase")
     try:
         for tool in ("ntfs-3g", "ntfsfix", "cc", "umount"):
             if ctx.transport.run("command -v %s" % tool).rc != 0:
@@ -256,7 +230,7 @@ def phase_a(work):
             "dirs": dirs,
             "treedump": treedump,
             "ntfsfix": {"rc": fix.rc, "out": (fix.out + fix.err).decode("utf-8", "replace")},
-            "os": _os_string(ctx.transport),
+            "os": crossenv.os_string(ctx.transport),
             "ntfs3g_version": volume.detect_ntfs3g(ctx.transport),
         }
     finally:
@@ -301,12 +275,11 @@ def c_ref_01(ctx):
 
     # Phase B in the guest.
     t0 = time.monotonic()
-    py = "$(if [ -x /usr/bin/python3 ]; then echo /usr/bin/python3; else echo python3; fi)"
     cmd = "PYTHONDONTWRITEBYTECODE=1 %s %s %s/compatibility/cross_read.py phase-b --out %s/out --seed %d" % (
-        GUEST_PATH, py, gdir, gdir, seed)
+        crossenv.GUEST_PATH, crossenv.GUEST_PYTHON, gdir, gdir, seed)
     r = vm.run(cmd, timeout=3600)
     _log_remote(ctx, "phase B (guest)", r)
-    if r.rc == EXIT_SKIP:
+    if r.rc == crossenv.EXIT_SKIP:
         ctx.skip("phase B skipped in the guest: %s" % r.err.decode("utf-8", "replace").strip().splitlines()[-1])
     if r.rc != 0:
         raise RuntimeError("phase B failed in the guest (rc=%d)" % r.rc)

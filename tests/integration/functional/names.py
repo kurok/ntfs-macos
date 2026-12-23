@@ -21,7 +21,6 @@ look at the raw bytes. The A-written pair case is I-NAME-U22 (u22_names.py).
 """
 
 import errno
-import hashlib
 import json
 import os
 import subprocess
@@ -33,6 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fsops  # noqa: E402
 from fsops import blob, expect_errno, model_files, put, remount_check, slurp  # noqa: E402
 from harness import Fail, case  # noqa: E402
+from harness.seeded import sha256_file  # noqa: E402
 
 NFC = "café"
 NFD = unicodedata.normalize("NFD", NFC)
@@ -513,14 +513,6 @@ def _probe_tool():
     return INSTALLED_PROBE if os.access(INSTALLED_PROBE, os.X_OK) else None
 
 
-def _file_sha(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def _hex_names(raws):
     return ["%s (%r)" % (r.hex(), r.decode("utf-8", "surrogateescape")) for r in raws]
 
@@ -547,14 +539,14 @@ def i_name_09(ctx):
     fsops.unmount(ctx, vol)
 
     # The probe on the unmounted image, as the daemon runs it at the next attach (a read-only descriptor).
-    before = _file_sha(vol.img)
+    before = sha256_file(vol.img)
     fd = os.open(vol.img, os.O_RDONLY)
     try:
         r = subprocess.run([tool, "--fd", str(fd)], pass_fds=(fd,), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            timeout=60)
     finally:
         os.close(fd)
-    after = _file_sha(vol.img)
+    after = sha256_file(vol.img)
     with open(ctx.evidence_file("probe-verdict.json"), "wb") as f:
         f.write(r.stdout)
     ctx.log("probe exit %d, stderr %r" % (r.returncode, r.stderr.decode("utf-8", "replace")[-500:]))
@@ -728,14 +720,14 @@ def i_name_10(ctx):
         bad.append("pass 1: the supplementary file cannot be reached")
 
     # The probe on the pass-1 image (unmounted), as the daemon runs it at the next attach.
-    before = _file_sha(vol.img)
+    before = sha256_file(vol.img)
     fd = os.open(vol.img, os.O_RDONLY)
     try:
         r = subprocess.run([tool, "--fd", str(fd)], pass_fds=(fd,), stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, timeout=60)
     finally:
         os.close(fd)
-    if _file_sha(vol.img) != before:
+    if sha256_file(vol.img) != before:
         bad.append("the probe changed the image")
     with open(ctx.evidence_file("probe-verdict.json"), "wb") as f:
         f.write(r.stdout)

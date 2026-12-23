@@ -10,6 +10,8 @@ Python 3.9, standard library only (it also runs under the macOS guest's `/usr/bi
 | `features.json` | feature name to case-id patterns, the input of the README status table |
 | `transport.py` | `LocalTransport`, `ContainerTransport` (Env A), `VmTransport` (Env B, `tart.sh exec` / `tart exec -i`); file copy as tar streams |
 | `volume.py` | pluggable mount/unmount per environment, macFUSE detection |
+| `crossenv.py` | the driver of a host case whose image goes container, guest, container (`ThreePhases`), and what every case with phase programs needs (`phase_ctx`, `os_string`) |
+| `seeded.py` | test data from a seed, the SHA-256 of a file, the hash of a tree and its comparison |
 | `run.py` | CLI |
 | `run-env-b.sh` | clone a disposable VM, run in it, always delete it |
 

@@ -259,6 +259,8 @@ fi
 
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 out=$root/tests/results/evidence/m206
 runs=5
 vm=
@@ -275,7 +277,7 @@ case $runs in '' | *[!0-9]* | 0) echo "sync_trace: --runs must be a positive num
 
 own_vm=0
 if [ -z "$vm" ]; then
-	vm=m206
+	vm=m206-$$
 	own_vm=1
 fi
 vmfull=ntfsmac-${vm#ntfsmac-}
@@ -283,7 +285,7 @@ vmfull=ntfsmac-${vm#ntfsmac-}
 # shellcheck disable=SC2329 # runs from the EXIT trap
 cleanup() {
 	if [ "$own_vm" = 1 ]; then
-		"$tart_sh" delete "$vm" >&2 || echo "sync_trace: WARNING: could not delete $vm" >&2
+		guest_delete sync_trace "$vm"
 	fi
 }
 trap cleanup EXIT

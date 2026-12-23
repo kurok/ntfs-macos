@@ -146,7 +146,7 @@ TART_SH = """#!/bin/sh
 case $1 in
 clone) mkdir -p "$STUB_DIR/guests/$2" ;;
 run) ;;
-delete) echo "$2" >>"$STUB_DIR/deleted"; rmdir "$STUB_DIR/guests/$2" ;;
+delete) [ "$2" != --own ] || shift; echo "$2" >>"$STUB_DIR/deleted"; rmdir "$STUB_DIR/guests/$2" ;;
 exec)
 	[ -d "$STUB_DIR/guests/$2" ] || exit 1
 	case $4 in
@@ -182,6 +182,7 @@ class LeaksRunTest(unittest.TestCase):
             put(os.path.join(self.repo, rel), read(rel))
         if os.path.exists(SUPERVISE):
             put(os.path.join(self.repo, "scripts", "lib", "supervise.pl"), read("scripts", "lib", "supervise.pl"))
+        put(os.path.join(self.repo, "scripts", "lib", "guest.sh"), read("scripts", "lib", "guest.sh"))
         tarball = re.search(r"^ntfs-3g\s+\S+\s+\S*/(\S+)", read("third_party", "deps.lock"), re.M).group(1)
         put(os.path.join(self.repo, "third_party", "cache", tarball), "")
         for rel in ("third_party/patches/x", "src/probe/x", "scripts/build-ntfs3g.sh", "scripts/fetch-deps.sh"):

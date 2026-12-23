@@ -25,6 +25,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 name=ntfsmac-pkg-$$
 out=
 deps_tar=
@@ -38,7 +40,7 @@ while [ $# -gt 0 ]; do
 done
 
 cleanup() {
-	"$tart_sh" delete "$name" >&2 || echo "pkg_vm: WARNING: could not delete $name" >&2
+	guest_delete pkg_vm "$name"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP

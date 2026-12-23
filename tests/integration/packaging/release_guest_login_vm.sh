@@ -22,12 +22,14 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 check=$root/vm/macos/guest-login-check.sh
 name=ntfsmac-rellogin-$$
 
 command -v tart >/dev/null 2>&1 || { echo "release_guest_login_vm: tart not found" >&2; exit 2; }
 # shellcheck disable=SC2329 # called by the EXIT trap
-cleanup() { "$tart_sh" delete "$name" >/dev/null 2>&1 || echo "release_guest_login_vm: WARNING: could not delete $name" >&2; }
+cleanup() { guest_delete release_guest_login_vm "$name" /dev/null; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 

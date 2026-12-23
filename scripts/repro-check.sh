@@ -43,6 +43,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=lib/guest.sh
+. "$here/lib/guest.sh"
 # shellcheck source=lib/tree.sh
 . "$here/lib/tree.sh"
 
@@ -504,7 +506,7 @@ vms=
 cleanup() {
 	for vm in $vms; do
 		tart list --quiet 2>/dev/null | grep -qx "$vm" || continue
-		"$tart_sh" delete "$vm" >/dev/null 2>&1 || echo "repro-check: WARNING: could not delete $vm" >&2
+		guest_delete repro-check "$vm" /dev/null
 	done
 	release_slot
 }
@@ -529,7 +531,7 @@ for side in a b; do
 	fi
 	gexec "$vm" 'cd ~/ntfsmac/dist && tar -cf - .' | tar -xf - -C "$work/$side"
 	(cd "$work/$side" && shasum -a 256 -c SHA256SUMS >/dev/null) || die "the copied build $side does not match its checksums"
-	"$tart_sh" delete "$vm" >/dev/null 2>&1 || echo "repro-check: WARNING: could not delete $vm" >&2
+	guest_delete repro-check "$vm" /dev/null
 done
 cleanup
 trap - EXIT

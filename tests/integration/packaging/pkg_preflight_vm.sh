@@ -32,6 +32,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 name=ntfsmac-pkgpre-$$
 pkgdir=
 out=
@@ -64,7 +66,7 @@ pkg=$1
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pkg_preflight_vm.XXXXXX")
 # shellcheck disable=SC2329 # called by the EXIT trap
 cleanup() {
-	"$tart_sh" delete "$name" >&2 || echo "pkg_preflight_vm: WARNING: could not delete $name" >&2
+	guest_delete pkg_preflight_vm "$name"
 	rm -rf "$tmp"
 }
 trap cleanup EXIT

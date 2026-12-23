@@ -23,6 +23,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 name=ntfsmac-errwatch-$$
 shared=0 # 1: --guest, a running guest of dmn_all.sh shared with other drivers (not cloned, not deleted here)
 out=
@@ -39,7 +41,7 @@ done
 
 cleanup() {
 	trap '' INT TERM HUP # a second signal (dmn_all.sh sends one) must not stop the delete of the guest
-	[ "$shared" -eq 1 ] || "$tart_sh" delete "$name" >&2 || echo "errwatch_vm: WARNING: could not delete $name" >&2
+	[ "$shared" -eq 1 ] || guest_delete errwatch_vm "$name"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP

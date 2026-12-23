@@ -51,7 +51,7 @@ repo=$tmp/repo
 mkdir -p "$repo/scripts" "$repo/third_party/cache" "$repo/third_party/patches"
 cp "$script" "$repo/scripts/make-source-release.sh"
 mkdir "$repo/scripts/lib"
-cp "$proj/scripts/lib/label.sh" "$proj/scripts/lib/tree.sh" "$repo/scripts/lib/"
+cp "$proj/scripts/lib/guest.sh" "$proj/scripts/lib/label.sh" "$proj/scripts/lib/tree.sh" "$repo/scripts/lib/"
 cp -R "$proj/third_party/patches/ntfs-3g" "$repo/third_party/patches/ntfs-3g"
 printf 'project(ntfs-macos VERSION 9.8.7 LANGUAGES C)\n' >"$repo/CMakeLists.txt"
 printf 'GPL text\n' >"$repo/COPYING"

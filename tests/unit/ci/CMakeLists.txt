@@ -40,6 +40,11 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.dmn_all
     COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/test_dmn_all.py)
   set_tests_properties(ci.dmn_all PROPERTIES TIMEOUT 360 LABELS ci)
+  # a script deletes only the guest that its own run made: tart.sh, scripts/lib/guest.sh and the real scripts with a stub
+  # tart, no VM (T-M7-137)
+  add_test(NAME ci.guest_owner
+    COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/test_guest_owner.py)
+  set_tests_properties(ci.guest_owner PROPERTIES TIMEOUT 180 LABELS ci)
   # the waits and the questions to the daemon of the VM suites (dmn_waits.sh) with stand-in tools: no answer is not
   # "gone", every copy list with dmn_lib.sh has the file, --kill-daemon is refused in a criterion run (T-M7-82)
   add_test(NAME ci.dmn_waits

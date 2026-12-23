@@ -20,10 +20,12 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 name=ntfsmac-harness-$$
 
 cleanup() {
-	"$tart_sh" delete "$name" >&2 || echo "run-env-b: WARNING: could not delete $name" >&2
+	guest_delete run-env-b "$name"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP

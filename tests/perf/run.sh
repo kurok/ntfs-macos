@@ -44,6 +44,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 py=${PYTHON:-python3}
 env_name=
 out=
@@ -176,7 +178,7 @@ started=$("$py" -B -c 'import time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", ti
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/perf.XXXXXX")
 name=ntfsmac-perf-$$
 cleanup() {
-	[ "$env_name" != B ] || "$tart_sh" delete "$name" >/dev/null 2>&1 || true
+	[ "$env_name" != B ] || guest_delete perf "$name" /dev/null
 	rm -rf "$tmp"
 }
 trap cleanup EXIT

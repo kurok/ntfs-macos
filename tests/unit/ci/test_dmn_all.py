@@ -47,6 +47,7 @@ clone)
 	echo "clone $1" >>"$STUB_DIR/tart.log" ;;
 run) [ -d "$g/$1" ] || exit 1; echo "run $1" >>"$STUB_DIR/tart.log" ;;
 delete)
+	[ "$1" != --own ] || shift
 	echo "deleting $1" >>"$STUB_DIR/tart.log"
 	[ -z "${STUB_DELETE_SLEEP:-}" ] || sleep "$STUB_DELETE_SLEEP"
 	rm -rf "$g/$1"; echo "delete $1" >>"$STUB_DIR/tart.log" ;;
@@ -141,6 +142,8 @@ class DmnAllTest(unittest.TestCase):
         for s in ("spawn_vm", "sandbox_vm", "errwatch_vm", "journal_vm", "xpc_vm", "dmn_mirror_vm", "attach_vm", "dmn_vm"):
             put(os.path.join(dd, s + ".sh"), DRIVER_STUB)
         put(os.path.join(self.fake, "vm", "macos", "tart.sh"), TART_STUB)
+        os.makedirs(os.path.join(self.fake, "scripts", "lib"))
+        shutil.copy(os.path.join(REPO, "scripts", "lib", "guest.sh"), os.path.join(self.fake, "scripts", "lib"))
         self.sd = os.path.join(d, "stub")
         os.makedirs(self.sd)
         self.out = os.path.join(d, "out")
@@ -574,7 +577,7 @@ class DriverStopTest(unittest.TestCase):
             with open(os.path.join(DAEMON, script)) as f:
                 text = f.read()
             m = re.search(r"^cleanup\(\) \{\n(.*?)^\}", text, re.S | re.M)  # the first one: the host's, not the guest's
-            self.assertIn('"$tart_sh" delete', m.group(1), script)
+            self.assertIn("guest_delete ", m.group(1), script)
             self.assertTrue(m.group(1).startswith("\ttrap '' INT TERM HUP"), script)
 
     @unittest.skipUnless(platform.system() == "Darwin" and platform.machine() == "arm64", "vm/macos/tart.sh needs macOS arm64")

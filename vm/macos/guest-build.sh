@@ -21,6 +21,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../.." && pwd)
 tart_sh=$here/tart.sh
+# shellcheck source=../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 py=${PYTHON:-python3}
 name=ntfsmac-gbuild-$$
 
@@ -44,7 +46,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/guest-build.XXXXXX")
 [ -n "$out_dir" ] || out_dir=$tmp/out
 mkdir -p "$out_dir"
 cleanup() {
-	"$tart_sh" delete "$name" >&2 || echo "guest-build: WARNING: could not delete $name" >&2
+	guest_delete guest-build "$name"
 	rm -rf "$tmp"
 }
 trap cleanup EXIT

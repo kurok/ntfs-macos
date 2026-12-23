@@ -8,7 +8,8 @@ Reads DIR/units/*/{summary.txt,findings.tsv,ubsan.tsv,inputs/} (written by inner
 all units by signature, matches each against known.tsv and classifies it. Writes DIR/triage.tsv and
 DIR/triage.md. With --adopt, the smallest input of each NEW finding is copied to --findings-dir as
 N-<hash>-<target>.bin (a regression input; never overwrites). Exit 0: nothing new and no regression; 1: a new finding or UBSan location, a
-regression or a crash that does not replay; 2: usage error.
+regression, a crash that does not replay, or a case in the --result-out file that is not a pass for another reason (the
+tree or HEAD changed during the campaign; not with --allow-dirty); 2: usage error.
 
 Statuses
   known      matches a row of known.tsv (status open or benign, or fixed on a pristine engine: expected)
@@ -269,6 +270,7 @@ def main():
     print("triage: %d signature(s), %d new or to review, %d regression(s), %d new UBSan location(s)" % (
         len(rows), sum(1 for r in rows if r["status"] in ("NEW", "REVIEW")), sum(1 for r in rows if r["status"] == "REGRESSION"),
         len(new_ub)))
+    failed = bool(bad or new_ub or problems)
     if a.result_out:
         import campaign_result
         planned = [u.partition(":")[0] for u in a.plan.split()]
@@ -285,7 +287,10 @@ def main():
             print("triage.py: no result file: %s" % e, file=sys.stderr)
             return 2
         print("result: %s %s -> %s" % (case["id"], case["status"].upper(), a.result_out))
-    return 1 if (bad or new_ub or problems) else 0
+        if a.allow_dirty:  # the state of the tree was accepted: only the campaign itself counts
+            case = campaign_result.build_case(summary, [])
+        failed = failed or case["status"] != "pass"
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

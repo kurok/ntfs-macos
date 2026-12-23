@@ -382,8 +382,8 @@ plan_host() {
 	note_re='tests passed|tests failed'
 	light unit-release "ctest --preset release -j $ctest_jobs (every unit test, harness.unit included)" \
 		ctest --preset release -j "$ctest_jobs"
-	light product-build "preset product (no test seams): the daemon must build" \
-		sh -c 'cmake --preset product && cmake --build --preset product --target ntfsmac_daemon'
+	light product-build "preset product (no test seams): the daemon and the CLI must build" \
+		sh -c 'cmake --preset product && cmake --build --preset product --target ntfsmacd ntfsmac'
 	heavy build-asan "cmake --preset asan; cmake --build --preset asan (ASan + UBSan)" \
 		sh -c 'cmake --preset asan && cmake --build --preset asan'
 	note_re='tests passed|tests failed'

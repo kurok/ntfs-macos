@@ -103,6 +103,9 @@ quick() { # FAIL-STAGE ("" = none)
 quick ""
 if [ $rc -eq 0 ] && grep -q 'ci-local --quick: PASSED' "$work/out" && [ "$(grep -c '^ctest ' "$work/calls")" -eq 1 ]; then r=0; else r=1; tail -12 "$work/out"; fi
 check "quick mode with passing stages exits 0 and runs all stages (fake cmake and ctest)" "$r"
+# the programs, not only the library: main.c is in neither library (T-M7-124)
+if grep -q '^cmake --build .*/build/product --target ntfsmacd ntfsmac$' "$work/calls"; then r=0; else r=1; grep '^cmake ' "$work/calls" || true; fi
+check "quick mode: the product build makes the programs ntfsmacd and ntfsmac" "$r"
 # the tests run in parallel: one job for each processor, at most 12 (T-M7-84)
 if grep -q '^ctest .*--output-on-failure.* -j 5$' "$work/calls"; then r=0; else r=1; grep '^ctest ' "$work/calls" || true; fi
 check "quick mode: ctest gets -j with the number of processors" "$r"
@@ -131,6 +134,7 @@ if [ "$usage_only" -eq 1 ]; then
 	echo "$fails FAILED"; exit 1
 fi
 
+[ "$(uname -s)" = Darwin ] || skip "quick mode builds the daemon program, which exists on macOS only"
 # the real-build part copies the tracked tree: it needs the .git of the source tree
 [ -e "$repo/.git" ] || skip "no .git in $repo (the real-build part copies the tracked tree)"
 

@@ -14,6 +14,7 @@
 #   - tart run fails once with VZErrorDomain Code=1, then starts: retried once; Code=6 and others: not retried;
 #   - tart delete after a failed tart list: the list is asked again, then the delete is tried anyway (T-M7-53);
 #     sweep_clones of run-suite.sh warns when the list never answers;
+#   - tart exists: a list that failed is not the answer "no" (T-M7-128);
 #   - tart exec with NTFSMAC_TRANSPORT=ssh calls ssh once, at the guest address, with its status (T-M7-57).
 # Registered with CTest as ci.vm_slots (tests/unit/ci/CMakeLists.txt); exit 77 = skip (tart.sh needs macOS arm64).
 # Usage: tests/unit/ci/test_vm_slots.sh   (exit 0 = all pass)
@@ -525,6 +526,54 @@ check "tart delete: a list that fails once, then lists the VM: stopped and delet
 tart_delete STUB_LIST=ntfsmac-other
 if [ "$rc" -eq 0 ] && [ "$lists" -eq 1 ] && ! grep -q '^delete' "$work/tart.log" && grep -q 'not present' "$work/terr"; then r=0; else r=1; fi
 check "tart delete: a list without the VM: exit 0, one list call, no delete" $r
+
+# ---- tart.sh exists: yes, no, or not known, never "no" for a list that failed (T-M7-128) ------------------------------
+tart_exists() { # tart_exists VAR=VALUE...: tart.sh exists t1 with the stub settings given, and a state directory that is not there
+	rm -f "$work/tart.log" "$work/lists"
+	: >"$work/tart.log"
+	rc=0
+	env "$@" STUB_DIR="$work" NTFSMAC_STATE="$work/nostate" bash "$work/vm/tart.sh" exists t1 >"$work/tout" 2>"$work/terr" || rc=$?
+	lists=$(grep -c '^list' "$work/tart.log" || true)
+}
+tart_exists STUB_LIST=ntfsmac-t1
+if [ "$rc" -eq 0 ] && [ "$lists" -eq 1 ] && [ ! -s "$work/tout" ] && [ ! -s "$work/terr" ]; then r=0; else r=1; fi
+check "tart exists: a VM of the list: exit 0" $r
+tart_exists STUB_LIST=ntfsmac-t11
+if [ "$rc" -eq 3 ] && [ "$lists" -eq 1 ]; then r=0; else r=1; fi
+check "tart exists: a list without the VM: exit 3, one list call" $r
+tart_exists STUB_LIST_FAILS=1 STUB_LIST=ntfsmac-t1
+if [ "$rc" -eq 0 ] && [ "$lists" -eq 2 ]; then r=0; else r=1; fi
+check "tart exists: a list that fails once and then has the VM: exit 0" $r
+tart_exists STUB_LIST_FAILS=1 STUB_LIST=ntfsmac-other
+if [ "$rc" -eq 3 ] && [ "$lists" -eq 2 ]; then r=0; else r=1; fi
+check "tart exists: a list that fails once and then does not have the VM: exit 3" $r
+tart_exists STUB_LIST_FAILS=all
+if [ "$rc" -eq 1 ] && [ "$lists" -eq 5 ] && grep -q 'tart list failed: stub: list failed' "$work/terr"; then r=0; else r=1; fi
+check "tart exists: a list that always fails: exit 1 with the error text, asked 5 times" $r
+if [ ! -e "$work/nostate" ] && ! grep -qv '^list' "$work/tart.log"; then r=0; else r=1; fi
+check "tart exists: it only reads: no state directory, no other call of tart" $r
+
+# the stage package of ci-local.sh asks with it: a list that failed is reported as such, and nothing is built
+sed -n '/^	package_stage() {$/,/^	}$/p' "$repo/scripts/ci-local.sh" >"$work/package.sh"
+package() { # package VAR=VALUE...: package_stage with the stub settings given; what follows its checks fails the test
+	rm -f "$work/lists" "$work/slot-taken"
+	rc=0
+	# shellcheck disable=SC2016 # expanded by the sh that runs it
+	env "$@" STUB_DIR="$work" sh -eu -c 'root=$1 here=$1/scripts tart_sh=$2/vm/tart.sh allow_dirty=0
+		. "$root/scripts/lib/preflight.sh"; [ ! -e "$root/scripts/lib/deps.sh" ] || . "$root/scripts/lib/deps.sh"; . "$2/package.sh"
+		take_slot() { : >"$STUB_DIR/slot-taken"; return 1; }
+		package_stage' sh "$repo" "$work" >"$work/tout" 2>&1 || rc=$?
+}
+package STUB_LIST_FAILS=all
+if [ "$rc" -eq 1 ] && grep -q '^package: cannot tell if the VM ntfsmac-golden exists: .*tart list failed' "$work/tout" &&
+	! grep -q 'does not exist' "$work/tout" && [ ! -e "$work/slot-taken" ]; then r=0; else r=1; cat "$work/tout" >&2; fi
+check "the stage package: a list that always fails is reported as a list that failed" $r
+package STUB_LIST=ntfsmac-other
+if [ "$rc" -eq 1 ] && grep -qx 'package: the VM ntfsmac-golden does not exist' "$work/tout"; then r=0; else r=1; cat "$work/tout" >&2; fi
+check "the stage package: a list without the golden VM" $r
+package STUB_LIST_FAILS=1 STUB_LIST=ntfsmac-golden
+if [ "$rc" -eq 1 ] && ! grep -q 'golden' "$work/tout"; then r=0; else r=1; cat "$work/tout" >&2; fi
+check "the stage package: one list that failed does not end it" $r
 
 # ---- sweep_clones of run-suite.sh: a list that never answers is reported ------------------------------------------
 for f in list_guests pids_of kinds_of left sweep_clones; do

@@ -61,6 +61,10 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/.." && pwd)
 py=${PYTHON:-python3}
+# shellcheck disable=SC2034 # read by lib/preflight.sh
+tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=lib/preflight.sh
+. "$here/lib/preflight.sh"
 
 report() { "$py" -B "$root/tests/harness/report.py" "$@"; }
 
@@ -346,7 +350,7 @@ preflight_a() {
 
 preflight_b() { # QUICK
 	command -v tart >/dev/null 2>&1 || { echo "tart is not installed"; return 1; }
-	tart list --quiet 2>/dev/null | grep -qx ntfsmac-golden || { echo "the VM ntfsmac-golden does not exist"; return 1; }
+	vm_ready ntfsmac-golden || return 1
 	if [ "$1" != 1 ]; then
 		docker info >/dev/null 2>&1 || { echo "docker is not reachable (the compat stage and the fixtures need it)"; return 1; }
 	fi

@@ -7,6 +7,7 @@
 #        vm/macos/tart.sh exec NAME -- CMD...   (alias: ssh; transport from NTFSMAC_TRANSPORT=exec|ssh)
 #        vm/macos/tart.sh stop NAME
 #        vm/macos/tart.sh delete [--own] NAME       (--own: exit 3 for a guest that this run did not make, scripts/lib/guest.sh)
+#        vm/macos/tart.sh exists NAME               (exit 0 yes, 3 no; every other status: not known, the reason is on stderr)
 #        vm/macos/tart.sh selftest
 #
 # NAME is the short name; the VM is called "${VM_PREFIX}NAME" (prefix not doubled).
@@ -25,7 +26,7 @@ SSH_WAIT=${NTFSMAC_SSH_WAIT:-240}
 # Guest transport: "exec" (tart guest agent over virtio, no host network; default) or "ssh".
 TRANSPORT=${NTFSMAC_TRANSPORT:-exec}
 case $TRANSPORT in exec|ssh) ;; *) echo "tart.sh: error: NTFSMAC_TRANSPORT must be exec or ssh" >&2; exit 1 ;; esac
-mkdir -p "$STATE"
+[ "${1:-}" = exists ] || mkdir -p "$STATE" # exists only reads
 
 die() { echo "tart.sh: error: $*" >&2; exit 1; }
 log() { echo "tart.sh: $*" >&2; }
@@ -301,6 +302,17 @@ cmd_delete() { # delete [--own] NAME
     log "deleted $vm"
 }
 
+# A failed list is not the answer "no" (T-M7-128). "No" is 3 and not 1, because die ends with 1 (no tart, for example).
+cmd_exists() { # exists NAME
+    local vm known=0; vm=$(vmname "${1:-}")
+    vm_known "$vm" || known=$?
+    case $known in
+        0) return 0 ;;
+        1) return 3 ;;
+        *) log "$_vm_list_err"; return 1 ;;
+    esac
+}
+
 cmd_selftest() {
     local vm="${VM_PREFIX}selftest-$$"
     local d1=$STATE/$vm-rw.img d2=$STATE/$vm-ro.img
@@ -384,6 +396,7 @@ case $sub in
     ssh|exec) cmd_ssh "$@" ;;
     stop) cmd_stop "$@" ;;
     delete) cmd_delete "$@" ;;
+    exists) cmd_exists "$@" ;;
     selftest) cmd_selftest ;;
     *) awk 'NR < 2 { next } /^#/ { print; next } { exit }' "$0"; exit 2 ;;
 esac

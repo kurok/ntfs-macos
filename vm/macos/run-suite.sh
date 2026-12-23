@@ -72,6 +72,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../.." && pwd)
 py=${PYTHON:-python3}
+# shellcheck disable=SC2034 # read by scripts/lib/preflight.sh
+tart_sh=$here/tart.sh
 
 die() {
 	printf 'run-suite: %s\n' "$1" >&2
@@ -108,6 +110,8 @@ case $fixtures in '' | /*) ;; *) fixtures=$(pwd)/$fixtures ;; esac
 vm_slot_who=run-suite
 # shellcheck source=../../scripts/lib/vm-slot.sh
 . "$root/scripts/lib/vm-slot.sh"
+# shellcheck source=../../scripts/lib/preflight.sh
+. "$root/scripts/lib/preflight.sh"
 [ -n "$slot_dir" ] || slot_dir=$(vm_slot_default) ||
 	die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or pass --slot-dir DIR"
 case $slot_dir in /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
@@ -868,7 +872,7 @@ echo $$ >"$work/suite.pid"
 # Read-only checks first: no VM is started and no slot taken when something is missing.
 pre=
 command -v tart >/dev/null 2>&1 || pre="tart is not installed"
-if [ -z "$pre" ] && ! tart list --quiet 2>/dev/null | grep -qx ntfsmac-golden; then pre="the VM ntfsmac-golden does not exist"; fi
+[ -n "$pre" ] || pre=$(vm_ready ntfsmac-golden) || :
 if [ -z "$pre" ] && [ "$quick" -eq 0 ] && ! docker info >/dev/null 2>&1; then
 	pre="docker is not reachable (the compat stage and the fixtures need it)"
 fi

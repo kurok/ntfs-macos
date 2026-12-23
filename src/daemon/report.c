@@ -264,8 +264,8 @@ static size_t mount_line(const char *failed_reason, ntfsmac_vol_state state,
 			jw_kv(&w, "reason", failed_reason); /* a fixed token */
 		}
 	} else {
-		jw_raw(&w, state == NTFSMAC_VOL_MOUNTED ? "{\"ok\":true,\"result\":\"mounted\""
-						       : "{\"ok\":true,\"result\":\"started\"");
+		jw_raw(&w, state == NTFSMAC_VOL_MOUNTED ? "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_MOUNTED "\""
+						       : "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_STARTED "\"");
 	}
 	if (rv != NULL && with_volume) {
 		jw_raw(&w, ",\"volume\":");

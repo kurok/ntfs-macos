@@ -140,7 +140,7 @@ int ntfsmac_cli_main_hooks(int argc, char **argv, FILE *out, FILE *err,
 		if (is_mount) {
 			ntfsmac_cli_req_begin(&req, NTFSMAC_CTL_CMD_MOUNT);
 			ntfsmac_cli_req_str(&req, "bsd", bsd);
-			ntfsmac_cli_req_str(&req, "mode", flag ? "ro" : "auto");
+			ntfsmac_cli_req_str(&req, "mode", flag ? NTFSMAC_CTL_MODE_RO : NTFSMAC_CTL_MODE_AUTO);
 		} else {
 			ntfsmac_cli_req_begin(&req, NTFSMAC_CTL_CMD_UNMOUNT);
 			ntfsmac_cli_req_str(&req, "bsd", bsd);

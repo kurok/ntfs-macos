@@ -471,9 +471,9 @@ ntfsmac_ctl_parse_result ntfsmac_ctl_parse_request(const char *line, size_t len,
 		memcpy(out->bsd, str[F_BSD], strlen(str[F_BSD]) + 1);
 	}
 	if (seen & BIT(F_MODE)) {
-		if (strcmp(str[F_MODE], "ro") == 0)
+		if (strcmp(str[F_MODE], NTFSMAC_CTL_MODE_RO) == 0)
 			out->read_only = true;
-		else if (strcmp(str[F_MODE], "auto") != 0)
+		else if (strcmp(str[F_MODE], NTFSMAC_CTL_MODE_AUTO) != 0)
 			goto bad;
 	}
 	if (seen & BIT(F_FORCE))

@@ -271,6 +271,20 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
 #define NTFSMAC_CTL_JOURNAL_STATE_UNREADABLE "unreadable"
 #define NTFSMAC_CTL_JOURNAL_LEFT_OPEN_UNKNOWN "unknown"
 
+/* The `mode` of a mount request. Without it the mode is `auto`. */
+#define NTFSMAC_CTL_MODE_RO "ro"
+#define NTFSMAC_CTL_MODE_AUTO "auto"
+
+/*
+ * The `result` of a mount or an unmount that was accepted.
+ *   started     mount, unmount: it still runs, or waits; `list` shows how it ends
+ *   mounted     mount: the volume is mounted
+ *   unmounting  unmount: the request was made; `list` shows the end
+ */
+#define NTFSMAC_CTL_RESULT_STARTED "started"
+#define NTFSMAC_CTL_RESULT_MOUNTED "mounted"
+#define NTFSMAC_CTL_RESULT_UNMOUNTING "unmounting"
+
 /*
  * The `action` of a repair request: X(IDENTIFIER, "wire name"). Only the request builder of the CLI and
  * the parser of the daemon use the word; everything else passes ntfsmac_ctl_repair_action.

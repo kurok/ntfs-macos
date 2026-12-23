@@ -21,7 +21,6 @@ workloads, both controls, no fault, no killed daemon. Every other run writes eve
 S-DISC-05-SHORT, S-DISC-RUN-SHORT), so it cannot satisfy a criterion case (M5-F04, M5-F10).
 """
 import argparse
-import json
 import os
 import sys
 import tempfile
@@ -49,17 +48,6 @@ CRITERION_REPS = 20  # T-M5-04, --full
 CRITERION_CONTROLS = {"hash", "dirty"}
 MIRROR_HINT = ("an ntfsfix failure may be a mirror_split point (yank between the two halves of a mirrored "
                "metadata write, TEST_STRATEGY section 6): it needs manual classification and is never accepted silently")
-
-
-def read_kv(path):
-    kv = {}
-    if os.path.isfile(path):
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f.read().splitlines():
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    kv[k.strip()] = v.strip()
-    return kv
 
 
 def fail_lines(d, case, rep):
@@ -181,8 +169,8 @@ def build_cases(reps, seconds, have, plan, meta=None):
 
 
 def finalize(d, repo, started):
-    meta = read_kv(os.path.join(d, "meta.txt"))
-    plan = parse_plan(read_kv(os.path.join(d, "plan.txt")))
+    meta = report.read_kv(os.path.join(d, "meta.txt"))
+    plan = parse_plan(report.read_kv(os.path.join(d, "plan.txt")))
     if plan is None:
         print("disc_result: plan.txt is missing or unusable in %s" % d, file=sys.stderr)
         return 2
@@ -190,21 +178,9 @@ def finalize(d, repo, started):
     have = set(os.listdir(d))
     cases = build_cases(reps, float(meta.get("seconds", 0) or 0), have, plan, meta)
     inputs.annotate(cases, d)
-    sha, dirty, pnotes = report.run_state(d, repo)
-    if pnotes and cases:
-        cases[0]["note"] = (cases[0]["note"] or "") + "; provenance: " + "; ".join(pnotes)
-    now = report.utc_now()
-    doc = report.build_result(sha, dirty, "B", meta.get("host_os") or "macOS (host)", meta.get("guest_os"),
-                              meta.get("macfuse") or None, meta.get("ntfs3g") or None, started or now, now, cases)
-    errs = report.validate(doc)
-    if errs:
-        raise RuntimeError("result is invalid: " + "; ".join(errs))
-    with open(os.path.join(d, "result.json"), "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=1)
-        f.write("\n")
-    for c in cases:
-        print("%s %s: %s" % (c["id"], c["status"].upper(), c["note"][:300]))
-    return 0 if cases and all(c["status"] == "pass" for c in cases) else 1
+    versions = (meta.get("host_os") or "macOS (host)", meta.get("guest_os"), meta.get("macfuse") or None, meta.get("ntfs3g") or None)
+    return report.finish_run(d, cases, "B", versions, repo, started,
+                             line=lambda c: "%s %s: %s" % (c["id"], c["status"].upper(), c["note"][:300]))
 
 
 def selftest():

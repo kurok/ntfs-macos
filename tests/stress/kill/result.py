@@ -196,23 +196,10 @@ def main(argv):
         for c in cases:
             c["evidence"].append("provenance.txt")
     inputs.annotate(cases, a.out)
-    sha, dirty, pnotes = report.run_state(a.out, a.repo)
-    if pnotes and cases:
-        cases[0]["note"] = (cases[0]["note"] or "") + "; provenance: " + "; ".join(pnotes)
-    now = report.utc_now()
-    doc = report.build_result(sha, dirty, "B", d["meta"].get("host_os") or "macOS (host)", d["meta"].get("guest_os"),
-                              d["meta"].get("macfuse") or None, d["meta"].get("ntfs3g") or None, a.started or now, now, cases)
-    errs = report.validate(doc)
-    if errs:
-        raise RuntimeError("result is invalid: " + "; ".join(errs))
-    with open(os.path.join(a.out, "result.json"), "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=1)
-        f.write("\n")
-    lines = ["%s %s  %s" % (c["id"], c["status"].upper(), c["note"]) for c in cases]
-    with open(os.path.join(a.out, "summary.txt"), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-    print("\n".join(lines))
-    return 0 if all(c["status"] == "pass" for c in cases) else 1
+    meta = d["meta"]
+    versions = (meta.get("host_os") or "macOS (host)", meta.get("guest_os"), meta.get("macfuse") or None, meta.get("ntfs3g") or None)
+    return report.finish_run(a.out, cases, "B", versions, a.repo, a.started, summary="summary.txt",
+                             line=lambda c: "%s %s  %s" % (c["id"], c["status"].upper(), c["note"]))
 
 
 def selftest():

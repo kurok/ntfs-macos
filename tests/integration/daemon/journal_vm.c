@@ -97,7 +97,6 @@ static int run(const char *fmt, ...)
 
 /* ---------------- the real session facts, with the device node replaced by an image ---------------- */
 
-static ntfsmac_session_sys_real g_real;
 static bool g_apple_mount;      /* the fake description says Apple's driver has the disk */
 static bool g_other_mount;      /* ... another driver */
 
@@ -125,11 +124,9 @@ static ntfsmac_session_sys g_sys;
 
 static void sys_init(void)
 {
-	ntfsmac_session_sys_real_init(&g_real, NULL);
-	g_sys = g_real.sys;
+	ntfsmac_session_sys_real_init(&g_sys);
 	g_sys.open_device = vm_open;
 	g_sys.describe = vm_describe;
-	g_sys.ctx = &g_real;
 }
 
 static void spawn_cfg(const char *volmark)

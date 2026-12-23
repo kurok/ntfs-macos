@@ -131,12 +131,7 @@ ntfsmac_dmn_status ntfsmac_conflict_detect(ntfsmac_conflict_report *out)
 	return ntfsmac_conflict_scan(NTFSMAC_FS_DIR_DEFAULT, out);
 }
 
-bool ntfsmac_passive_allows_dissent(const ntfsmac_conflict_report *r)
-{
-	return r != NULL && !r->passive;
-}
-
-bool ntfsmac_passive_allows_automount(const ntfsmac_conflict_report *r)
+bool ntfsmac_passive_allows_claim(const ntfsmac_conflict_report *r)
 {
 	return r != NULL && !r->passive;
 }

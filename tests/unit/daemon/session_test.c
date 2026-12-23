@@ -1922,7 +1922,7 @@ static void test_journal_errors(void)
 /* the sys facts of the real implementation that need no device: identity and block 0 of a file */
 static void test_real_sys(void)
 {
-	ntfsmac_session_sys_real r;
+	ntfsmac_session_sys r;
 	char path[300];
 	int fd1, fd2, fd3;
 	ntfsmac_dev_id a, b, c;
@@ -1931,7 +1931,7 @@ static void test_real_sys(void)
 	bool flush_ok = false;
 	FILE *fp;
 
-	ntfsmac_session_sys_real_init(&r, NULL);
+	ntfsmac_session_sys_real_init(&r);
 	snprintf(path, sizeof path, "%s/image", g_dir);
 	snprintf(other, sizeof other, "%s/image2", g_dir);
 	fp = fopen(path, "w");
@@ -1954,32 +1954,36 @@ static void test_real_sys(void)
 	fd2 = open(path, O_RDWR);
 	fd3 = open(other, O_RDONLY);
 	CHECK(fd1 >= 0 && fd2 >= 0 && fd3 >= 0);
-	CHECK_EQ_INT(r.sys.dev_identity(r.sys.ctx, fd1, &a), 0);
-	CHECK_EQ_INT(r.sys.dev_identity(r.sys.ctx, fd2, &b), 0);
-	CHECK_EQ_INT(r.sys.dev_identity(r.sys.ctx, fd3, &c), 0);
+	CHECK_EQ_INT(r.dev_identity(r.ctx, fd1, &a), 0);
+	CHECK_EQ_INT(r.dev_identity(r.ctx, fd2, &b), 0);
+	CHECK_EQ_INT(r.dev_identity(r.ctx, fd3, &c), 0);
 	CHECK(ntfsmac_bind_same_device(&a, &b));  /* the same file */
 	CHECK(!ntfsmac_bind_same_device(&a, &c)); /* another file */
-	CHECK_EQ_INT(r.sys.read_block0(r.sys.ctx, fd1, buf), 0);
-	CHECK_EQ_INT(r.sys.read_block0(r.sys.ctx, fd2, buf2), 0);
+	CHECK_EQ_INT(r.read_block0(r.ctx, fd1, buf), 0);
+	CHECK_EQ_INT(r.read_block0(r.ctx, fd2, buf2), 0);
 	CHECK(memcmp(buf, buf2, sizeof buf) == 0 && buf[5] == 5);
-	CHECK(r.sys.read_block0(r.sys.ctx, fd3, buf) != 0); /* a short file has no block 0 */
-	CHECK_EQ_INT(r.sys.reset_flags(r.sys.ctx, fd1), 0);
-	CHECK_EQ_INT(r.sys.sync_device(r.sys.ctx, fd2, &flush_ok), NTFSMAC_DMN_OK);
-	/* no Disk Arbitration object: the description fails, so every binding fails closed */
+	CHECK(r.read_block0(r.ctx, fd3, buf) != 0); /* a short file has no block 0 */
+	CHECK_EQ_INT(r.reset_flags(r.ctx, fd1), 0);
+	CHECK_EQ_INT(r.sync_device(r.ctx, fd2, &flush_ok), NTFSMAC_DMN_OK);
+	/* no describe() of the caller: "not implemented", and the binding fails closed (T-M7-93) */
 	{
 		ntfsmac_disk_info di;
+		ntfsmac_dmn_status ds;
 
-		CHECK(r.sys.describe(r.sys.ctx, "disk4s1", &di) != NTFSMAC_DMN_OK);
+		memset(&di, 0, sizeof di);
+		ds = r.describe(r.ctx, "disk4s1", &di);
+		CHECK_EQ_INT(ds, NTFSMAC_DMN_E_NOTIMPL);
+		CHECK_EQ_INT(ntfsmac_bind_check_disk("disk4s1", "path", &di, ds), NTFSMAC_BIND_NO_ANSWER);
 	}
 	/* device names are checked: a path or a raw node never opens */
-	CHECK(r.sys.open_device(r.sys.ctx, "../etc/passwd", false) < 0);
-	CHECK(r.sys.open_device(r.sys.ctx, "rdisk4", false) < 0);
-	CHECK(r.sys.open_device(r.sys.ctx, "/dev/disk4", false) < 0);
-	CHECK(r.sys.new_session_id(r.sys.ctx) != 0);
-	CHECK(r.sys.now(r.sys.ctx) > NOW0);
-	r.sys.close_fd(r.sys.ctx, fd1);
-	r.sys.close_fd(r.sys.ctx, fd2);
-	r.sys.close_fd(r.sys.ctx, fd3);
+	CHECK(r.open_device(r.ctx, "../etc/passwd", false) < 0);
+	CHECK(r.open_device(r.ctx, "rdisk4", false) < 0);
+	CHECK(r.open_device(r.ctx, "/dev/disk4", false) < 0);
+	CHECK(r.new_session_id(r.ctx) != 0);
+	CHECK(r.now(r.ctx) > NOW0);
+	r.close_fd(r.ctx, fd1);
+	r.close_fd(r.ctx, fd2);
+	r.close_fd(r.ctx, fd3);
 }
 
 /* A journal entry of (SERIAL, total_sectors) with marker set: an unclean session of that volume. */

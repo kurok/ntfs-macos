@@ -247,12 +247,10 @@ static ntfsmac_journal *g_journal;
 static dispatch_semaphore_t g_da_ready;
 static dispatch_queue_t g_journal_q;
 static dispatch_queue_t g_mw_q;
-static ntfsmac_session_sys_real g_real;
+static ntfsmac_session_sys g_real;
 static ntfsmac_session_config g_scfg;
 static ntfsmac_priv_sys_real g_priv_real;
 static ntfsmac_priv g_priv;
-static ntfsmac_conflict_report g_conflict;
-static pthread_mutex_t g_conflict_mu = PTHREAD_MUTEX_INITIALIZER;
 static ntfsmac_ctl *g_ctl;
 static int g_instance_fd = -1; /* the instance lock, held until exit (T-M7-35) */
 static ntfsmac_xpc *g_xpc;
@@ -334,7 +332,7 @@ static ntfsmac_dmn_status da_describe(const char *bsd, ntfsmac_disk_info *out)
 	return st;
 }
 
-/* The describe() of the session facts (g_real.sys): the binding and a repair's fresh probe. */
+/* The describe() of the session facts (g_real): the binding and a repair's fresh probe. */
 static ntfsmac_dmn_status da_describe_sys(void *ctx, const char *bsd, ntfsmac_disk_info *out)
 {
 	(void)ctx;
@@ -782,7 +780,7 @@ static void jq_begin(void *p)
 	a->gate = ntfsmac_begin_gate(stopping(), vm_held);
 	if (a->gate != NTFSMAC_VREASON_NONE) {
 		a->st = NTFSMAC_DMN_E_STATE;
-		g_real.sys.close_fd(g_real.sys.ctx, a->in->probe_fd);
+		g_real.close_fd(g_real.ctx, a->in->probe_fd);
 		return;
 	}
 	/*
@@ -796,7 +794,7 @@ static void jq_begin(void *p)
 	 * behind the repair; a repair that failed keeps its entry, if there was one (ro); one that gave
 	 * -4 is refused above; and `volmark set` reads what the repair left.
 	 */
-	a->st = ntfsmac_session_begin(&g_real.sys, &g_scfg, g_journal, a->in, &a->sess, &a->res);
+	a->st = ntfsmac_session_begin(&g_real, &g_scfg, g_journal, a->in, &a->sess, &a->res);
 	/*
 	 * M7-D03: the result is on the record before this job ends, so every later job of this queue
 	 * (repair, journal_clear, another attach's decision, the restart's second look) sees it, also
@@ -2025,20 +2023,6 @@ static bool unmount_settle(vol *v, ntfsmac_dmn_status st, const char *src)
 	return true;
 }
 
-static bool unmount_evidence(vol *v, bool *requested, bool *da_seen)
-{
-	ntfsmac_unmount_ev e;
-
-	pthread_mutex_lock(&g_mu);
-	e = v->uev;
-	pthread_mutex_unlock(&g_mu);
-	if (requested != NULL)
-		*requested = e.requested;
-	if (da_seen != NULL)
-		*da_seen = e.da_seen;
-	return ntfsmac_uev_have(&e);
-}
-
 /*
  * The worker has ended after a plain unmount that the daemon did not make: the DA report may
  * still be on its way (it can arrive after the worker's exit). Wait for it, bounded; a module
@@ -2290,7 +2274,7 @@ static ntfsmac_dmn_status device_settle(vol *v, ntfsmac_child *child, bool mount
 static void vol_teardown(vol *v, const td_args *a)
 {
 	int exit_status = a->exit_status;
-	bool unmount_first, still_mounted = false, session_ok = true;
+	bool unmount_first, still_mounted = false;
 	bool device_held;
 	ntfsmac_dmn_status st;
 	ntfsmac_teardown_end end;
@@ -2337,7 +2321,7 @@ static void vol_teardown(vol *v, const td_args *a)
 	 * removed by force (the worker is gone, section 4.5 step 1).
 	 */
 	if (v->mp_valid) {
-		bool requested = false, da_seen = false;
+		ntfsmac_unmount_ev ev;
 
 		/* T-M7-67: a table that cannot be read is no proof that the mount is gone (-1). */
 		int seen = mount_look(v);
@@ -2346,8 +2330,10 @@ static void vol_teardown(vol *v, const td_args *a)
 		/* Only a worker that ended by itself with exit 0 can still make a clean session. */
 		if (gone && exit_status == 0 && !stray && !a->kill_first)
 			wait_unmount_evidence(v);
-		(void)unmount_evidence(v, &requested, &da_seen);
-		unmount_first = ntfsmac_unmount_seen(gone, requested, da_seen);
+		pthread_mutex_lock(&g_mu);
+		ev = v->uev;
+		pthread_mutex_unlock(&g_mu);
+		unmount_first = ntfsmac_unmount_seen(gone, ev.requested, ev.da_seen);
 		if (gone && !unmount_first)
 			NTFSMAC_LOGW("%s: the mount ended with no unmount request of ours and no Disk "
 				     "Arbitration report of one (the macFUSE module died?): the session is "
@@ -2381,6 +2367,7 @@ static void vol_teardown(vol *v, const td_args *a)
 		jq_end_arg ea;
 		ntfsmac_teardown_facts tf;
 		ntfsmac_teardown_note note;
+		bool session_ok;
 
 		memset(&ea, 0, sizeof ea);
 		ea.sess = v->session;
@@ -3160,24 +3147,35 @@ static void devbusy_recheck_run(void *p)
 }
 
 /*
+ * Does passive mode (section 8.4) allow it? `manual` false: a dissent, and with it the automatic attach.
+ * `manual` true: a `mount` request, which is refused only while another driver has the volume mounted
+ * (`mounted`). Each call looks for other drivers again: one can be installed while the daemon runs. A
+ * directory that cannot be read counts as passive mode.
+ */
+static bool passive_mode_allows(bool manual, bool mounted)
+{
+	ntfsmac_conflict_report r;
+
+	(void)ntfsmac_conflict_detect(&r); /* `r` is filled in every case */
+	return manual ? ntfsmac_passive_check_manual_mount(&r, mounted) == NTFSMAC_DMN_OK
+		      : ntfsmac_passive_allows_claim(&r);
+}
+
+/*
  * The dissent is one per disk, not counted: an earlier attach that failed released it. Every
  * attach takes it again when it starts, when passive mode allows a dissent at all, so that an
  * attach queued after a failed one still holds Apple's driver off (T-M7-11 review).
  */
 static void claim_again(vol *v)
 {
-	bool allow, held;
+	bool held;
 
 	pthread_mutex_lock(&g_mu);
 	held = v->dissent;
 	pthread_mutex_unlock(&g_mu);
 	if (held)
 		return;
-	pthread_mutex_lock(&g_conflict_mu);
-	(void)ntfsmac_conflict_detect(&g_conflict);
-	allow = ntfsmac_passive_allows_dissent(&g_conflict);
-	pthread_mutex_unlock(&g_conflict_mu);
-	if (allow && da_dissent(v->bsd) == NTFSMAC_DMN_OK) {
+	if (passive_mode_allows(false, false) && da_dissent(v->bsd) == NTFSMAC_DMN_OK) {
 		pthread_mutex_lock(&g_mu);
 		v->dissent = true;
 		pthread_mutex_unlock(&g_mu);
@@ -3286,7 +3284,7 @@ static bool attach_refuse(const attach_req *rq, int fd, ntfsmac_mountpoint *mp, 
 		ntfsmac_mountpoint_release(mp); /* T-M7-32: also when the directory was left */
 	}
 	if (fd >= 0)
-		g_real.sys.close_fd(g_real.sys.ctx, fd);
+		g_real.close_fd(g_real.ctx, fd);
 	if (why == NTFSMAC_VREASON_NO_CONSOLE_USER)
 		no_console_end(v, rq, ev);
 	else
@@ -3316,7 +3314,6 @@ static void attach_run(void *arg)
 	ntfsmac_vol_mode mode;
 	const char *ro_token;
 	ntfsmac_policy_decision dec;
-	ntfsmac_vol_result vr;
 	ntfsmac_vol_reason why;
 	bool accepted, device_free = true, vm_held, kept;
 	kept_left left;
@@ -3433,8 +3430,8 @@ static void attach_run(void *arg)
 	}
 
 	/* Step 4: descriptor A, the first 4096 bytes, the disk's identity, the probe. */
-	fd = g_real.sys.open_device(g_real.sys.ctx, v->bsd, false);
-	if (fd < 0 || g_real.sys.read_block0(g_real.sys.ctx, fd, in->block0) != 0) {
+	fd = g_real.open_device(g_real.ctx, v->bsd, false);
+	if (fd < 0 || g_real.read_block0(g_real.ctx, fd, in->block0) != 0) {
 		NTFSMAC_LOGW("%s: the device could not be opened or read (errno %d)", v->bsd, errno);
 		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_PROBE_FAILED, NULL, false);
 		goto out;
@@ -3792,28 +3789,26 @@ static void attach_run(void *arg)
 		}
 	}
 
-	/* The mode the mount really has: a ro decision with a writable mount is a failure. */
+	/*
+	 * The mode the mount really has. An rw decision with a read-only mount is recorded as ro (section 4.1
+	 * step 8); a ro decision with a writable mount is refused here, and the volume is still Mounting.
+	 */
 	ro_final = mounted_ro; /* what the mount really is, from its MNT_RDONLY flag */
-	{
-		ntfsmac_volume trial;
-		ntfsmac_vol_event_arg ma;
-
-		pthread_mutex_lock(&g_mu);
-		trial = v->sm;
-		pthread_mutex_unlock(&g_mu);
-		ma.mode = ro_final ? NTFSMAC_VMODE_RO : NTFSMAC_VMODE_RW;
-		ma.reason = NTFSMAC_VREASON_NONE;
-		vr = ntfsmac_volume_apply(&trial, NTFSMAC_VEV_MOUNTED, &ma);
-	}
-	if (vr == NTFSMAC_VRES_MODE_MISMATCH) {
-		NTFSMAC_LOGE("%s: a read-only decision gave a writable mount: stopping it", v->bsd);
-		device_free = attach_fail(v, &v->worker, v->errrd, -1, NTFSMAC_VREASON_MODE_MISMATCH, FAILED_RAN);
+	ro_token = ntfsmac_attach_ro_token(&da.out, ba.res.reason, ro_final && mode == NTFSMAC_VMODE_RW);
+	st = sm_apply(v, NTFSMAC_VEV_MOUNTED, ro_final ? NTFSMAC_VMODE_RO : NTFSMAC_VMODE_RW,
+		      NTFSMAC_VREASON_NONE, ro_final ? ro_token : "");
+	if (st != NTFSMAC_DMN_OK) {
+		/*
+		 * E_DENIED is that mode mismatch. No other answer is expected, because only this attach changes a
+		 * volume that is Mounting; but a mount that the record does not show must not stay either.
+		 */
+		why = st == NTFSMAC_DMN_E_DENIED ? NTFSMAC_VREASON_MODE_MISMATCH : NTFSMAC_VREASON_SPAWN;
+		NTFSMAC_LOGE("%s: %s: stopping it", v->bsd,
+			     st == NTFSMAC_DMN_E_DENIED ? "a read-only decision gave a writable mount"
+							: "the mount could not be recorded");
+		device_free = attach_fail(v, &v->worker, v->errrd, -1, why, FAILED_RAN);
 		goto out;
 	}
-	/* An rw decision, a read-only mount: recorded as ro (section 4.1 step 8). */
-	ro_token = ntfsmac_attach_ro_token(&da.out, ba.res.reason, ro_final && mode == NTFSMAC_VMODE_RW);
-	(void)sm_apply(v, NTFSMAC_VEV_MOUNTED, ro_final ? NTFSMAC_VMODE_RO : NTFSMAC_VMODE_RW,
-		       NTFSMAC_VREASON_NONE, ro_final ? ro_token : "");
 	timer_start(v);
 
 	/* Step 9: say it. */
@@ -4174,12 +4169,7 @@ static void console_retry_run(void *arg)
 	apple = v->apple_mounted;
 	pthread_mutex_unlock(&g_mu);
 	/* passive mode, as for the kind of attach that was asked (cb_disk_appeared, op_mount_held) */
-	pthread_mutex_lock(&g_conflict_mu);
-	(void)ntfsmac_conflict_detect(&g_conflict);
-	passive_ok = ask.manual ? ntfsmac_passive_check_manual_mount(&g_conflict, apple) == NTFSMAC_DMN_OK
-				: ntfsmac_passive_allows_dissent(&g_conflict) &&
-					  ntfsmac_passive_allows_automount(&g_conflict);
-	pthread_mutex_unlock(&g_conflict_mu);
+	passive_ok = passive_mode_allows(ask.manual, apple);
 	plan = stopping() ? NTFSMAC_CPLAN_NONE
 			  : ntfsmac_console_retry_plan(&sm, &ask, passive_ok, &automatic, &request_ro);
 	held = false;
@@ -4380,7 +4370,6 @@ typedef struct appeared_arg {
 	char volume_kind[NTFSMAC_DISK_KIND_SIZE]; /* DAVolumeKind (T-M7-11), as ntfsmac_disk_info */
 	bool has_volume_path;
 	bool dissent;
-	bool allow_auto;
 	uint64_t size_bytes;
 } appeared_arg;
 
@@ -4425,7 +4414,7 @@ static void appeared_run(void *p)
 	NTFSMAC_LOGI("%s: appeared (%llu bytes%s%s)", v->bsd, (unsigned long long)ap->size_bytes,
 		     ap->has_volume_path ? ", mounted by another driver" : "",
 		     ap->dissent ? "" : ", not handled");
-	if (ap->dissent && ap->allow_auto) {
+	if (ap->dissent) {
 		rq = attach_req_new(v, true, false, NULL);
 		if (rq != NULL)
 			attach_run(rq); /* already on the volume's queue */
@@ -4440,7 +4429,6 @@ static void cb_disk_appeared(const ntfsmac_disk_info *d, void *ctx)
 {
 	vol *v;
 	appeared_arg *ap;
-	bool allow_dissent, allow_auto;
 
 	(void)ctx;
 	wait_da_ready();
@@ -4457,19 +4445,13 @@ static void cb_disk_appeared(const ntfsmac_disk_info *d, void *ctx)
 		vol_release(v);
 		return;
 	}
-	pthread_mutex_lock(&g_conflict_mu);
-	(void)ntfsmac_conflict_detect(&g_conflict);
-	allow_dissent = ntfsmac_passive_allows_dissent(&g_conflict);
-	allow_auto = ntfsmac_passive_allows_automount(&g_conflict);
-	pthread_mutex_unlock(&g_conflict_mu);
 
 	/* Step 3: the dissent must be given from inside this callback. */
 	ap->v = v;
 	copy_str(ap->volume_kind, sizeof ap->volume_kind, d->volume_kind);
 	ap->has_volume_path = d->has_volume_path;
 	ap->size_bytes = d->size_bytes;
-	ap->allow_auto = allow_auto;
-	ap->dissent = allow_dissent && da_dissent(d->bsd_name) == NTFSMAC_DMN_OK;
+	ap->dissent = passive_mode_allows(false, false) && da_dissent(d->bsd_name) == NTFSMAC_DMN_OK;
 	dispatch_async_f(v->q, ap, appeared_run);
 }
 
@@ -4828,11 +4810,6 @@ static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, siz
 	return n > 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 }
 
-static bool wait_sem(dispatch_semaphore_t s, unsigned ms)
-{
-	return dispatch_semaphore_wait(s, dispatch_time(DISPATCH_TIME_NOW, (int64_t)ms * NSEC_PER_MSEC)) == 0;
-}
-
 /*
  * `mount`: the attach flow takes 20 s and more, the socket answers in 5, so the request starts the
  * flow and waits a short time. A reply with result "started" means: look at `list`; a volume that
@@ -4866,11 +4843,9 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 {
 	dispatch_semaphore_t done;
 	attach_req *rq;
-	ntfsmac_dmn_status st;
 	unsigned rq_id;
 	bool apple;
 	const char *refusal;
-	ntfsmac_conflict_report cr;
 
 	if (stopping()) /* T-M7-28: no new attach while the daemon stops */
 		return stopping_reply(reply, cap);
@@ -4882,12 +4857,7 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 		snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"%s\"}", refusal);
 		return NTFSMAC_DMN_E_STATE;
 	}
-	pthread_mutex_lock(&g_conflict_mu);
-	(void)ntfsmac_conflict_detect(&g_conflict);
-	cr = g_conflict;
-	pthread_mutex_unlock(&g_conflict_mu);
-	st = ntfsmac_passive_check_manual_mount(&cr, apple);
-	if (st != NTFSMAC_DMN_OK) {
+	if (!passive_mode_allows(true, apple)) {
 		snprintf(reply, cap, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"" NTFSMAC_CTL_REASON_PASSIVE_MODE "\"}");
 		return NTFSMAC_DMN_E_DENIED;
 	}
@@ -4913,14 +4883,14 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 	/* A request is not an automatic attach (section 3.2, `automatic` false). Our dissent stays. */
 	(void)da_dissent(bsd);
 	dispatch_async_f(v->q, rq, attach_run); /* which frees `rq` */
-	st = wait_sem(done, REQUEST_WAIT_MS) ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_TIMEOUT;
+	/* ended in time or not: the reply comes from the record */
+	(void)dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)REQUEST_WAIT_MS * NSEC_PER_MSEC));
 	dispatch_release(done);
 	{
 		vol_view view;
 		ntfsmac_report_vol rv;
 		ntfsmac_vol_state s;
 		ntfsmac_mount_rq_state rs = NTFSMAC_MOUNT_RQ_WAITING;
-		const char *refusal;
 
 		pthread_mutex_lock(&g_mu);
 		view_locked(v, &view);
@@ -4940,7 +4910,6 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 			rs = NTFSMAC_MOUNT_RQ_NOT_STARTED;
 		pthread_mutex_unlock(&g_mu);
 		rv_of(&view, &rv);
-		(void)st; /* the end of the wait says nothing more than `rs` and the state */
 		/* T-M7-37: an attach that ended Failed is a failed request (exit status 1 of the CLI) */
 		return ntfsmac_report_mount_reply(s, rs, refusal, &rv, reply, cap);
 	}
@@ -5476,7 +5445,7 @@ static void shutdown_vol(void *arg)
 		ntfsmac_umwait_cancel(&v->um);
 	else if (s == NTFSMAC_VOL_UNMOUNTING)
 		goto settle;
-	if (v->mp_valid && (s == NTFSMAC_VOL_MOUNTED || s == NTFSMAC_VOL_UNMOUNTING))
+	if (v->mp_valid)
 		plain = unmount_checked(v, "shutdown", false, 3u, PLAIN_UNMOUNT_MS, NULL); /* no search */
 	/*
 	 * T-M7-60: a plain unmount that did not answer in time with the mount gone is logged, and the stop
@@ -5947,18 +5916,17 @@ int main(int argc, char **argv)
 				 notify_left_mounted);
 
 	/*
-	 * The session facts. Their describe() goes through da_hold() (T-M7-28), so `da` of g_real stays
-	 * NULL and is never read; the object is set in g_da_guard below, before the first callback.
+	 * The session facts. Their describe() goes through da_hold() (T-M7-28); the object is set in
+	 * g_da_guard below, before the first callback.
 	 */
-	ntfsmac_session_sys_real_init(&g_real, NULL);
-	g_real.sys.describe = da_describe_sys;
-	ntfsmac_priv_sys_real_init(&g_priv_real, &g_real.sys, priv_volume_cb, session_live_cb, NULL);
+	ntfsmac_session_sys_real_init(&g_real);
+	g_real.describe = da_describe_sys;
+	ntfsmac_priv_sys_real_init(&g_priv_real, &g_real, priv_volume_cb, session_live_cb, NULL);
 	g_priv_real.volmark_held = priv_volmark_held_cb;
 	g_priv_real.known_codes = priv_known_codes_cb;
 	g_priv.sys = &g_priv_real.sys;
 	g_priv.journal = g_journal;
-	(void)ntfsmac_conflict_detect(&g_conflict);
-	if (g_conflict.passive)
+	if (!passive_mode_allows(false, false))
 		NTFSMAC_LOGW("another NTFS driver is installed: passive mode");
 
 	senv = ntfsmac_ctl_default_env_socket();

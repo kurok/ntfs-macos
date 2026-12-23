@@ -23,13 +23,7 @@
 
 #include <ntfs-3g/device.h>
 
-#define DEVIO_MAX_OVERLAYS 4
-
-typedef struct devio_overlay {
-	uint64_t dst; /* device offset that reads as ... */
-	uint64_t src; /* ... the bytes found here */
-	uint32_t len;
-} devio_overlay;
+#include "../common/devread.h"
 
 /* One read of the library that was noted: where it was, and the caller's buffer that has it. */
 typedef struct devio_note {
@@ -43,8 +37,7 @@ typedef struct devio {
 	uint64_t size; /* bytes behind the descriptor */
 	bool is_block; /* S_ISBLK or S_ISCHR */
 	uint64_t pos;  /* virtual file offset for seek/read */
-	unsigned noverlays;
-	devio_overlay overlay[DEVIO_MAX_OVERLAYS];
+	ntfsmac_overlays overlays; /* the read-only view of rule M6 */
 	devio_note *notes; /* NULL: reads are not noted */
 	size_t nnotes, cap_notes;
 	bool shut;
@@ -66,7 +59,7 @@ typedef struct devio {
  */
 int devio_init(devio *d, int fd);
 
-/* Add an overlay range; false if the table is full. */
+/* Add an overlay range; false if the table is full or the range is empty. */
 bool devio_add_overlay(devio *d, uint64_t dst, uint64_t src, uint32_t len);
 
 /* Exact read at an offset, overlay applied. 0 on success, -1 on error or EOF. */

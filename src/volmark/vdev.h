@@ -14,6 +14,7 @@
  * fsync then DKIOCSYNCHRONIZE on macOS) and lets the test-only fault layer of
  * patch 0004 (--enable-faultio) see, count and cut every write volmark makes.
  * The descriptor is never closed here: it belongs to the caller.
+ * The device size and the overlay are the probe's own code (src/common/devread.h).
  */
 
 #include <stdbool.h>
@@ -21,7 +22,7 @@
 
 #include <ntfs-3g/device.h>
 
-#define VDEV_MAX_OVERLAYS 4u
+#include "../common/devread.h"
 
 typedef struct vdev {
 	/*
@@ -36,11 +37,7 @@ typedef struct vdev {
 	 * bytes at [src, src + len) of the same descriptor. A vdev with an overlay refuses every
 	 * write (EPERM), so a view can never be written through.
 	 */
-	unsigned noverlays;
-	struct {
-		uint64_t dst, src;
-		uint32_t len;
-	} overlay[VDEV_MAX_OVERLAYS];
+	ntfsmac_overlays overlays;
 } vdev;
 
 /*

@@ -435,17 +435,25 @@ int ntfsmac_probe_run(int fd, const ntfsmac_probe_opts *opts, ntfsmac_probe_verd
 		ntfsmac_mm_status st = ntfsmac_mm_check(mm_read, &p.d, &p.g, &mr);
 
 		if (st == NTFSMAC_MM_SPLIT) {
+			bool view_ok = true;
 			unsigned k;
 
 			for (k = 0; k < NTFSMAC_MM_DIFF_RECORDS; k++)
-				if (mr.diff_mask & (1u << k))
-					devio_add_overlay(&p.d, ntfsmac_mm_mirr_offset(&p.g, k),
-							  ntfsmac_mm_mft_offset(&p.g, k), p.g.record_size);
-			vol = mount_view(&p);
-			if (vol)
-				split = true;
-			else
-				say(&p, "overlay view does not mount", "");
+				if ((mr.diff_mask & (1u << k)) &&
+				    !devio_add_overlay(&p.d, ntfsmac_mm_mirr_offset(&p.g, k),
+						       ntfsmac_mm_mft_offset(&p.g, k), p.g.record_size))
+					view_ok = false;
+			if (!view_ok) {
+				/* Not the view that the rule describes: do not judge it. */
+				v->reason_codes |= RS(CHECK_FAILED);
+				say(&p, "overlay table is full", "");
+			} else {
+				vol = mount_view(&p);
+				if (vol)
+					split = true;
+				else
+					say(&p, "overlay view does not mount", "");
+			}
 		} else {
 			char buf[96];
 

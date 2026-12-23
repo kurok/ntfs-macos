@@ -51,26 +51,6 @@
 #include "vdev.h"
 #include "volmark_int.h"
 
-/* Read callback of the rule: exact pread on the descriptor. 0, or -1. */
-static int fd_read(void *ctx, uint64_t off, void *buf, size_t len)
-{
-	const int fd = *(const int *)ctx;
-	uint8_t *p = buf;
-
-	while (len > 0) {
-		ssize_t r = pread(fd, p, len, (off_t)off);
-
-		if (r < 0 && errno == EINTR)
-			continue;
-		if (r <= 0)
-			return -1;
-		p += r;
-		off += (uint64_t)r;
-		len -= (size_t)r;
-	}
-	return 0;
-}
-
 /* The rule reads from memory: the first records of both copies, read once (see volmark_sync_mirror). */
 typedef struct mem_regions {
 	const uint8_t *mft, *mir;
@@ -176,7 +156,7 @@ int volmark_sync_mirror(const volmark_args *a)
 	}
 
 	/* Step 1: binding. */
-	if (fd_read(&fd, 0, boot, sizeof(boot)) != 0) {
+	if (ntfsmac_read_exact(fd, boot, sizeof(boot), 0) != 0) {
 		volmark_say("binding", "sector 0 is not readable");
 		return VOLMARK_EXIT_BINDING;
 	}
@@ -219,7 +199,8 @@ int volmark_sync_mirror(const volmark_args *a)
 	mr.mir_off = ntfsmac_mm_mirr_offset(&g, 0);
 	mr.mft_len = mr.mir_len = region;
 	if (mr.mft_off > size || size - mr.mft_off < region || mr.mir_off > size || size - mr.mir_off < region ||
-	    fd_read(&fd, mr.mft_off, mftbuf, region) != 0 || fd_read(&fd, mr.mir_off, mirbuf, region) != 0) {
+	    ntfsmac_read_exact(fd, mftbuf, region, mr.mft_off) != 0 ||
+	    ntfsmac_read_exact(fd, mirbuf, region, mr.mir_off) != 0) {
 		volmark_say("refused", "the first records of $MFT and $MFTMirr could not be read");
 		rc = VOLMARK_EXIT_REFUSED;
 		goto out;
@@ -304,7 +285,7 @@ int volmark_sync_mirror(const volmark_args *a)
 		if (!(res.diff_mask & (1u << k)))
 			continue;
 		chk = malloc(g.record_size);
-		if (!chk || fd_read(&fd, ntfsmac_mm_mirr_offset(&g, k), chk, g.record_size) != 0 ||
+		if (!chk || ntfsmac_read_exact(fd, chk, g.record_size, ntfsmac_mm_mirr_offset(&g, k)) != 0 ||
 		    memcmp(chk, mftbuf + (size_t)k * g.record_size, g.record_size) != 0) {
 			volmark_say("read-back", "a $MFTMirr record is not the $MFT record that was written");
 			free(chk);

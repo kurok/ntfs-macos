@@ -7,15 +7,8 @@
 #include <fcntl.h>
 #include <stddef.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-#if defined(__APPLE__)
-#include <sys/disk.h>
-#elif defined(__linux__)
-#include <linux/fs.h>
-#endif
 
 #include <ntfs-3g/types.h>
 
@@ -55,98 +48,17 @@ int vdev_init(vdev *v, int fd)
 
 int vdev_size(const vdev *v, uint64_t *size)
 {
-	struct stat st;
-
-	if (fstat(v->fd, &st) != 0)
-		return -1;
-	if (S_ISREG(st.st_mode)) {
-		if (st.st_size < 0) {
-			errno = EINVAL;
-			return -1;
-		}
-		*size = (uint64_t)st.st_size;
-		return 0;
-	}
-#if defined(__APPLE__)
-	{
-		uint64_t blocks = 0;
-		uint32_t bsize = 0;
-
-		if (ioctl(v->fd, DKIOCGETBLOCKCOUNT, &blocks) == 0 && ioctl(v->fd, DKIOCGETBLOCKSIZE, &bsize) == 0 &&
-		    bsize != 0 && blocks <= UINT64_MAX / bsize) {
-			*size = blocks * bsize;
-			return 0;
-		}
-	}
-#elif defined(__linux__)
-	{
-		uint64_t bytes = 0;
-
-		if (ioctl(v->fd, BLKGETSIZE64, &bytes) == 0) {
-			*size = bytes;
-			return 0;
-		}
-	}
-#endif
-	errno = ENOTSUP;
-	return -1;
+	return ntfsmac_device_size(v->fd, size);
 }
 
 bool vdev_add_overlay(vdev *v, uint64_t dst, uint64_t src, uint32_t len)
 {
-	if (len == 0 || v->noverlays == VDEV_MAX_OVERLAYS)
-		return false;
-	v->overlay[v->noverlays].dst = dst;
-	v->overlay[v->noverlays].src = src;
-	v->overlay[v->noverlays].len = len;
-	v->noverlays++;
-	return true;
+	return ntfsmac_overlays_add(&v->overlays, dst, src, len);
 }
 
 static vdev *priv(struct ntfs_device *dev)
 {
 	return (vdev *)dev->d_private;
-}
-
-/* Exact pread of the source bytes of an overlay; 0, or -1 with errno. */
-static int pread_all(int fd, void *buf, size_t len, uint64_t off)
-{
-	uint8_t *p = buf;
-
-	while (len > 0) {
-		ssize_t r = pread(fd, p, len, (off_t)off);
-
-		if (r < 0 && errno == EINTR)
-			continue;
-		if (r <= 0) {
-			if (r == 0)
-				errno = EIO;
-			return -1;
-		}
-		p += r;
-		off += (uint64_t)r;
-		len -= (size_t)r;
-	}
-	return 0;
-}
-
-/* Put the overlay bytes over buf[0..n), which was read at device offset `off`. 0, or -1 with errno. */
-static int apply_overlays(const vdev *v, void *buf, size_t n, uint64_t off)
-{
-	unsigned i;
-
-	for (i = 0; i < v->noverlays; i++) {
-		uint64_t dst = v->overlay[i].dst, len = v->overlay[i].len;
-		uint64_t from = off > dst ? off : dst;
-		uint64_t to = off + n < dst + len ? off + n : dst + len;
-
-		if (from >= to)
-			continue;
-		if (pread_all(v->fd, (uint8_t *)buf + (from - off), (size_t)(to - from),
-			      v->overlay[i].src + (from - dst)) != 0)
-			return -1;
-	}
-	return 0;
 }
 
 static int op_open(struct ntfs_device *dev, int flags)
@@ -230,7 +142,7 @@ static s64 op_pread(struct ntfs_device *dev, void *buf, s64 count, s64 offset)
 {
 	s64 r = ntfs_device_unix_io_ops.pread(dev, buf, count, offset);
 
-	if (r > 0 && priv(dev)->noverlays != 0 && apply_overlays(priv(dev), buf, (size_t)r, (uint64_t)offset) != 0)
+	if (r > 0 && ntfsmac_overlays_apply(&priv(dev)->overlays, priv(dev)->fd, buf, (size_t)r, (uint64_t)offset) != 0)
 		return -1;
 	return r;
 }
@@ -247,7 +159,7 @@ static s64 op_read(struct ntfs_device *dev, void *buf, s64 count)
 
 static s64 op_pwrite(struct ntfs_device *dev, const void *buf, s64 count, s64 offset)
 {
-	if (priv(dev)->noverlays != 0) {
+	if (priv(dev)->overlays.n != 0) {
 		errno = EPERM; /* a view is never written through */
 		return -1;
 	}
@@ -260,7 +172,7 @@ static s64 op_write(struct ntfs_device *dev, const void *buf, s64 count)
 	vdev *v = priv(dev);
 	s64 r;
 
-	if (v->noverlays != 0) {
+	if (v->overlays.n != 0) {
 		errno = EPERM;
 		return -1;
 	}

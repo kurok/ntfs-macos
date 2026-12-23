@@ -6,72 +6,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
 
-#if defined(__APPLE__)
-#include <sys/disk.h>
-#elif defined(__linux__)
-#include <linux/fs.h>
-#endif
-
 #include <ntfs-3g/types.h>
-
-/* pread() until len bytes or EOF or error. Returns the bytes read, or -1 if none and an error. */
-static ssize_t pread_loop(int fd, void *buf, size_t len, uint64_t off)
-{
-	size_t done = 0;
-
-	while (done < len) {
-		ssize_t r = pread(fd, (char *)buf + done, len - done, (off_t)(off + done));
-
-		if (r < 0) {
-			if (errno == EINTR)
-				continue;
-			return done ? (ssize_t)done : -1;
-		}
-		if (r == 0)
-			break;
-		done += (size_t)r;
-	}
-	return (ssize_t)done;
-}
-
-static int device_size(int fd, const struct stat *st, uint64_t *size)
-{
-	if (S_ISREG(st->st_mode)) {
-		if (st->st_size < 0)
-			return -1;
-		*size = (uint64_t)st->st_size;
-		return 0;
-	}
-#if defined(__APPLE__)
-	{
-		uint64_t blocks = 0;
-		uint32_t bsize = 0;
-
-		if (ioctl(fd, DKIOCGETBLOCKCOUNT, &blocks) == 0 && ioctl(fd, DKIOCGETBLOCKSIZE, &bsize) == 0 &&
-		    bsize != 0 && blocks <= UINT64_MAX / bsize) {
-			*size = blocks * bsize;
-			return 0;
-		}
-	}
-#elif defined(__linux__)
-	{
-		uint64_t bytes = 0;
-
-		if (ioctl(fd, BLKGETSIZE64, &bytes) == 0) {
-			*size = bytes;
-			return 0;
-		}
-	}
-#endif
-	errno = ENOTSUP;
-	return -1;
-}
 
 int devio_init(devio *d, int fd)
 {
@@ -96,55 +36,31 @@ int devio_init(devio *d, int fd)
 		return -1;
 	}
 	d->is_block = !S_ISREG(st.st_mode);
-	return device_size(fd, &st, &d->size);
+	return ntfsmac_device_size(fd, &d->size);
 }
 
 bool devio_add_overlay(devio *d, uint64_t dst, uint64_t src, uint32_t len)
 {
-	if (d->noverlays == DEVIO_MAX_OVERLAYS)
-		return false;
-	d->overlay[d->noverlays].dst = dst;
-	d->overlay[d->noverlays].src = src;
-	d->overlay[d->noverlays].len = len;
-	d->noverlays++;
-	return true;
+	return ntfsmac_overlays_add(&d->overlays, dst, src, len);
 }
 
 ssize_t devio_pread_some(const devio *d, void *buf, size_t len, uint64_t off)
 {
-	return pread_loop(d->fd, buf, len, off);
-}
+	int err;
+	size_t n = ntfsmac_read_upto(d->fd, buf, len, off, &err);
 
-/* Replace the parts of buf[0..n) at device offset `off` that an overlay covers. */
-static int apply_overlays(const devio *d, void *buf, size_t n, uint64_t off)
-{
-	unsigned i;
-
-	for (i = 0; i < d->noverlays; i++) {
-		const devio_overlay *o = &d->overlay[i];
-		uint64_t from = off > o->dst ? off : o->dst;
-		uint64_t to = off + n < o->dst + o->len ? off + n : o->dst + o->len;
-
-		if (from >= to)
-			continue;
-		if (pread_loop(d->fd, (char *)buf + (from - off), (size_t)(to - from), o->src + (from - o->dst)) !=
-		    (ssize_t)(to - from)) {
-			errno = EIO;
-			return -1;
-		}
+	if (n == 0 && err != 0) {
+		errno = err;
+		return -1;
 	}
-	return 0;
+	return (ssize_t)n;
 }
 
 int devio_pread(devio *d, void *buf, size_t len, uint64_t off)
 {
-	if (len == 0)
-		return 0;
-	if (pread_loop(d->fd, buf, len, off) != (ssize_t)len) {
-		errno = EIO;
+	if (ntfsmac_read_exact(d->fd, buf, len, off) != 0)
 		return -1;
-	}
-	return apply_overlays(d, buf, len, off);
+	return ntfsmac_overlays_apply(&d->overlays, d->fd, buf, len, off);
 }
 
 void devio_note_reads(devio *d, devio_note *notes, size_t cap)
@@ -281,7 +197,7 @@ static s64 op_pread(struct ntfs_device *dev, void *buf, s64 count, s64 offset)
 	}
 #endif
 	r = pread(d->fd, buf, (size_t)count, (off_t)offset);
-	if (r > 0 && apply_overlays(d, buf, (size_t)r, (uint64_t)offset) != 0)
+	if (r > 0 && ntfsmac_overlays_apply(&d->overlays, d->fd, buf, (size_t)r, (uint64_t)offset) != 0)
 		return -1;
 	if (r > 0 && d->nnotes < d->cap_notes)
 		d->notes[d->nnotes++] = (devio_note){ (uint64_t)offset, (size_t)r, buf };

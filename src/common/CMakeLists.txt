@@ -8,6 +8,12 @@ add_executable(test_log test_log.c)
 target_link_libraries(test_log PRIVATE ntfsmac_common ntfsmac_options)
 add_test(NAME common.log COMMAND test_log)
 
+# T-M7-109: devread.h, the reads, the device size and the overlay table that the probe and volmark
+# share. A header only (no library), see its first comment. Needs no libntfs-3g.
+add_executable(test_devread test_devread.c)
+target_link_libraries(test_devread PRIVATE ntfsmac_options)
+add_test(NAME common.devread COMMAND test_devread)
+
 # T-M3-02: the strict stale-$MFTMirr rule (ARCHITECTURE.md section 3.7), shared by
 # the probe and volmark (T-M4-16). Pure C, no libntfs-3g.
 add_library(ntfsmac_mftmirr STATIC mftmirr.c)

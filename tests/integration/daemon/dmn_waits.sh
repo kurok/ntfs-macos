@@ -78,6 +78,21 @@ transient() { case $1 in Probing | Deciding | Mounting | Unmounting) return 0 ;;
 # the volume reached an end state of the attach: Mounted, or Failed (refused or failed)
 settled_row() { _sr=$(state_of "$1"); [ "$_sr" = Mounted ] || [ "$_sr" = Failed ]; }
 settled_s() { settled_row "$1"; }
+# steady_row BSD: the volume is in an end state of the attach, and 0.5 s later still in the same state, mode, mount point
+# and with the same reason. This is in place of a plain sleep after the wait (T-M7-133).
+_end_row() {
+	_er=$(status_of "$1") || return 1
+	printf '%s\n' "$_er" | grep -E '^  (state|mount|mountpoint|reason): '
+}
+steady_row() {
+	_st1=$(_end_row "$1") || return 1
+	case $_st1 in *"  state: Mounted"* | *"  state: Failed"*) ;; *) return 1 ;; esac
+	sleep 0.5
+	_st2=$(_end_row "$1") || return 1
+	[ "$_st1" = "$_st2" ]
+}
+# wait_settled SECONDS BSD: until the volume is steady in an end state of the attach
+wait_settled() { wait_for "$1" steady_row "$2"; }
 # gone BSD: the daemon answered, and that same answer has no row for the volume (two questions would leave a gap
 # in which the daemon can die)
 gone() {
@@ -110,6 +125,24 @@ none_alive() { for _na in $1; do kill -0 "$_na" 2>/dev/null && return 1; done; r
 no_fuse_mounts() { [ "$(mount | grep -cF macfuse)" = 0 ]; }
 # path_gone PATH: nothing is there; an empty PATH (a mount point that was never known) is not "gone"
 path_gone() { [ -n "$1" ] && tmo 10 test ! -e "$1"; }
+
+# ---- Finder ----
+# apple_events [SECONDS]: this session may send Apple events to Finder; ae_rc and ae_out are the status and the text of
+# osascript. Without the permission the system asks on the screen, nobody answers in an unattended guest, and osascript
+# waits until its limit. So it is asked once for all suites of a guest, with a limit of 10 s, and the answer is kept in
+# AE_FILE (T-M7-133). SECONDS: a person attends the run, or the permission must be there: that limit, and an answer "no"
+# of an earlier suite does not count.
+AE_FILE=${AE_FILE:-${HOME:-/tmp}/dmn-apple-events}
+apple_events() {
+	ae_rc=$(sed -n 1p "$AE_FILE" 2>/dev/null)
+	ae_out=$(sed 1d "$AE_FILE" 2>/dev/null)
+	if [ -z "$ae_rc" ] || { [ $# -gt 0 ] && [ "$ae_rc" != 0 ]; }; then
+		ae_rc=0
+		ae_out=$(tmo "${1:-10}" osascript -e 'tell application "Finder" to get name of startup disk' 2>&1) || ae_rc=$?
+		printf '%s\n%s\n' "$ae_rc" "$ae_out" >"$AE_FILE"
+	fi
+	[ "$ae_rc" = 0 ]
+}
 
 # ---- images as virtual disks ----
 _attach() { # _attach HDIUTIL-ARGS...: prints the BSD name (disk7)

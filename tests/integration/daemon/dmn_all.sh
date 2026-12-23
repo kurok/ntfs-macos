@@ -50,7 +50,7 @@
 #                  and saves the tar; the other uses it when it is saved by then, else builds without saving.
 # --share-guests 0 (or NTFSMAC_DMN_SHARE=0) is the old order: every driver its own fresh guest, one after the
 # other, in the order of DRIVER. The result is the same in both modes: DIR/DRIVER.txt, DIR/DRIVER.log and the
-# summary lines `DRIVER exit N  PASS N  FAIL N` in the order of DRIVER, in DIR/summary.txt (rewritten after every
+# summary lines `DRIVER exit N  PASS N  FAIL N  NOT RUNNABLE N` in the order of DRIVER, in DIR/summary.txt (rewritten after every
 # driver, so an interrupt keeps the lines of the drivers that ended) and at the end of the output.
 # Signals: the drivers run in the background of their lane and are waited for, so INT, TERM or HUP to this script
 # alone (not only to its process group) is handled at once: every driver of both lanes and all its commands get
@@ -318,6 +318,9 @@ kill_tree() {
 	# shellcheck disable=SC2086
 	kill -TERM $kt_all 2>/dev/null || true
 }
+# res_line DRIVER EXIT PASS FAIL NOTRUN: the summary line of a driver. NOTRUN counts the cases that this guest could not run
+# (Finder without the permission for Apple events): neither passed nor failed.
+res_line() { printf '%-10s exit %s  PASS %s  FAIL %s  NOT RUNNABLE %s\n' "$@"; }
 # run_driver DRIVER [GUEST]: run it (in GUEST, a shared guest, when given); its summary line goes to the output and to
 # the state; rd_rc is its exit status
 run_driver() {
@@ -339,7 +342,8 @@ run_driver() {
 	fi
 	rd_p=$(grep -c '^PASS' "$rd_out" 2>/dev/null || true)
 	rd_f=$(grep -c '^FAIL' "$rd_out" 2>/dev/null || true)
-	rd_line=$(printf '%-10s exit %s  PASS %s  FAIL %s' "$1" "$rd_rc" "${rd_p:-0}" "${rd_f:-0}")
+	rd_n=$(grep -c '^NOT RUNNABLE: ' "$rd_out" 2>/dev/null || true)
+	rd_line=$(res_line "$1" "$rd_rc" "${rd_p:-0}" "${rd_f:-0}" "${rd_n:-0}")
 	echo "$rd_line"
 	echo "$rd_line" >"$state/res/$1.tmp" && mv "$state/res/$1.tmp" "$state/res/$1"
 	write_summary "$1"
@@ -568,7 +572,7 @@ for dr in $drivers; do
 		case $(cat "$state/res/$dr") in *" exit 0 "*) ;; *) bad=1 ;; esac
 	else
 		# never run (a lane ended before it): a setup error
-		printf '%-10s exit %s  PASS %s  FAIL %s\n' "$dr" 2 0 0 >"$state/res/$dr"
+		res_line "$dr" 2 0 0 0 >"$state/res/$dr"
 		bad=1
 	fi
 done

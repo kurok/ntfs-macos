@@ -45,7 +45,7 @@ one_case() {
 	# the volume settles: its state is Mounted or Failed; the time is criterion 4.1 (within 10 s)
 	wait_for 120 settled_row "$bsd" || true
 	dt=$(( $(date +%s) - t0 ))
-	sleep 2
+	wait_settled 10 "$bsd" || true
 	st=$(state_of "$bsd")
 	mo=$(mount_of "$bsd")
 	re=$(reason_of "$bsd")
@@ -135,8 +135,7 @@ for n in dirty-flag unclean-log log-v2 hiber-lower; do
 	h0=$(sha "$img")
 	bsd=$(attach_image "$img") || { failf "I-DMN-23 $n: hdiutil attach failed"; continue; }
 	[ -n "$bsd" ] || { failf "I-DMN-23 $n: no BSD name"; continue; }
-	wait_for 120 settled_row "$bsd" || true
-	sleep 2
+	wait_settled 120 "$bsd" || true
 	echo "-- I-DMN-23 $n ($bsd): $(row "$bsd")"
 	st=$(state_of "$bsd"); mo=$(mount_of "$bsd"); re=$(reason_of "$bsd"); mp=$(mpoint_of "$bsd")
 	km=$(mount | grep -F " on $mp (" || true)
@@ -168,8 +167,7 @@ for n in dirty-flag unclean-log log-v2 hiber-lower; do
 	h0=$(sha "$img")
 	bsd=$(attach_image "$img") || { failf "I-DMN-23 (no marker) $n: hdiutil attach failed"; continue; }
 	[ -n "$bsd" ] || { failf "I-DMN-23 (no marker) $n: no BSD name"; continue; }
-	wait_for 120 settled_row "$bsd" || true
-	sleep 2
+	wait_settled 120 "$bsd" || true
 	st=$(state_of "$bsd"); mo=$(mount_of "$bsd"); re=$(reason_of "$bsd")
 	echo "-- I-DMN-23 (no marker) $n ($bsd): $(row "$bsd")"
 	case $n in
@@ -256,8 +254,7 @@ i28_refused() {
 	h0=$(sha "$img")
 	bsd=$(attach_image "$img") || { failf "I-DMN-28 $1: hdiutil attach failed"; bsd=; }
 	if [ -n "$bsd" ]; then
-		wait_for 120 settled_row "$bsd" || true
-		sleep 2
+		wait_settled 120 "$bsd" || true
 		echo "-- I-DMN-28 $1 clean-64m-4k ($bsd): $(row "$bsd")"
 		st=$(state_of "$bsd"); mo=$(mount_of "$bsd"); re=$(reason_of "$bsd")
 		eq "I-DMN-28 $1: the attach ends in state Failed" "$st" Failed
@@ -344,8 +341,7 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	img=$(fresh_image clean-64m-4k)
 	bsd=$(attach_image "$img") || { failf "I-DMN-28: hdiutil attach (restored) failed"; bsd=; }
 	if [ -n "$bsd" ]; then
-		wait_for 120 settled_row "$bsd" || true
-		sleep 2
+		wait_settled 120 "$bsd" || true
 		echo "-- I-DMN-28 restored ($bsd): $(row "$bsd")"
 		mount_diag "$bsd"
 		eq "I-DMN-28: the next attach is mounted rw" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
@@ -396,8 +392,7 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	img=$(fresh_image clean-64m-4k)
 	bsd=$(attach_image "$img") || { failf "I-DMN-29: hdiutil attach failed"; bsd=; }
 	if [ -n "$bsd" ]; then
-		wait_for 120 settled_row "$bsd" || true
-		sleep 2
+		wait_settled 120 "$bsd" || true
 		echo "-- I-DMN-29 nobody at the console ($bsd): $(row "$bsd")"
 		re=$(sget "$bsd" reason) # the token and its text
 		eq "I-DMN-29: with nobody at the console the attach ends Failed" "$(state_of "$bsd")" Failed
@@ -432,13 +427,11 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	h0=$(sha "$img")
 	bsd=$(attach_image "$img") || { failf "I-DMN-29 b: hdiutil attach failed"; bsd=; }
 	if [ -n "$bsd" ]; then
-		wait_for 120 settled_row "$bsd" || true
-		sleep 2
+		wait_settled 120 "$bsd" || true
 		eq "I-DMN-29 b: the automatic attach waits" "$(state_of "$bsd") $(reason_of "$bsd" | cut -d: -f1)" "Failed no_console_user"
 		"$CLI" mount --ro "$bsd" >"$work/i29b_mount.out" 2>&1
 		echo "-- I-DMN-29 b: ntfsmac mount --ro $bsd (exit $?): $(tr '\n' ' ' <"$work/i29b_mount.out")"
-		wait_for 60 settled_row "$bsd" || true
-		sleep 2
+		wait_settled 60 "$bsd" || true
 		eq "I-DMN-29 b: the ro request with nobody at the console ends with the same reason" "$(state_of "$bsd") $(reason_of "$bsd" | cut -d: -f1)" "Failed no_console_user"
 		check "I-DMN-29 b: no worker is running" [ "$(workers)" = 0 ]
 		printf '%s\n' "$(id -u)" >"$cuf"
@@ -473,8 +466,7 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	h0=$(sha "$img")
 	bsd=$(attach_image "$img") || { failf "I-DMN-29 c: hdiutil attach failed"; bsd=; }
 	if [ -n "$bsd" ]; then
-		wait_for 120 settled_row "$bsd" || true
-		sleep 2
+		wait_settled 120 "$bsd" || true
 		eq "I-DMN-29 c: the automatic attach waits" "$(state_of "$bsd") $(reason_of "$bsd" | cut -d: -f1)" "Failed no_console_user"
 		if sudo -n mkdir "$PASSIVE_BUNDLE"; then
 			i29_bundle=1

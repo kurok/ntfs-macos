@@ -23,8 +23,8 @@
 # A's mount report a mount table that cannot be read; the record keeps A's mount point, B keeps its
 # worker and no stray-mount line appears; once both seams are released, the retry cleans up.
 #
-# I-DMN-30a (T-M7-27 "Not verified" (a), observation only: it passes whatever it measures): up to 20 runs
-# (bounded also to 15 minutes and by the free space)
+# I-DMN-30a (T-M7-27 "Not verified" (a), observation only: it passes whatever it measures): 3 runs, or
+# DMN30A_RUNS (bounded also to 15 minutes and by the free space)
 # of a rw volume whose worker gets SIGKILL followed at once by unmount(2) with MNT_FORCE of its mount
 # point (tests/integration/daemon/dmn_umount_time.c); each run records how long the row stays in
 # getfsstat(MNT_NOWAIT) after the call returned, and whether it is still listed at the first look
@@ -45,8 +45,7 @@ next_attach_ro() {
 	id=$1 img=$2 f=$3 want=$4
 	h0=$(sha "$img")
 	bsd=$(attach_image "$img")
-	wait_for 120 settled_row "$bsd" || true
-	sleep 2
+	wait_settled 120 "$bsd" || true
 	echo "-- $id next attach ($bsd): $(row "$bsd")"
 	eq "$id next attach: state" "$(state_of "$bsd")" Mounted
 	eq "$id next attach: mode" "$(mount_of "$bsd")" ro
@@ -247,8 +246,7 @@ done
 # the next attach of the image is read-only (the entry stays)
 start_daemon
 bsd=$(attach_image "$img")
-wait_for 120 settled_row "$bsd" || true
-sleep 2
+wait_settled 120 "$bsd" || true
 echo "-- I-DMN-15 c next attach ($bsd): $(row "$bsd")"
 eq "I-DMN-15 c next attach: state" "$(state_of "$bsd")" Mounted
 eq "I-DMN-15 c next attach: mode" "$(mount_of "$bsd")" ro
@@ -314,7 +312,9 @@ rm -f "$img"
 # The run counter has a name of its own: the wait_for of that time used `i` and `t`, and rw_mount calls it, so a loop on
 # `i` restarted after every wait (the 507caa8 run made 3,627 runs and filled the guest's disk). Bounded by
 # DMN30A_RUNS runs, DMN30A_MINUTES minutes in all, and a floor of free space on the system volume.
-DMN30A_RUNS=20 DMN30A_MINUTES=15 DMN30A_FREE_MB=2048
+# 3 runs: all 20 of 2026-12-16 gave the same result (the row is gone when the call returns). After an update of macFUSE:
+# DMN30A_RUNS=20 (T-M7-133).
+DMN30A_RUNS=${DMN30A_RUNS:-3} DMN30A_MINUTES=15 DMN30A_FREE_MB=2048
 echo "== I-DMN-30a (T-M7-27, observation): SIGKILL of a rw worker and a forced unmount at once; time until the row leaves getfsstat, at most $DMN30A_RUNS runs, $DMN30A_MINUTES min"
 sudo -n sh -c "rm -f $JDIR/*" 2>/dev/null
 v30_before=$(ls -A /Volumes)

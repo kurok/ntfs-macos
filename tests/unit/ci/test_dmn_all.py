@@ -30,8 +30,8 @@ DAEMON = os.path.join(REPO, "tests", "integration", "daemon")
 ALL = ["spawn", "spawn-sbx", "sandbox", "errwatch", "journal", "xpc", "mirror", "attach", "dmn"]
 SHARED = ["spawn", "spawn-sbx", "errwatch", "journal", "mirror"]
 OWN = ["sandbox", "xpc", "attach", "dmn"]
-# the summary line of the old dmn_all.sh: printf '%-10s exit %s  PASS %s  FAIL %s'
-LINE_RE = re.compile(r"^(\S+) +exit (\d+)  PASS (\d+)  FAIL (\d+)$")
+# the summary line: printf '%-10s exit %s  PASS %s  FAIL %s  NOT RUNNABLE %s'
+LINE_RE = re.compile(r"^(\S+) +exit (\d+)  PASS (\d+)  FAIL (\d+)  NOT RUNNABLE (\d+)$")
 
 TART_STUB = r'''#!/bin/sh
 # stub of vm/macos/tart.sh: a guest is the directory $STUB_DIR/guests/NAME
@@ -136,6 +136,8 @@ p=$(val "${STUB_PASS:-}" "$n"); p=${p:-3}
 i=0; : >"$out"
 while [ "$i" -lt "$p" ]; do echo "PASS: $n $i" >>"$out"; i=$((i + 1)); done
 [ -z "$(val "${STUB_FAILS:-}" "$n")" ] || echo "FAIL: $n broke" >>"$out"
+i=$(val "${STUB_NOTRUN:-}" "$n")
+while [ "${i:-0}" -gt 0 ]; do echo "NOT RUNNABLE: I-X-$i: no permission" >>"$out"; i=$((i - 1)); done
 [ -z "$(val "${STUB_DIRTY:-}" "$n")" ] || [ -z "$guest" ] || echo "/Volumes/left-by-$n" >"$STUB_DIR/guests/$guest/dirt"
 [ -z "$(val "${STUB_LEFT_MOUNT:-}" "$n")" ] || [ -z "$guest" ] || echo "ntfs on /private/tmp/left-by-$n (macfuse)" >"$STUB_DIR/guests/$guest/mounts"
 # macFUSE's two services as the guest's ps would list them (pid path state): started, restarted, doubled, wedged
@@ -234,8 +236,8 @@ class DmnAllTest(unittest.TestCase):
         for x in lines:
             m = LINE_RE.match(x)
             self.assertIsNotNone(m, x)
-            # the exact old format, padding included
-            self.assertEqual(x, "%-10s exit %s  PASS %s  FAIL %s" % m.groups())
+            # the exact format, padding included
+            self.assertEqual(x, "%-10s exit %s  PASS %s  FAIL %s  NOT RUNNABLE %s" % m.groups())
             if passes is not None:
                 self.assertEqual(int(m.group(3)), passes.get(m.group(1), 3))
 
@@ -418,7 +420,7 @@ class DmnAllTest(unittest.TestCase):
         ev = self.events()
         self.assertEqual(ev["spawn"][2], ev["spawn-sbx"][2])
         self.assertNotEqual(ev["spawn-sbx"][2], ev["errwatch"][2])
-        self.assertEqual(self.summary()[1], "spawn-sbx  exit 1  PASS 3  FAIL 1")
+        self.assertEqual(self.summary()[1], "spawn-sbx  exit 1  PASS 3  FAIL 1  NOT RUNNABLE 0")
         self.assert_clean_end()
 
     def test_shared_guest_that_cannot_be_made_falls_back_to_a_guest_each(self):
@@ -462,6 +464,13 @@ class DmnAllTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr.decode())
         ev = self.events()
         self.assertEqual((ev["dmn"][3], ev["attach"][3]), (tar, tar))
+
+    def test_cases_that_could_not_run_are_counted(self):
+        # "PASS 722 FAIL 0" said nothing about the four Finder cases that did not run (T-M7-133)
+        r = self.run_all("xpc", "dmn", STUB_NOTRUN="dmn=4")
+        self.assertEqual(r.returncode, 0, r.stderr.decode())  # not a failure
+        self.assertEqual(self.summary(), ["xpc        exit 0  PASS 3  FAIL 0  NOT RUNNABLE 0",
+                                          "dmn        exit 0  PASS 3  FAIL 0  NOT RUNNABLE 4"])
 
     def test_options_are_validated(self):
         for args in (["--share-guests", "2"], ["--lanes", "3"], ["nosuch"]):

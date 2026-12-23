@@ -78,8 +78,7 @@ for lf in "$d"/fixtures/label-*.leaf; do
 	leaf=$(cat "$lf")
 	img=$(fresh_image "$n") || { failf "$n: no image"; continue; }
 	bsd=$(attach_image "$img")
-	wait_for 120 settled_s "$bsd" || true
-	sleep 1
+	wait_settled 120 "$bsd" || true
 	echo "-- $n ($bsd) expected leaf '$leaf': mount point '$(sget "$bsd" mountpoint)'"
 	check_one "$n" "$bsd" "$leaf"
 	"$CLI" unmount "$bsd" >/dev/null 2>&1
@@ -94,8 +93,7 @@ ia=$(fresh_image label-dup-a); ib=$(fresh_image label-dup-b)
 ba=$(attach_image "$ia")
 wait_for 120 settled_s "$ba" || true
 bb=$(attach_image "$ib")
-wait_for 120 settled_s "$bb" || true
-sleep 1
+wait_settled 120 "$bb" || true
 ma=$(sget "$ba" mountpoint); mb=$(sget "$bb" mountpoint)
 echo "-- dup-a ($ba): '$ma'; dup-b ($bb): '$mb'"
 eq "I-DMN-18 label-dup-a: mount point" "$ma" "/Volumes/DATA"

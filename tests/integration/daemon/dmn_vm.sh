@@ -303,12 +303,13 @@ run_all() {
 		[ "$s" = stress-kill ] && g=tests/stress/kill/kill_guest.sh
 		[ "$s" = perf ] && g=tests/perf/perf_guest.sh
 		rc=0
+		t0=$(date +%s)
 		[ "$s" != finder ] || [ "$attended" -eq 0 ] || finder_allow
 		[ "$s" != finder ] || [ "$base" != golden-finder ] || finder_check
 		# the output is also kept in the guest (~/dmn-SUITE.log), so a long suite can be watched
-		"$tart_sh" exec "$name" -- "{ DMN_ONLY='$only' DMN_SUITES='$(echo $suites)' KILL_REPS='${KILL_REPS:-}' KILL_TARGETS='${KILL_TARGETS:-}' KILL_STEP='${KILL_STEP:-}' KILL_CONTROL='${KILL_CONTROL:-}' PERF_ARGS='${PERF_ARGS:-}' PERF_LABEL='${PERF_LABEL:-}' FINDER_REQUIRED=$require_finder sh ~/ntfsmac/dmn/$g ~/ntfsmac/dmn; echo \$? >~/dmn-$s.rc; } 2>&1 | tee ~/dmn-$s.log; exit \$(cat ~/dmn-$s.rc)" || rc=$?
+		"$tart_sh" exec "$name" -- "{ DMN_ONLY='$only' DMN_SUITES='$(echo $suites)' KILL_REPS='${KILL_REPS:-}' KILL_TARGETS='${KILL_TARGETS:-}' KILL_STEP='${KILL_STEP:-}' KILL_CONTROL='${KILL_CONTROL:-}' DMN30A_RUNS='${DMN30A_RUNS:-}' PERF_ARGS='${PERF_ARGS:-}' PERF_LABEL='${PERF_LABEL:-}' FINDER_REQUIRED=$require_finder sh ~/ntfsmac/dmn/$g ~/ntfsmac/dmn; echo \$? >~/dmn-$s.rc; } 2>&1 | tee ~/dmn-$s.log; exit \$(cat ~/dmn-$s.rc)" || rc=$?
 		[ "$s" != finder ] || copy_evidence
-		echo "######## suite $s: exit $rc"
+		echo "######## suite $s: exit $rc ($(($(date +%s) - t0)) s)"
 		[ "$rc" -eq 0 ] || echo 1 >"$tmp/failed"
 	done
 }

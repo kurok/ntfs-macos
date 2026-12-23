@@ -63,8 +63,7 @@ unmount_case() {
 	id=$1 trig=$3 known=${4:-}
 	img=$(fresh_image clean-64m-4k)
 	bsd=$(attach_image "$img")
-	wait_for 120 settled_row "$bsd" || true
-	sleep 1
+	wait_settled 120 "$bsd" || true
 	mp=$(mpoint_of "$bsd")
 	leaf=${mp#/Volumes/}
 	mount_diag "$bsd"
@@ -120,14 +119,21 @@ bsd=$(attach_image "$img")
 wait_for 120 settled_row "$bsd" || true
 mp=$(mpoint_of "$bsd")
 leaf=${mp#/Volumes/}
-out=$(tmo 40 osascript -e "tell application \"Finder\" to eject disk \"$leaf\"" 2>&1)
-rc=$?
+# the longer limit when the run requires Finder: a person may have to click Allow
+limit=
+[ "${FINDER_REQUIRED:-0}" -eq 0 ] || limit=40
+if apple_events $limit; then
+	out=$(tmo 40 osascript -e "tell application \"Finder\" to eject disk \"$leaf\"" 2>&1)
+	rc=$?
+else
+	out=$ae_out rc=$ae_rc
+fi
 echo "osascript rc $rc: $out"
 if [ "$rc" -eq 0 ]; then
 	check "I-DMN-13: the volume returns to Appeared after the Finder eject" wait_for 90 has_state "$bsd" Appeared
 	check "I-DMN-13: the mount point is gone and the journal entry removed" sh -c "[ ! -e '$mp' ] && [ \"$(journal_count)\" = 0 ]"
 else
-	note "I-DMN-13: NOT RUNNABLE unattended here: Finder did not accept the AppleScript (rc $rc). See tests/integration/finder/finder_guest.sh"
+	echo "NOT RUNNABLE: I-DMN-13: unattended here: Finder did not accept the AppleScript (rc $rc). See tests/integration/finder/finder_guest.sh"
 	"$CLI" unmount "$bsd" >/dev/null 2>&1
 	wait_for 60 has_state "$bsd" Appeared || true
 fi

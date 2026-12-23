@@ -186,7 +186,8 @@ typedef struct ntfsmac_probe_verdict {
 	bool bitlocker;
 
 	/* `ntfs_version`: "M.m" with M in 1..3, m in 0..9; has_ntfs_version
-	 * is false for JSON null. Display only. */
+	 * is false for JSON null (the policy then never gives rw). The digits
+	 * are checked and kept, not shown (ARCHITECTURE.md section 3.1). */
 	bool has_ntfs_version;
 	uint8_t ntfs_version_major;
 	uint8_t ntfs_version_minor;
@@ -202,8 +203,8 @@ typedef struct ntfsmac_probe_verdict {
 	uint64_t serial;
 
 	uint64_t total_sectors; /* 1 .. 2^63 - 1 */
-	uint32_t cluster_size;  /* power of two, 512 .. 2097152 */
-	uint32_t sector_size;   /* 512, 1024, 2048 or 4096 */
+	uint32_t cluster_size;  /* power of two, 512 .. 2097152; checked, not shown */
+	uint32_t sector_size;   /* 512, 1024, 2048 or 4096; checked, not shown */
 
 	uint32_t volume_flags;  /* NTFSMAC_PROBE_VOLFLAG_BIT() set */
 

@@ -132,12 +132,12 @@ Every field is derived from untrusted on-disk data by a parser that must be assu
 |---|---|---|
 | `schema` | integer, exactly `1` | |
 | `is_ntfs`, `bitlocker` | `true` or `false` | |
-| `ntfs_version` | string `^[1-3]\.[0-9]$`, or `null` | display only, from the parsed digits |
+| `ntfs_version` | string `^[1-3]\.[0-9]$`, or `null` | policy: `null` (an unknown version) is never `rw`. The digits are checked only; for a person who runs the probe by hand |
 | `label` | string, at most 512 bytes of UTF-8 (128 UTF-16 units), no `\u0000` | only as input to the label sanitiser |
 | `serial` | string `^0x[0-9A-F]{16}$` | parsed to a 64-bit integer; every later use (journal file name, tombstone name, `confirm_serial`, display) is re-formatted by the daemon from that integer as 16 upper-case hex digits; the input string is discarded |
 | `total_sectors` | integer, 1 to 2^63 - 1 | journal entry and device binding (section 4.1) |
-| `cluster_size` | integer, a power of two from 512 to 2097152 | |
-| `sector_size` | integer, one of 512, 1024, 2048, 4096 | |
+| `cluster_size` | integer, a power of two from 512 to 2097152 | checked only; for a person who runs the probe by hand |
+| `sector_size` | integer, one of 512, 1024, 2048, 4096 | checked only; for a person who runs the probe by hand (`tests/hardware/collect.sh` reads it) |
 | `volume_flags` | array of at most 9 distinct strings from `DIRTY`, `RESIZE_LOG_FILE`, `UPGRADE_ON_MOUNT`, `MOUNTED_ON_NT4`, `DELETE_USN_UNDERWAY`, `REPAIR_OBJECT_ID`, `CHKDSK_UNDERWAY`, `MODIFIED_BY_CHKDSK`, `UNKNOWN_BITS` | gates in section 3.2 |
 | `logfile` | one of `clean`, `unclean`, `v2_fast_startup`, `unreadable` | policy |
 | `hiberfile` | one of `absent`, `inactive`, `hibernated`, `unreadable` | policy |

@@ -344,11 +344,7 @@ interrupted() {
 }
 
 # ---- preflight checks (read-only; nothing is built or downloaded) -----------------------------
-preflight_a() {
-	docker info >/dev/null 2>&1 || { echo "docker is not reachable"; return 1; }
-	docker image inspect ntfs-macos-linux:release >/dev/null 2>&1 ||
-		{ echo "image ntfs-macos-linux:release is missing: run 'vm/linux/run.sh build' yourself (test-all never builds or downloads it)"; return 1; }
-}
+preflight_a() { image_ready test-all; }
 
 preflight_b() { # QUICK
 	command -v tart >/dev/null 2>&1 || { echo "tart is not installed"; return 1; }

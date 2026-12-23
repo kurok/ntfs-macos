@@ -1,10 +1,11 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Tests the small shared functions of the CI and VM scripts in scripts/lib (T-M7-128), with stand-ins only: no VM, no
-# container, nothing is built. The question whether a VM exists is tested in test_vm_slots.sh.
+# container, nothing is built. The question whether a VM exists (preflight.sh too) is tested in test_vm_slots.sh.
 #   - deps.sh: the fields and the file name of an entry of deps.lock; no other script has the expression for the file name.
 #   - proctree.sh: the processes below a process, with and without the output filters, never from 0 or 1; the stop functions
 #     use it.
+#   - preflight.sh: Docker and the image of environment A, with a stand-in for docker; the check only reads.
 # Registered with CTest as ci.libs (tests/unit/ci/CMakeLists.txt).
 # Usage: tests/unit/ci/test_libs.sh   (exit 0 = all pass)
 set -eu
@@ -133,6 +134,36 @@ if command -v ps >/dev/null 2>&1; then
 	for p in $$ "$child"; do case " $t" in *" $p "*) ;; *) r=1; echo "  no $p in: $t" ;; esac; done
 	check "proc_list: a child of this shell is in its tree" $r
 fi
+
+# ---- preflight.sh: Docker and the image ------------------------------------------------------------------------------
+mkdir "$work/bin"
+cat >"$work/bin/docker" <<'EOS'
+#!/bin/sh
+echo "$*" >>"$STUB_DIR/docker.log"
+case "$1 $2" in
+"info ") exit "${STUB_INFO_RC:-0}" ;;
+"image inspect") [ "$3" = ntfs-macos-linux:release ] || exit 9; exit "${STUB_IMAGE_RC:-0}" ;;
+esac
+exit 9
+EOS
+chmod +x "$work/bin/docker"
+ready() { # ready VAR=VALUE...: image_ready with the stub settings given: its output, then its exit status
+	# shellcheck disable=SC2016 # expanded by the sh that runs it
+	env "$@" STUB_DIR="$work" PATH="$work/bin:$PATH" sh -c '. "$1"; rc=0; image_ready some-script || rc=$?; echo "$rc"' sh "$repo/scripts/lib/preflight.sh" 2>&1
+}
+is "image_ready: Docker and the image are there" "$(ready STUB_INFO_RC=0)" 0
+is "image_ready: Docker does not answer" "$(ready STUB_INFO_RC=1)" "docker is not reachable (Environment A needs it)
+1"
+is "image_ready: no image: the command that the person must run" "$(ready STUB_IMAGE_RC=1)" \
+	"image ntfs-macos-linux:release is missing: run 'vm/linux/run.sh build' yourself (some-script never builds or downloads it)
+1"
+is "image_ready: nothing but the two questions" "$(sort -u "$work/docker.log" | tr '\n' ';')" "image inspect ntfs-macos-linux:release;info;"
+r=0
+for f in scripts/ci-local.sh scripts/test-all.sh; do
+	grep -qE '^[^#]*image_ready ' "$repo/$f" || { echo "  $f does not call image_ready"; r=1; }
+	if grep -nE '^[^#]*docker image inspect' "$repo/$f"; then r=1; fi
+done
+check "ci-local.sh and test-all.sh ask with image_ready" $r
 
 # no script but these has a walk over the parents of the processes, and every signal of a stop function goes to `stop`
 r=0

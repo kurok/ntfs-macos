@@ -23,26 +23,20 @@
 #endif
 
 #include "internal.h"
+#include "helper.h"
 
-#include <errno.h>
-#include <fcntl.h>
 #include <pthread.h>
-#include <signal.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 #include "ntfsmac/log.h"
 
 #define NOTIFY_TEXT_MAX 512u
 #define NOTIFY_TITLE "ntfs-macos"
-
-extern char **environ;
 
 /* ------------------------------------------------------------------ */
 /* Text                                                                */
@@ -228,11 +222,6 @@ int ntfsmac_banner_status(bool waited, int wst)
 	return -1;
 }
 
-bool ntfsmac_banner_killed(bool waited, int wst)
-{
-	return waited && WIFSIGNALED(wst) && WTERMSIG(wst) == SIGKILL;
-}
-
 ntfsmac_banner_outcome ntfsmac_banner_classify(bool started, bool timed_out, int status)
 {
 	ntfsmac_banner_outcome o = {NTFSMAC_BANNER_OK, 0};
@@ -343,106 +332,18 @@ typedef struct banner {
 	char text[NOTIFY_TEXT_MAX];
 } banner;
 
-static uint64_t now_ms(void)
+/* How the helper ended, as ntfsmac_banner_status() says it: -1 when that is not known. */
+static int banner_status(const ntfsmac_helper_end *end)
 {
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+	return ntfsmac_banner_status(end->reaped, end->wst);
 }
-
-/*
- * Run one helper with stdio on /dev/null and wait for it at most `wait_ms`, then kill it. Sets
- * `started`, and `status` as ntfsmac_banner_status() reads it; `timed_out` only when our own
- * SIGKILL ended it (a helper that died of another signal keeps its real status).
- *
- * M7-F04 (T-M7-64): the banner thread runs while other volumes attach, and some descriptors of
- * the daemon get FD_CLOEXEC only after pipe() or accept() returned. So the helper is started with
- * POSIX_SPAWN_CLOEXEC_DEFAULT: it gets 0 to 2 on /dev/null and no other descriptor, whatever
- * another thread opens meanwhile (ARCHITECTURE.md section 5). It also gets its own process group
- * (POSIX_SPAWN_SETPGROUP), and the kill at the end of the wait goes to that group before the
- * leader is reaped, so that a process the helper started (sudo's child) does not outlive it.
- */
-static void run_helper(char *const argv[], unsigned wait_ms, bool *started, bool *timed_out,
-		       int *status)
-{
-	posix_spawn_file_actions_t fa;
-	posix_spawnattr_t at;
-	pid_t pid;
-	char *envp[] = {(char *)"PATH=/usr/bin:/bin:/usr/sbin:/sbin", NULL};
-	int st = 0;
-	bool waited = false;
-
-	*started = false;
-	*timed_out = false;
-	*status = -1;
-	if (posix_spawn_file_actions_init(&fa) != 0)
-		return;
-	if (posix_spawnattr_init(&at) != 0) {
-		posix_spawn_file_actions_destroy(&fa);
-		return;
-	}
-	/* Every step must hold: without them the helper would start with the daemon's descriptors. */
-	if (posix_spawnattr_setpgroup(&at, 0) != 0 ||
-	    posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETPGROUP) != 0 ||
-	    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0) != 0 ||
-	    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0) != 0 ||
-	    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0) != 0) {
-		posix_spawnattr_destroy(&at);
-		posix_spawn_file_actions_destroy(&fa);
-		return;
-	}
-	if (posix_spawn(&pid, argv[0], &fa, &at, argv, envp) == 0) {
-		uint64_t deadline = now_ms() + wait_ms;
-
-		*started = true;
-		for (;;) {
-			pid_t r = waitpid(pid, &st, WNOHANG);
-			struct timespec ts = {0, 50 * 1000000L};
-
-			if (r == pid) {
-				waited = true;
-				break;
-			}
-			if (r < 0 && errno != EINTR)
-				break;
-			if (now_ms() >= deadline) {
-				pid_t k;
-
-				/* The group first, while the leader is not reaped and keeps the group id. */
-				(void)killpg(pid, SIGKILL);
-				(void)kill(pid, SIGKILL);
-				do {
-					k = waitpid(pid, &st, 0);
-				} while (k < 0 && errno == EINTR);
-				waited = k == pid;
-				*timed_out = ntfsmac_banner_killed(waited, st);
-				break;
-			}
-			nanosleep(&ts, NULL);
-		}
-		*status = ntfsmac_banner_status(waited, st);
-	}
-	posix_spawnattr_destroy(&at);
-	posix_spawn_file_actions_destroy(&fa);
-}
-
-#if defined(NTFSMAC_TEST_SEAMS)
-void ntfsmac_notify_test_run_helper(char *const argv[], unsigned wait_ms, bool *started,
-				    bool *timed_out, int *status)
-{
-	run_helper(argv, wait_ms, started, timed_out, status);
-}
-#endif
 
 static void *banner_thread(void *arg)
 {
 	banner *b = arg;
-	char uidtxt[16], who[24];
+	char who[24];
 	/* osascript gives the arguments after the scripts to `on run argv`: the text is data. */
-	char *argv[] = {(char *)"/bin/launchctl", (char *)"asuser", uidtxt,
-			(char *)"/usr/bin/sudo", (char *)"-n", (char *)"-u", who,
-			(char *)"/usr/bin/osascript",
+	char *tool[] = {(char *)"/usr/bin/osascript",
 			(char *)"-e", (char *)"on run argv",
 			(char *)"-e", (char *)"display notification (item 1 of argv) with title (item 2 of argv)",
 			(char *)"-e", (char *)"end run",
@@ -450,19 +351,18 @@ static void *banner_thread(void *arg)
 			(char *)"--", b->text, (char *)NOTIFY_TITLE, NULL};
 	char *probe[] = {(char *)"/usr/bin/sudo", (char *)"-n", (char *)"-u", who,
 			 (char *)"/usr/bin/true", NULL};
-	bool started, timed_out, pstarted, ptimed_out, stored;
-	int status, pstatus;
+	ntfsmac_helper_end end;
 	ntfsmac_banner_outcome o;
+	bool stored;
 
-	snprintf(uidtxt, sizeof uidtxt, "%u", (unsigned)b->uid);
-	snprintf(who, sizeof who, "#%u", (unsigned)b->uid);
-	run_helper(argv, NTFSMAC_BANNER_WAIT_MS, &started, &timed_out, &status);
-	o = ntfsmac_banner_classify(started, timed_out, status);
+	ntfsmac_helper_run_as(b->uid, tool, NTFSMAC_BANNER_WAIT_MS, NULL, 0, &end);
+	o = ntfsmac_banner_classify(end.started, end.timed_out, banner_status(&end));
 	if (ntfsmac_banner_needs_probe(&o)) {
 		/* Exit 1 has two possible sources; ask sudo alone, bounded, in this thread (never in
 		 * doctor), to tell them apart. */
-		run_helper(probe, NTFSMAC_BANNER_PROBE_WAIT_MS, &pstarted, &ptimed_out, &pstatus);
-		o = ntfsmac_banner_refine(o, pstarted && !ptimed_out ? pstatus : -1);
+		snprintf(who, sizeof who, "#%u", (unsigned)b->uid);
+		ntfsmac_helper_run(probe, NTFSMAC_BANNER_PROBE_WAIT_MS, NULL, 0, &end);
+		o = ntfsmac_banner_refine(o, end.started && !end.timed_out ? banner_status(&end) : -1);
 	}
 	/* Only the report learns of a failure; nothing else reads it (T-M7-06). */
 	/* Every failure is logged; only the store depends on the order (a newer outcome wins). */

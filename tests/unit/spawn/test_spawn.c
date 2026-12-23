@@ -32,6 +32,7 @@
 #include "check.h"
 #include "kill_guard.h"
 #include "proc_hook.h"
+#include "wait_hook.h"
 #include "unreaped.h"
 #include "spawn_config.h"
 #include "ntfsmac/log.h"
@@ -1683,12 +1684,12 @@ static void test_failed_children(void)
  */
 static pid_t g_unreaped_pid = -1;
 
-static bool reap_never(pid_t pid, int *status, unsigned ms)
+static ntfsmac_reap reap_never(pid_t pid, unsigned ms, int *status)
 {
 	(void)status;
 	(void)ms;
 	g_unreaped_pid = pid;
-	return false;
+	return NTFSMAC_REAP_RUNNING;
 }
 
 /* ntfsmac_mw_reap_pending() until the list is empty (at most 5 s); then `pid` is no child of ours. */
@@ -1722,7 +1723,7 @@ static void test_unreaped(void)
 
 	/* the worker: killed at the deadline, not reaped, handed over, reaped from the list */
 	c.worker_path = path_of("worker-hang");
-	c.reap = reap_never;
+	ntfsmac_test_reap_set(reap_never);
 	ntfsmac_spawn_config_set(&c);
 	g_unreaped_pid = -1;
 	g_polls = 0;
@@ -1764,10 +1765,171 @@ static void test_unreaped(void)
 	errno = 0;
 	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
 
-	c.reap = NULL;
+	ntfsmac_test_reap_set(NULL);
 	ntfsmac_spawn_config_set(&c);
 	close(ep[0]);
 	close(ep[1]);
+	close(dev);
+}
+
+/*
+ * U-SPN-61 (T-M7-96): the status of a child is lost (SIGCHLD is ignored, so the system reaps each child itself).
+ * A worker that ends before its mount: E_IO at once, no signal to its pid, which can be another process by now
+ * (kill_guard.c would refuse it). A volmark that is killed at its deadline: E_TIMEOUT with -1, as for one that was
+ * reaped. A worker that ends later: the poll says E_IO. None of them is on the list of unreaped children.
+ */
+static void test_lost_status(void)
+{
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_volmark_run vrun;
+	ntfsmac_child child;
+	int dev = open_device(O_RDWR), code = 0, status = 0, i;
+	unsigned refused = g_kill_refused;
+	bool ro = true, exited = false;
+	ntfsmac_dmn_status st = NTFSMAC_DMN_OK;
+
+	link_as("worker-exit7");
+	link_as("worker-ok");
+	link_as("volmark-hang");
+	(void)ntfsmac_mw_take_handed_over();
+	signal(SIGCHLD, SIG_IGN);
+
+	c.worker_path = path_of("worker-exit7");
+	ntfsmac_spawn_config_set(&c);
+	g_polls = 0;
+	g_polls_until_mount = -1;
+	run = worker_run(dev, -1, false, 3);
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(child.pid, -1);
+	CHECK_EQ_INT(child.exit_kind, NTFSMAC_CHILD_EXIT_UNKNOWN);
+
+	c.volmark_path = path_of("volmark-hang");
+	c.worker_path = path_of("worker-ok");
+	ntfsmac_spawn_config_set(&c);
+	memset(&vrun, 0, sizeof vrun);
+	vrun.device_fd = dev;
+	vrun.serial = 0x12AB;
+	vrun.total_sectors = 2048;
+	vrun.timeout_s = 1;
+	CHECK_EQ_INT(ntfsmac_spawn_volmark(&vrun, true, &code), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(code, -1);
+
+	g_polls = 0;
+	g_polls_until_mount = 0;
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
+	if (child.pid > 1) {
+		CHECK_EQ_INT(ntfsmac_child_kill_group(&child), NTFSMAC_DMN_OK);
+		for (i = 0; i < 500 && st == NTFSMAC_DMN_OK && !exited; i++) {
+			st = ntfsmac_child_poll(&child, &exited, &status);
+			usleep(10000);
+		}
+		CHECK_EQ_INT(st, NTFSMAC_DMN_E_IO);
+		CHECK(!exited);
+	}
+
+	signal(SIGCHLD, SIG_DFL);
+	CHECK_EQ_INT(ntfsmac_mw_take_handed_over(), 0);
+	CHECK_EQ_INT(g_kill_refused, refused);
+	close(dev);
+}
+
+/* The worker of `child` can be waited for again: it is killed, if that is not done yet, and its end is seen. */
+static void end_worker(ntfsmac_child *child)
+{
+	bool exited = false;
+	int status = 0, i;
+
+	g_wait_away = 0;
+	(void)ntfsmac_child_kill_group(child);
+	for (i = 0; i < 500 && !exited; i++) {
+		CHECK_EQ_INT(ntfsmac_child_poll(child, &exited, &status), NTFSMAC_DMN_OK);
+		usleep(10000);
+	}
+	CHECK(exited);
+	CHECK_EQ_INT(status, 128 + SIGKILL);
+	CHECK_EQ_INT(child->pid, -1);
+}
+
+/*
+ * U-SPN-62 (T-M7-96): the worker lives, but the wait calls answer ECHILD, as on macOS while a debugger is attached
+ * to it (wait_hook.h). It has not ended: the poll says so and sends no signal, the wait for the mount goes on until
+ * the mount or the deadline, and on the list of unreaped children it stays. A kill that the daemon wants goes to
+ * it only as the process that was started: with another start time its pid is a stranger's and gets nothing.
+ */
+static void test_debugged_worker(void)
+{
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_child child;
+	int dev = open_device(O_RDWR), status = 0, i;
+	unsigned sent;
+	bool ro = true, exited = true;
+	uint64_t born, t0;
+	pid_t pid;
+
+	link_as("worker-ok");
+	link_as("worker-hang");
+	c.worker_path = path_of("worker-ok");
+	ntfsmac_spawn_config_set(&c);
+	run = worker_run(dev, -1, false, 5);
+
+	/* the mount comes while the debugger is attached */
+	g_wait_away = -1;
+	g_polls = 0;
+	g_polls_until_mount = 3;
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
+	pid = child.pid;
+	CHECK(pid > 1);
+	if (pid > 1) {
+		sent = g_kill_sent;
+		for (i = 0; i < 5; i++) {
+			exited = true;
+			CHECK_EQ_INT(ntfsmac_child_poll(&child, &exited, &status), NTFSMAC_DMN_OK);
+			CHECK(!exited);
+		}
+		CHECK_EQ_INT(child.pid, pid);
+		born = child.born;
+		child.born = born + 1u;
+		CHECK_EQ_INT(ntfsmac_child_kill_group(&child), NTFSMAC_DMN_E_STATE);
+		child.born = 0; /* not known */
+		CHECK_EQ_INT(ntfsmac_child_kill_group(&child), NTFSMAC_DMN_E_STATE);
+		CHECK_EQ_INT(g_kill_sent, sent);
+		child.born = born;
+#if defined(__APPLE__)
+		CHECK(born != 0);
+		CHECK_EQ_INT(ntfsmac_child_kill_group(&child), NTFSMAC_DMN_OK);
+		CHECK(g_kill_sent > sent);
+		/* killed, but nobody has reaped it: still not an end */
+		CHECK_EQ_INT(ntfsmac_child_poll(&child, &exited, &status), NTFSMAC_DMN_OK);
+		CHECK(!exited);
+#endif
+		CHECK(ntfsmac_mw_track_unreaped(pid));
+		CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 1);
+		CHECK(ntfsmac_mw_pending_has(pid));
+		g_wait_away = 0;
+		(void)ntfsmac_child_kill_group(&child);
+		CHECK(reaped_from_list(pid));
+	}
+
+	/* no mount: not "ended" at once, but the deadline */
+	c.worker_path = path_of("worker-hang");
+	ntfsmac_spawn_config_set(&c);
+	ntfsmac_test_reap_set(reap_never);
+	g_wait_away = -1;
+	g_polls = 0;
+	g_polls_until_mount = -1;
+	run = worker_run(dev, -1, false, 1);
+	t0 = now_ms();
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK(now_ms() - t0 >= 900);
+	CHECK(child.pid > 1);
+	ntfsmac_test_reap_set(NULL);
+	if (child.pid > 1)
+		end_worker(&child);
+	g_wait_away = 0;
+	errno = 0;
+	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
 	close(dev);
 }
 
@@ -1812,7 +1974,7 @@ static void test_start_timeout(void)
 	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
 
 	/* the same, not reaped: E_BUSY, -4, and the pid is in the list */
-	c.reap = reap_never;
+	ntfsmac_test_reap_set(reap_never);
 	ntfsmac_spawn_config_set(&c);
 	g_unreaped_pid = -1;
 	code = 0;
@@ -1868,7 +2030,7 @@ static void test_start_timeout(void)
 			CHECK(reaped_from_list(pid));
 
 		/* reaped: not flagged */
-		c.reap = NULL;
+		ntfsmac_test_reap_set(NULL);
 		ntfsmac_spawn_config_set(&c);
 		CHECK_EQ_INT(ntfsmac_spawn_worker(&wrun, &child, &ro), NTFSMAC_DMN_E_TIMEOUT);
 		CHECK(!child.start_unreaped);
@@ -1882,7 +2044,7 @@ static void test_start_timeout(void)
 
 	errno = 0;
 	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
-	c.reap = NULL;
+	ntfsmac_test_reap_set(NULL);
 	ntfsmac_spawn_config_set(&c);
 	close(dev);
 }
@@ -2294,6 +2456,8 @@ int main(void)
 	test_first_look_unknown();
 	test_failed_children();
 	test_unreaped();
+	test_lost_status();
+	test_debugged_worker();
 	test_start_timeout();
 	test_refused_worker();
 	test_go_handshake();

@@ -6,6 +6,7 @@
  * the first failure can only be the seams (T-M4-06, audit L5).
  */
 #include "spawn_config.h"
+#include "unreaped.h"
 
 int main(void)
 {
@@ -15,7 +16,7 @@ int main(void)
 	c.sandbox_exec_path = "/bin/true";
 	c.sandbox_owner = 1;
 	c.after_check_hook = NULL;
-	c.reap = NULL;
+	ntfsmac_test_reap_set(NULL); /* unreaped.h */
 	c.worker_delay_s = 0; /* T-M7-43: --worker-mount-delay */
 	c.volmark_read_hold_ms = 0; /* M7-F08: U-SPN-45 */
 	return 0;

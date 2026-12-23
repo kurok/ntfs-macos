@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # U-SPN-46 (M7-F04): spawn_flags_lint.sh must catch what it claims to catch. The real sources pass;
-# each mutated copy of src/daemon/notify.c (attributes NULL, as before M7-F04; the flag dropped
+# each mutated copy of src/daemon/helper.c (attributes NULL, as before M7-F04; the flag dropped
 # from setflags; the result of setflags cast to void; the call split across lines) must fail with the message that names the fault.
 #
 # Usage: spawn_flags_lint_test.sh LINT DIR   (LINT is spawn_flags_lint.sh, DIR is src/daemon)
@@ -11,20 +11,20 @@ set -u
 
 lint=${1:-}
 dir=${2:-}
-[ -f "$lint" ] && [ -f "$dir/notify.c" ] || { echo "usage: spawn_flags_lint_test.sh LINT DIR" >&2; exit 2; }
+[ -f "$lint" ] && [ -f "$dir/helper.c" ] || { echo "usage: spawn_flags_lint_test.sh LINT DIR" >&2; exit 2; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/spawnlint.XXXXXX") || exit 2
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 fails=0
 
 sh "$lint" "$dir" >/dev/null 2>&1 || { echo "FAIL: the real sources do not pass" >&2; fails=$((fails + 1)); }
 
-# mutant NAME SED-SCRIPT MESSAGE: notify.c changed by SED-SCRIPT must fail with MESSAGE
+# mutant NAME SED-SCRIPT MESSAGE: helper.c changed by SED-SCRIPT must fail with MESSAGE
 mutant() {
 	rm -rf "$tmp/m"
 	mkdir "$tmp/m"
 	cp "$dir"/*.c "$tmp/m/"
-	sed "$2" "$dir/notify.c" > "$tmp/m/notify.c"
-	if cmp -s "$dir/notify.c" "$tmp/m/notify.c"; then
+	sed "$2" "$dir/helper.c" > "$tmp/m/helper.c"
+	if cmp -s "$dir/helper.c" "$tmp/m/helper.c"; then
 		printf 'FAIL mutant %s: the edit did not apply\n' "$1" >&2
 		fails=$((fails + 1))
 		return

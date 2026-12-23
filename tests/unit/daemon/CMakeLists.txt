@@ -36,6 +36,8 @@ foreach(t mountpoint mountwatch notify unmount)
   target_include_directories(${t}_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn)
   target_link_libraries(${t}_test PRIVATE ${CMAKE_DL_LIBS})
 endforeach()
+# wait_hook.c takes the place of waitpid() and waitid() (U-SPN-62).
+target_sources(mountwatch_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn/wait_hook.c)
 
 # T-M7-75, T-M7-121: check.h itself: test_kill(), which the unit tests use in place of kill(), CHECK and REQUIRE.
 add_executable(check_test check_test.c)

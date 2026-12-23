@@ -172,9 +172,11 @@ static bool holds(pid_t pid, const struct stat *want)
 /* A child of this process that is not reaped yet: nobody else can have its pid or its group id. */
 static bool own_child(pid_t pid)
 {
+	int (*real)(idtype_t, id_t, siginfo_t *, int); /* not the one of wait_hook.c, which can hide a child */
 	siginfo_t si;
 
-	return pid > 1 && waitid(P_PID, (id_t)pid, &si, WEXITED | WNOHANG | WNOWAIT) == 0;
+	next("waitid", &real);
+	return pid > 1 && real(P_PID, (id_t)pid, &si, WEXITED | WNOHANG | WNOWAIT) == 0;
 }
 
 static bool runs_stand_in(pid_t pid)

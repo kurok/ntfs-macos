@@ -2,6 +2,9 @@
 #
 # T-M3-03: policy library and worker option builder tests (U-POL-*, U-ARGV-*).
 
+# check.h, the CHECK and REQUIRE macros of the unit tests
+include_directories(${PROJECT_SOURCE_DIR}/tests/common)
+
 add_executable(test_policy test_policy.c)
 target_link_libraries(test_policy PRIVATE ntfsmac_policy ntfsmac_options)
 add_test(NAME policy.table COMMAND test_policy)

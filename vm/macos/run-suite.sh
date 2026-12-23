@@ -32,8 +32,12 @@
 # PID of its own script), its own log and artifacts directory; stages.tsv is written in plan order, not in
 # completion order. A failing stage never stops the other lane; guest-build failing skips both. When the
 # second VM slot is not free (another run holds it) the phase runs its lanes one after the other, never waiting
-# for the slot (two runs waiting for each other's slot could never finish). INT/TERM stop every stage of
-# both lanes and delete every guest.
+# for the slot (two runs waiting for each other's slot could never finish). A guest that a stage could not delete
+# still counts: it keeps the second slot to the end of the run and the later phases have one lane; when two are left,
+# the stage guests-left is recorded as failed and the later stages are skipped. This is looked at when a phase ends:
+# inside a phase, and in the whole run with --lanes 1, a stage still starts beside a guest that the stage before it in
+# its lane left, so three are possible there. INT/TERM stop every stage of both
+# lanes and delete every guest.
 #
 # Time limits: a stage that does not end in its limit is stopped as on a signal (TERM to its whole process tree, the output
 # filters excepted, so that its own traps delete its guest; KILL after NTFSMAC_TERM_WAIT seconds, default 300; then a guest
@@ -776,19 +780,22 @@ run_lane() {
 
 # guest_of NAME: go_out = why a guest that the stage NAME made may still exist, empty when there is none. A script that cannot
 # delete its guest only warns (guest_delete), so the list of the VMs is asked: a guest of the kind of this stage that was not
-# there when the stage started counts, also one of somebody else (it cannot be told from ours).
+# there when the stage started counts, also one of somebody else (it cannot be told from ours). go_dead = those of them whose
+# script (the number in the name) has ended: nobody will delete them.
 guest_of() {
 	go_out=
-	if [ -s "$work/left/$1" ]; then
-		go_out="stage $1 may have left a guest"
-	elif ! list_guests; then
+	go_dead=
+	if ! list_guests; then
 		go_out="tart list failed"
 	else
 		kinds_of "$1"
 		for go_v in $(printf '%s\n' "$lg_out" | grep -E "^ntfsmac-($ki_out)-[0-9]+\$" || true); do
-			grep -qxF -- "$go_v" "$work/guests/$1" 2>/dev/null || go_out="the guest $go_v was not there before stage $1"
+			if grep -qxF -- "$go_v" "$work/guests/$1" 2>/dev/null; then continue; fi
+			go_out="the guest $go_v was not there before stage $1"
+			if pid_gone "${go_v##*-}"; then go_dead="$go_dead $go_v"; fi
 		done
 	fi
+	[ ! -s "$work/left/$1" ] || go_out="stage $1 may have left a guest"
 }
 # early_release NAME...: lane 1 with these stages has ended, and a stage of lane 2 can use its slot (the daemon stage, for a
 # second guest). Not when the lane ended with an error or by a signal, or a guest of it may still exist: then the slot is
@@ -803,6 +810,28 @@ early_release() {
 	echo "run-suite: lane 1 has ended: slot-$slot2 is free for the second guest of lane 2" >&2
 	release_second_slot
 }
+# phase_end NAME...: these stages have ended: give the second slot back, unless a guest of them may still exist (see Lanes at the
+# top). When another run has the second slot, there is only the warning: this phase had one lane.
+guest_left= # why a guest may be left
+dead_left=  # the guests that nobody will delete
+phase_end() {
+	for pe_n in "$@"; do
+		[ -e "$work/logs/$pe_n.log" ] || continue # it did not run
+		guest_of "$pe_n"
+		[ -n "$go_out" ] || continue
+		guest_left=$go_out
+		dead_left="$dead_left$go_dead"
+	done
+	[ -n "$guest_left" ] || { release_second_slot; return 0; }
+	echo "run-suite: WARNING: $guest_left: it counts as the second guest from now on" >&2
+	try_second_slot || true
+	# shellcheck disable=SC2086
+	set -- $(printf '%s\n' $dead_left | sort -u)
+	if [ $# -ge 2 ] && [ -z "$blocked" ]; then
+		blocked="two guests are left"
+		fail_stage guests-left "could not be deleted, no other guest may start: $*"
+	fi
+}
 # run_phase "NAMES of lane 1" "NAMES of lane 2" [early]: both lanes at the same time when this run can hold a second slot (a
 # lane is a subshell: it cannot change variables here, so failures are read back from the records), else one after the
 # other. early: the second slot is given back as soon as lane 1 has ended. Only for phase 2: no stage of the later phases
@@ -811,7 +840,7 @@ run_phase() {
 	rp_one=$1
 	rp_two=$2
 	[ -n "$rp_one$rp_two" ] || return 0
-	if [ -n "$rp_one" ] && [ -n "$rp_two" ] && try_second_slot; then
+	if [ -n "$rp_one" ] && [ -n "$rp_two" ] && [ -z "$guest_left" ] && try_second_slot; then
 		ph_conc=1
 		printf '\n== lanes: [%s] || [%s] ==\n' "$rp_one" "$rp_two" >&2
 		# shellcheck disable=SC2086
@@ -831,7 +860,8 @@ run_phase() {
 		[ "$terminating" -eq 0 ] || exit 130
 		ph_conc=0
 		lane_tag=
-		release_second_slot # taken again by the next concurrent phase, if it is free then
+		# shellcheck disable=SC2086
+		phase_end $rp_one $rp_two # the slot is taken again by the next concurrent phase, if it is free then
 		# a lane that crashed (a failing command under set -e) left its remaining stages unrecorded: that is a failure
 		[ "$rp_s1" -eq 0 ] || { fail_stage lane-1 "lane 1 ended with status $rp_s1"; }
 		[ "$rp_s2" -eq 0 ] || { fail_stage lane-2 "lane 2 ended with status $rp_s2"; }
@@ -844,6 +874,8 @@ run_phase() {
 		fi
 		# shellcheck disable=SC2086
 		run_lane 1 $rp_one $rp_two
+		# shellcheck disable=SC2086
+		phase_end $rp_one $rp_two
 	fi
 }
 
@@ -886,6 +918,7 @@ run_one guest-build
 flush_records
 
 if [ "$lanes" -ge 2 ] && [ "$quick" -eq 0 ] && [ -z "$cases" ] && [ -z "$blocked" ]; then
+	phase_end guest-build
 	# phase 2: the long functional suites, 2104 s (1873 + 231) || 2779 s on 2026-12-16 at fc2d047
 	run_phase "integration compat" "daemon" early
 	flush_records

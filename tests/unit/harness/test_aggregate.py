@@ -1339,9 +1339,36 @@ class RunSuiteLanesTest(unittest.TestCase):
                 self.assertLess(self.times()["compat"][1], self.times()["daemon"][1])
                 self.assertEqual(self.held()["daemon"], self.BOTH)
                 self.assertRegex(r.stderr.decode(), r"slot-2 is kept: the guest ntfsmac-harness-\d+ was not there before stage ")
+                # T-M7-158: that guest counts in the later phases too: one lane, and nobody else can take the slot
+                for a, b in (("stress-soak", "stress-kill"), ("stress-parallel", "stress-disconnect")):
+                    self.assertFalse(self.overlap(a, b), r.stderr.decode())
+                    self.assertEqual((self.held()[a], self.held()[b]), (self.BOTH, self.BOTH))
+                if n == "compat":  # the last of its lane, so no stage of the lane ran next to its guest
+                    self.assertEqual(self.max_guests(), 2)
+                self.assertEqual(os.listdir(self.slots), [])
                 for d in (self.sd, self.work):
                     shutil.rmtree(d)
                 os.makedirs(self.sd)
+
+    def test_no_stage_starts_while_two_guests_are_left(self):
+        r = self.run_suite(STUB_MODE="compat=leaves,daemon=leaves", STUB_SLEEP="daemon=1")
+        self.assertEqual(r.returncode, 1, r.stderr.decode())
+        st = {x[0]: x for x in self.stages()}
+        self.assertEqual(st["guests-left"][1], "fail")
+        self.assertRegex(st["guests-left"][3], r"ntfsmac-dmn-\d+ ntfsmac-harness-\d+")
+        self.assertEqual((st["daemon"][1], st["stress-soak"][1], st["stress-kill"][1]), ("pass", "skip", "skip"))
+        self.assertEqual(self.max_guests(), 2)
+        self.assertEqual(os.listdir(self.slots), [])
+
+    def test_no_stage_starts_while_two_guests_are_left_one_by_a_stopped_stage(self):
+        put(os.path.join(self.fake, "vm", "macos", "tart.sh"), '[ "$1" = exists ]\n')  # the guest cannot be deleted
+        r = self.run_suite(STUB_MODE="daemon=stubborn,compat=leaves", NTFSMAC_STAGE_LIMITS="daemon=2", NTFSMAC_TERM_WAIT="1")
+        self.assertEqual(r.returncode, 1, r.stderr.decode())
+        st = {x[0]: x for x in self.stages()}
+        self.assertIn("could not be deleted", st["daemon"][3])
+        self.assertEqual(st["guests-left"][1], "fail")
+        self.assertRegex(st["guests-left"][3], r"ntfsmac-dmn-\d+ ntfsmac-harness-\d+")
+        self.assertEqual((st["stress-soak"][1], st["stress-kill"][1]), ("skip", "skip"))
 
     def test_the_second_slot_is_kept_when_the_guests_cannot_be_listed(self):
         self.stubs["tart"] = ('e=$STUB_DIR/events; if grep -q "compat end" "$e" 2>/dev/null && ! grep -q "daemon end" "$e"; then exit 1; fi\n'

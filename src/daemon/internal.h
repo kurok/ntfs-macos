@@ -860,9 +860,10 @@ typedef struct ntfsmac_da_callbacks {
 	/* The disk was unmounted (user eject, `umount`, or our own). */
 	void (*disk_unmounted)(const char *bsd_name, void *ctx);
 	/*
-	 * macFUSE's own disk of a mount (kind "macfuse-local") disappeared: the mount at `mount_path`
-	 * was taken down through the file system layer, by `umount`, Finder eject or our own
-	 * unmount. It does not happen when the FSKit module process is killed (T-M5-05). May be NULL.
+	 * macFUSE's own disk of a mount (kind "macfuse-local") disappeared: the mount that
+	 * fuse_volume_mounted reported for `bsd_name` was taken down through the file system layer,
+	 * by `umount`, Finder eject or our own unmount. It does not happen when the FSKit module
+	 * process is killed (T-M5-05). May be NULL.
 	 */
 	void (*fuse_volume_gone)(const char *bsd_name, void *ctx);
 	/* A macFUSE disk got a volume path (the mount): the BSD name and the path, to bind it. */

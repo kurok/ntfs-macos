@@ -1602,7 +1602,8 @@ ntfsmac_dmn_status ntfsmac_session_note_write_error(ntfsmac_session *s);
  * f_mntfromname from the mount table, so that a restart can tell this mount from any other with
  * the same name. Once per session; OK without an entry (a read-only session) or when it is
  * recorded already; E_INVAL for an empty or unprintable source; E_IO when the journal update
- * failed (the entry then stays without it, and a restart leaves the mount alone).
+ * failed: the entry then stays without it, and a restart leaves the mount alone; or only the sync after
+ * it failed and the entry has it, unless a power cut takes it away.
  */
 ntfsmac_dmn_status ntfsmac_session_note_mount(ntfsmac_session *s, uint32_t owner, uint64_t fsid,
 					      const char *from);

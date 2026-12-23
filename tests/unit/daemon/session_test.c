@@ -1898,6 +1898,20 @@ static void test_journal_errors(void)
 	ntfsmac_session_free(b.s);
 	fake_done(&f);
 
+	/* T-M7-152: the mount is stored and only the sync after it fails: a write error is stored all the same */
+	fake_init(&f);
+	b = rw_session(&f, &c);
+	sync_fails("write.dir_synced", 1);
+	CHECK_EQ_INT(ntfsmac_session_note_mount(b.s, 501, 0xAF5, "ntfs-3g@macfuse0"), NTFSMAC_DMN_E_IO);
+	ntfsmac_journal_synchook = NULL;
+	CHECK_EQ_INT(ntfsmac_session_note_write_error(b.s), NTFSMAC_DMN_OK);
+	CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_WRITE_ERROR));
+	CHECK_EQ_INT(ntfsmac_session_end(b.s, &w, true, 0, false, &r), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_UNCLEAN);
+	CHECK_EQ_INT(next_attach(&f, &c), NTFSMAC_POLICY_RO);
+	ntfsmac_session_free(b.s);
+	fake_done(&f);
+
 	/* the end: the flag is cleared and the entry moved, then a sync fails. The report stays "not
 	 * clean", although the next attach is read/write */
 	for (i = 0; i < 2; i++) {

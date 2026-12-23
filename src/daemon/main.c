@@ -3014,7 +3014,7 @@ static ntfsmac_mw_identity mount_identity_check(vol *v, uid_t uid, uint64_t id)
 		a.m = &m[hit];
 		dispatch_sync_f(g_journal_q, &a, jq_note_mount);
 		if (a.st != NTFSMAC_DMN_OK)
-			NTFSMAC_LOGW("%s: the mount was not recorded in the journal (%s)", v->bsd,
+			NTFSMAC_LOGW("%s: it is not certain that the mount was recorded in the journal (%s)", v->bsd,
 				     ntfsmac_dmn_status_name(a.st));
 	}
 	free(m);

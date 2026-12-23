@@ -57,7 +57,6 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 	ntfsmac_volmark_effect effect;
 	ntfsmac_dmn_status ws;
 	const char *state, *reason, *name_check;
-	uint32_t known;
 	int vexit = -3;
 	/* About 10 KiB each; the caller holds the mutex of the privileged requests. */
 	static ntfsmac_probe_verdict before;
@@ -75,17 +74,18 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 		return ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_NO_VOLUME);
 	if (vol.held) /* M7-F06: a process may still hold the device; no probe, no write */
 		return ntfsmac_priv_refuse(reply, cap, NTFSMAC_CTL_REASON_DEVICE_BUSY);
+	if (vol.probing) /* T-M7-81: what the attach finds is not known yet */
+		return ntfsmac_priv_refuse(reply, cap, ntfsmac_priv_gate_name(NTFSMAC_GATE_MOUNTED));
 	memset(v, 0, sizeof *v);
+	memset(&in, 0, sizeof in);
+	in.mounted = vol.mounted;
 	bind.fd = -1;
-	if (ntfsmac_priv_probe(p, bsd, v, &bind, &known) != NTFSMAC_DMN_OK) {
+	if (ntfsmac_priv_probe(p, bsd, v, &bind, &in) != NTFSMAC_DMN_OK) {
 		ntfsmac_priv_release_bind(p, &bind);
 		return ntfsmac_priv_refuse(reply, cap, "probe_failed");
 	}
 
-	memset(&in, 0, sizeof in);
 	in.probe = v;
-	in.earlier_codes = known;
-	in.mounted = vol.mounted;
 	in.peer_authorised = true; /* checks 1 to 4 ran before this function was called */
 	in.confirmation_ok = ntfsmac_priv_confirmation_ok(v, confirm_label, confirm_serial);
 	gate = ntfsmac_policy_gate_sync_mirror(&in);

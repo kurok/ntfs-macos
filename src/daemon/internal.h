@@ -2090,6 +2090,11 @@ typedef struct ntfsmac_priv_volume {
 	bool mounted;    /* Mounting, Mounted or Unmounting, in any mode */
 	bool mounted_rw; /* mounted read/write now */
 	/*
+	 * T-M7-81: an attach is probing the disk now (Probing). What it finds is not known yet, and it
+	 * mounts the volume next: both repair actions are refused (reason `mounted`) before any probe.
+	 */
+	bool probing;
+	/*
 	 * M7-F06 (T-M7-66): a process may still hold the device: a volmark killed and not reaped
 	 * (`volmark_held`, T-M7-30) or a device not proven free since a clean-up (`device_busy`,
 	 * T-M7-11). Both repair actions are then refused (reason `device_busy`) before any probe.
@@ -2124,8 +2129,10 @@ typedef struct ntfsmac_priv_sys {
 	 * is asked after the probe, so that an attach that ended in the meantime counts. This request
 	 * is not on the volume's queue: if another disk took the name since the probe, that disk gets
 	 * the codes too, which can only refuse a repair. NULL: nothing is known of earlier probes.
+	 * false: an attach is probing the disk at this moment, so `*known` can lack what it finds, and
+	 * no repair is made.
 	 */
-	uint32_t (*known_codes)(void *ctx, const char *bsd, uint32_t fresh);
+	bool (*known_codes)(void *ctx, const char *bsd, uint32_t fresh, uint32_t *known);
 	/* Close the descriptor in `bind` and set it to -1 (every path that does not write). May be NULL. */
 	void (*bind_release)(void *ctx, ntfsmac_priv_bind *bind);
 	/* Is a volume, on any BSD name, Mounting or Mounted with this journal session id? */
@@ -2210,10 +2217,11 @@ bool ntfsmac_priv_confirmation_ok(const ntfsmac_probe_verdict *v, const char *la
 void ntfsmac_priv_release_bind(const ntfsmac_priv *p, ntfsmac_priv_bind *bind);
 /*
  * probe_fresh, and known_codes after a probe that gave a verdict: what one request finds is known to
- * the next one. `*known` (may be NULL) is for ntfsmac_policy_repair_input.earlier_codes.
+ * the next one. The codes and the state of the disk go into `in` (NULL: not a repair):
+ * `earlier_codes`, and `mounted` when an attach is probing the disk now.
  */
 ntfsmac_dmn_status ntfsmac_priv_probe(const ntfsmac_priv *p, const char *bsd, ntfsmac_probe_verdict *v,
-				      ntfsmac_priv_bind *bind, uint32_t *known);
+				      ntfsmac_priv_bind *bind, ntfsmac_policy_repair_input *in);
 /* M7-F06: after a repair write, tell the registry of a volmark that may still hold the device. */
 void ntfsmac_priv_note_write(const ntfsmac_priv *p, const char *bsd, ntfsmac_dmn_status ws, int vexit);
 /*
@@ -2236,7 +2244,7 @@ typedef struct ntfsmac_priv_sys_real {
 	/* M7-F06: the registry's side of ntfsmac_priv_sys.volmark_held; NULL after init, set by the caller. */
 	void (*volmark_held)(void *ctx, const char *bsd);
 	/* T-M7-81: the same for ntfsmac_priv_sys.known_codes. */
-	uint32_t (*known_codes)(void *ctx, const char *bsd, uint32_t fresh);
+	bool (*known_codes)(void *ctx, const char *bsd, uint32_t fresh, uint32_t *known);
 } ntfsmac_priv_sys_real;
 void ntfsmac_priv_sys_real_init(ntfsmac_priv_sys_real *r, const ntfsmac_session_sys *ss,
 				bool (*volume)(void *, const char *, ntfsmac_priv_volume *),

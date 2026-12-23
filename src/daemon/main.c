@@ -3069,7 +3069,6 @@ static void attach_run(void *arg)
 	if (st != NTFSMAC_DMN_OK)
 		NTFSMAC_LOGW("%s: the probe did not give a verdict (%s); treating it as unknown", v->bsd,
 			     ntfsmac_dmn_status_name(st));
-	(void)sm_apply(v, NTFSMAC_VEV_PROBE_DONE, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
 
 	if (pv->is_ntfs)
 		(void)ntfsmac_label_sanitize(pv->label, pv->label_len, pv->serial, label, sizeof label);
@@ -3079,6 +3078,8 @@ static void attach_run(void *arg)
 	(void)ntfsmac_volrec_set_verdict(&v->rec, pv); /* the one place a verdict is stored */
 	copy_str(v->label, sizeof v->label, label);
 	pthread_mutex_unlock(&g_mu);
+	/* After the verdict: a repair that finds the disk not Probing knows its codes (T-M7-81). */
+	(void)sm_apply(v, NTFSMAC_VEV_PROBE_DONE, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
 
 	/* Step 5: the policy, with the journal (on the journal queue). */
 	memset(&da, 0, sizeof da);
@@ -4324,6 +4325,7 @@ static bool priv_volume_cb(void *ctx, const char *bsd, ntfsmac_priv_volume *out)
 		ntfsmac_volume_in_use(&v->sm, v->session_mode, &ours, &out->mounted_rw); /* M7-D03 */
 		/* A mount by another driver counts: the repair gate wants the volume unmounted. */
 		out->mounted = ours || v->apple_mounted;
+		out->probing = v->sm.state == NTFSMAC_VOL_PROBING; /* T-M7-81 */
 		/* M7-F06: a process may still hold the device; the repair refuses (device_busy). */
 		out->held = v->volmark_held || v->device_busy;
 	}
@@ -4331,19 +4333,24 @@ static bool priv_volume_cb(void *ctx, const char *bsd, ntfsmac_priv_volume *out)
 	return found;
 }
 
-/* T-M7-81: a probe of a privileged request gave `fresh`; what do all probes of this disk say? */
-static uint32_t priv_known_codes_cb(void *ctx, const char *bsd, uint32_t fresh)
+/*
+ * T-M7-81: a probe of a privileged request gave `fresh`; what do all probes of this disk say? False: an
+ * attach is still probing it. Its codes are in the record before it leaves Probing (attach_run()).
+ */
+static bool priv_known_codes_cb(void *ctx, const char *bsd, uint32_t fresh, uint32_t *known)
 {
-	uint32_t known = 0;
+	bool settled = true;
 	vol *v;
 
 	(void)ctx;
 	pthread_mutex_lock(&g_mu);
 	v = vol_find_locked(bsd);
-	if (v != NULL && v->sm.state != NTFSMAC_VOL_GONE)
-		known = ntfsmac_volrec_add_codes(&v->rec, fresh);
+	if (v != NULL && v->sm.state != NTFSMAC_VOL_GONE) {
+		*known = ntfsmac_volrec_add_codes(&v->rec, fresh);
+		settled = v->sm.state != NTFSMAC_VOL_PROBING;
+	}
 	pthread_mutex_unlock(&g_mu);
-	return known;
+	return settled;
 }
 
 /*

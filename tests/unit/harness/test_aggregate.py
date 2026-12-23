@@ -1268,6 +1268,14 @@ class RunSuiteLanesTest(unittest.TestCase):
         except FileNotFoundError:
             return []
 
+    def wait_lines(self, name):
+        # for a file of a process that the run does not wait for; the shell makes the file before the text is in it
+        deadline = time.time() + 30
+        while time.time() < deadline and not self.lines(name):
+            time.sleep(0.05)
+        self.assertTrue(self.lines(name), name + " was not written")
+        return self.lines(name)
+
     def assert_nothing_left(self):
         self.assertEqual(os.listdir(os.path.join(self.sd, "guests")), [])
         self.assertEqual(os.listdir(self.slots), [])
@@ -1381,7 +1389,7 @@ class RunSuiteLanesTest(unittest.TestCase):
                                    NTFSMAC_STAGE_LIMITS="daemon=3", NTFSMAC_TERM_WAIT="4")
                 self.assertEqual(r.returncode, 1, r.stderr.decode())
                 self.assertIsNone(f.poll(), "the process of somebody else was killed")
-                self.assertTrue(alive(int(self.lines("foreign.child")[0])), "its child was killed")
+                self.assertTrue(alive(int(self.wait_lines("foreign.child")[0])), "its child was killed")
                 st = {p[0]: p for p in self.stages()}
                 self.assertIn("time limit of 3 s", st["daemon"][3])
                 own = ["ntfsmac-dmn-" + self.lines("root.pid")[0]]

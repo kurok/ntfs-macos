@@ -105,10 +105,11 @@ case $lanes in 1 | 2) ;; *) die "--lanes (or NTFSMAC_LANES) must be 1 or 2, not 
 [ "$dry" -eq 1 ] || [ -n "$work" ] || die "--work is required"
 case $work in '' | /*) ;; *) work=$(pwd)/$work ;; esac
 case $fixtures in '' | /*) ;; *) fixtures=$(pwd)/$fixtures ;; esac
-if [ -z "$slot_dir" ]; then
-	[ -n "${NTFSMAC_VM_SLOT_DIR:-}${NTFSMAC_STATE:-}${HOME:-}" ] || die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or pass --slot-dir DIR"
-	slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}
-fi
+vm_slot_who=run-suite
+# shellcheck source=../../scripts/lib/vm-slot.sh
+. "$root/scripts/lib/vm-slot.sh"
+[ -n "$slot_dir" ] || slot_dir=$(vm_slot_default) ||
+	die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or pass --slot-dir DIR"
 case $slot_dir in /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
 
 n_stage=0
@@ -122,126 +123,24 @@ lane_tag=
 terminating=0 # a signal was handled
 waiting=0     # 1 while this shell waits for a stage or for the lanes: the stage or phase then records and exits itself
 
-# ---- slot locks (same protocol as dmn_all.sh and scripts/ci-local.sh) ----------------------------------
-# pid_gone PID: 0 when no process has that pid. kill -0 alone would call a live process of another user dead
-# (EPERM), so ps -p is asked too: a process is gone only when both fail.
-pid_gone() {
-	case $1 in '' | *[!0-9]*) return 0 ;; esac
-	kill -0 "$1" 2>/dev/null && return 1
-	ps -p "$1" >/dev/null 2>&1 && return 1
-	return 0
-}
-# grab_slot_claim SRC PID: take over a stale slot of dir gs_d by claiming its pid file SRC (the slot dir itself never
-# moves, so the number of slots can never be exceeded): rename SRC to pid.$$ (atomic, one contender wins), check it
-# still holds the stale PID, then create the pid file (noclobber: it must not exist). A file whose content is not the
-# stale PID (a live run's pid) is never deleted: it is put back, or left where it is.
-grab_slot_claim() {
-	mv "$1" "$gs_d/pid.$$" 2>/dev/null || return 1
-	gs_x=$(cat "$gs_d/pid.$$" 2>/dev/null || true)
-	if [ "$gs_x" = "$2" ]; then
-		if (set -C; echo $$ >"$gs_d/pid") 2>/dev/null; then
-			rm -f "$gs_d/pid.$$"
-			return 0
-		fi
-		rm -f "$gs_d/pid.$$" # the stale content only; somebody else has created the pid file
-		return 1
-	fi
-	[ -e "$1" ] || mv "$gs_d/pid.$$" "$1" 2>/dev/null || true
-	return 1
-}
-# grab_slot N: take slot-N when it is free or its holder is gone; 0 on success, 1 when someone else holds it.
-# Stale: the pid file names a dead process, or is empty and more than a minute old (a crash between its creation
-# and its write); or there is no pid file and a pid.N claim file of a dead claimer N, or more than a minute old (a
-# crash after the rename; N may be a reused pid) holding a dead pid; or an empty slot more than a minute old (a
-# crash between mkdir and the pid file).
-grab_slot() {
-	gs_d=$slot_dir/slot-$1
-	if mkdir "$gs_d" 2>/dev/null; then
-		echo $$ >"$gs_d/pid"
-		return 0
-	fi
-	if [ -e "$gs_d/pid" ]; then
-		gs_p=$(cat "$gs_d/pid" 2>/dev/null || true)
-		if [ -n "$gs_p" ]; then
-			pid_gone "$gs_p" || return 1
-		else
-			[ -n "$(find "$gs_d/pid" -mmin +1 2>/dev/null)" ] || return 1
-		fi
-		grab_slot_claim "$gs_d/pid" "$gs_p" || return 1
-		echo "run-suite: removed the stale slot-$1 (holder '$gs_p' is gone)" >&2
-		return 0
-	fi
-	gs_k=
-	for gs_c in "$gs_d"/pid.*; do
-		[ -f "$gs_c" ] || continue
-		gs_k=1
-		# a claim in progress (its claimer is alive and the file is recent): leave the slot alone
-		if ! pid_gone "${gs_c##*/pid.}" && [ -z "$(find "$gs_c" -mmin +1 2>/dev/null)" ]; then
-			return 1
-		fi
-	done
-	for gs_c in "$gs_d"/pid.*; do
-		[ -f "$gs_c" ] || continue
-		gs_p=$(cat "$gs_c" 2>/dev/null || true)
-		if [ -n "$gs_p" ] && pid_gone "$gs_p"; then
-			grab_slot_claim "$gs_c" "$gs_p" || return 1
-			echo "run-suite: removed the stale slot-$1 (claim of a gone run, holder $gs_p is gone)" >&2
-			return 0
-		fi
-		# the claimer died holding a live pid: give the pid file back
-		[ ! -e "$gs_d/pid" ] && mv "$gs_c" "$gs_d/pid" 2>/dev/null || true
-		return 1
-	done
-	[ -z "$gs_k" ] || return 1
-	# an empty slot that is more than a minute old
-	[ -n "$(find "$gs_d" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1
-	(set -C; echo $$ >"$gs_d/pid") 2>/dev/null || return 1
-	echo "run-suite: took the abandoned slot-$1 (no pid file)" >&2
-	return 0
-}
-# release_one N: give slot-N back, but only when its pid file holds this shell's pid
-release_one() {
-	[ "$(cat "$slot_dir/slot-$1/pid" 2>/dev/null || true)" = "$$" ] || return 0
-	rm -f "$slot_dir/slot-$1/pid"
-	rmdir "$slot_dir/slot-$1" 2>/dev/null || true
-}
+# ---- slot locks (scripts/lib/vm-slot.sh) --------------------------------------------------------------
 # take_slot: wait for a first slot (the run holds it from the preflight to the end)
 take_slot() {
-	mkdir -p "$slot_dir"
-	while [ -z "$slot" ]; do
-		for ts_s in ${NTFSMAC_VM_SLOTS:-1 2}; do
-			if grab_slot "$ts_s"; then
-				slot=$ts_s
-				break
-			fi
-		done
-		[ -n "$slot" ] || sleep "${NTFSMAC_SLOT_WAIT:-30}"
-		[ "$terminating" -eq 0 ] || exit 130
-	done
+	vm_slot_wait "$slot_dir"
+	slot=$vm_slot
 	echo "run-suite: holding slot-$slot in $slot_dir" >&2
 }
-# try_second_slot: the slot of the second lane. NEVER waits: two runs that each hold one slot and wait for another
-# would never finish. 0 when this run holds a second slot now, 1 when it does not (the lanes then run one after the other)
+# try_second_slot: the slot of the second lane. 0 when this run holds a second slot now, 1 when it does not (the lanes then
+# run one after the other)
 try_second_slot() {
 	[ -z "$slot2" ] || return 0
-	for t2_s in ${NTFSMAC_VM_SLOTS:-1 2}; do
-		[ "$t2_s" != "$slot" ] || continue
-		if grab_slot "$t2_s"; then
-			slot2=$t2_s
-			echo "run-suite: holding slot-$slot2 as well (second lane) in $slot_dir" >&2
-			return 0
-		fi
-	done
-	return 1
+	vm_slot_second "$slot_dir" "$slot" || return 1
+	slot2=$vm_slot
+	echo "run-suite: holding slot-$slot2 as well (second lane) in $slot_dir" >&2
 }
 release_second_slot() {
-	[ -z "$slot2" ] || release_one "$slot2"
+	[ -z "$slot2" ] || vm_slot_release "$slot_dir" "$slot2"
 	slot2=
-}
-release_slot() {
-	release_second_slot
-	[ -z "$slot" ] || release_one "$slot"
-	slot=
 }
 
 # ---- records: one file per stage, merged into stages.tsv in plan order --------------------------------
@@ -430,7 +329,7 @@ drop_slots() {
 		ds_h=$(cat "$slot_dir/slot-$ds_s/pid" 2>/dev/null || true)
 		for ds_p in "$@"; do
 			# taken over as any stale slot, which is atomic, then released
-			if [ "$ds_h" = "$ds_p" ] && pid_gone "$ds_p" && grab_slot "$ds_s"; then release_one "$ds_s"; fi
+			if [ "$ds_h" = "$ds_p" ] && pid_gone "$ds_p" && vm_slot_try "$slot_dir" "$ds_s"; then vm_slot_release "$slot_dir" "$ds_s"; fi
 		done
 	done
 }
@@ -551,7 +450,7 @@ on_exit() {
 	oe_rc=$?
 	trap '' INT TERM HUP
 	[ "$dry" -eq 1 ] || flush_records
-	release_slot
+	vm_slot_release_all "$slot_dir"
 	[ "$dry" -eq 1 ] || echo "$oe_rc" >"$work/suite.rc"
 }
 # The signal is handled at once (stages run in the background, see stage()): every stage is stopped and gone before

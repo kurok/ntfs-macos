@@ -837,7 +837,7 @@ class RunSuiteTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         d = self.tmp.name
         self.fake = os.path.join(d, "repo")
-        for rel in ("vm/macos/run-suite.sh", "scripts/test-all.sh"):
+        for rel in ("vm/macos/run-suite.sh", "scripts/test-all.sh", "scripts/lib/vm-slot.sh"):
             os.makedirs(os.path.dirname(os.path.join(self.fake, rel)), exist_ok=True)
             shutil.copy(os.path.join(REPO, rel), os.path.join(self.fake, rel))
         put(os.path.join(self.fake, "tests", "harness", "run-env-b.sh"),
@@ -856,13 +856,13 @@ class RunSuiteTest(unittest.TestCase):
         self.slots = os.path.join(d, "slots")
         self.stubs = {"tart": 'echo ntfsmac-golden', "docker": "exit 0"}
 
-    def run_suite(self, *args, **env):
+    def run_suite(self, *args, slot_args=None, **env):
         bindir = make_stubs(self.tmp.name, self.stubs)
         e = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
         e.update(env)
-        return subprocess.run(["sh", os.path.join(self.fake, "vm", "macos", "run-suite.sh"), "--work", self.work,
-                               "--slot-dir", self.slots] + list(args), env=e, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE)
+        return subprocess.run(["sh", os.path.join(self.fake, "vm", "macos", "run-suite.sh"), "--work", self.work] +
+                              (["--slot-dir", self.slots] if slot_args is None else slot_args) + list(args), env=e,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def stages(self):
         out = {}
@@ -944,8 +944,40 @@ class RunSuiteTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.slots))
 
     def test_slot_default_directory_is_used(self):
-        with open(os.path.join(REPO, "vm", "macos", "run-suite.sh")) as f:
-            self.assertIn("slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}", f.read())
+        state = os.path.join(self.tmp.name, "state")
+        r = self.run_suite("--quick", slot_args=[], NTFSMAC_VM_SLOT_DIR="", NTFSMAC_STATE=state)
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        self.assertIn("run-suite: holding slot-1 in %s/slots\n" % state, r.stderr.decode())
+        self.assertEqual(os.listdir(os.path.join(state, "slots")), [])
+
+    def test_a_signal_while_the_run_waits_for_its_first_slot(self):
+        holder = subprocess.Popen(["sleep", "120"])
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        for n in ("slot-1", "slot-2"):
+            put(os.path.join(self.slots, n, "pid"), "%d\n" % holder.pid)
+        env = dict(os.environ, PATH=make_stubs(self.tmp.name, self.stubs) + os.pathsep + os.environ["PATH"], NTFSMAC_SLOT_WAIT="0.2")
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                work = "%s.%d" % (self.work, sig)
+                # a test that runs in the background can have INT ignored, and a shell cannot trap it then
+                p = subprocess.Popen(["sh", os.path.join(self.fake, "vm", "macos", "run-suite.sh"), "--work", work, "--quick", "--slot-dir",
+                                      self.slots], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+                self.addCleanup(p.kill)
+                deadline = time.time() + 30
+                while time.time() < deadline and not os.path.exists(os.path.join(work, "suite.pid")):
+                    time.sleep(0.02)
+                time.sleep(0.5)
+                self.assertIsNone(p.poll())
+                p.send_signal(sig)
+                _out, err = p.communicate(timeout=60)
+                self.assertEqual(p.returncode, 130, err.decode())
+                self.assertNotIn("holding slot", err.decode())
+                self.assertEqual(os.path.getsize(os.path.join(work, "stages.tsv")), 0)  # no stage was run
+                for n in ("slot-1", "slot-2"):
+                    with open(os.path.join(self.slots, n, "pid")) as f:
+                        self.assertEqual(int(f.read()), holder.pid)
 
 
 STAGE_STUB = r'''# a fake stage: one "guest" (a directory) for its whole run, an event log with times, and the exit status and the
@@ -1021,7 +1053,7 @@ class RunSuiteLanesTest(unittest.TestCase):
         self.fake = os.path.join(d, "repo")
         self.sd = os.path.join(d, "stub")  # events, counts and the fake guests
         os.makedirs(self.sd)
-        for rel in ("vm/macos/run-suite.sh", "scripts/test-all.sh"):
+        for rel in ("vm/macos/run-suite.sh", "scripts/test-all.sh", "scripts/lib/vm-slot.sh"):
             os.makedirs(os.path.dirname(os.path.join(self.fake, rel)), exist_ok=True)
             shutil.copy(os.path.join(REPO, rel), os.path.join(self.fake, rel))
         put(os.path.join(self.fake, "vm", "macos", "stage.sh"), STAGE_STUB)

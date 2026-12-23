@@ -10,7 +10,7 @@
 # downloaded), and the same tar is built twice with packaging/build-pkg.sh, each
 # build in its own FRESH clone of the golden VM, at the same guest paths (~/ntfsmac/tree,
 # ~/ntfsmac/work), with the same label, NTFSMAC_SOURCE_REV and SOURCE_DATE_EPOCH (the commit time).
-# The two builds run one after the other in one VM slot (vm/macos/run-suite.sh slot protocol), so
+# The two builds run one after the other in one VM slot (scripts/lib/vm-slot.sh), so
 # they are minutes apart. Each clone is deleted when its build is copied back, and on any exit.
 # Then both results are compared as in --compare.
 #
@@ -37,7 +37,7 @@
 #   --allow-dirty  build the working tree instead of HEAD: the tracked files as they are plus the files
 #                not yet tracked and not ignored (as scripts/release-local.sh --allow-dirty sends them);
 #                SOURCE_DATE_EPOCH is still the time of HEAD and the label ends in .dirty
-# Env: NTFSMAC_VM_SLOT_DIR, NTFSMAC_VM_SLOTS, NTFSMAC_SLOT_WAIT (the slot protocol of run-suite.sh)
+# Env: NTFSMAC_VM_SLOT_DIR, NTFSMAC_VM_SLOTS, NTFSMAC_SLOT_WAIT (the VM slots, scripts/lib/vm-slot.sh)
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -100,9 +100,14 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
-# the default VM slot directory (set below, before the first guest) needs HOME; checked before any work. --compare takes no slot
-[ "$mode" = compare ] || [ -n "${NTFSMAC_VM_SLOT_DIR:-}${NTFSMAC_STATE:-}${HOME:-}" ] ||
-	die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or set NTFSMAC_VM_SLOT_DIR (the --slot-dir of run-suite.sh)" 2
+# the default VM slot directory needs HOME: asked before any work. --compare takes no slot
+if [ "$mode" = build ]; then
+	vm_slot_who=repro-check
+	# shellcheck source=lib/vm-slot.sh
+	. "$here/lib/vm-slot.sh"
+	slot_dir=$(vm_slot_default) ||
+		die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or set NTFSMAC_VM_SLOT_DIR (the --slot-dir of run-suite.sh)" 2
+fi
 [ "$(uname -s)" = Darwin ] || die "needs macOS (pkgutil, xar, lsbom, codesign)" 2
 for t in pkgutil xar lsbom codesign otool nm strings shasum file perl cmp; do
 	command -v "$t" >/dev/null 2>&1 || die "missing tool: $t" 2
@@ -415,97 +420,13 @@ git -c tar.umask=022 -c core.autocrlf=false -c core.eol=lf archive --format=tar 
 	--prefix=third_party/cache/ --add-file="$root/third_party/cache/$tarball" --prefix= "$tree" >"$work/src.tar" ||
 	die "git archive of the tree failed"
 
-# ---- VM slot (the protocol of vm/macos/run-suite.sh: mkdir slot-N, pid file with this shell's pid) ----
-slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}
-case $slot_dir in /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
-slot=
-pid_gone() {
-	case $1 in '' | *[!0-9]*) return 0 ;; esac
-	kill -0 "$1" 2>/dev/null && return 1
-	ps -p "$1" >/dev/null 2>&1 && return 1
-	return 0
-}
-grab_slot_claim() {
-	mv "$1" "$gs_d/pid.$$" 2>/dev/null || return 1
-	gs_x=$(cat "$gs_d/pid.$$" 2>/dev/null || true)
-	if [ "$gs_x" = "$2" ]; then
-		if (set -C; echo $$ >"$gs_d/pid") 2>/dev/null; then
-			rm -f "$gs_d/pid.$$"
-			return 0
-		fi
-		rm -f "$gs_d/pid.$$"
-		return 1
-	fi
-	[ -e "$1" ] || mv "$gs_d/pid.$$" "$1" 2>/dev/null || true
-	return 1
-}
-grab_slot() {
-	gs_d=$slot_dir/slot-$1
-	if mkdir "$gs_d" 2>/dev/null; then
-		echo $$ >"$gs_d/pid"
-		return 0
-	fi
-	if [ -e "$gs_d/pid" ]; then
-		gs_p=$(cat "$gs_d/pid" 2>/dev/null || true)
-		if [ -n "$gs_p" ]; then
-			pid_gone "$gs_p" || return 1
-		else
-			[ -n "$(find "$gs_d/pid" -mmin +1 2>/dev/null)" ] || return 1
-		fi
-		grab_slot_claim "$gs_d/pid" "$gs_p" || return 1
-		echo "repro-check: removed the stale slot-$1 (holder '$gs_p' is gone)" >&2
-		return 0
-	fi
-	gs_k=
-	for gs_c in "$gs_d"/pid.*; do
-		[ -f "$gs_c" ] || continue
-		gs_k=1
-		if ! pid_gone "${gs_c##*/pid.}" && [ -z "$(find "$gs_c" -mmin +1 2>/dev/null)" ]; then
-			return 1
-		fi
-	done
-	for gs_c in "$gs_d"/pid.*; do
-		[ -f "$gs_c" ] || continue
-		gs_p=$(cat "$gs_c" 2>/dev/null || true)
-		if [ -n "$gs_p" ] && pid_gone "$gs_p"; then
-			grab_slot_claim "$gs_c" "$gs_p" || return 1
-			echo "repro-check: removed the stale slot-$1 (claim of a gone run, holder $gs_p is gone)" >&2
-			return 0
-		fi
-		[ ! -e "$gs_d/pid" ] && mv "$gs_c" "$gs_d/pid" 2>/dev/null || true
-		return 1
-	done
-	[ -z "$gs_k" ] || return 1
-	[ -n "$(find "$gs_d" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1
-	(set -C; echo $$ >"$gs_d/pid") 2>/dev/null || return 1
-	echo "repro-check: took the abandoned slot-$1 (no pid file)" >&2
-	return 0
-}
-release_slot() {
-	[ -n "$slot" ] || return 0
-	if [ "$(cat "$slot_dir/slot-$slot/pid" 2>/dev/null || true)" = "$$" ]; then
-		rm -f "$slot_dir/slot-$slot/pid"
-		rmdir "$slot_dir/slot-$slot" 2>/dev/null || true
-	fi
-	slot=
-}
-take_slot() {
-	mkdir -p "$slot_dir"
-	while [ -z "$slot" ]; do
-		for ts_s in ${NTFSMAC_VM_SLOTS:-1 2}; do
-			if grab_slot "$ts_s"; then slot=$ts_s; break; fi
-		done
-		[ -n "$slot" ] || sleep "${NTFSMAC_SLOT_WAIT:-30}"
-	done
-	echo "repro-check: holding slot-$slot in $slot_dir" >&2
-}
-
+# ---- the two builds, in one VM slot ----------------------------------------------------------------------
 vms=
 cleanup() {
 	for vm in $vms; do
 		guest_delete repro-check "$vm" /dev/null
 	done
-	release_slot
+	vm_slot_release_all "$slot_dir"
 }
 guest_traps cleanup
 
@@ -513,7 +434,8 @@ gexec() { # vm command-string: run in the guest with Homebrew on PATH
 	tart exec "$1" /bin/sh -c "export PATH=/opt/homebrew/bin:/usr/local/bin:\$PATH; $2"
 }
 
-take_slot
+vm_slot_wait "$slot_dir"
+echo "repro-check: holding slot-$vm_slot in $slot_dir" >&2
 for side in a b; do
 	vm=ntfsmac-repro-$side-$$
 	log "build $side in a fresh clone $vm"

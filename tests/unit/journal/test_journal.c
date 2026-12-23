@@ -27,8 +27,8 @@ static ntfsmac_journal *open_fresh(char *base, size_t bsize, char *jdir,
 	ntfsmac_journal *j = NULL;
 
 	jt_jdir(base, bsize, jdir, jsize);
-	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
-	CHECK(j != NULL);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	REQUIRE(j != NULL);
 	return j;
 }
 
@@ -37,7 +37,7 @@ static void entry_path(char *out, size_t size, const char *jdir, uint64_t serial
 {
 	char name[NTFSMAC_JOURNAL_IDNAME_SIZE];
 
-	CHECK(ntfsmac_journal_format_idname(name, sizeof(name), serial, JT_TS) == 0);
+	REQUIRE(ntfsmac_journal_format_idname(name, sizeof(name), serial, JT_TS) == 0);
 	jt_path(out, size, jdir, name, NULL);
 }
 
@@ -46,7 +46,7 @@ static void legacy_path(char *out, size_t size, const char *jdir, uint64_t seria
 {
 	char name[NTFSMAC_JOURNAL_NAME_SIZE];
 
-	CHECK(ntfsmac_journal_format_name(name, sizeof(name), serial) == 0);
+	REQUIRE(ntfsmac_journal_format_name(name, sizeof(name), serial) == 0);
 	jt_path(out, size, jdir, name, NULL);
 }
 
@@ -58,40 +58,40 @@ static void test_names(void)
 	char t[NTFSMAC_JOURNAL_TMPNAME_SIZE];
 	char b[NTFSMAC_JOURNAL_TOMBNAME_SIZE];
 
-	CHECK(ntfsmac_journal_format_name(n, sizeof(n), 0) == 0);
-	CHECK(strcmp(n, "0000000000000000") == 0);
-	CHECK(ntfsmac_journal_format_name(n, sizeof(n), 1) == 0);
-	CHECK(strcmp(n, "0000000000000001") == 0);
-	CHECK(ntfsmac_journal_format_name(n, sizeof(n), UINT64_MAX) == 0);
-	CHECK(strcmp(n, "FFFFFFFFFFFFFFFF") == 0);
-	CHECK(ntfsmac_journal_format_name(n, sizeof(n), 0x0123456789ABCDEFull) == 0);
-	CHECK(strcmp(n, "0123456789ABCDEF") == 0);
-	CHECK(ntfsmac_journal_format_name(n, 16, 1) == -1);
-	CHECK(ntfsmac_journal_format_name(NULL, 17, 1) == -1);
+	REQUIRE(ntfsmac_journal_format_name(n, sizeof(n), 0) == 0);
+	REQUIRE(strcmp(n, "0000000000000000") == 0);
+	REQUIRE(ntfsmac_journal_format_name(n, sizeof(n), 1) == 0);
+	REQUIRE(strcmp(n, "0000000000000001") == 0);
+	REQUIRE(ntfsmac_journal_format_name(n, sizeof(n), UINT64_MAX) == 0);
+	REQUIRE(strcmp(n, "FFFFFFFFFFFFFFFF") == 0);
+	REQUIRE(ntfsmac_journal_format_name(n, sizeof(n), 0x0123456789ABCDEFull) == 0);
+	REQUIRE(strcmp(n, "0123456789ABCDEF") == 0);
+	REQUIRE(ntfsmac_journal_format_name(n, 16, 1) == -1);
+	REQUIRE(ntfsmac_journal_format_name(NULL, 17, 1) == -1);
 
-	CHECK(ntfsmac_journal_format_tmpname(t, sizeof(t), 2) == 0);
-	CHECK(strcmp(t, ".0000000000000002.tmp") == 0);
-	CHECK(ntfsmac_journal_format_tmpname(t, sizeof(t), UINT64_MAX) == 0);
-	CHECK(strcmp(t, ".FFFFFFFFFFFFFFFF.tmp") == 0);
-	CHECK(ntfsmac_journal_format_tmpname(t, 21, 2) == -1);
+	REQUIRE(ntfsmac_journal_format_tmpname(t, sizeof(t), 2) == 0);
+	REQUIRE(strcmp(t, ".0000000000000002.tmp") == 0);
+	REQUIRE(ntfsmac_journal_format_tmpname(t, sizeof(t), UINT64_MAX) == 0);
+	REQUIRE(strcmp(t, ".FFFFFFFFFFFFFFFF.tmp") == 0);
+	REQUIRE(ntfsmac_journal_format_tmpname(t, 21, 2) == -1);
 
-	CHECK(ntfsmac_journal_format_tombstone(b, sizeof(b), 0xAB, 0) == 0);
-	CHECK(strcmp(b, "00000000000000AB-19700101T000000Z") == 0);
-	CHECK(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, 1700000000) == 0);
-	CHECK(strcmp(b, "0000000000000001-20231114T221320Z") == 0);
-	CHECK(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, 951782400) == 0);
-	CHECK(strcmp(b, "0000000000000001-20000229T000000Z") == 0);
-	CHECK(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, -1) == 0);
-	CHECK(strcmp(b, "0000000000000001-19691231T235959Z") == 0);
-	CHECK(ntfsmac_journal_format_tombstone(b, sizeof(b), UINT64_MAX, 253402300799ll) == 0);
-	CHECK(strcmp(b, "FFFFFFFFFFFFFFFF-99991231T235959Z") == 0);
-	CHECK(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, 253402300800ll) == -1);
-	CHECK(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, -62135596800ll) == 0);
-	CHECK(strcmp(b, "0000000000000001-00010101T000000Z") == 0);
-	CHECK(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, -62135596801ll) == -1);
-	CHECK(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, INT64_MIN) == -1);
-	CHECK(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, INT64_MAX) == -1);
-	CHECK(ntfsmac_journal_format_tombstone(b, 33, 1, 0) == -1);
+	REQUIRE(ntfsmac_journal_format_tombstone(b, sizeof(b), 0xAB, 0) == 0);
+	REQUIRE(strcmp(b, "00000000000000AB-19700101T000000Z") == 0);
+	REQUIRE(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, 1700000000) == 0);
+	REQUIRE(strcmp(b, "0000000000000001-20231114T221320Z") == 0);
+	REQUIRE(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, 951782400) == 0);
+	REQUIRE(strcmp(b, "0000000000000001-20000229T000000Z") == 0);
+	REQUIRE(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, -1) == 0);
+	REQUIRE(strcmp(b, "0000000000000001-19691231T235959Z") == 0);
+	REQUIRE(ntfsmac_journal_format_tombstone(b, sizeof(b), UINT64_MAX, 253402300799ll) == 0);
+	REQUIRE(strcmp(b, "FFFFFFFFFFFFFFFF-99991231T235959Z") == 0);
+	REQUIRE(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, 253402300800ll) == -1);
+	REQUIRE(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, -62135596800ll) == 0);
+	REQUIRE(strcmp(b, "0000000000000001-00010101T000000Z") == 0);
+	REQUIRE(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, -62135596801ll) == -1);
+	REQUIRE(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, INT64_MIN) == -1);
+	REQUIRE(ntfsmac_journal_format_tombstone(b, sizeof(b), 1, INT64_MAX) == -1);
+	REQUIRE(ntfsmac_journal_format_tombstone(b, 33, 1, 0) == -1);
 }
 
 static void test_transitions(void)
@@ -110,23 +110,23 @@ static void test_transitions(void)
 
 	for (int f = 0; f < 4; f++)
 		for (int t = 0; t < 4; t++)
-			CHECK(ntfsmac_journal_marker_transition_ok(M[f], M[t]) ==
-			      (want[f][t] != 0));
-	CHECK(ntfsmac_journal_state_transition_ok(NTFSMAC_JOURNAL_STATE_OPEN,
-						  NTFSMAC_JOURNAL_STATE_OPEN));
-	CHECK(ntfsmac_journal_state_transition_ok(NTFSMAC_JOURNAL_STATE_OPEN,
-						  NTFSMAC_JOURNAL_STATE_WRITE_ERROR));
-	CHECK(ntfsmac_journal_state_transition_ok(NTFSMAC_JOURNAL_STATE_WRITE_ERROR,
-						  NTFSMAC_JOURNAL_STATE_WRITE_ERROR));
-	CHECK(!ntfsmac_journal_state_transition_ok(NTFSMAC_JOURNAL_STATE_WRITE_ERROR,
-						   NTFSMAC_JOURNAL_STATE_OPEN));
+			REQUIRE(ntfsmac_journal_marker_transition_ok(M[f], M[t]) ==
+				(want[f][t] != 0));
+	REQUIRE(ntfsmac_journal_state_transition_ok(NTFSMAC_JOURNAL_STATE_OPEN,
+						    NTFSMAC_JOURNAL_STATE_OPEN));
+	REQUIRE(ntfsmac_journal_state_transition_ok(NTFSMAC_JOURNAL_STATE_OPEN,
+						    NTFSMAC_JOURNAL_STATE_WRITE_ERROR));
+	REQUIRE(ntfsmac_journal_state_transition_ok(NTFSMAC_JOURNAL_STATE_WRITE_ERROR,
+						    NTFSMAC_JOURNAL_STATE_WRITE_ERROR));
+	REQUIRE(!ntfsmac_journal_state_transition_ok(NTFSMAC_JOURNAL_STATE_WRITE_ERROR,
+						     NTFSMAC_JOURNAL_STATE_OPEN));
 	/* Out-of-range values never pass, not even as identity. */
-	CHECK(!ntfsmac_journal_marker_transition_ok((ntfsmac_journal_marker)9,
-						    (ntfsmac_journal_marker)9));
-	CHECK(!ntfsmac_journal_marker_transition_ok(NTFSMAC_JOURNAL_MARKER_PENDING,
-						    (ntfsmac_journal_marker)9));
-	CHECK(!ntfsmac_journal_state_transition_ok((ntfsmac_journal_state)5,
-						   (ntfsmac_journal_state)5));
+	REQUIRE(!ntfsmac_journal_marker_transition_ok((ntfsmac_journal_marker)9,
+						      (ntfsmac_journal_marker)9));
+	REQUIRE(!ntfsmac_journal_marker_transition_ok(NTFSMAC_JOURNAL_MARKER_PENDING,
+						      (ntfsmac_journal_marker)9));
+	REQUIRE(!ntfsmac_journal_state_transition_ok((ntfsmac_journal_state)5,
+						     (ntfsmac_journal_state)5));
 }
 
 static void test_open(void)
@@ -135,48 +135,48 @@ static void test_open(void)
 	ntfsmac_journal *j = NULL;
 	struct stat st;
 
-	CHECK_ST(ntfsmac_journal_open(NULL, &j), NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_open("", &j), NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_open("/nonexistent-ntfsmac/x/y", &j), NTFSMAC_JOURNAL_ERR_IO);
-	CHECK(j == NULL);
+	REQUIRE_ST(ntfsmac_journal_open(NULL, &j), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_open("", &j), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_open("/nonexistent-ntfsmac/x/y", &j), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE(j == NULL);
 
 	/* Missing directory is created 0700 with cleared/ below it. */
 	j = open_fresh(base, sizeof(base), jdir, sizeof(jdir));
-	CHECK(stat(jdir, &st) == 0 && S_ISDIR(st.st_mode) && (st.st_mode & 0777) == 0700);
+	REQUIRE(stat(jdir, &st) == 0 && S_ISDIR(st.st_mode) && (st.st_mode & 0777) == 0700);
 	jt_path(p, sizeof(p), jdir, "cleared", NULL);
-	CHECK(stat(p, &st) == 0 && S_ISDIR(st.st_mode) && (st.st_mode & 0777) == 0700);
+	REQUIRE(stat(p, &st) == 0 && S_ISDIR(st.st_mode) && (st.st_mode & 0777) == 0700);
 	ntfsmac_journal_close(j);
 	/* Reopen is idempotent. */
-	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
 	ntfsmac_journal_close(j);
 	ntfsmac_journal_close(NULL);
 
 	/* Symlinked journal directory (to a real directory): refused. */
 	jt_path(q, sizeof(q), base, "link", NULL);
-	CHECK(symlink(jdir, q) == 0);
+	REQUIRE(symlink(jdir, q) == 0);
 	j = NULL;
-	CHECK_ST(ntfsmac_journal_open(q, &j), NTFSMAC_JOURNAL_ERR_IO);
-	CHECK(j == NULL);
+	REQUIRE_ST(ntfsmac_journal_open(q, &j), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE(j == NULL);
 	/* Dangling symlink: refused, and nothing is created behind it. */
 	jt_path(q, sizeof(q), base, "dangling", NULL);
 	jt_path(p, sizeof(p), base, "elsewhere", NULL);
-	CHECK(symlink(p, q) == 0);
-	CHECK_ST(ntfsmac_journal_open(q, &j), NTFSMAC_JOURNAL_ERR_IO);
-	CHECK(lstat(p, &st) != 0);
+	REQUIRE(symlink(p, q) == 0);
+	REQUIRE_ST(ntfsmac_journal_open(q, &j), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE(lstat(p, &st) != 0);
 	/* A regular file at the path. */
 	jt_path(q, sizeof(q), base, "file", NULL);
 	jt_write_file(q, "x", 1, 0600);
-	CHECK_ST(ntfsmac_journal_open(q, &j), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE_ST(ntfsmac_journal_open(q, &j), NTFSMAC_JOURNAL_ERR_IO);
 	/* A directory others can write to. */
 	jt_path(q, sizeof(q), base, "open-dir", NULL);
-	CHECK(mkdir(q, 0700) == 0 && chmod(q, 0777) == 0);
-	CHECK_ST(ntfsmac_journal_open(q, &j), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE(mkdir(q, 0700) == 0 && chmod(q, 0777) == 0);
+	REQUIRE_ST(ntfsmac_journal_open(q, &j), NTFSMAC_JOURNAL_ERR_IO);
 	/* cleared/ as a symlink: refused. */
 	jt_path(q, sizeof(q), base, "j2", NULL);
-	CHECK(mkdir(q, 0700) == 0);
+	REQUIRE(mkdir(q, 0700) == 0);
 	jt_path(p, sizeof(p), q, "cleared", NULL);
-	CHECK(symlink(base, p) == 0);
-	CHECK_ST(ntfsmac_journal_open(q, &j), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE(symlink(base, p) == 0);
+	REQUIRE_ST(ntfsmac_journal_open(q, &j), NTFSMAC_JOURNAL_ERR_IO);
 	jt_rmrf(base);
 }
 
@@ -194,17 +194,17 @@ static void test_open_cleans_stray_temporaries(void)
 	jt_path(p, sizeof(p), jdir, ".0000000000000001.tmp", NULL);
 	jt_write_file(p, "partial", 7, 0600);
 	jt_path(p, sizeof(p), jdir, ".00000000000000FF.tmp", NULL);
-	CHECK(symlink(victim, p) == 0);
+	REQUIRE(symlink(victim, p) == 0);
 	/* Not matching the temporary grammar: left alone. */
 	jt_path(p, sizeof(p), jdir, ".0000000000000FF.tmp", NULL); /* 15 digits */
 	jt_write_file(p, "keep", 4, 0600);
 	jt_path(p, sizeof(p), jdir, ".1.tmp", NULL);
 	jt_write_file(p, "keep", 4, 0600);
-	CHECK(jt_count_names(jdir, jt_is_tmp) == 4);
+	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 4);
 
-	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
-	CHECK(jt_count_names(jdir, jt_is_tmp) == 2);
-	CHECK(jt_read_file(victim, buf, sizeof(buf)) == 6 && memcmp(buf, "VICTIM", 6) == 0);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 2);
+	REQUIRE(jt_read_file(victim, buf, sizeof(buf)) == 6 && memcmp(buf, "VICTIM", 6) == 0);
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
 }
@@ -217,20 +217,20 @@ static void test_create_get(void)
 	struct stat st;
 	const uint64_t serials[] = { 0, 1, 2, UINT64_MAX, 0x8000000000000000ull };
 
-	CHECK_ST(ntfsmac_journal_get(j, 0xAB, JT_TS, &g), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_get(j, 0xAB, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(jt_entry_eq(&e, &g));
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xAB, JT_TS, &g), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xAB, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(jt_entry_eq(&e, &g));
 	entry_path(p, sizeof(p), jdir, 0xAB);
-	CHECK(stat(p, &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 0777) == 0600);
-	CHECK(jt_count_names(jdir, jt_is_tmp) == 0);
+	REQUIRE(stat(p, &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 0777) == 0600);
+	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 0);
 
 	/* Create never replaces. */
 	e.label[0] = 'X';
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_ERR_EXISTS);
-	CHECK_ST(ntfsmac_journal_get(j, 0xAB, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(strcmp(g.label, "TESTVOL") == 0);
-	CHECK(jt_count_names(jdir, jt_is_tmp) == 0);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_ERR_EXISTS);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xAB, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(strcmp(g.label, "TESTVOL") == 0);
+	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 0);
 
 	/* Extremes round trip. */
 	for (size_t i = 0; i < sizeof(serials) / sizeof(serials[0]); i++) {
@@ -242,63 +242,63 @@ static void test_create_get(void)
 		x.updated = INT64_MAX;
 		x.logfile_lsn_at_start = UINT64_MAX;
 		x.marker = (i & 1) ? NTFSMAC_JOURNAL_MARKER_NONE : NTFSMAC_JOURNAL_MARKER_PENDING;
-		CHECK_ST(ntfsmac_journal_create(j, &x), NTFSMAC_JOURNAL_OK);
-		CHECK_ST(ntfsmac_journal_get(j, serials[i], x.total_sectors, &g), NTFSMAC_JOURNAL_OK);
-		CHECK(jt_entry_eq(&x, &g));
+		REQUIRE_ST(ntfsmac_journal_create(j, &x), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_get(j, serials[i], x.total_sectors, &g), NTFSMAC_JOURNAL_OK);
+		REQUIRE(jt_entry_eq(&x, &g));
 	}
 	{ /* Empty label, 64-byte label with UTF-8. */
 		ntfsmac_journal_entry x = jt_entry(0x77);
 
 		x.label[0] = '\0';
-		CHECK_ST(ntfsmac_journal_create(j, &x), NTFSMAC_JOURNAL_OK);
-		CHECK_ST(ntfsmac_journal_get(j, 0x77, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-		CHECK(jt_entry_eq(&x, &g));
+		REQUIRE_ST(ntfsmac_journal_create(j, &x), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_get(j, 0x77, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+		REQUIRE(jt_entry_eq(&x, &g));
 		x = jt_entry(0x78);
 		memset(x.label, 'a', 62);
 		x.label[62] = (char)0xC3;
 		x.label[63] = (char)0xA9; /* 64 bytes */
 		x.label[64] = '\0';
-		CHECK_ST(ntfsmac_journal_create(j, &x), NTFSMAC_JOURNAL_OK);
-		CHECK_ST(ntfsmac_journal_get(j, 0x78, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-		CHECK(jt_entry_eq(&x, &g));
+		REQUIRE_ST(ntfsmac_journal_create(j, &x), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_get(j, 0x78, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+		REQUIRE(jt_entry_eq(&x, &g));
 	}
 
 	/* Invalid input is rejected and creates nothing. */
 	bad = jt_entry(0x90);
 	memset(bad.label, 'a', sizeof(bad.label)); /* not NUL terminated */
-	CHECK_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
 	bad = jt_entry(0x90);
 	bad.label[2] = '\n';
-	CHECK_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
 	bad.label[2] = '\0';
 	bad.label[1] = 0x7f;
-	CHECK_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
 	bad = jt_entry(0x90);
 	bad.session_id = 0;
-	CHECK_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
 	bad = jt_entry(0x90);
 	bad.total_sectors = 0;
-	CHECK_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
 	bad = jt_entry(0x90);
 	bad.marker = (ntfsmac_journal_marker)7;
-	CHECK_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
 	bad = jt_entry(0x90);
 	bad.state = (ntfsmac_journal_state)7;
-	CHECK_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
 	/* Section 3.5: a new entry is open with marker pending or none. */
 	bad = jt_entry(0x90);
 	bad.state = NTFSMAC_JOURNAL_STATE_WRITE_ERROR;
-	CHECK_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
 	bad = jt_entry(0x90);
 	bad.marker = NTFSMAC_JOURNAL_MARKER_SET;
-	CHECK_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
 	bad.marker = NTFSMAC_JOURNAL_MARKER_FAILED;
-	CHECK_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_get(j, 0x90, JT_TS, &g), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
-	CHECK_ST(ntfsmac_journal_create(NULL, &e), NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_create(j, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_get(j, 1, JT_TS, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK(jt_count_names(jdir, jt_is_tmp) == 0);
+	REQUIRE_ST(ntfsmac_journal_create(j, &bad), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0x90, JT_TS, &g), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
+	REQUIRE_ST(ntfsmac_journal_create(NULL, &e), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_create(j, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_get(j, 1, JT_TS, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 0);
 
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
@@ -310,15 +310,15 @@ static void test_update(void)
 	ntfsmac_journal *j = open_fresh(base, sizeof(base), jdir, sizeof(jdir));
 	ntfsmac_journal_entry e = jt_entry(0xC1), u, g;
 
-	CHECK_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
 
 	/* Identity, with a new `updated`. */
 	u = e;
 	u.updated = e.updated + 5;
-	CHECK_ST(ntfsmac_journal_update(j, &u), NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(jt_entry_eq(&u, &g));
+	REQUIRE_ST(ntfsmac_journal_update(j, &u), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(jt_entry_eq(&u, &g));
 
 	/* Each immutable field. */
 	{
@@ -333,19 +333,19 @@ static void test_update(void)
 		m[4].logfile_lsn_at_start++;
 		/* total_sectors is part of the key (T-M7-13): another value names another entry */
 		for (int i = 0; i < 5; i++)
-			CHECK_ST(ntfsmac_journal_update(j, &m[i]), i == 1 ? NTFSMAC_JOURNAL_ERR_NOT_FOUND
-								    : NTFSMAC_JOURNAL_ERR_IMMUTABLE);
+			REQUIRE_ST(ntfsmac_journal_update(j, &m[i]), i == 1 ? NTFSMAC_JOURNAL_ERR_NOT_FOUND
+								      : NTFSMAC_JOURNAL_ERR_IMMUTABLE);
 		m[1] = u;
 		m[1].legacy = true; /* the format-1 entry of the serial: there is none */
-		CHECK_ST(ntfsmac_journal_update(j, &m[1]), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
-		CHECK_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-		CHECK(jt_entry_eq(&u, &g));
+		REQUIRE_ST(ntfsmac_journal_update(j, &m[1]), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
+		REQUIRE_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+		REQUIRE(jt_entry_eq(&u, &g));
 	}
 
 	/* pending -> set; then no way back or sideways. */
 	u.marker = NTFSMAC_JOURNAL_MARKER_SET;
 	u.updated++;
-	CHECK_ST(ntfsmac_journal_update(j, &u), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_update(j, &u), NTFSMAC_JOURNAL_OK);
 	{
 		ntfsmac_journal_marker bad[3] = {
 			NTFSMAC_JOURNAL_MARKER_PENDING, NTFSMAC_JOURNAL_MARKER_FAILED,
@@ -356,41 +356,41 @@ static void test_update(void)
 			ntfsmac_journal_entry b = u;
 
 			b.marker = bad[i];
-			CHECK_ST(ntfsmac_journal_update(j, &b), NTFSMAC_JOURNAL_ERR_TRANSITION);
+			REQUIRE_ST(ntfsmac_journal_update(j, &b), NTFSMAC_JOURNAL_ERR_TRANSITION);
 		}
 	}
 	/* open -> write_error; never back. */
 	u.state = NTFSMAC_JOURNAL_STATE_WRITE_ERROR;
 	u.updated++;
-	CHECK_ST(ntfsmac_journal_update(j, &u), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_update(j, &u), NTFSMAC_JOURNAL_OK);
 	{
 		ntfsmac_journal_entry b = u;
 
 		b.state = NTFSMAC_JOURNAL_STATE_OPEN;
-		CHECK_ST(ntfsmac_journal_update(j, &b), NTFSMAC_JOURNAL_ERR_TRANSITION);
+		REQUIRE_ST(ntfsmac_journal_update(j, &b), NTFSMAC_JOURNAL_ERR_TRANSITION);
 	}
-	CHECK_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(jt_entry_eq(&u, &g));
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(jt_entry_eq(&u, &g));
 
 	/* pending -> failed is final; none is final. */
 	e = jt_entry(0xC2);
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
 	e.marker = NTFSMAC_JOURNAL_MARKER_FAILED;
-	CHECK_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_OK);
 	e.marker = NTFSMAC_JOURNAL_MARKER_SET;
-	CHECK_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_ERR_TRANSITION);
+	REQUIRE_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_ERR_TRANSITION);
 	e = jt_entry(0xC3);
 	e.marker = NTFSMAC_JOURNAL_MARKER_NONE;
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
 	e.marker = NTFSMAC_JOURNAL_MARKER_SET;
-	CHECK_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_ERR_TRANSITION);
+	REQUIRE_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_ERR_TRANSITION);
 
 	/* Invalid input. */
 	e = jt_entry(0xC1);
 	e.session_id = 0;
-	CHECK_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_update(j, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK(jt_count_names(jdir, jt_is_tmp) == 0);
+	REQUIRE_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_update(j, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 0);
 
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
@@ -419,7 +419,7 @@ static int tomb_cb(uint64_t serial, int64_t when, void *ctx)
 static void tombs(ntfsmac_journal *j, struct tomb_ctx *c)
 {
 	memset(c, 0, sizeof(*c));
-	CHECK_ST(ntfsmac_journal_list_tombstones(j, tomb_cb, c), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_list_tombstones(j, tomb_cb, c), NTFSMAC_JOURNAL_OK);
 }
 
 static int has_tomb(const struct tomb_ctx *c, uint64_t serial, int64_t when)
@@ -437,16 +437,16 @@ static void make_entry(ntfsmac_journal *j, uint64_t serial,
 
 	e.marker = marker == NTFSMAC_JOURNAL_MARKER_NONE ? NTFSMAC_JOURNAL_MARKER_NONE
 							 : NTFSMAC_JOURNAL_MARKER_PENDING;
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
 	if (marker == NTFSMAC_JOURNAL_MARKER_SET || marker == NTFSMAC_JOURNAL_MARKER_FAILED) {
 		e.marker = marker;
 		e.updated++;
-		CHECK_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_OK);
 	}
 	if (state == NTFSMAC_JOURNAL_STATE_WRITE_ERROR) {
 		e.state = state;
 		e.updated++;
-		CHECK_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_OK);
 	}
 }
 
@@ -501,7 +501,7 @@ static void test_removal_paths(void)
 				serial++;
 				now += 10;
 				make_entry(j, serial, M[m], S[s]);
-				CHECK_ST(ntfsmac_journal_get(j, serial, JT_TS, &before), NTFSMAC_JOURNAL_OK);
+				REQUIRE_ST(ntfsmac_journal_get(j, serial, JT_TS, &before), NTFSMAC_JOURNAL_OK);
 				tombs(j, &t);
 				{
 					unsigned t0 = t.n;
@@ -509,55 +509,55 @@ static void test_removal_paths(void)
 						ntfsmac_journal_remove(j, serial, JT_TS, P[p], now);
 
 					if (ok) {
-						CHECK(st == NTFSMAC_JOURNAL_OK);
-						CHECK_ST(ntfsmac_journal_get(j, serial, JT_TS, &after),
-							 NTFSMAC_JOURNAL_ERR_NOT_FOUND);
+						REQUIRE(st == NTFSMAC_JOURNAL_OK);
+						REQUIRE_ST(ntfsmac_journal_get(j, serial, JT_TS, &after),
+							   NTFSMAC_JOURNAL_ERR_NOT_FOUND);
 						tombs(j, &t);
-						CHECK(t.n == t0 + 1 && has_tomb(&t, serial, now));
+						REQUIRE(t.n == t0 + 1 && has_tomb(&t, serial, now));
 						allowed++;
 					} else {
-						CHECK(st == NTFSMAC_JOURNAL_ERR_PATH_CONDITION);
-						CHECK_ST(ntfsmac_journal_get(j, serial, JT_TS, &after),
-							 NTFSMAC_JOURNAL_OK);
-						CHECK(jt_entry_eq(&before, &after));
+						REQUIRE(st == NTFSMAC_JOURNAL_ERR_PATH_CONDITION);
+						REQUIRE_ST(ntfsmac_journal_get(j, serial, JT_TS, &after),
+							   NTFSMAC_JOURNAL_OK);
+						REQUIRE(jt_entry_eq(&before, &after));
 						tombs(j, &t);
-						CHECK(t.n == t0);
+						REQUIRE(t.n == t0);
 						refused++;
 					}
 				}
 			}
-	CHECK(allowed + refused == 32);
+	REQUIRE(allowed + refused == 32);
 	/* clean-session 2, external-check 2, journal-clear 8, repair 8. */
-	CHECK(allowed == 20 && refused == 12);
+	REQUIRE(allowed == 20 && refused == 12);
 
 	/* Not found, invalid arguments. */
-	CHECK_ST(ntfsmac_journal_remove(j, 0xDEAD, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, now),
-		 NTFSMAC_JOURNAL_ERR_NOT_FOUND);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0xDEAD, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, now),
+		   NTFSMAC_JOURNAL_ERR_NOT_FOUND);
 	make_entry(j, 0xBEEF, NTFSMAC_JOURNAL_MARKER_NONE, NTFSMAC_JOURNAL_STATE_OPEN);
-	CHECK_ST(ntfsmac_journal_remove(j, 0xBEEF, JT_TS, (ntfsmac_journal_removal)0, now),
-		 NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_remove(j, 0xBEEF, JT_TS, (ntfsmac_journal_removal)5, now),
-		 NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_remove(j, 0xBEEF, JT_TS, NTFSMAC_JOURNAL_REMOVE_REPAIR, INT64_MAX),
-		 NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_remove(NULL, 0xBEEF, JT_TS, NTFSMAC_JOURNAL_REMOVE_REPAIR, now),
-		 NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0xBEEF, JT_TS, (ntfsmac_journal_removal)0, now),
+		   NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0xBEEF, JT_TS, (ntfsmac_journal_removal)5, now),
+		   NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0xBEEF, JT_TS, NTFSMAC_JOURNAL_REMOVE_REPAIR, INT64_MAX),
+		   NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_remove(NULL, 0xBEEF, JT_TS, NTFSMAC_JOURNAL_REMOVE_REPAIR, now),
+		   NTFSMAC_JOURNAL_ERR_INVALID);
 	{
 		ntfsmac_journal_entry g;
 
-		CHECK_ST(ntfsmac_journal_get(j, 0xBEEF, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_get(j, 0xBEEF, JT_TS, &g), NTFSMAC_JOURNAL_OK);
 	}
 
 	/* The removal is logged with the path. */
 	ntfsmac_log_set_sink(log_capture, NULL);
 	ntfsmac_log_set_level(NTFSMAC_LOG_INFO);
 	g_log[0] = '\0';
-	CHECK_ST(ntfsmac_journal_remove(j, 0xBEEF, JT_TS, NTFSMAC_JOURNAL_REMOVE_REPAIR, now + 1000),
-		 NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0xBEEF, JT_TS, NTFSMAC_JOURNAL_REMOVE_REPAIR, now + 1000),
+		   NTFSMAC_JOURNAL_OK);
 	ntfsmac_log_set_level(NTFSMAC_LOG_NONE);
 	ntfsmac_log_set_sink(NULL, NULL);
-	CHECK(strstr(g_log, "000000000000BEEF") != NULL);
-	CHECK(strstr(g_log, "repair") != NULL);
+	REQUIRE(strstr(g_log, "000000000000BEEF") != NULL);
+	REQUIRE(strstr(g_log, "repair") != NULL);
 
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
@@ -573,18 +573,18 @@ static void test_tombstones(void)
 
 	/* Same-second collision: ERR_EXISTS, entry stays; one second later OK. */
 	make_entry(j, 0x42, NTFSMAC_JOURNAL_MARKER_NONE, NTFSMAC_JOURNAL_STATE_OPEN);
-	CHECK_ST(ntfsmac_journal_remove(j, 0x42, JT_TS, NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION, t0),
-		 NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0x42, JT_TS, NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION, t0),
+		   NTFSMAC_JOURNAL_OK);
 	make_entry(j, 0x42, NTFSMAC_JOURNAL_MARKER_NONE, NTFSMAC_JOURNAL_STATE_OPEN);
-	CHECK_ST(ntfsmac_journal_remove(j, 0x42, JT_TS, NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION, t0),
-		 NTFSMAC_JOURNAL_ERR_EXISTS);
-	CHECK_ST(ntfsmac_journal_get(j, 0x42, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0x42, JT_TS, NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION, t0),
+		   NTFSMAC_JOURNAL_ERR_EXISTS);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0x42, JT_TS, &g), NTFSMAC_JOURNAL_OK);
 	tombs(j, &t);
-	CHECK(t.n == 1);
-	CHECK_ST(ntfsmac_journal_remove(j, 0x42, JT_TS, NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION, t0 + 1),
-		 NTFSMAC_JOURNAL_OK);
+	REQUIRE(t.n == 1);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0x42, JT_TS, NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION, t0 + 1),
+		   NTFSMAC_JOURNAL_OK);
 	tombs(j, &t);
-	CHECK(t.n == 2 && t.when[0] == t0 + 1 && t.when[1] == t0); /* newest first */
+	REQUIRE(t.n == 2 && t.when[0] == t0 + 1 && t.when[1] == t0); /* newest first */
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
 
@@ -599,36 +599,36 @@ static void test_tombstones(void)
 	for (int i = 0; i < 40; i++) {
 		make_entry(j, 100 + (uint64_t)i, NTFSMAC_JOURNAL_MARKER_NONE,
 			   NTFSMAC_JOURNAL_STATE_OPEN);
-		CHECK_ST(ntfsmac_journal_remove(j, 100 + (uint64_t)i, JT_TS,
-						NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION,
-						t0 + i * 10),
-			 NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_remove(j, 100 + (uint64_t)i, JT_TS,
+						  NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION,
+						  t0 + i * 10),
+			   NTFSMAC_JOURNAL_OK);
 		tombs(j, &t);
-		CHECK(t.n == (unsigned)(i + 1 < 32 ? i + 1 : 32));
+		REQUIRE(t.n == (unsigned)(i + 1 < 32 ? i + 1 : 32));
 	}
 	tombs(j, &t);
-	CHECK(t.n == 32);
+	REQUIRE(t.n == 32);
 	for (unsigned i = 0; i < 32; i++) { /* newest first: serial 139 down to 108 */
-		CHECK(t.serial[i] == 139 - i);
-		CHECK(t.when[i] == t0 + (int64_t)(39 - i) * 10);
+		REQUIRE(t.serial[i] == 139 - i);
+		REQUIRE(t.when[i] == t0 + (int64_t)(39 - i) * 10);
 	}
 	jt_path(p, sizeof(p), jdir, "cleared", "junk");
-	CHECK(access(p, F_OK) == 0);
+	REQUIRE(access(p, F_OK) == 0);
 	jt_path(p, sizeof(p), jdir, "cleared", "0000000000000001-20230230T000000Z");
-	CHECK(access(p, F_OK) == 0);
+	REQUIRE(access(p, F_OK) == 0);
 	jt_path(p, sizeof(p), jdir, "cleared", "000000000000000a-20230101T000000Z");
-	CHECK(access(p, F_OK) == 0);
+	REQUIRE(access(p, F_OK) == 0);
 
 	/* A removal older than every tombstone still leaves its own tombstone;
 	 * the oldest of the others goes. */
 	make_entry(j, 500, NTFSMAC_JOURNAL_MARKER_NONE, NTFSMAC_JOURNAL_STATE_OPEN);
-	CHECK_ST(ntfsmac_journal_remove(j, 500, JT_TS, NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION, 1000),
-		 NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 500, JT_TS, NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION, 1000),
+		   NTFSMAC_JOURNAL_OK);
 	tombs(j, &t);
-	CHECK(t.n == 32);
-	CHECK(has_tomb(&t, 500, 1000));
-	CHECK(!has_tomb(&t, 108, t0 + 80));
-	CHECK(has_tomb(&t, 109, t0 + 90));
+	REQUIRE(t.n == 32);
+	REQUIRE(has_tomb(&t, 500, 1000));
+	REQUIRE(!has_tomb(&t, 108, t0 + 80));
+	REQUIRE(has_tomb(&t, 109, t0 + 90));
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
 }
@@ -646,39 +646,39 @@ static void test_removal_of_damaged_entries(void)
 	 * and 4 have no precondition and clear it. */
 	entry_path(p, sizeof(p), jdir, 0x55);
 	jt_write_file(p, "garbage", 7, 0600);
-	CHECK_ST(ntfsmac_journal_get(j, 0x55, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
-	CHECK_ST(ntfsmac_journal_remove(j, 0x55, JT_TS, NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION, 5000),
-		 NTFSMAC_JOURNAL_ERR_CORRUPT);
-	CHECK_ST(ntfsmac_journal_remove(j, 0x55, JT_TS, NTFSMAC_JOURNAL_REMOVE_EXTERNAL_CHECK, 5000),
-		 NTFSMAC_JOURNAL_ERR_CORRUPT);
-	CHECK(access(p, F_OK) == 0);
-	CHECK_ST(ntfsmac_journal_remove(j, 0x55, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 5000),
-		 NTFSMAC_JOURNAL_OK);
-	CHECK(access(p, F_OK) != 0);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0x55, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0x55, JT_TS, NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION, 5000),
+		   NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0x55, JT_TS, NTFSMAC_JOURNAL_REMOVE_EXTERNAL_CHECK, 5000),
+		   NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE(access(p, F_OK) == 0);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0x55, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 5000),
+		   NTFSMAC_JOURNAL_OK);
+	REQUIRE(access(p, F_OK) != 0);
 	entry_path(p, sizeof(p), jdir, 0x56);
 	jt_write_file(p, "garbage", 7, 0600);
-	CHECK_ST(ntfsmac_journal_remove(j, 0x56, JT_TS, NTFSMAC_JOURNAL_REMOVE_REPAIR, 5000),
-		 NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0x56, JT_TS, NTFSMAC_JOURNAL_REMOVE_REPAIR, 5000),
+		   NTFSMAC_JOURNAL_OK);
 
 	/* A symlink at the entry name is moved, never followed. */
 	jt_path(victim, sizeof(victim), base, "victim", NULL);
 	jt_write_file(victim, "VICTIM", 6, 0600);
 	entry_path(p, sizeof(p), jdir, 0x57);
-	CHECK(symlink(victim, p) == 0);
-	CHECK_ST(ntfsmac_journal_remove(j, 0x57, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 5000),
-		 NTFSMAC_JOURNAL_OK);
-	CHECK(lstat(p, &st) != 0);
-	CHECK(ntfsmac_journal_format_tombstone(tomb, sizeof(tomb), 0x57, 5000) == 0);
+	REQUIRE(symlink(victim, p) == 0);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0x57, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 5000),
+		   NTFSMAC_JOURNAL_OK);
+	REQUIRE(lstat(p, &st) != 0);
+	REQUIRE(ntfsmac_journal_format_tombstone(tomb, sizeof(tomb), 0x57, 5000) == 0);
 	jt_path(tp, sizeof(tp), jdir, "cleared", tomb);
-	CHECK(lstat(tp, &st) == 0 && S_ISLNK(st.st_mode));
-	CHECK(jt_read_file(victim, buf, sizeof(buf)) == 6 && memcmp(buf, "VICTIM", 6) == 0);
+	REQUIRE(lstat(tp, &st) == 0 && S_ISLNK(st.st_mode));
+	REQUIRE(jt_read_file(victim, buf, sizeof(buf)) == 6 && memcmp(buf, "VICTIM", 6) == 0);
 
 	/* A directory at the name stays. */
 	entry_path(p, sizeof(p), jdir, 0x58);
-	CHECK(mkdir(p, 0700) == 0);
-	CHECK_ST(ntfsmac_journal_remove(j, 0x58, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 5000),
-		 NTFSMAC_JOURNAL_ERR_CORRUPT);
-	CHECK(access(p, F_OK) == 0);
+	REQUIRE(mkdir(p, 0700) == 0);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0x58, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 5000),
+		   NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE(access(p, F_OK) == 0);
 
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
@@ -718,7 +718,7 @@ static size_t set_line(char *text, size_t len, size_t cap, const char *key,
 			i++;
 		}
 	}
-	CHECK(done && o < cap);
+	REQUIRE(done && o < cap);
 	memcpy(text, out, o);
 	return o;
 }
@@ -789,18 +789,18 @@ static void test_strict_parsing(void)
 		{ "state", "state" },
 	};
 
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
 	entry_path(p, sizeof(p), jdir, BASE_SERIAL);
 	glen = jt_read_file(p, good, sizeof(good));
-	CHECK(glen > 0 && glen < sizeof(good));
+	REQUIRE(glen > 0 && glen < sizeof(good));
 
 	/* Every proper prefix fails closed. */
 	for (size_t n = 0; n < glen; n++) {
 		jt_write_file(p, good, n, 0600);
-		CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+		REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
 	}
 	jt_write_file(p, good, glen, 0600);
-	CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_OK);
 
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		size_t n;
@@ -818,14 +818,14 @@ static void test_strict_parsing(void)
 	memcpy(text, good, glen);
 	text[glen] = 'x';
 	jt_write_file(p, text, glen + 1, 0600);
-	CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
 	text[glen] = '\n';
 	jt_write_file(p, text, glen + 1, 0600);
-	CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
 	memcpy(text, good, glen);
 	memcpy(text + glen, good, glen);
 	jt_write_file(p, text, 2 * glen, 0600);
-	CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
 	{ /* CRLF */
 		size_t o = 0;
 
@@ -835,12 +835,12 @@ static void test_strict_parsing(void)
 			text[o++] = good[i];
 		}
 		jt_write_file(p, text, o, 0600);
-		CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+		REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
 	}
 	memcpy(text, good, glen);
 	text[10] = '\0';
 	jt_write_file(p, text, glen, 0600);
-	CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
 	{ /* swapped lines */
 		const char *a = strstr(good, "created ");
 		const char *b = strstr(good, "updated ");
@@ -852,7 +852,7 @@ static void test_strict_parsing(void)
 		memcpy(text + o + lb, a, la);
 		memcpy(text + o + lb + la, good + o + la + lb, glen - o - la - lb);
 		jt_write_file(p, text, glen, 0600);
-		CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+		REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
 	}
 	/* Entry of another serial under this name. */
 	{
@@ -860,51 +860,51 @@ static void test_strict_parsing(void)
 		char op[PATH_MAX_T], ot[2048];
 		size_t n;
 
-		CHECK_ST(ntfsmac_journal_create(j, &o), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_create(j, &o), NTFSMAC_JOURNAL_OK);
 		entry_path(op, sizeof(op), jdir, 0xAC);
 		n = jt_read_file(op, ot, sizeof(ot));
 		jt_write_file(p, ot, n, 0600);
-		CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+		REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
 	}
 	/* A corrupt entry is never repaired by update, and create sees it as existing. */
 	e.marker = NTFSMAC_JOURNAL_MARKER_SET;
-	CHECK_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_ERR_CORRUPT);
 	e.marker = NTFSMAC_JOURNAL_MARKER_PENDING;
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_ERR_EXISTS);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_ERR_EXISTS);
 
 	/* Restore: valid again. */
 	jt_write_file(p, good, glen, 0600);
-	CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_OK);
 
 	/* File properties: mode, size, type. */
-	CHECK(chmod(p, 0666) == 0);
-	CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
-	CHECK(chmod(p, 0620) == 0);
-	CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
-	CHECK(chmod(p, 0600) == 0);
-	CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(chmod(p, 0666) == 0);
+	REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE(chmod(p, 0620) == 0);
+	REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE(chmod(p, 0600) == 0);
+	REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_OK);
 	{
 		char big[4096];
 
 		memset(big, 'a', sizeof(big));
 		memcpy(big, good, glen);
 		jt_write_file(p, big, sizeof(big), 0600);
-		CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+		REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
 	}
-	CHECK(unlink(p) == 0);
-	CHECK(mkfifo(p, 0600) == 0); /* must not hang the open */
-	CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
-	CHECK(unlink(p) == 0);
-	CHECK(mkdir(p, 0700) == 0);
-	CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
-	CHECK(rmdir(p) == 0);
+	REQUIRE(unlink(p) == 0);
+	REQUIRE(mkfifo(p, 0600) == 0); /* must not hang the open */
+	REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE(unlink(p) == 0);
+	REQUIRE(mkdir(p, 0700) == 0);
+	REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE(rmdir(p) == 0);
 	{ /* symlink at the name to a perfectly valid entry file */
 		char target[PATH_MAX_T];
 
 		jt_path(target, sizeof(target), base, "valid-copy", NULL);
 		jt_write_file(target, good, glen, 0600);
-		CHECK(symlink(target, p) == 0);
-		CHECK_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+		REQUIRE(symlink(target, p) == 0);
+		REQUIRE_ST(ntfsmac_journal_get(j, BASE_SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
 	}
 
 	ntfsmac_journal_close(j);
@@ -937,8 +937,8 @@ static void test_list(void)
 	struct list_ctx c;
 	unsigned skipped = 99;
 
-	CHECK_ST(ntfsmac_journal_list(j, list_cb, &c, &skipped), NTFSMAC_JOURNAL_OK);
-	CHECK(skipped == 0);
+	REQUIRE_ST(ntfsmac_journal_list(j, list_cb, &c, &skipped), NTFSMAC_JOURNAL_OK);
+	REQUIRE(skipped == 0);
 	memset(&c, 0, sizeof(c));
 	for (uint64_t s = 3; s >= 1; s--)
 		make_entry(j, s, NTFSMAC_JOURNAL_MARKER_NONE, NTFSMAC_JOURNAL_STATE_OPEN);
@@ -948,15 +948,15 @@ static void test_list(void)
 	jt_write_file(p, "stray", 5, 0600);
 	jt_path(p, sizeof(p), jdir, "not-an-entry", NULL);
 	jt_write_file(p, "x", 1, 0600);
-	CHECK_ST(ntfsmac_journal_list(j, list_cb, &c, &skipped), NTFSMAC_JOURNAL_OK);
-	CHECK(c.n == 3 && c.serial[0] == 1 && c.serial[1] == 2 && c.serial[2] == 3);
-	CHECK(skipped == 1);
+	REQUIRE_ST(ntfsmac_journal_list(j, list_cb, &c, &skipped), NTFSMAC_JOURNAL_OK);
+	REQUIRE(c.n == 3 && c.serial[0] == 1 && c.serial[1] == 2 && c.serial[2] == 3);
+	REQUIRE(skipped == 1);
 	memset(&c, 0, sizeof(c));
 	c.stop_after = 2;
-	CHECK_ST(ntfsmac_journal_list(j, list_cb, &c, NULL), NTFSMAC_JOURNAL_OK);
-	CHECK(c.n == 2);
-	CHECK_ST(ntfsmac_journal_list(j, NULL, &c, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_list_tombstones(j, NULL, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_list(j, list_cb, &c, NULL), NTFSMAC_JOURNAL_OK);
+	REQUIRE(c.n == 2);
+	REQUIRE_ST(ntfsmac_journal_list(j, NULL, &c, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_list_tombstones(j, NULL, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
 }
@@ -977,19 +977,19 @@ static void test_list_bound(void)
 	for (uint64_t s = 1; s <= 7; s++)
 		make_entry(j, s, NTFSMAC_JOURNAL_MARKER_NONE, NTFSMAC_JOURNAL_STATE_OPEN);
 	memset(&c, 0, sizeof(c));
-	CHECK_ST(ntfsmac_journal_list_ex(j, 3, list_cb, &c, &info), NTFSMAC_JOURNAL_OK);
-	CHECK(c.n == 3);
-	CHECK(info.found == 7 && info.unlisted == 4 && info.skipped == 0);
-	CHECK(c.serial[0] == 1 && c.serial[1] == 2 && c.serial[2] == 3); /* the lowest, sorted */
+	REQUIRE_ST(ntfsmac_journal_list_ex(j, 3, list_cb, &c, &info), NTFSMAC_JOURNAL_OK);
+	REQUIRE(c.n == 3);
+	REQUIRE(info.found == 7 && info.unlisted == 4 && info.skipped == 0);
+	REQUIRE(c.serial[0] == 1 && c.serial[1] == 2 && c.serial[2] == 3); /* the lowest, sorted */
 	/* the default bound lists them all */
 	memset(&c, 0, sizeof(c));
-	CHECK_ST(ntfsmac_journal_list_ex(j, 0, list_cb, &c, &info), NTFSMAC_JOURNAL_OK);
-	CHECK(c.n == 7 && info.found == 7 && info.unlisted == 0);
-	CHECK_ST(ntfsmac_journal_list_ex(j, 3, list_cb, &c, NULL), NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_list_ex(j, 3, NULL, &c, &info), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_list_ex(j, 0, list_cb, &c, &info), NTFSMAC_JOURNAL_OK);
+	REQUIRE(c.n == 7 && info.found == 7 && info.unlisted == 0);
+	REQUIRE_ST(ntfsmac_journal_list_ex(j, 3, list_cb, &c, NULL), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_list_ex(j, 3, NULL, &c, &info), NTFSMAC_JOURNAL_ERR_INVALID);
 	/* nothing was removed by a cut listing */
 	for (uint64_t s = 1; s <= 7; s++)
-		CHECK_ST(ntfsmac_journal_get(j, s, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_get(j, s, JT_TS, &g), NTFSMAC_JOURNAL_OK);
 	/*
 	 * T-M7-13: format-2 identities share a serial; the cut keeps the lowest identities, ordered
 	 * by serial and then total_sectors, whatever the order of creation (so of the directory).
@@ -1004,19 +1004,19 @@ static void test_list_bound(void)
 			e = jt_entry(1);
 			e.total_sectors = ts[k];
 			e.session_id = 100 + k;
-			CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+			REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
 		}
 		/* 11 entries: serial 1 with five sizes, then serials 2..7; keep 3 */
 		memset(&d, 0, sizeof(d));
-		CHECK_ST(ntfsmac_journal_list_ex(j, 3, list_cb, &d, &info), NTFSMAC_JOURNAL_OK);
-		CHECK(d.n == 3 && info.found == 11 && info.unlisted == 8);
+		REQUIRE_ST(ntfsmac_journal_list_ex(j, 3, list_cb, &d, &info), NTFSMAC_JOURNAL_OK);
+		REQUIRE(d.n == 3 && info.found == 11 && info.unlisted == 8);
 		for (k = 0; k < 3; k++)
 			got += d.serial[k] == 1;
-		CHECK(got == 3); /* three identities of serial 1, none of a higher serial */
-		CHECK(d.ts[0] == JT_TS && d.ts[1] == JT_TS + 1 && d.ts[2] == JT_TS + 2);
+		REQUIRE(got == 3); /* three identities of serial 1, none of a higher serial */
+		REQUIRE(d.ts[0] == JT_TS && d.ts[1] == JT_TS + 1 && d.ts[2] == JT_TS + 2);
 		memset(&d, 0, sizeof(d));
-		CHECK_ST(ntfsmac_journal_list_ex(j, 6, list_cb, &d, &info), NTFSMAC_JOURNAL_OK);
-		CHECK(d.n == 6 && d.serial[4] == 1 && d.ts[4] == JT_TS + 9 && d.serial[5] == 2);
+		REQUIRE_ST(ntfsmac_journal_list_ex(j, 6, list_cb, &d, &info), NTFSMAC_JOURNAL_OK);
+		REQUIRE(d.n == 6 && d.serial[4] == 1 && d.ts[4] == JT_TS + 9 && d.serial[5] == 2);
 	}
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
@@ -1096,76 +1096,76 @@ static void test_naming_u_jrn_name_01(void)
 	/* Weird serials: names are exactly 16 upper-case hex digits. */
 	for (size_t i = 0; i < sizeof(weird) / sizeof(weird[0]); i++) {
 		e = jt_entry(weird[i]);
-		CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
-		CHECK_ST(ntfsmac_journal_get(j, weird[i], JT_TS, &g), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_get(j, weird[i], JT_TS, &g), NTFSMAC_JOURNAL_OK);
 	}
-	CHECK(jt_count_names(jdir, jt_is_any) == (int)(sizeof(weird) / sizeof(weird[0])) + 1);
-	CHECK(jt_count_names(jdir, not_entry_or_cleared) == 0);
+	REQUIRE(jt_count_names(jdir, jt_is_any) == (int)(sizeof(weird) / sizeof(weird[0])) + 1);
+	REQUIRE(jt_count_names(jdir, not_entry_or_cleared) == 0);
 	for (size_t i = 0; i < sizeof(weird) / sizeof(weird[0]); i++) {
-		CHECK_ST(ntfsmac_journal_remove(j, weird[i], JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
-						1700000000 + (int64_t)i),
-			 NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_remove(j, weird[i], JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
+						  1700000000 + (int64_t)i),
+			   NTFSMAC_JOURNAL_OK);
 	}
 	jt_path(cdir, sizeof(cdir), jdir, "cleared", NULL);
-	CHECK(jt_count_names(cdir, jt_is_any) == (int)(sizeof(weird) / sizeof(weird[0])));
-	CHECK(jt_count_names(cdir, not_tomb_name) == 0);
-	CHECK(jt_count_names(jdir, jt_is_tmp) == 0);
-	CHECK(ntfsmac_journal_format_tombstone(tomb, sizeof(tomb), 0x2E2E2F2E2E2F2E2Eull,
-					       1700000003) == 0);
+	REQUIRE(jt_count_names(cdir, jt_is_any) == (int)(sizeof(weird) / sizeof(weird[0])));
+	REQUIRE(jt_count_names(cdir, not_tomb_name) == 0);
+	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 0);
+	REQUIRE(ntfsmac_journal_format_tombstone(tomb, sizeof(tomb), 0x2E2E2F2E2E2F2E2Eull,
+						 1700000003) == 0);
 	jt_path(p, sizeof(p), jdir, "cleared", tomb);
-	CHECK(lstat(p, &st) == 0 && S_ISREG(st.st_mode));
+	REQUIRE(lstat(p, &st) == 0 && S_ISREG(st.st_mode));
 
 	/* Pre-planted symlink at the entry name: never followed. */
 	jt_path(victim, sizeof(victim), base, "victim", NULL);
 	jt_write_file(victim, "VICTIM", 6, 0600);
 	entry_path(p, sizeof(p), jdir, 0xA1);
-	CHECK(symlink(victim, p) == 0);
+	REQUIRE(symlink(victim, p) == 0);
 	e = jt_entry(0xA1);
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_ERR_EXISTS);
-	CHECK(lstat(p, &st) == 0 && S_ISLNK(st.st_mode));
-	CHECK(jt_read_file(victim, buf, sizeof(buf)) == 6 && memcmp(buf, "VICTIM", 6) == 0);
-	CHECK_ST(ntfsmac_journal_get(j, 0xA1, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
-	CHECK_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_ERR_CORRUPT);
-	CHECK(jt_read_file(victim, buf, sizeof(buf)) == 6 && memcmp(buf, "VICTIM", 6) == 0);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_ERR_EXISTS);
+	REQUIRE(lstat(p, &st) == 0 && S_ISLNK(st.st_mode));
+	REQUIRE(jt_read_file(victim, buf, sizeof(buf)) == 6 && memcmp(buf, "VICTIM", 6) == 0);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xA1, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE(jt_read_file(victim, buf, sizeof(buf)) == 6 && memcmp(buf, "VICTIM", 6) == 0);
 	/* Dangling symlink at the entry name: also "exists", target not created. */
 	entry_path(p, sizeof(p), jdir, 0xA2);
 	jt_path(cdir, sizeof(cdir), base, "not-created", NULL);
-	CHECK(symlink(cdir, p) == 0);
+	REQUIRE(symlink(cdir, p) == 0);
 	e = jt_entry(0xA2);
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_ERR_EXISTS);
-	CHECK(lstat(cdir, &st) != 0);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_ERR_EXISTS);
+	REQUIRE(lstat(cdir, &st) != 0);
 
 	/* Pre-planted symlink at the temporary name: not followed, create works. */
 	for (int round = 0; round < 2; round++) {
 		char tname[NTFSMAC_JOURNAL_IDTMPNAME_SIZE];
 
 		e = jt_entry(0xA3);
-		CHECK(ntfsmac_journal_format_idtmpname(tname, sizeof(tname), 0xA3, JT_TS) == 0);
+		REQUIRE(ntfsmac_journal_format_idtmpname(tname, sizeof(tname), 0xA3, JT_TS) == 0);
 		jt_path(p, sizeof(p), jdir, tname, NULL);
-		CHECK(symlink(victim, p) == 0);
+		REQUIRE(symlink(victim, p) == 0);
 		if (round == 0) {
-			CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+			REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
 		} else {
 			e.marker = NTFSMAC_JOURNAL_MARKER_SET;
 			e.updated++;
-			CHECK_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_OK);
+			REQUIRE_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_OK);
 		}
-		CHECK(jt_read_file(victim, buf, sizeof(buf)) == 6 && memcmp(buf, "VICTIM", 6) == 0);
-		CHECK(lstat(p, &st) != 0); /* the planted name was removed, not written through */
+		REQUIRE(jt_read_file(victim, buf, sizeof(buf)) == 6 && memcmp(buf, "VICTIM", 6) == 0);
+		REQUIRE(lstat(p, &st) != 0); /* the planted name was removed, not written through */
 		entry_path(p, sizeof(p), jdir, 0xA3);
-		CHECK(lstat(p, &st) == 0 && S_ISREG(st.st_mode));
-		CHECK_ST(ntfsmac_journal_get(j, 0xA3, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-		CHECK(jt_entry_eq(&e, &g));
+		REQUIRE(lstat(p, &st) == 0 && S_ISREG(st.st_mode));
+		REQUIRE_ST(ntfsmac_journal_get(j, 0xA3, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+		REQUIRE(jt_entry_eq(&e, &g));
 	}
 	/* A planted tombstone name that is a symlink counts as a collision. */
 	make_entry(j, 0xA4, NTFSMAC_JOURNAL_MARKER_NONE, NTFSMAC_JOURNAL_STATE_OPEN);
-	CHECK(ntfsmac_journal_format_tombstone(tomb, sizeof(tomb), 0xA4, 1800000000) == 0);
+	REQUIRE(ntfsmac_journal_format_tombstone(tomb, sizeof(tomb), 0xA4, 1800000000) == 0);
 	jt_path(p, sizeof(p), jdir, "cleared", tomb);
-	CHECK(symlink(victim, p) == 0);
-	CHECK_ST(ntfsmac_journal_remove(j, 0xA4, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 1800000000),
-		 NTFSMAC_JOURNAL_ERR_EXISTS);
-	CHECK_ST(ntfsmac_journal_get(j, 0xA4, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(jt_read_file(victim, buf, sizeof(buf)) == 6 && memcmp(buf, "VICTIM", 6) == 0);
+	REQUIRE(symlink(victim, p) == 0);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0xA4, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 1800000000),
+		   NTFSMAC_JOURNAL_ERR_EXISTS);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xA4, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(jt_read_file(victim, buf, sizeof(buf)) == 6 && memcmp(buf, "VICTIM", 6) == 0);
 
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
@@ -1188,13 +1188,13 @@ static void set_version(const char *path, const char *head, const char *out_path
 	size_t n = jt_read_file(path, text, sizeof(text));
 	char *m;
 
-	CHECK(n > 17 && n < sizeof(text) && strlen(head) == 17);
+	REQUIRE(n > 17 && n < sizeof(text) && strlen(head) == 17);
 	text[n] = '\0';
 	memcpy(text, head, 17);
 	if (head[16] == '1' && (m = strstr(text, "\nmount ")) != NULL) {
 		char *eol = strchr(m + 1, '\n');
 
-		CHECK(eol != NULL);
+		REQUIRE(eol != NULL);
 		if (eol != NULL) {
 			memmove(m, eol, strlen(eol) + 1);
 			n = strlen(text);
@@ -1218,38 +1218,38 @@ static void test_identity(void)
 	ntfsmac_journal_entry a = jt_entry(0xC0), b = jt_entry(0xC0), g;
 
 	/* names */
-	CHECK(ntfsmac_journal_format_idname(n, sizeof(n), 0xAB, 0x10) == 0);
-	CHECK(strcmp(n, "00000000000000AB-0000000000000010") == 0);
-	CHECK(ntfsmac_journal_format_idname(n, sizeof(n) - 1, 0xAB, 0x10) == -1);
-	CHECK(ntfsmac_journal_format_idname(NULL, sizeof(n), 0xAB, 0x10) == -1);
-	CHECK(ntfsmac_journal_format_idtmpname(t, sizeof(t), UINT64_MAX, 1) == 0);
-	CHECK(strcmp(t, ".FFFFFFFFFFFFFFFF-0000000000000001.tmp") == 0);
-	CHECK(ntfsmac_journal_format_idtmpname(t, sizeof(t) - 1, 1, 1) == -1);
+	REQUIRE(ntfsmac_journal_format_idname(n, sizeof(n), 0xAB, 0x10) == 0);
+	REQUIRE(strcmp(n, "00000000000000AB-0000000000000010") == 0);
+	REQUIRE(ntfsmac_journal_format_idname(n, sizeof(n) - 1, 0xAB, 0x10) == -1);
+	REQUIRE(ntfsmac_journal_format_idname(NULL, sizeof(n), 0xAB, 0x10) == -1);
+	REQUIRE(ntfsmac_journal_format_idtmpname(t, sizeof(t), UINT64_MAX, 1) == 0);
+	REQUIRE(strcmp(t, ".FFFFFFFFFFFFFFFF-0000000000000001.tmp") == 0);
+	REQUIRE(ntfsmac_journal_format_idtmpname(t, sizeof(t) - 1, 1, 1) == -1);
 
 	/* U-JRN-ID-01: two volumes with one serial, each its own entry */
 	b.total_sectors = JT_TS + 1;
 	b.session_id = 2;
-	CHECK_ST(ntfsmac_journal_create(j, &a), NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_create(j, &b), NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_create(j, &b), NTFSMAC_JOURNAL_ERR_EXISTS);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC0, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(jt_entry_eq(&a, &g) && !g.legacy);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC0, JT_TS + 1, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(jt_entry_eq(&b, &g));
-	CHECK_ST(ntfsmac_journal_get(j, 0xC0, JT_TS + 2, &g), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC0, 0, &g), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
+	REQUIRE_ST(ntfsmac_journal_create(j, &a), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &b), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &b), NTFSMAC_JOURNAL_ERR_EXISTS);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC0, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(jt_entry_eq(&a, &g) && !g.legacy);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC0, JT_TS + 1, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(jt_entry_eq(&b, &g));
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC0, JT_TS + 2, &g), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC0, 0, &g), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
 	b.marker = NTFSMAC_JOURNAL_MARKER_SET;
-	CHECK_ST(ntfsmac_journal_update(j, &b), NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC0, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(g.marker == NTFSMAC_JOURNAL_MARKER_PENDING); /* a's entry did not change */
-	CHECK_ST(ntfsmac_journal_remove(j, 0xC0, JT_TS + 1, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 7000),
-		 NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC0, JT_TS + 1, &g), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC0, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(jt_entry_eq(&a, &g)); /* the other volume's entry stays */
+	REQUIRE_ST(ntfsmac_journal_update(j, &b), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC0, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(g.marker == NTFSMAC_JOURNAL_MARKER_PENDING); /* a's entry did not change */
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0xC0, JT_TS + 1, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 7000),
+		   NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC0, JT_TS + 1, &g), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC0, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(jt_entry_eq(&a, &g)); /* the other volume's entry stays */
 	/* a file under a format-2 name whose total_sectors is not the name's: corrupt */
 	entry_path(p, sizeof(p), jdir, 0xC0);
-	CHECK(ntfsmac_journal_format_idname(n, sizeof(n), 0xC0, JT_TS + 5) == 0);
+	REQUIRE(ntfsmac_journal_format_idname(n, sizeof(n), 0xC0, JT_TS + 5) == 0);
 	jt_path(lp, sizeof(lp), jdir, n, NULL);
 	{
 		char text[2048];
@@ -1257,85 +1257,85 @@ static void test_identity(void)
 
 		jt_write_file(lp, text, len, 0600);
 	}
-	CHECK_ST(ntfsmac_journal_get(j, 0xC0, JT_TS + 5, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC0, JT_TS + 5, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
 
 	/* U-JRN-ID-02: format 1 is read; it applies to every volume of its serial */
 	a = jt_entry(0xC1);
-	CHECK_ST(ntfsmac_journal_create(j, &a), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &a), NTFSMAC_JOURNAL_OK);
 	entry_path(p, sizeof(p), jdir, 0xC1);
 	legacy_path(lp, sizeof(lp), jdir, 0xC1);
 	set_version(p, "ntfsmac-journal 1", lp);
-	CHECK(unlink(p) == 0);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(g.legacy && g.session_id == a.session_id);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC1, 12345, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(g.legacy);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC1, 0, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(unlink(p) == 0);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(g.legacy && g.session_id == a.session_id);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC1, 12345, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(g.legacy);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC1, 0, &g), NTFSMAC_JOURNAL_OK);
 	/* it blocks a new entry of the serial, whatever its size */
-	CHECK_ST(ntfsmac_journal_create(j, &a), NTFSMAC_JOURNAL_ERR_EXISTS);
+	REQUIRE_ST(ntfsmac_journal_create(j, &a), NTFSMAC_JOURNAL_ERR_EXISTS);
 	b = jt_entry(0xC1);
 	b.total_sectors = 77;
-	CHECK_ST(ntfsmac_journal_create(j, &b), NTFSMAC_JOURNAL_ERR_EXISTS);
+	REQUIRE_ST(ntfsmac_journal_create(j, &b), NTFSMAC_JOURNAL_ERR_EXISTS);
 	/* create never writes format 1 */
 	b.legacy = true;
-	CHECK_ST(ntfsmac_journal_create(j, &b), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_create(j, &b), NTFSMAC_JOURNAL_ERR_INVALID);
 	/* updated in place, in format 1 */
 	g.marker = NTFSMAC_JOURNAL_MARKER_SET;
-	CHECK_ST(ntfsmac_journal_update(j, &g), NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC1, 99, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(g.legacy && g.marker == NTFSMAC_JOURNAL_MARKER_SET);
+	REQUIRE_ST(ntfsmac_journal_update(j, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC1, 99, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(g.legacy && g.marker == NTFSMAC_JOURNAL_MARKER_SET);
 	{
 		char text[32];
 
-		CHECK(jt_read_file(lp, text, sizeof(text)) > 17 && memcmp(text, "ntfsmac-journal 1\n", 18) == 0);
+		REQUIRE(jt_read_file(lp, text, sizeof(text)) > 17 && memcmp(text, "ntfsmac-journal 1\n", 18) == 0);
 	}
-	CHECK(access(p, F_OK) != 0); /* no format-2 file appeared */
+	REQUIRE(access(p, F_OK) != 0); /* no format-2 file appeared */
 	/* the version line must match the name */
 	set_version(lp, "ntfsmac-journal 2", lp);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
 	set_version(lp, "ntfsmac-journal 1", lp);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
 	a = jt_entry(0xC2);
-	CHECK_ST(ntfsmac_journal_create(j, &a), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &a), NTFSMAC_JOURNAL_OK);
 	entry_path(p, sizeof(p), jdir, 0xC2);
 	set_version(p, "ntfsmac-journal 1", p);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC2, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
-	CHECK_ST(ntfsmac_journal_remove(j, 0xC2, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 7001),
-		 NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC2, JT_TS, &g), NTFSMAC_JOURNAL_ERR_CORRUPT);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0xC2, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 7001),
+		   NTFSMAC_JOURNAL_OK);
 
 	/* U-JRN-ID-03: a volume's own entry comes first; format 1 is the fall-back */
 	a = jt_entry(0xC3);
-	CHECK_ST(ntfsmac_journal_create(j, &a), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &a), NTFSMAC_JOURNAL_OK);
 	entry_path(p, sizeof(p), jdir, 0xC3);
 	legacy_path(lp, sizeof(lp), jdir, 0xC3);
 	set_version(p, "ntfsmac-journal 1", lp); /* planted: both exist */
-	CHECK_ST(ntfsmac_journal_get(j, 0xC3, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(!g.legacy);
-	CHECK_ST(ntfsmac_journal_get(j, 0xC3, JT_TS + 1, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(g.legacy);
-	CHECK_ST(ntfsmac_journal_remove(j, 0xC3, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 7002),
-		 NTFSMAC_JOURNAL_OK);
-	CHECK(access(p, F_OK) != 0 && access(lp, F_OK) == 0);
-	CHECK_ST(ntfsmac_journal_remove(j, 0xC3, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 7003),
-		 NTFSMAC_JOURNAL_OK);
-	CHECK(access(lp, F_OK) != 0);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC3, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(!g.legacy);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xC3, JT_TS + 1, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(g.legacy);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0xC3, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 7002),
+		   NTFSMAC_JOURNAL_OK);
+	REQUIRE(access(p, F_OK) != 0 && access(lp, F_OK) == 0);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0xC3, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR, 7003),
+		   NTFSMAC_JOURNAL_OK);
+	REQUIRE(access(lp, F_OK) != 0);
 
 	/* U-JRN-ID-04: list gives both kinds; open removes stray temporaries of both kinds */
 	{
 		int count = 0;
 		unsigned skipped = 0;
 
-		CHECK_ST(ntfsmac_journal_list(j, count_cb, &count, &skipped), NTFSMAC_JOURNAL_OK);
-		CHECK(count == 2);   /* 0xC0 of size JT_TS, 0xC1 of format 1 */
-		CHECK(skipped == 1); /* 0xC0 of size JT_TS + 5: corrupt */
+		REQUIRE_ST(ntfsmac_journal_list(j, count_cb, &count, &skipped), NTFSMAC_JOURNAL_OK);
+		REQUIRE(count == 2);   /* 0xC0 of size JT_TS, 0xC1 of format 1 */
+		REQUIRE(skipped == 1); /* 0xC0 of size JT_TS + 5: corrupt */
 	}
 	ntfsmac_journal_close(j);
 	jt_path(p, sizeof(p), jdir, ".00000000000000C0-0000000000000001.tmp", NULL);
 	jt_write_file(p, "partial", 7, 0600);
 	jt_path(p, sizeof(p), jdir, ".00000000000000C0-0000000000000000.tmp", NULL); /* size 0: not a name */
 	jt_write_file(p, "keep", 4, 0600);
-	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
-	CHECK(jt_count_names(jdir, jt_is_tmp) == 1);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 1);
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
 }
@@ -1368,45 +1368,45 @@ static void test_mount_record(void)
 		"mount 501 0000000000000AF5 6162 ",
 	};
 
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_get(j, 0xD0, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(!g.has_mount);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xD0, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(!g.has_mount);
 	x = g;
 	x.has_mount = true;
 	x.mount_owner = 501;
 	x.mount_fsid = 0xAF5;
 	snprintf(x.mount_from, sizeof(x.mount_from), "ntfs-3g@macfuse0");
-	CHECK_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_get(j, 0xD0, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(g.has_mount && g.mount_owner == 501 && g.mount_fsid == 0xAF5 &&
-	      strcmp(g.mount_from, "ntfs-3g@macfuse0") == 0);
+	REQUIRE_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xD0, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(g.has_mount && g.mount_owner == 501 && g.mount_fsid == 0xAF5 &&
+		strcmp(g.mount_from, "ntfs-3g@macfuse0") == 0);
 	/* kept by later changes, never changed or dropped */
 	g.marker = NTFSMAC_JOURNAL_MARKER_SET;
-	CHECK_ST(ntfsmac_journal_update(j, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_update(j, &g), NTFSMAC_JOURNAL_OK);
 	x = g;
 	x.mount_owner = 502;
-	CHECK_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_ERR_IMMUTABLE);
+	REQUIRE_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_ERR_IMMUTABLE);
 	x = g;
 	snprintf(x.mount_from, sizeof(x.mount_from), "other");
-	CHECK_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_ERR_IMMUTABLE);
+	REQUIRE_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_ERR_IMMUTABLE);
 	x = g;
 	x.has_mount = false;
-	CHECK_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_ERR_IMMUTABLE);
+	REQUIRE_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_ERR_IMMUTABLE);
 	/* an unprintable or empty source is refused */
 	x = g;
 	x.mount_from[0] = '\t';
-	CHECK_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_ERR_INVALID);
 	x.mount_from[0] = '\0';
-	CHECK_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_ERR_INVALID);
 	/* a format-1 entry has no record */
 	x = g;
 	x.legacy = true;
-	CHECK_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_update(j, &x), NTFSMAC_JOURNAL_ERR_INVALID);
 
 	/* strict parsing of the line */
 	entry_path(p, sizeof(p), jdir, 0xD0);
 	glen = jt_read_file(p, good, sizeof(good));
-	CHECK(glen > 0 && strstr(good, "\nmount 501 0000000000000AF5 6e7466732d3367406d61636675736530\n") != NULL);
+	REQUIRE(glen > 0 && strstr(good, "\nmount 501 0000000000000AF5 6e7466732d3367406d61636675736530\n") != NULL);
 	for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
 		size_t n;
 
@@ -1419,7 +1419,7 @@ static void test_mount_record(void)
 		}
 	}
 	jt_write_file(p, good, glen, 0600);
-	CHECK_ST(ntfsmac_journal_get(j, 0xD0, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xD0, JT_TS, &g), NTFSMAC_JOURNAL_OK);
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
 }
@@ -1444,12 +1444,12 @@ static uint64_t file_hash(const char *path, uint64_t *len)
 	int fd = open(path, O_RDONLY | O_NOFOLLOW);
 	ssize_t n;
 
-	CHECK(fd >= 0);
+	REQUIRE(fd >= 0);
 	*len = 0;
 	while ((n = read(fd, buf, sizeof(buf))) != 0) {
 		if (n < 0 && errno == EINTR)
 			continue;
-		CHECK(n > 0);
+		REQUIRE(n > 0);
 		for (ssize_t k = 0; k < n; k++)
 			h = (h ^ buf[k]) * 1099511628211ull;
 		*len += (uint64_t)n;
@@ -1467,11 +1467,11 @@ static void snapshot(const char *dir, char *out, size_t size)
 	struct stat st;
 	DIR *d = opendir(dir);
 
-	CHECK(d != NULL);
+	REQUIRE(d != NULL);
 	while ((de = readdir(d)) != NULL) {
 		if (!jt_is_any(de->d_name))
 			continue;
-		CHECK(n < 64 && strlen(de->d_name) < sizeof(names[0]));
+		REQUIRE(n < 64 && strlen(de->d_name) < sizeof(names[0]));
 		snprintf(names[n++], sizeof(names[0]), "%s", de->d_name);
 	}
 	closedir(d);
@@ -1482,12 +1482,12 @@ static void snapshot(const char *dir, char *out, size_t size)
 		int w;
 
 		jt_path(p, sizeof(p), dir, names[i], NULL);
-		CHECK(lstat(p, &st) == 0);
+		REQUIRE(lstat(p, &st) == 0);
 		if (S_ISREG(st.st_mode))
 			h = file_hash(p, &len);
 		w = snprintf(out + used, size - used, "%s %o %llu %016llx\n", names[i],
 			     (unsigned)st.st_mode, (unsigned long long)len, (unsigned long long)h);
-		CHECK(w > 0 && (size_t)w < size - used);
+		REQUIRE(w > 0 && (size_t)w < size - used);
 		used += (size_t)w;
 		if (S_ISDIR(st.st_mode)) {
 			char sub[PATH_MAX_T], tail[4096];
@@ -1495,7 +1495,7 @@ static void snapshot(const char *dir, char *out, size_t size)
 			snprintf(sub, sizeof(sub), "%s", p);
 			snapshot(sub, tail, sizeof(tail));
 			w = snprintf(out + used, size - used, "{%s}\n", tail);
-			CHECK(w > 0 && (size_t)w < size - used);
+			REQUIRE(w > 0 && (size_t)w < size - used);
 			used += (size_t)w;
 		}
 	}
@@ -1508,18 +1508,18 @@ static void ro_writes_refused(ntfsmac_journal *r, const char *jdir)
 	ntfsmac_journal_entry e = jt_entry(0x21), n = jt_entry(0x99);
 
 	snapshot(jdir, before, sizeof(before));
-	CHECK_ST(ntfsmac_journal_create(r, &n), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_create(r, &n), NTFSMAC_JOURNAL_ERR_INVALID);
 	e.marker = NTFSMAC_JOURNAL_MARKER_SET;
 	e.updated = 1700000100;
-	CHECK_ST(ntfsmac_journal_update(r, &e), NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_remove(r, 0x21, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
-					1700000200),
-		 NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_remove(r, 0x99, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
-					1700000200),
-		 NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_update(r, &e), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_remove(r, 0x21, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
+					  1700000200),
+		   NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_remove(r, 0x99, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
+					  1700000200),
+		   NTFSMAC_JOURNAL_ERR_INVALID);
 	snapshot(jdir, after, sizeof(after));
-	CHECK(strcmp(before, after) == 0);
+	REQUIRE(strcmp(before, after) == 0);
 }
 
 /* U-JRN-RO-01 (T-M7-42): the read-only open of a reader that is not the owner. */
@@ -1533,60 +1533,60 @@ static void test_open_ro(void)
 	int count = 0;
 	unsigned skipped = 99;
 
-	CHECK_ST(ntfsmac_journal_open_ro(NULL, &r), NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_open_ro("", &r), NTFSMAC_JOURNAL_ERR_INVALID);
-	CHECK_ST(ntfsmac_journal_open_ro("/tmp", NULL), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_open_ro(NULL, &r), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_open_ro("", &r), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_open_ro("/tmp", NULL), NTFSMAC_JOURNAL_ERR_INVALID);
 
 	/* A missing directory: an error, and nothing is created. */
 	jt_jdir(base, sizeof(base), jdir, sizeof(jdir));
-	CHECK_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_ERR_IO);
-	CHECK(r == NULL);
-	CHECK(lstat(jdir, &st) != 0 && errno == ENOENT);
+	REQUIRE_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE(r == NULL);
+	REQUIRE(lstat(jdir, &st) != 0 && errno == ENOENT);
 
 	/* Two entries, one tombstone and the temporary file of a write in progress. */
-	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
 	make_entry(j, 0x21, NTFSMAC_JOURNAL_MARKER_PENDING, NTFSMAC_JOURNAL_STATE_OPEN);
 	make_entry(j, 0x22, NTFSMAC_JOURNAL_MARKER_PENDING, NTFSMAC_JOURNAL_STATE_OPEN);
 	make_entry(j, 0x23, NTFSMAC_JOURNAL_MARKER_PENDING, NTFSMAC_JOURNAL_STATE_OPEN);
-	CHECK_ST(ntfsmac_journal_remove(j, 0x23, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
-					1700000100),
-		 NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_remove(j, 0x23, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
+					  1700000100),
+		   NTFSMAC_JOURNAL_OK);
 	ntfsmac_journal_close(j);
-	CHECK(ntfsmac_journal_format_idtmpname(tmp, sizeof(tmp), 0x24, JT_TS) == 0);
+	REQUIRE(ntfsmac_journal_format_idtmpname(tmp, sizeof(tmp), 0x24, JT_TS) == 0);
 	jt_path(p, sizeof(p), jdir, tmp, NULL);
 	jt_write_file(p, "partial", 7, 0600);
 
-	CHECK_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_OK);
-	CHECK(jt_count_names(jdir, jt_is_tmp) == 1); /* not removed */
-	CHECK_ST(ntfsmac_journal_get(r, 0x21, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_list(r, count_cb, &count, &skipped), NTFSMAC_JOURNAL_OK);
-	CHECK(count == 2 && skipped == 0);
+	REQUIRE_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_OK);
+	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 1); /* not removed */
+	REQUIRE_ST(ntfsmac_journal_get(r, 0x21, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_list(r, count_cb, &count, &skipped), NTFSMAC_JOURNAL_OK);
+	REQUIRE(count == 2 && skipped == 0);
 	tombs(r, &tc);
-	CHECK(tc.n == 1 && has_tomb(&tc, 0x23, 1700000100));
+	REQUIRE(tc.n == 1 && has_tomb(&tc, 0x23, 1700000100));
 	ro_writes_refused(r, jdir);
 	ntfsmac_journal_close(r);
 
 	/* No cleared/: zero tombstones, and cleared/ is not created. */
 	jt_rmrf(jdir);
-	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
 	make_entry(j, 0x21, NTFSMAC_JOURNAL_MARKER_PENDING, NTFSMAC_JOURNAL_STATE_OPEN);
 	ntfsmac_journal_close(j);
 	jt_path(p, sizeof(p), jdir, "cleared", NULL);
-	CHECK(rmdir(p) == 0);
+	REQUIRE(rmdir(p) == 0);
 	r = NULL;
-	CHECK_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_OK);
 	tombs(r, &tc);
-	CHECK(tc.n == 0);
+	REQUIRE(tc.n == 0);
 	count = 0;
-	CHECK_ST(ntfsmac_journal_list(r, count_cb, &count, &skipped), NTFSMAC_JOURNAL_OK);
-	CHECK(count == 1);
+	REQUIRE_ST(ntfsmac_journal_list(r, count_cb, &count, &skipped), NTFSMAC_JOURNAL_OK);
+	REQUIRE(count == 1);
 	ro_writes_refused(r, jdir);
 	ntfsmac_journal_close(r);
-	CHECK(lstat(p, &st) != 0 && errno == ENOENT);
+	REQUIRE(lstat(p, &st) != 0 && errno == ENOENT);
 
 	/* The same checks of the directory as the owner's open: a symlinked cleared/ is refused. */
-	CHECK(symlink(base, p) == 0);
-	CHECK_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE(symlink(base, p) == 0);
+	REQUIRE_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_ERR_IO);
 	jt_rmrf(base);
 }
 

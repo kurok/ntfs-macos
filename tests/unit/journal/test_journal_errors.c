@@ -36,7 +36,7 @@ static void begin(void)
 {
 	jt_jdir(g_base, sizeof(g_base), g_jdir, sizeof(g_jdir));
 	jt_path(g_cleared, sizeof(g_cleared), g_jdir, "cleared", NULL);
-	CHECK_ST(ntfsmac_journal_open(g_jdir, &g_j), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_open(g_jdir, &g_j), NTFSMAC_JOURNAL_OK);
 }
 
 static void end(void)
@@ -93,7 +93,7 @@ static void write_begin(int update)
 
 	begin();
 	if (update)
-		CHECK_ST(ntfsmac_journal_create(g_j, &e), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_create(g_j, &e), NTFSMAC_JOURNAL_OK);
 }
 
 static ntfsmac_journal_status write_run(int update)
@@ -122,7 +122,7 @@ static ntfsmac_journal_status remove_run(void)
 static void remove_begin(void)
 {
 	write_begin(1);
-	CHECK_ST(write_run(1), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(write_run(1), NTFSMAC_JOURNAL_OK);
 }
 
 /* ---- hooks ---- */
@@ -143,7 +143,7 @@ static void close_fd_hook(const char *point)
 {
 	if (strcmp(point, g_point) == 0) {
 		g_fired++;
-		CHECK(close(g_fd) == 0);
+		REQUIRE(close(g_fd) == 0);
 	}
 }
 
@@ -151,7 +151,7 @@ static void lock_dir_hook(const char *point)
 {
 	if (strcmp(point, g_point) == 0) {
 		g_fired++;
-		CHECK(chmod(g_jdir, 0500) == 0);
+		REQUIRE(chmod(g_jdir, 0500) == 0);
 	}
 }
 
@@ -162,9 +162,9 @@ static void no_fd_hook(const char *point)
 
 	if (strcmp(point, g_point) == 0) {
 		g_fired++;
-		CHECK(getrlimit(RLIMIT_NOFILE, &rl) == 0);
+		REQUIRE(getrlimit(RLIMIT_NOFILE, &rl) == 0);
 		rl.rlim_cur = (rlim_t)g_fd;
-		CHECK(setrlimit(RLIMIT_NOFILE, &rl) == 0);
+		REQUIRE(setrlimit(RLIMIT_NOFILE, &rl) == 0);
 	}
 }
 
@@ -173,7 +173,7 @@ static int next_fd(void)
 {
 	int fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
 
-	CHECK(fd >= 0 && close(fd) == 0);
+	REQUIRE(fd >= 0 && close(fd) == 0);
 	return fd;
 }
 
@@ -213,31 +213,31 @@ static void test_failed_write(int update)
 
 	for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
 		write_begin(update);
-		CHECK(getrlimit(RLIMIT_FSIZE, &old) == 0);
+		REQUIRE(getrlimit(RLIMIT_FSIZE, &old) == 0);
 		small = old;
 		small.rlim_cur = limits[i];
 		was = signal(SIGXFSZ, SIG_IGN);
-		CHECK(was != SIG_ERR && setrlimit(RLIMIT_FSIZE, &small) == 0);
+		REQUIRE(was != SIG_ERR && setrlimit(RLIMIT_FSIZE, &small) == 0);
 		st = write_run(update);
-		CHECK(setrlimit(RLIMIT_FSIZE, &old) == 0 && signal(SIGXFSZ, was) != SIG_ERR);
-		CHECK_ST(st, NTFSMAC_JOURNAL_ERR_IO);
-		CHECK(write_is_old(update) && temporaries() == 0);
-		CHECK_ST(write_run(update), NTFSMAC_JOURNAL_OK);
-		CHECK(write_is_new(update));
+		REQUIRE(setrlimit(RLIMIT_FSIZE, &old) == 0 && signal(SIGXFSZ, was) != SIG_ERR);
+		REQUIRE_ST(st, NTFSMAC_JOURNAL_ERR_IO);
+		REQUIRE(write_is_old(update) && temporaries() == 0);
+		REQUIRE_ST(write_run(update), NTFSMAC_JOURNAL_OK);
+		REQUIRE(write_is_new(update));
 		end();
 	}
 
 	/* a directory with something in it has the temporary name: it cannot be removed */
 	write_begin(update);
-	CHECK(ntfsmac_journal_format_idtmpname(tmp, sizeof(tmp), SERIAL, JT_TS) == 0);
+	REQUIRE(ntfsmac_journal_format_idtmpname(tmp, sizeof(tmp), SERIAL, JT_TS) == 0);
 	jt_path(dir, sizeof(dir), g_jdir, tmp, NULL);
 	jt_path(inner, sizeof(inner), dir, "x", NULL);
-	CHECK(mkdir(dir, 0700) == 0 && mkdir(inner, 0700) == 0);
-	CHECK_ST(write_run(update), NTFSMAC_JOURNAL_ERR_IO);
-	CHECK(write_is_old(update));
-	CHECK(rmdir(inner) == 0 && rmdir(dir) == 0);
-	CHECK_ST(write_run(update), NTFSMAC_JOURNAL_OK);
-	CHECK(write_is_new(update) && temporaries() == 0);
+	REQUIRE(mkdir(dir, 0700) == 0 && mkdir(inner, 0700) == 0);
+	REQUIRE_ST(write_run(update), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE(write_is_old(update));
+	REQUIRE(rmdir(inner) == 0 && rmdir(dir) == 0);
+	REQUIRE_ST(write_run(update), NTFSMAC_JOURNAL_OK);
+	REQUIRE(write_is_new(update) && temporaries() == 0);
 	end();
 }
 
@@ -255,13 +255,13 @@ static void test_failed_write_sync(int update)
 		g_point = points[renamed];
 		g_fired = 0;
 		ntfsmac_journal_synchook = fail_sync;
-		CHECK_ST(write_run(update), NTFSMAC_JOURNAL_ERR_IO);
+		REQUIRE_ST(write_run(update), NTFSMAC_JOURNAL_ERR_IO);
 		ntfsmac_journal_synchook = NULL;
-		CHECK(g_fired == 1);
-		CHECK(renamed ? write_is_new(update) : write_is_old(update));
-		CHECK(temporaries() == 0);
-		CHECK_ST(write_run(update), renamed && !update ? NTFSMAC_JOURNAL_ERR_EXISTS : NTFSMAC_JOURNAL_OK);
-		CHECK(write_is_new(update));
+		REQUIRE(g_fired == 1);
+		REQUIRE(renamed ? write_is_new(update) : write_is_old(update));
+		REQUIRE(temporaries() == 0);
+		REQUIRE_ST(write_run(update), renamed && !update ? NTFSMAC_JOURNAL_ERR_EXISTS : NTFSMAC_JOURNAL_OK);
+		REQUIRE(write_is_new(update));
 		end();
 	}
 }
@@ -277,11 +277,11 @@ static void test_failed_close_and_rename(int update)
 	g_fired = 0;
 	g_fd = next_fd(); /* the temporary file gets this number: nothing else is open during the write */
 	ntfsmac_journal_testhook = close_fd_hook;
-	CHECK_ST(write_run(update), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE_ST(write_run(update), NTFSMAC_JOURNAL_ERR_IO);
 	ntfsmac_journal_testhook = NULL;
-	CHECK(g_fired == 1 && write_is_old(update) && temporaries() == 0);
-	CHECK_ST(write_run(update), NTFSMAC_JOURNAL_OK);
-	CHECK(write_is_new(update));
+	REQUIRE(g_fired == 1 && write_is_old(update) && temporaries() == 0);
+	REQUIRE_ST(write_run(update), NTFSMAC_JOURNAL_OK);
+	REQUIRE(write_is_new(update));
 	end();
 
 	if (is_root("a rename of a write that fails"))
@@ -289,14 +289,14 @@ static void test_failed_close_and_rename(int update)
 	write_begin(update);
 	g_fired = 0;
 	ntfsmac_journal_testhook = lock_dir_hook;
-	CHECK_ST(write_run(update), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE_ST(write_run(update), NTFSMAC_JOURNAL_ERR_IO);
 	ntfsmac_journal_testhook = NULL;
-	CHECK(g_fired == 1 && write_is_old(update) && temporaries() == 1);
-	CHECK_ST(write_run(update), NTFSMAC_JOURNAL_ERR_IO); /* now the temporary file cannot be made */
-	CHECK(chmod(g_jdir, 0700) == 0);
-	CHECK(write_is_old(update));
-	CHECK_ST(write_run(update), NTFSMAC_JOURNAL_OK);
-	CHECK(write_is_new(update) && temporaries() == 0);
+	REQUIRE(g_fired == 1 && write_is_old(update) && temporaries() == 1);
+	REQUIRE_ST(write_run(update), NTFSMAC_JOURNAL_ERR_IO); /* now the temporary file cannot be made */
+	REQUIRE(chmod(g_jdir, 0700) == 0);
+	REQUIRE(write_is_old(update));
+	REQUIRE_ST(write_run(update), NTFSMAC_JOURNAL_OK);
+	REQUIRE(write_is_new(update) && temporaries() == 0);
 	end();
 }
 
@@ -314,10 +314,10 @@ static void test_failed_remove(void)
 		g_point = points[i];
 		g_fired = 0;
 		ntfsmac_journal_synchook = fail_sync;
-		CHECK_ST(remove_run(), NTFSMAC_JOURNAL_ERR_IO);
+		REQUIRE_ST(remove_run(), NTFSMAC_JOURNAL_ERR_IO);
 		ntfsmac_journal_synchook = NULL;
-		CHECK(g_fired == 1 && stored_none() && jt_count_names(g_cleared, is_tombstone) == 1);
-		CHECK_ST(remove_run(), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
+		REQUIRE(g_fired == 1 && stored_none() && jt_count_names(g_cleared, is_tombstone) == 1);
+		REQUIRE_ST(remove_run(), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
 		end();
 	}
 
@@ -327,17 +327,17 @@ static void test_failed_remove(void)
 	g_point = "remove.checked";
 	g_fired = 0;
 	ntfsmac_journal_testhook = lock_dir_hook;
-	CHECK_ST(remove_run(), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE_ST(remove_run(), NTFSMAC_JOURNAL_ERR_IO);
 	ntfsmac_journal_testhook = NULL;
-	CHECK(chmod(g_jdir, 0700) == 0);
-	CHECK(g_fired == 1 && stored_is(entry_new()) && jt_count_names(g_cleared, is_tombstone) == 0);
+	REQUIRE(chmod(g_jdir, 0700) == 0);
+	REQUIRE(g_fired == 1 && stored_is(entry_new()) && jt_count_names(g_cleared, is_tombstone) == 0);
 	/* the look at the name in cleared/ */
-	CHECK(chmod(g_cleared, 0) == 0);
-	CHECK_ST(remove_run(), NTFSMAC_JOURNAL_ERR_IO);
-	CHECK(chmod(g_cleared, 0700) == 0);
-	CHECK(stored_is(entry_new()) && jt_count_names(g_cleared, is_tombstone) == 0);
-	CHECK_ST(remove_run(), NTFSMAC_JOURNAL_OK);
-	CHECK(stored_none() && jt_count_names(g_cleared, is_tombstone) == 1);
+	REQUIRE(chmod(g_cleared, 0) == 0);
+	REQUIRE_ST(remove_run(), NTFSMAC_JOURNAL_ERR_IO);
+	REQUIRE(chmod(g_cleared, 0700) == 0);
+	REQUIRE(stored_is(entry_new()) && jt_count_names(g_cleared, is_tombstone) == 0);
+	REQUIRE_ST(remove_run(), NTFSMAC_JOURNAL_OK);
+	REQUIRE(stored_none() && jt_count_names(g_cleared, is_tombstone) == 1);
 	end();
 }
 
@@ -348,10 +348,10 @@ static void prune_begin(bool oldest_is_dir)
 
 	remove_begin();
 	for (int i = 0; i < NTFSMAC_JOURNAL_MAX_TOMBSTONES; i++) {
-		CHECK(ntfsmac_journal_format_tombstone(name, sizeof(name), 1000u + (uint64_t)i, T_OLD + i) == 0);
+		REQUIRE(ntfsmac_journal_format_tombstone(name, sizeof(name), 1000u + (uint64_t)i, T_OLD + i) == 0);
 		jt_path(p, sizeof(p), g_cleared, name, NULL);
 		if (i == 0 && oldest_is_dir)
-			CHECK(mkdir(p, 0700) == 0);
+			REQUIRE(mkdir(p, 0700) == 0);
 		else
 			jt_write_file(p, "old", 3, 0600);
 	}
@@ -370,30 +370,30 @@ static void test_failed_prune(void)
 	ntfsmac_journal_status st;
 
 	prune_begin(true);
-	CHECK_ST(remove_run(), NTFSMAC_JOURNAL_OK);
-	CHECK(g_warnings == 1 && strstr(g_warning, "cannot prune tombstone 00000000000003E8-") != NULL);
-	CHECK(stored_none() && jt_count_names(g_cleared, is_tombstone) == NTFSMAC_JOURNAL_MAX_TOMBSTONES + 1);
+	REQUIRE_ST(remove_run(), NTFSMAC_JOURNAL_OK);
+	REQUIRE(g_warnings == 1 && strstr(g_warning, "cannot prune tombstone 00000000000003E8-") != NULL);
+	REQUIRE(stored_none() && jt_count_names(g_cleared, is_tombstone) == NTFSMAC_JOURNAL_MAX_TOMBSTONES + 1);
 	end();
 
 	prune_begin(false);
 	g_point = "remove.prune_synced";
 	ntfsmac_journal_synchook = fail_sync;
-	CHECK_ST(remove_run(), NTFSMAC_JOURNAL_OK);
-	CHECK(g_fired == 1 && g_warnings == 1 && strstr(g_warning, "after pruning failed") != NULL);
-	CHECK(stored_none() && jt_count_names(g_cleared, is_tombstone) == NTFSMAC_JOURNAL_MAX_TOMBSTONES);
+	REQUIRE_ST(remove_run(), NTFSMAC_JOURNAL_OK);
+	REQUIRE(g_fired == 1 && g_warnings == 1 && strstr(g_warning, "after pruning failed") != NULL);
+	REQUIRE(stored_none() && jt_count_names(g_cleared, is_tombstone) == NTFSMAC_JOURNAL_MAX_TOMBSTONES);
 	end();
 
 	prune_begin(false);
 	g_point = "remove.dir_synced";
 	g_fd = next_fd();
-	CHECK(getrlimit(RLIMIT_NOFILE, &old) == 0);
+	REQUIRE(getrlimit(RLIMIT_NOFILE, &old) == 0);
 	ntfsmac_journal_testhook = no_fd_hook;
 	st = remove_run();
 	ntfsmac_journal_testhook = NULL;
-	CHECK(setrlimit(RLIMIT_NOFILE, &old) == 0);
-	CHECK_ST(st, NTFSMAC_JOURNAL_OK);
-	CHECK(g_fired == 1 && g_warnings == 1 && strstr(g_warning, "cannot list cleared/") != NULL);
-	CHECK(stored_none() && jt_count_names(g_cleared, is_tombstone) == NTFSMAC_JOURNAL_MAX_TOMBSTONES + 1);
+	REQUIRE(setrlimit(RLIMIT_NOFILE, &old) == 0);
+	REQUIRE_ST(st, NTFSMAC_JOURNAL_OK);
+	REQUIRE(g_fired == 1 && g_warnings == 1 && strstr(g_warning, "cannot list cleared/") != NULL);
+	REQUIRE(stored_none() && jt_count_names(g_cleared, is_tombstone) == NTFSMAC_JOURNAL_MAX_TOMBSTONES + 1);
 	end();
 }
 

@@ -80,7 +80,7 @@ static void check_other_untouched(ntfsmac_journal *j)
 	ntfsmac_journal_status st = ntfsmac_journal_get(j, OTHER, JT_TS, &g);
 
 	if (st == NTFSMAC_JOURNAL_OK)
-		CHECK(jt_entry_eq(&o, &g));
+		REQUIRE(jt_entry_eq(&o, &g));
 }
 
 static int count_cb(const ntfsmac_journal_entry *e, void *ctx)
@@ -98,15 +98,15 @@ static void check_readable_and_cleanable(ntfsmac_journal *j, const char *jdir,
 	unsigned n = 0, skipped = 99;
 	ntfsmac_journal *j2 = NULL;
 
-	CHECK_ST(ntfsmac_journal_list(j, count_cb, &n, &skipped), NTFSMAC_JOURNAL_OK);
-	CHECK(skipped == 0);
-	CHECK(n == want_entries);
-	CHECK_ST(ntfsmac_journal_open(jdir, &j2), NTFSMAC_JOURNAL_OK);
-	CHECK(jt_count_names(jdir, jt_is_tmp) == 0);
+	REQUIRE_ST(ntfsmac_journal_list(j, count_cb, &n, &skipped), NTFSMAC_JOURNAL_OK);
+	REQUIRE(skipped == 0);
+	REQUIRE(n == want_entries);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j2), NTFSMAC_JOURNAL_OK);
+	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 0);
 	n = 0;
 	skipped = 99;
-	CHECK_ST(ntfsmac_journal_list(j2, count_cb, &n, &skipped), NTFSMAC_JOURNAL_OK);
-	CHECK(skipped == 0 && n == want_entries);
+	REQUIRE_ST(ntfsmac_journal_list(j2, count_cb, &n, &skipped), NTFSMAC_JOURNAL_OK);
+	REQUIRE(skipped == 0 && n == want_entries);
 	ntfsmac_journal_close(j2);
 }
 
@@ -117,7 +117,7 @@ static void setup_other_only(ntfsmac_journal *j, const char *jdir)
 	ntfsmac_journal_entry o = jt_entry(OTHER);
 
 	(void)jdir;
-	CHECK_ST(ntfsmac_journal_create(j, &o), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &o), NTFSMAC_JOURNAL_OK);
 }
 
 static void op_create(ntfsmac_journal *j, const char *jdir)
@@ -136,11 +136,11 @@ static void verify_create(ntfsmac_journal *j, const char *jdir, const char *poin
 	int stray = jt_count_names(jdir, jt_is_tmp);
 
 	if (point == NULL || !in(point, BEFORE_RENAME)) {
-		CHECK(st == NTFSMAC_JOURNAL_OK && jt_entry_eq(&e, &g)); /* new */
-		CHECK(stray == 0);
+		REQUIRE(st == NTFSMAC_JOURNAL_OK && jt_entry_eq(&e, &g)); /* new */
+		REQUIRE(stray == 0);
 	} else {
-		CHECK(st == NTFSMAC_JOURNAL_ERR_NOT_FOUND);             /* old */
-		CHECK(stray == (in(point, TMP_WINDOW) ? 1 : 0));
+		REQUIRE(st == NTFSMAC_JOURNAL_ERR_NOT_FOUND);             /* old */
+		REQUIRE(stray == (in(point, TMP_WINDOW) ? 1 : 0));
 	}
 	check_other_untouched(j);
 	check_readable_and_cleanable(j, jdir, st == NTFSMAC_JOURNAL_OK ? 2 : 1);
@@ -148,8 +148,8 @@ static void verify_create(ntfsmac_journal *j, const char *jdir, const char *poin
 	if (st == NTFSMAC_JOURNAL_ERR_NOT_FOUND) {
 		ntfsmac_journal *j2 = NULL;
 
-		CHECK_ST(ntfsmac_journal_open(jdir, &j2), NTFSMAC_JOURNAL_OK);
-		CHECK_ST(ntfsmac_journal_create(j2, &e), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_open(jdir, &j2), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_create(j2, &e), NTFSMAC_JOURNAL_OK);
 		ntfsmac_journal_close(j2);
 	}
 }
@@ -161,7 +161,7 @@ static void setup_pending_entry(ntfsmac_journal *j, const char *jdir)
 	ntfsmac_journal_entry e = jt_entry(SERIAL);
 
 	setup_other_only(j, jdir);
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
 }
 
 static void setup_set_entry(ntfsmac_journal *j, const char *jdir)
@@ -171,7 +171,7 @@ static void setup_set_entry(ntfsmac_journal *j, const char *jdir)
 	setup_pending_entry(j, jdir);
 	e.marker = NTFSMAC_JOURNAL_MARKER_SET;
 	e.updated = 1700000100;
-	CHECK_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_OK);
 }
 
 static void op_marker_set(ntfsmac_journal *j, const char *jdir)
@@ -242,16 +242,16 @@ static void verify_update_generic(ntfsmac_journal *j, const char *jdir,
 	int stray = jt_count_names(jdir, jt_is_tmp);
 	int is_new = point == NULL || !in(point, BEFORE_RENAME);
 
-	CHECK(st == NTFSMAC_JOURNAL_OK); /* never missing, never corrupt */
-	CHECK(g.serial == SERIAL && strcmp(g.label, "TESTVOL") == 0);
+	REQUIRE(st == NTFSMAC_JOURNAL_OK); /* never missing, never corrupt */
+	REQUIRE(g.serial == SERIAL && strcmp(g.label, "TESTVOL") == 0);
 	if (is_new) {
-		CHECK(g.marker == x->new_marker && g.state == x->new_state &&
-		      g.updated == x->new_updated);
-		CHECK(stray == 0);
+		REQUIRE(g.marker == x->new_marker && g.state == x->new_state &&
+			g.updated == x->new_updated);
+		REQUIRE(stray == 0);
 	} else {
-		CHECK(g.marker == x->old_marker && g.state == x->old_state &&
-		      g.updated == x->old_updated);
-		CHECK(stray <= 1);
+		REQUIRE(g.marker == x->old_marker && g.state == x->old_state &&
+			g.updated == x->old_updated);
+		REQUIRE(stray <= 1);
 		/* Not before the temporary exists; stale-tmp scenario plants
 		 * one earlier, so only the upper bound is fixed here. */
 	}
@@ -297,7 +297,7 @@ static void setup_remove_few(ntfsmac_journal *j, const char *jdir)
 
 	setup_other_only(j, jdir);
 	e.marker = NTFSMAC_JOURNAL_MARKER_NONE;
-	CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
 }
 
 /* 32 tombstones already (serials 1000..1031), so the removal prunes one. */
@@ -308,11 +308,11 @@ static void setup_remove_full(ntfsmac_journal *j, const char *jdir)
 		ntfsmac_journal_entry e = jt_entry(1000 + (uint64_t)i);
 
 		e.marker = NTFSMAC_JOURNAL_MARKER_NONE;
-		CHECK_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
-		CHECK_ST(ntfsmac_journal_remove(j, e.serial, JT_TS,
-						NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION,
-						T_OLD + i),
-			 NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_create(j, &e), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_remove(j, e.serial, JT_TS,
+						  NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION,
+						  T_OLD + i),
+			   NTFSMAC_JOURNAL_OK);
 	}
 }
 
@@ -353,27 +353,27 @@ static void verify_remove_common(ntfsmac_journal *j, const char *jdir,
 					 strcmp(point, "remove.checked") != 0);
 
 	memset(&t, 0, sizeof(t));
-	CHECK_ST(ntfsmac_journal_list_tombstones(j, tomb_cb, &t), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_list_tombstones(j, tomb_cb, &t), NTFSMAC_JOURNAL_OK);
 	/* The entry is in exactly one place: the journal, or cleared/. */
 	if (!renamed) {
-		CHECK(st == NTFSMAC_JOURNAL_OK && !t.has_new);
-		CHECK(t.n == base_tombs);
+		REQUIRE(st == NTFSMAC_JOURNAL_OK && !t.has_new);
+		REQUIRE(t.n == base_tombs);
 	} else {
-		CHECK(st == NTFSMAC_JOURNAL_ERR_NOT_FOUND && t.has_new);
+		REQUIRE(st == NTFSMAC_JOURNAL_ERR_NOT_FOUND && t.has_new);
 		if (expect_prune) {
 			int pruned = point == NULL || strcmp(point, "remove.pruned") == 0 ||
 				     strcmp(point, "remove.prune_synced") == 0 ||
 				     strcmp(point, "remove.done") == 0;
 
 			/* 32 old + new: 33 until the oldest is unlinked, then 32. */
-			CHECK(t.n == (pruned ? 32u : 33u));
-			CHECK(t.has_oldest == !pruned);
-			CHECK(t.has_second); /* only the oldest goes */
+			REQUIRE(t.n == (pruned ? 32u : 33u));
+			REQUIRE(t.has_oldest == !pruned);
+			REQUIRE(t.has_second); /* only the oldest goes */
 		} else {
-			CHECK(t.n == base_tombs + 1);
+			REQUIRE(t.n == base_tombs + 1);
 		}
 	}
-	CHECK(jt_count_names(jdir, jt_is_tmp) == 0);
+	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 0);
 	check_other_untouched(j);
 	check_readable_and_cleanable(j, jdir, renamed ? 1 : 2);
 }
@@ -410,9 +410,9 @@ static int run_child(const struct scenario *sc, const char *jdir, int target,
 	int status;
 
 	if (names != NULL)
-		CHECK(pipe(fds) == 0);
+		REQUIRE(pipe(fds) == 0);
 	pid = fork();
-	CHECK(pid >= 0);
+	REQUIRE(pid >= 0);
 	if (pid == 0) {
 		ntfsmac_journal *j = NULL;
 
@@ -441,7 +441,7 @@ static int run_child(const struct scenario *sc, const char *jdir, int target,
 
 			if (r < 0 && errno == EINTR)
 				continue;
-			CHECK(r >= 0);
+			REQUIRE(r >= 0);
 			if (r == 0)
 				break;
 			got += (size_t)r;
@@ -450,13 +450,13 @@ static int run_child(const struct scenario *sc, const char *jdir, int target,
 		for (size_t i = 0; i < got;) {
 			size_t l = strlen(buf + i) + 1;
 
-			CHECK(n < MAX_POINTS && l <= 40);
+			REQUIRE(n < MAX_POINTS && l <= 40);
 			memcpy(names[n++], buf + i, l);
 			i += l;
 		}
 		*npoints = n;
 	}
-	CHECK(waitpid(pid, &status, 0) == pid);
+	REQUIRE(waitpid(pid, &status, 0) == pid);
 	return status;
 }
 
@@ -464,7 +464,7 @@ static void fresh(const struct scenario *sc, char *base, size_t bsize, char *jdi
 		  size_t jsize, ntfsmac_journal **jp)
 {
 	jt_jdir(base, bsize, jdir, jsize);
-	CHECK_ST(ntfsmac_journal_open(jdir, jp), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, jp), NTFSMAC_JOURNAL_OK);
 	sc->setup(*jp, jdir);
 }
 
@@ -480,9 +480,9 @@ static void race_hook(const char *point)
 	if (strcmp(point, "remove.checked") != 0)
 		return;
 	ntfsmac_journal_testhook = NULL; /* the inner removal runs unhooked */
-	CHECK_ST(ntfsmac_journal_remove(g_race_j, SERIAL, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
-					T_REMOVE + 1),
-		 NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_remove(g_race_j, SERIAL, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
+					  T_REMOVE + 1),
+		   NTFSMAC_JOURNAL_OK);
 }
 
 static void test_remove_race(void)
@@ -491,15 +491,15 @@ static void test_remove_race(void)
 	ntfsmac_journal_entry g;
 
 	jt_jdir(base, sizeof(base), jdir, sizeof(jdir));
-	CHECK_ST(ntfsmac_journal_open(jdir, &g_race_j), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &g_race_j), NTFSMAC_JOURNAL_OK);
 	setup_set_entry(g_race_j, jdir);
 	ntfsmac_journal_testhook = race_hook;
-	CHECK_ST(ntfsmac_journal_remove(g_race_j, SERIAL, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
-					T_REMOVE),
-		 NTFSMAC_JOURNAL_ERR_NOT_FOUND);
+	REQUIRE_ST(ntfsmac_journal_remove(g_race_j, SERIAL, JT_TS, NTFSMAC_JOURNAL_REMOVE_JOURNAL_CLEAR,
+					  T_REMOVE),
+		   NTFSMAC_JOURNAL_ERR_NOT_FOUND);
 	ntfsmac_journal_testhook = NULL;
-	CHECK_ST(ntfsmac_journal_get(g_race_j, SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
-	CHECK(jt_count_names(jdir, jt_is_tmp) == 0);
+	REQUIRE_ST(ntfsmac_journal_get(g_race_j, SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_ERR_NOT_FOUND);
+	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 0);
 	ntfsmac_journal_close(g_race_j);
 	jt_rmrf(base);
 	printf("journal.crash: remove race, second remover gets NOT_FOUND\n");
@@ -527,11 +527,11 @@ static void conc_hook(const char *point)
 	ntfsmac_journal_testhook = NULL; /* once */
 	g_conc_fired = 1;
 	if (g_conc_owner) {
-		CHECK_ST(ntfsmac_journal_open(g_conc_jdir, &r), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_open(g_conc_jdir, &r), NTFSMAC_JOURNAL_OK);
 	} else {
-		CHECK_ST(ntfsmac_journal_open_ro(g_conc_jdir, &r), NTFSMAC_JOURNAL_OK);
-		CHECK_ST(ntfsmac_journal_list(r, count_cb, &n, &skipped), NTFSMAC_JOURNAL_OK);
-		CHECK(skipped == 0 && n >= 1);
+		REQUIRE_ST(ntfsmac_journal_open_ro(g_conc_jdir, &r), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_list(r, count_cb, &n, &skipped), NTFSMAC_JOURNAL_OK);
+		REQUIRE(skipped == 0 && n >= 1);
 	}
 	ntfsmac_journal_close(r);
 }
@@ -545,7 +545,7 @@ static void conc_case(int update, const char *point, int owner)
 	ntfsmac_journal_status st;
 
 	jt_jdir(base, sizeof(base), jdir, sizeof(jdir));
-	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
 	if (update) {
 		setup_pending_entry(j, jdir);
 		e.marker = NTFSMAC_JOURNAL_MARKER_SET;
@@ -560,14 +560,14 @@ static void conc_case(int update, const char *point, int owner)
 	ntfsmac_journal_testhook = conc_hook;
 	st = update ? ntfsmac_journal_update(j, &e) : ntfsmac_journal_create(j, &e);
 	ntfsmac_journal_testhook = NULL;
-	CHECK(g_conc_fired);
+	REQUIRE(g_conc_fired);
 	if (owner) {
-		CHECK_ST(st, NTFSMAC_JOURNAL_ERR_IO);
+		REQUIRE_ST(st, NTFSMAC_JOURNAL_ERR_IO);
 	} else {
-		CHECK_ST(st, NTFSMAC_JOURNAL_OK);
-		CHECK_ST(ntfsmac_journal_get(j, SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-		CHECK(jt_entry_eq(&e, &g)); /* the new state */
-		CHECK(jt_count_names(jdir, jt_is_tmp) == 0);
+		REQUIRE_ST(st, NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_get(j, SERIAL, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+		REQUIRE(jt_entry_eq(&e, &g)); /* the new state */
+		REQUIRE(jt_count_names(jdir, jt_is_tmp) == 0);
 	}
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
@@ -598,8 +598,8 @@ int main(void)
 		/* Counting run: uninterrupted, records the kill points. */
 		fresh(sc, base, sizeof(base), jdir, sizeof(jdir), &j);
 		status = run_child(sc, jdir, 0, names, &npoints);
-		CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-		CHECK(npoints >= 4 && npoints < MAX_POINTS);
+		REQUIRE(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+		REQUIRE(npoints >= 4 && npoints < MAX_POINTS);
 		sc->verify(j, jdir, NULL);
 		ntfsmac_journal_close(j);
 		jt_rmrf(base);

@@ -14,6 +14,8 @@
 
 #include "ntfsmac/journal.h"
 
+#include "check.h"
+
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -24,16 +26,8 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#define CHECK(cond)                                                          \
-	do {                                                                 \
-		if (!(cond)) {                                               \
-			fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, \
-				#cond);                                      \
-			exit(1);                                             \
-		}                                                            \
-	} while (0)
-
-#define CHECK_ST(call, want)                                                 \
+/* The journal tests stop at the first failure: they use REQUIRE, not CHECK. */
+#define REQUIRE_ST(call, want)                                               \
 	do {                                                                 \
 		ntfsmac_journal_status st_ = (call);                         \
 		if (st_ != (want)) {                                         \
@@ -53,8 +47,8 @@ static inline void jt_tmpdir(char *out, size_t size)
 	if (base == NULL || base[0] == '\0')
 		base = "/tmp";
 	n = snprintf(out, size, "%s/ntfsmac-jrn-XXXXXX", base);
-	CHECK(n > 0 && (size_t)n < size);
-	CHECK(mkdtemp(out) != NULL);
+	REQUIRE(n > 0 && (size_t)n < size);
+	REQUIRE(mkdtemp(out) != NULL);
 }
 
 static inline void jt_path(char *out, size_t size, const char *dir, const char *a,
@@ -66,7 +60,7 @@ static inline void jt_path(char *out, size_t size, const char *dir, const char *
 		n = snprintf(out, size, "%s/%s/%s", dir, a, b);
 	else
 		n = snprintf(out, size, "%s/%s", dir, a);
-	CHECK(n > 0 && (size_t)n < size);
+	REQUIRE(n > 0 && (size_t)n < size);
 }
 
 static inline void jt_rmrf(const char *path)
@@ -110,10 +104,10 @@ static inline void jt_write_file(const char *path, const void *data, size_t len,
 {
 	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, mode);
 
-	CHECK(fd >= 0);
-	CHECK(write(fd, data, len) == (ssize_t)len);
-	CHECK(fchmod(fd, mode) == 0);
-	CHECK(close(fd) == 0);
+	REQUIRE(fd >= 0);
+	REQUIRE(write(fd, data, len) == (ssize_t)len);
+	REQUIRE(fchmod(fd, mode) == 0);
+	REQUIRE(close(fd) == 0);
 }
 
 /* Reads up to size bytes; returns the length. */
@@ -122,9 +116,9 @@ static inline size_t jt_read_file(const char *path, void *buf, size_t size)
 	int fd = open(path, O_RDONLY);
 	ssize_t n;
 
-	CHECK(fd >= 0);
+	REQUIRE(fd >= 0);
 	n = read(fd, buf, size);
-	CHECK(n >= 0);
+	REQUIRE(n >= 0);
 	close(fd);
 	return (size_t)n;
 }
@@ -167,7 +161,7 @@ static inline int jt_count_names(const char *dir, int (*pred)(const char *))
 	struct dirent *de;
 	int n = 0;
 
-	CHECK(d != NULL);
+	REQUIRE(d != NULL);
 	while ((de = readdir(d)) != NULL)
 		if (pred(de->d_name))
 			n++;

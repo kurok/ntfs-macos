@@ -14,6 +14,9 @@
 
 set(NTFSMAC_PROBE_FIXTURES "" CACHE STRING "Directories with fixture images for the probe tests (list)")
 
+# check.h, the CHECK and REQUIRE macros of the unit tests
+include_directories(${PROJECT_SOURCE_DIR}/tests/common)
+
 add_executable(test_probe_pure test_pure.c)
 target_link_libraries(test_probe_pure PRIVATE ntfsmac_probe_pure ntfsmac_options)
 add_test(NAME probe.pure COMMAND test_probe_pure)

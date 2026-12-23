@@ -103,13 +103,13 @@ extern "C" {
  * the T-M3-00 report resolved: the list is closed). MFTMIRR_STALE was added
  * with state `mirror_split` (ADR-021) and NAMES_NOT_NFC with state
  * `names_not_nfc` (ADR-023). NAMES_TIMED_OUT (T-M7-81, ADR-023 amendment of
- * 2026-12-22) says that only the time limit ended the name walk, and that
- * everything the probe had read until then was judged and was good; every
- * other check that did not finish is CHECK_FAILED. It says nothing about
- * what an earlier probe found. The difference matters to the two repair
- * gates (policy.h).
- * Adding a code is a
- * coordinator-scheduled change to this header and to the schema together.
+ * 2026-12-22) says that only the time limit ended the name walk, and that no
+ * check that was made failed. Directories that were not listed yet were checked
+ * in their record only, and damage in the rest cannot be ruled out; every other
+ * check that did not finish is CHECK_FAILED. It says nothing about what an
+ * earlier probe found. The difference matters to the two repair gates (policy.h).
+ * Adding a code is a coordinator-scheduled change to this header and to the
+ * schema together.
  * Text for each code lives in the daemon and the CLI, never in the probe.
  */
 #define NTFSMAC_PROBE_REASON_LIST(X)                            \

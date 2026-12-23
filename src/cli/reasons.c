@@ -47,8 +47,9 @@ static const char *const reason_text[NTFSMAC_PROBE_REASON_COUNT_] = {
 		("Some file names are not in Unicode NFC form, or hold characters this version "
 		 "does not know."),
 	[NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT] =
-		("The check of the file names did not finish in its time. It found no damage in the "
-		 "part that it read; the rest was not checked."),
+		("The check of the file names did not finish in its time. No check that was made "
+		 "failed. Directories that were not listed yet were checked in their record only; "
+		 "damage in the rest cannot be ruled out."),
 };
 
 static const char *const refusal_text[NTFSMAC_CTL_REFUSE_COUNT_] = {
@@ -180,7 +181,8 @@ static const struct {
 	 "An earlier check of this volume, since the disk was attached, found a problem that cannot be "
 	 "repaired here, or could not be made. The check just now ran out of time before it had read "
 	 "everything, so it does not show that the problem is gone. Nothing was changed. Run Windows "
-	 "chkdsk."},
+	 "chkdsk. When the disk is unplugged and attached again, this Mac no longer knows the earlier "
+	 "check; that does not repair the volume."},
 	{"log_not_clean", "The log of the volume is not clean. Run Windows chkdsk."},
 	{"hiberfile", "The volume holds an active Windows hibernation file. Shut Windows down fully."},
 	{"flags",

@@ -822,7 +822,7 @@ typedef struct launch_spec {
 	bool drop;         /* change to `uid` and `gid` before the exec */
 	uid_t uid;
 	gid_t gid;
-	bool user_session; /* with `drop`: start it in the bootstrap context of `uid` (see user_session_wrap) */
+	bool user_session; /* with `drop`: start it in the session of `uid` (see ntfsmac_spawn_session_wrap) */
 } launch_spec;
 
 /* In the child: become `uid`, `gid` and prove that root cannot be regained. */
@@ -1103,16 +1103,10 @@ static ntfsmac_dmn_status sandbox_wrap(const ntfsmac_spawn_config *cfg, const ch
  * as root in the chain, before the sandbox is applied.
  */
 #define LAUNCHCTL_PATH "/bin/launchctl"
-#define WRAP_ARGV_MAX (SANDBOX_ARGV_MAX + 8)
+_Static_assert(NTFSMAC_SESSION_ARGV_MAX == SANDBOX_ARGV_MAX + 8, "room for the sandbox command after 8 words");
 
-typedef struct session_wrap {
-	char *argv[WRAP_ARGV_MAX];
-	char uid[24];
-	char gid[24];
-	char self[PATH_MAX];
-} session_wrap;
-
-static bool user_session_wrap(const launch_spec *s, session_wrap *w)
+bool ntfsmac_spawn_session_wrap(uid_t uid, gid_t gid, const char *path, char *const *argv,
+				ntfsmac_session_wrap *w)
 {
 	size_t n = 0, i;
 #if defined(__APPLE__)
@@ -1123,8 +1117,8 @@ static bool user_session_wrap(const launch_spec *s, session_wrap *w)
 #else
 	return false;
 #endif
-	if (snprintf(w->uid, sizeof w->uid, "%lu", (unsigned long)s->uid) >= (int)sizeof w->uid ||
-	    snprintf(w->gid, sizeof w->gid, "%lu", (unsigned long)s->gid) >= (int)sizeof w->gid)
+	if (snprintf(w->uid, sizeof w->uid, "%lu", (unsigned long)uid) >= (int)sizeof w->uid ||
+	    snprintf(w->gid, sizeof w->gid, "%lu", (unsigned long)gid) >= (int)sizeof w->gid)
 		return false;
 	w->argv[n++] = (char *)LAUNCHCTL_PATH;
 	w->argv[n++] = (char *)"asuser";
@@ -1133,14 +1127,36 @@ static bool user_session_wrap(const launch_spec *s, session_wrap *w)
 	w->argv[n++] = (char *)NTFSMAC_EXEC_AS_FLAG;
 	w->argv[n++] = w->uid;
 	w->argv[n++] = w->gid;
-	w->argv[n++] = (char *)s->path;
-	for (i = 1; s->argv[i] != NULL; i++) { /* argv[0] is `path` itself */
-		if (n >= WRAP_ARGV_MAX - 1u)
+	w->argv[n++] = (char *)path;
+	for (i = 1; argv[i] != NULL; i++) { /* argv[0] is `path` itself */
+		if (n >= NTFSMAC_SESSION_ARGV_MAX - 1u)
 			return false;
-		w->argv[n++] = s->argv[i];
+		w->argv[n++] = argv[i];
 	}
 	w->argv[n] = NULL;
 	return true;
+}
+
+void ntfsmac_spawn_exec_as_env(char *const *old, char *env[NTFSMAC_EXEC_AS_ENV_MAX])
+{
+	static const char errfd[] = "NTFSMAC_ERRFD=";
+	size_t ne = 0, k;
+
+	env[ne++] = (char *)"PATH=/usr/bin:/bin";
+	for (k = 0; old != NULL && old[k] != NULL; k++) {
+		const char *e = old[k];
+		size_t d;
+
+		if (strncmp(e, errfd, sizeof errfd - 1u) != 0)
+			continue;
+		for (d = sizeof errfd - 1u; e[d] >= '0' && e[d] <= '9'; d++)
+			;
+		if (d > sizeof errfd - 1u && e[d] == '\0' && d - (sizeof errfd - 1u) <= 4u) {
+			env[ne++] = old[k];
+			break;
+		}
+	}
+	env[ne] = NULL;
 }
 
 /*
@@ -1149,7 +1165,7 @@ static bool user_session_wrap(const launch_spec *s, session_wrap *w)
  */
 int ntfsmac_spawn_exec_as(int argc, char **argv)
 {
-	char *end;
+	char *end, *env[NTFSMAC_EXEC_AS_ENV_MAX];
 	unsigned long u, g;
 
 	if (argc < 5 || argv[1] == NULL || strcmp(argv[1], NTFSMAC_EXEC_AS_FLAG) != 0)
@@ -1186,29 +1202,8 @@ int ntfsmac_spawn_exec_as(int argc, char **argv)
 		}
 	}
 #endif
-	/* An explicit environment, as the daemon built it: launchctl may have added its own. */
-	{
-		char *env[3];
-		size_t ne = 0, k;
-		static const char errfd[] = "NTFSMAC_ERRFD=";
-
-		env[ne++] = (char *)"PATH=/usr/bin:/bin";
-		for (k = 0; environ != NULL && environ[k] != NULL; k++) {
-			const char *e = environ[k];
-			size_t d;
-
-			if (strncmp(e, errfd, sizeof errfd - 1u) != 0)
-				continue;
-			for (d = sizeof errfd - 1u; e[d] >= '0' && e[d] <= '9'; d++)
-				;
-			if (d > sizeof errfd - 1u && e[d] == '\0' && d - (sizeof errfd - 1u) <= 4u) {
-				env[ne++] = environ[k];
-				break;
-			}
-		}
-		env[ne] = NULL;
-		execve(argv[4], &argv[4], env);
-	}
+	ntfsmac_spawn_exec_as_env(environ, env);
+	execve(argv[4], &argv[4], env);
 	return 127;
 }
 
@@ -1247,7 +1242,7 @@ static ntfsmac_dmn_status launch(const launch_spec *s, const ntfsmac_spawn_confi
 	const char *path = s->path;
 	char *const *argv = s->argv;
 	bool drop = s->drop;
-	session_wrap wrap;
+	ntfsmac_session_wrap wrap;
 #if defined(__APPLE__)
 	posix_spawnattr_t attr;
 	posix_spawn_file_actions_t fa;
@@ -1261,7 +1256,7 @@ static ntfsmac_dmn_status launch(const launch_spec *s, const ntfsmac_spawn_confi
 	if (capture_rd != NULL)
 		*capture_rd = -1;
 	if (s->drop && s->user_session) {
-		if (!user_session_wrap(s, &wrap))
+		if (!ntfsmac_spawn_session_wrap(s->uid, s->gid, s->path, s->argv, &wrap))
 			return NTFSMAC_DMN_E_INVAL;
 		path = LAUNCHCTL_PATH;
 		argv = wrap.argv;

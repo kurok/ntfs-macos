@@ -2,11 +2,32 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Check build prerequisites. Prints what is missing with an install hint.
-# Never installs anything. Exit 0 if all present, 1 otherwise.
+# Never installs anything.
+#
+# Usage: scripts/bootstrap.sh [--install]
+#   (no option)  for developers and scripts/ci-local.sh, on macOS and Linux: CMake, Ninja (every CMake preset
+#                uses it), pkgconf and a C compiler
+#   --install    for a build from source that is installed (docs/INSTALL.md): macOS 27 or newer on arm64, macFUSE,
+#                the Xcode command line tools, CMake, pkgconf and a C compiler. Ninja is optional:
+#                packaging/build-pkg.sh and packaging/dev-install.sh use make without it
+# Exit: 0 if all present, 1 otherwise, 2 usage error.
 set -eu
 
 CMAKE_MIN="3.28"
+MACOS_MIN=27
+macfuse=/Library/Filesystems/macfuse.fs
 missing=0
+install=0
+
+usage() { printf 'usage: %s [--install]\n' "$0"; }
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--install) install=1 ;;
+	-h | --help) usage; exit 0 ;;
+	*) usage >&2; exit 2 ;;
+	esac
+	shift
+done
 
 case "$(uname -s)" in
 Darwin) hint_kind=brew ;;
@@ -21,12 +42,67 @@ hint() { # tool brew-package apt-package
 	fi
 }
 
-# version_ge A B: true if A >= B (dotted numeric versions).
+# version_ge A B: true if A >= B (up to three numbers with dots; a missing one is 0, so 5.5 is 5.5.0).
 version_ge() {
-	[ "$(printf '%s\n%s\n' "$2" "$1" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$2" ]
+	printf '%s\n%s\n' "$1" "$2" | awk -F. '{ for (i = 1; i <= 3; i++) v[NR, i] = $i + 0 }
+		END { for (i = 1; i <= 3; i++) if (v[1, i] != v[2, i]) exit (v[1, i] < v[2, i]) }'
+}
+
+# macFUSE MAJOR.MINOR.PATCH, the minimum of the daemon (the number is written there only)
+macfuse_min() {
+	awk '/^#define NTFSMAC_MACFUSE_MIN_(MAJOR|MINOR|PATCH)/ { printf "%s%s", sep, $3; sep = "." }' \
+		"$(dirname -- "$0")/../src/daemon/internal.h"
+}
+
+# What an install needs from the Mac itself.
+check_mac() {
+	if [ "$(uname -s)" != Darwin ]; then
+		printf 'WRONG    system %s (ntfs-macos installs on macOS only)\n' "$(uname -s)"
+		missing=1
+		return 0
+	fi
+	v=$(sw_vers -productVersion 2>/dev/null) || v=
+	case $v in [0-9]*) ;; *) v=0 ;; esac
+	if [ "${v%%.*}" -ge "$MACOS_MIN" ]; then
+		printf 'ok       macOS %s\n' "$v"
+	else
+		printf 'TOO OLD  macOS %s (need >= %s)\n' "$v" "$MACOS_MIN"
+		missing=1
+	fi
+	if [ "$(uname -m)" = arm64 ]; then
+		printf 'ok       Apple silicon (arm64)\n'
+	else
+		printf 'WRONG    processor %s (need Apple silicon, arm64)\n' "$(uname -m)"
+		missing=1
+	fi
+	if xcode-select -p >/dev/null 2>&1; then
+		printf 'ok       Xcode command line tools\n'
+	else
+		printf 'MISSING  Xcode command line tools\n  install: xcode-select --install\n'
+		missing=1
+	fi
+	min=$(macfuse_min)
+	[ -n "$min" ] || { printf 'bootstrap: no minimum macFUSE version in src/daemon/internal.h\n' >&2; exit 1; }
+	v=$(plutil -extract CFBundleShortVersionString raw -o - "$macfuse/Contents/Info.plist" 2>/dev/null) ||
+		v=$(plutil -extract CFBundleVersion raw -o - "$macfuse/Contents/Info.plist" 2>/dev/null) || v=
+	# "5.5.0", "5.5" or "5.5.1-beta" as the daemon reads it: the text after the digits is ignored
+	num=$(printf '%s\n' "$v" | sed -n 's/^\([0-9][0-9]*\(\.[0-9][0-9]*\)\{0,2\}\).*/\1/p')
+	if [ -n "$num" ] && version_ge "$num" "$min"; then
+		printf 'ok       macFUSE %s\n' "$v"
+		return 0
+	elif [ -n "$num" ]; then
+		printf 'TOO OLD  macFUSE %s (need >= %s)\n' "$v" "$min"
+	elif [ -d "$macfuse" ]; then
+		printf 'WRONG    macFUSE: cannot read its version (need >= %s)\n' "$min"
+	else
+		printf 'MISSING  macFUSE (need >= %s)\n' "$min"
+	fi
+	printf '  install: https://macfuse.github.io\n'
+	missing=1
 }
 
 printf 'Checking prerequisites (nothing is installed by this script)\n'
+[ "$install" -eq 0 ] || check_mac
 
 if command -v cmake >/dev/null 2>&1; then
 	v=$(cmake --version | sed -n '1s/^[^0-9]*\([0-9][0-9.]*\).*/\1/p')
@@ -45,6 +121,8 @@ fi
 
 if command -v ninja >/dev/null 2>&1; then
 	printf 'ok       ninja %s\n' "$(ninja --version)"
+elif [ "$install" -eq 1 ]; then
+	printf 'optional ninja is not installed; the build uses make\n'
 else
 	printf 'MISSING  ninja\n'
 	hint ninja ninja ninja-build

@@ -8,7 +8,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Sanitizers: "", "address", "undefined" or "address,undefined".
+# Sanitizers: "", "address", "undefined", "address,undefined" or "thread" (alone).
 set(NTFSMAC_SANITIZE "" CACHE STRING "Sanitizers to enable (address, undefined, or thread alone)")
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)

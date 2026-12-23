@@ -5,9 +5,9 @@
 # this file (docs/AGENT_TASKS.md, ownership table). CONFIGURE_DEPENDS makes
 # the build re-run CMake when a file is added or removed.
 #
-# main.c belongs to T-M4-08. Until it exists there is no executable. When it
-# is added, it needs Disk Arbitration and CoreFoundation, which T-M4-08 wires
-# in (the section 3 table of docs/ARCHITECTURE.md lists them).
+# main.c is the program ntfsmacd (T-M4-08), which is built on macOS only (last
+# lines of this file). It gets Disk Arbitration and CoreFoundation through the
+# library.
 
 file(GLOB NTFSMAC_DAEMON_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.c)
 list(FILTER NTFSMAC_DAEMON_SOURCES EXCLUDE REGEX "/main\\.c$")
@@ -53,7 +53,8 @@ if(APPLE)
     "-framework DiskArbitration" "-framework Security" "-framework CoreFoundation")
 endif()
 
-if(APPLE AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/main.c)
+# No test for the file: without main.c the configure step must fail, not leave the daemon out.
+if(APPLE)
   add_executable(ntfsmacd main.c)
   target_link_libraries(ntfsmacd PRIVATE ntfsmac_daemon ntfsmac_options)
 endif()

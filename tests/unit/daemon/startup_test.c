@@ -6,6 +6,8 @@
  *    does not call F_SETFL when nothing is set (a disk device node answers ENOTTY to it).
  *  - ntfsmac_spawn_exec_as(): the `--exec-as UID GID PROGRAM ARGS` step of the worker's start;
  *    only its refusals can run here (the success path execs, and needs root).
+ * U-DMN-ST-04 (T-M7-116): the environment that step gives the program.
+ * U-DMN-ST-05 (T-M7-116): the `launchctl asuser` command that starts the step.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -17,6 +19,7 @@
 
 #include "check.h"
 #include "internal.h"
+#include "spawn_config.h"
 
 static void test_reset_flags(void)
 {
@@ -64,6 +67,86 @@ static void test_exec_as(void)
 		CHECK_EQ_INT(ntfsmac_spawn_exec_as(5, ok), 126); /* not root: refused before any exec */
 	else
 		printf("SKIP: startup exec_as refusal before exec: runs only when not root\n");
+}
+
+/*
+ * U-DMN-ST-04: the program gets PATH with the fixed value and the number of the session channel, and
+ * nothing else of what launchctl or the daemon had. `want` is the second variable, NULL for none.
+ */
+static void test_exec_env(void)
+{
+	static const struct {
+		char *old[6];
+		const char *want;
+	} t[] = {
+		{ { NULL }, NULL },
+		{ { "PATH=/evil", "HOME=/var/root", "DYLD_INSERT_LIBRARIES=/x", "XPC_FLAGS=0x0", NULL }, NULL },
+		{ { "PATH=/evil", "NTFSMAC_ERRFD=7", "HOME=/var/root", NULL }, "NTFSMAC_ERRFD=7" },
+		{ { "NTFSMAC_ERRFD=1234", NULL }, "NTFSMAC_ERRFD=1234" },
+		{ { "NTFSMAC_ERRFD=", NULL }, NULL },
+		{ { "NTFSMAC_ERRFD=7x", NULL }, NULL },
+		{ { "NTFSMAC_ERRFD=-7", NULL }, NULL },
+		{ { "NTFSMAC_ERRFD=12345", NULL }, NULL },
+		{ { "NTFSMAC_ERRFD", "XNTFSMAC_ERRFD=7", "NTFSMAC_ERRFDX=7", NULL }, NULL },
+		/* the first valid one */
+		{ { "NTFSMAC_ERRFD=x", "NTFSMAC_ERRFD=8", "NTFSMAC_ERRFD=9", NULL }, "NTFSMAC_ERRFD=8" },
+		/* the test seam that delays the program is for the step itself */
+		{ { "NTFSMAC_ERRFD=7", "NTFSMAC_TEST_WORKER_DELAY_S=5", NULL }, "NTFSMAC_ERRFD=7" },
+	};
+	char *env[NTFSMAC_EXEC_AS_ENV_MAX];
+	size_t i;
+
+	for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+		size_t n = 0;
+
+		memset(env, 0xff, sizeof env); /* a missing NULL at the end is seen */
+		ntfsmac_spawn_exec_as_env(t[i].old, env);
+		while (n < NTFSMAC_EXEC_AS_ENV_MAX && env[n] != NULL)
+			n++;
+		if (n != (t[i].want != NULL ? 2u : 1u) || strcmp(env[0], "PATH=/usr/bin:/bin") != 0 ||
+		    (t[i].want != NULL && strcmp(env[1], t[i].want) != 0)) {
+			fprintf(stderr, "FAIL U-DMN-ST-04: case %zu: %zu variables\n", i, n);
+			g_failures++;
+		}
+	}
+	ntfsmac_spawn_exec_as_env(NULL, env);
+	CHECK(strcmp(env[0], "PATH=/usr/bin:/bin") == 0 && env[1] == NULL);
+}
+
+/* U-DMN-ST-05: the exact command, the longest vector that fits, and one word more. */
+static void test_session_wrap(void)
+{
+	char *argv[NTFSMAC_SESSION_ARGV_MAX + 2] = { "/usr/bin/sandbox-exec", "-p", "(version 1)", "/x/worker", NULL };
+	ntfsmac_session_wrap w;
+#if defined(__APPLE__)
+	const char *want[] = { "/bin/launchctl", "asuser", "501", NULL /* this program */, "--exec-as", "501", "20",
+			       "/usr/bin/sandbox-exec", "-p", "(version 1)", "/x/worker" };
+	const size_t nwant = sizeof want / sizeof want[0], room = NTFSMAC_SESSION_ARGV_MAX - 1u - 8u;
+	size_t i;
+
+	CHECK(ntfsmac_spawn_session_wrap(501, 20, argv[0], argv, &w));
+	for (i = 0; i < nwant; i++) {
+		CHECK(w.argv[i] != NULL);
+		if (w.argv[i] == NULL)
+			return;
+		if (want[i] != NULL)
+			CHECK(strcmp(w.argv[i], want[i]) == 0);
+	}
+	CHECK(w.argv[nwant] == NULL);
+	CHECK(w.argv[3][0] == '/' && strstr(w.argv[3], "startup_test") != NULL && access(w.argv[3], X_OK) == 0);
+
+	/* argv[0] is replaced by the path; `room` more words fit after the 8 of the command */
+	for (i = 1; i <= room; i++)
+		argv[i] = "a";
+	argv[room + 1u] = NULL;
+	CHECK(ntfsmac_spawn_session_wrap(501, 20, argv[0], argv, &w));
+	CHECK(w.argv[NTFSMAC_SESSION_ARGV_MAX - 2] != NULL && w.argv[NTFSMAC_SESSION_ARGV_MAX - 1] == NULL);
+	argv[room + 1u] = "b";
+	argv[room + 2u] = NULL;
+	CHECK(!ntfsmac_spawn_session_wrap(501, 20, argv[0], argv, &w));
+#else
+	CHECK(!ntfsmac_spawn_session_wrap(501, 20, argv[0], argv, &w)); /* no launchctl */
+#endif
 }
 
 /* The lock as a second daemon sees it: in a forked child, which exits with the status number. */
@@ -141,6 +224,8 @@ int main(void)
 {
 	test_reset_flags();
 	test_exec_as();
+	test_exec_env();
+	test_session_wrap();
 	test_instance_lock();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);

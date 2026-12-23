@@ -239,6 +239,34 @@ typedef struct ntfsmac_spawn_config {
 void ntfsmac_spawn_config_default(ntfsmac_spawn_config *cfg);
 void ntfsmac_spawn_config_set(const ntfsmac_spawn_config *cfg);
 
+/*
+ * The two parts of the worker's start that need no root and no process, here for a host test
+ * (startup_test.c). Both are used by spawn.c only.
+ *
+ * The command that starts `path` with `argv` (argv[0] is `path` itself) in the session of the user:
+ * `launchctl asuser UID SELF --exec-as UID GID path argv[1]...`, where SELF is this program. `w`
+ * holds the strings it adds; the others are not copied. False when the vector does not fit, and off
+ * macOS.
+ */
+#define NTFSMAC_SESSION_ARGV_MAX 48
+typedef struct ntfsmac_session_wrap {
+	char *argv[NTFSMAC_SESSION_ARGV_MAX];
+	char uid[24];
+	char gid[24];
+	char self[1024]; /* PATH_MAX of macOS */
+} ntfsmac_session_wrap;
+bool ntfsmac_spawn_session_wrap(uid_t uid, gid_t gid, const char *path, char *const *argv,
+				ntfsmac_session_wrap *w);
+
+/*
+ * The whole environment of the program that the `--exec-as` step starts, as the daemon built it:
+ * the fixed PATH, and the first NTFSMAC_ERRFD of `old` whose value is a number of 1 to 4 digits.
+ * Everything else in `old` is dropped, because launchctl may have added variables of its own. The
+ * strings are not copied; the array ends with NULL.
+ */
+#define NTFSMAC_EXEC_AS_ENV_MAX 3
+void ntfsmac_spawn_exec_as_env(char *const *old, char *env[NTFSMAC_EXEC_AS_ENV_MAX]);
+
 #ifdef __cplusplus
 }
 #endif

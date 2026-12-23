@@ -189,10 +189,10 @@ ntfsmac_policy_gate ntfsmac_policy_gate_journal_clear(const ntfsmac_policy_journ
  * The codes that both repair gates accept beside the ones of the damage they repair. Neither
  * allows a repair alone, because each gate asks for its own code first:
  *   NAMES_NOT_NFC    not a damage finding (ADR-023 item 5);
- *   NAMES_TIMED_OUT  the walk over the file names ran out of time, and all that was read until then
- *                    was good (ADR-023 amendment of 2026-12-22, decision of the owner, T-M7-81). A
- *                    read error or damage is CHECK_FAILED, and that stays refused, also when an
- *                    earlier probe found it (ntfsmac_policy_earlier_finding()).
+ *   NAMES_TIMED_OUT  the walk over the file names ran out of time, and no check that was made failed
+ *                    (ADR-023 amendment of 2026-12-22, decision of the owner, T-M7-81). A read error
+ *                    or damage is CHECK_FAILED, and that stays refused, also when an earlier probe
+ *                    found it (ntfsmac_policy_earlier_finding()).
  */
 #define REPAIR_IGNORES                                               \
 	(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_NOT_NFC) | \

@@ -180,8 +180,8 @@ ntfsmac_policy_gate ntfsmac_policy_gate_journal_clear(const ntfsmac_policy_journ
  * is not required. The reason codes must hold FLAG_DIRTY and nothing else but
  * NAMES_NOT_NFC, which is not a damage finding (ADR-023 item 5), and
  * NAMES_TIMED_OUT, the name walk that only the time limit ended (ADR-023
- * amendment of 2026-12-22): the part of the volume that was not read may hold
- * damage, and the CLI says so. Any other code (CHECK_FAILED, VERSION_UNKNOWN,
+ * amendment of 2026-12-22): damage in what was not checked cannot be ruled out,
+ * and the CLI says so. Any other code (CHECK_FAILED, VERSION_UNKNOWN,
  * ...) gives NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG. With NAMES_TIMED_OUT, what an
  * earlier probe found counts too (ntfsmac_policy_earlier_finding() below,
  * NTFSMAC_GATE_EARLIER_FINDING).

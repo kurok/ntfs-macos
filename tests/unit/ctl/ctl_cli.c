@@ -1739,13 +1739,17 @@ static void test_privileged(void)
 	 * T-M7-81: both repairs accept a volume whose name walk ran out of time, so the user is told
 	 * that a part of it was not checked: in general by every repair, as a warning when the last
 	 * verdict of the daemon has the code, and after the repair when the reply says so. All but the
-	 * last come before the confirmation is asked for.
+	 * last come before the confirmation is asked for. All of them, and the text of the code, claim
+	 * the same, in the same words (`limits`), and no more.
 	 */
 	{
 		char *clear[] = {"ntfsmac", "repair", "--clear-dirty", "disk4s1"};
 		char *sync[] = {"ntfsmac", "repair", "--sync-mirror", "disk4s1"};
 		char *jclear[] = {"ntfsmac", "journal-clear", "disk4s1"};
-		static const char general[] = "damage in the part that was not read cannot be excluded.\n";
+		static const char limits[] = "Directories that were not listed yet were checked in their record "
+					     "only; damage in the rest cannot be ruled out.";
+		static const char general[] = "the repair is still made when no check that was made failed, now or "
+					      "earlier since the disk was attached. ";
 		static const char before[] = "Warning: the last check of the file names on this volume did not finish";
 		static const char after[] = "Warning: the check of the file names did not finish in its time.";
 		static const struct {
@@ -1793,15 +1797,25 @@ static void test_privileged(void)
 				conf = strstr(c.err, "Type the volume label");
 				p = strstr(c.err, general);
 				CHECK(conf != NULL && p != NULL && p < conf);
+				CHECK(p != NULL && strncmp(p + strlen(general), limits, strlen(limits)) == 0);
 				p = strstr(c.err, before);
 				CHECK((p != NULL) == k[i].warn_before);
-				CHECK(p == NULL || (p < conf && strstr(p, "cannot be excluded. Windows chkdsk") != NULL));
+				CHECK(p == NULL || (p < conf && strstr(p, "No check that was made failed.") != NULL));
+				p = p != NULL ? strstr(p, limits) : NULL;
+				CHECK((p != NULL) == k[i].warn_before);
+				CHECK(p == NULL || strncmp(p + strlen(limits), " Windows chkdsk", 15) == 0);
 				p = strstr(c.err, after);
 				CHECK((p != NULL) == k[i].warn_after);
-				CHECK(p == NULL || (p > conf && strstr(p, "Run Windows chkdsk") != NULL));
+				CHECK(p == NULL || p > conf);
+				p = p != NULL ? strstr(p, limits) : NULL;
+				CHECK((p != NULL) == k[i].warn_after);
+				CHECK(p == NULL || strncmp(p + strlen(limits), " Run Windows chkdsk", 19) == 0);
 				p = strstr(c.err, "An earlier check of this volume, since the disk was attached, found");
 				CHECK((p != NULL) == (strstr(k[i].reply, "earlier_finding") != NULL));
 				CHECK(p == NULL || (p > conf && strstr(p, "Nothing was changed. Run Windows chkdsk.") != NULL));
+				/* what clears the finding, and that this solves nothing */
+				CHECK(p == NULL || (strstr(p, "unplugged and attached again, this Mac no longer knows") != NULL &&
+						    strstr(p, "does not repair the volume") != NULL));
 				cap_free(&c);
 				fclose(in);
 			}
@@ -1817,9 +1831,10 @@ static void test_privileged(void)
 		cap_free(&c);
 		fclose(in);
 		g_status_reply = NULL;
+		/* the text of the code itself, as `status` shows it, is not the one of a failed check */
+		CHECK(strstr(ntfsmac_cli_reason_text("NAMES_TIMED_OUT"), limits) != NULL);
+		CHECK(strstr(ntfsmac_cli_reason_text("NAMES_TIMED_OUT"), "No check that was made failed.") != NULL);
 	}
-	/* the text of the code itself, as `status` shows it, is not the one of a failed check */
-	CHECK(strstr(ntfsmac_cli_reason_text("NAMES_TIMED_OUT"), "the rest was not checked") != NULL);
 	CHECK(strstr(ntfsmac_cli_reason_text("CHECK_FAILED"), "names") == NULL);
 
 	/* the time limit helper (U17 finding 2: a prompt that never returns) */

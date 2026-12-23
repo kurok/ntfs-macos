@@ -189,8 +189,9 @@ static void print_scan_facts(const ntfsmac_cli_ctx *ctx, const json_node *status
 		c = c->next;
 	if (c != NULL)
 		fputs("Warning: the last check of the file names on this volume did not finish in its "
-		      "time. It found no damage in the part that it read, but damage in the part that "
-		      "was not read cannot be excluded. Windows chkdsk is strongly preferred.\n",
+		      "time. No check that was made failed. Directories that were not listed yet were "
+		      "checked in their record only; damage in the rest cannot be ruled out. Windows "
+		      "chkdsk is strongly preferred.\n",
 		      ctx->err);
 }
 
@@ -198,9 +199,9 @@ static void print_scan_facts(const ntfsmac_cli_ctx *ctx, const json_node *status
 static void print_scan_result(const ntfsmac_cli_ctx *ctx, const char *reply)
 {
 	if (strstr(reply, "\"name_check\":\"timed_out\"") != NULL)
-		fputs("Warning: the check of the file names did not finish in its time. Damage in the "
-		      "part of the volume that was not read cannot be excluded. Run Windows chkdsk "
-		      "before you rely on this volume. While this check does not finish, this Mac "
+		fputs("Warning: the check of the file names did not finish in its time. Directories that "
+		      "were not listed yet were checked in their record only; damage in the rest cannot "
+		      "be ruled out. Run Windows chkdsk before you rely on this volume. While this check does not finish, this Mac "
 		      "mounts the volume read-only.\n",
 		      ctx->err);
 }
@@ -307,9 +308,9 @@ int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const 
 
 	if (cmd == NTFSMAC_CTL_CMD_REPAIR)
 		fputs("The volume is checked again before the write. If the check of the file names does "
-		      "not finish in its time, the repair is still made when neither the part that was "
-		      "read nor an earlier check since the disk was attached shows other damage; "
-		      "damage in the part that was not read cannot be excluded.\n",
+		      "not finish in its time, the repair is still made when no check that was made failed, "
+		      "now or earlier since the disk was attached. Directories that were not listed yet "
+		      "were checked in their record only; damage in the rest cannot be ruled out.\n",
 		      ctx->err);
 	{
 		json_doc *status = ask_status(ctx, h, bsd);

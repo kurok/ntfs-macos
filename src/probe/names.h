@@ -28,9 +28,9 @@ typedef struct names_result {
 	char paths[NTFSMAC_PROBE_MAX_NONNFC_PATHS][NTFSMAC_PROBE_NONNFC_PATH_MAX_BYTES + 1];
 	/* false: the walk did not finish (I/O error, damaged index, limit, time budget), or left_out */
 	bool complete;
-	/* the walk did not finish, the time budget was the only cause, and everything that was read
-	 * until then was judged and was good (the rule at the top of names.c); false for every other
-	 * cause, also when the time ran out as well */
+	/* the walk did not finish, the time budget was the only cause, and no check that was made
+	 * failed (the rule at the top of names.c); false for every other cause, also when the time ran
+	 * out as well */
 	bool timed_out;
 	/* check 5a was not started: the root was listed, and probe_repairs_refused() holds for the
 	 * codes of the caller and of check 5 */

@@ -31,8 +31,9 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import asan_reports  # noqa: E402
 from ntfsrec import (FILE_ATTR_I30_INDEX_PRESENT, FILE_ATTR_SYSTEM, add_unnamed_data,  # noqa: E402
-                     clear_record_flags, damage_directory_record, damage_index_block, directory_record_offset,
-                     find_attr, geometry, mft_free_record_offset, hide_index_block, mutate_record,
+                     clear_record_flags, damage_directory_record, damage_index_block,
+                     directory_record_offset, directory_records, edit_protected, find_attr, geometry,
+                     hide_index_block, index_blocks, mft_free_record_offset, mutate_record,
                      set_key_attributes, set_name_type, set_volume_flags, set_volume_version, synth_split)
 
 ARGS = None
@@ -1065,81 +1066,94 @@ class Probe(unittest.TestCase):
                 self.assertEqual(self.gates(v), ("ro",) + self.REFUSED)
         os.unlink(img)
 
-    def test_names_08g_damage_met_in_the_listing_that_the_clock_ends(self):
-        # The clock is read at every 256th entry. The entry in hand is judged first: here it is a file of
-        # /big with the system attribute whose record is free, so that nobody can say what it is. The other
-        # two: a directory of /big whose record is free, noted before the time ended, under a DOS name or
-        # queued under its own. Before, all three gave NAMES_TIMED_OUT.
+    def test_names_08g_damage_in_the_block_that_the_clock_ends(self):
+        # The time runs out while an index block of /big is read. The clock is looked at between blocks
+        # only, so that block is judged to its last entry. A run that says NAMES_TIMED_OUT has therefore not
+        # started the block with the fault. The faults: the last entry of the block is a file with the
+        # system attribute whose record is free, so that nobody can say what it is; its name is longer than
+        # the entry; its length is zero. The other two: a directory in the first block whose record is
+        # free, noted under a DOS name or queued under its own.
+        # Before, the clock was read at every 256th entry, in the middle of a block, and what came after
+        # it (at first also that entry) was dropped without a check.
         delay = 50
         img = os.path.join(TMP, "slow-entry.img")
-        # The entries of the root are seen twice (check 5, then the walk), so the 256th entry is the name
-        # number 256 - root of the walk. The two counts: the walk fails at the directory after them.
-        counts = []
-        for name in ("$Extend", "big"):
-            shutil.copy(fx("names-bitmap"), img)
-            self.assertEqual(clear_record_flags(img, name, 2), 1)
-            self.slow_scan(img, 60000, 0)
-            counts.append(self.names_seen)
-        root, before = counts
-        with open(os.path.join(LISTS["names-bitmap"], "names-bitmap.all"), encoding="utf-8") as f:
-            files = sorted(ln.rstrip("\n")[len("/big/"):] for ln in f if ln.startswith("/big/f-"))
-        self.assertEqual(len(files), 300)
-        at_clock = 256 - root
-        self.assertIn(at_clock - before, range(100, 300), "the 256th entry is not in the middle of /big")
+        shutil.copy(fx("names-bitmap"), img)
+        blocks = index_blocks(img, "big")
+        self.assertGreater(len(blocks), 20)
 
-        def unknown_entry(name):
-            self.assertTrue(set_key_attributes(img, name, set_bits=FILE_ATTR_SYSTEM))
-            self.assertEqual(clear_record_flags(img, name, 1), 1)
+        def long_name(k):
+            off, names = blocks[k]
+            edit_protected(img, off, 4096, lambda b: b.__setitem__(names[-1][0] + 16 + 0x40, 255))
 
-        # Which file that is: the listing takes the index block by block, not in the order of the names.
-        # The walk without a time limit fails at the damaged entry, so it counts the names up to it.
-        tried, i = set(), at_clock - before - 1
-        while True:
-            while i in tried:
-                i = (i + 1) % len(files)
-            tried.add(i)
-            self.assertLess(len(tried), 60, "the file at the 256th entry was not found")
-            shutil.copy(fx("names-bitmap"), img)
-            unknown_entry(files[i])
-            v = self.slow_scan(img, 60000, 0)[0]
-            self.assertCodes(v, ["CHECK_FAILED"])
-            if self.names_seen == at_clock:
-                break
-            i = (i + at_clock - self.names_seen) % len(files)
+        # The names that the walk has seen when it comes to a block, and the block with the 256th entry (the
+        # entries of the root were counted twice).
+        self.assertEqual(clear_record_flags(img, "$Extend", 2), 1)
+        self.slow_scan(img, 60000, 0)
+        root = self.names_seen
+        shutil.copy(fx("names-bitmap"), img)
+        long_name(0)
+        self.slow_scan(img, 60000, 0)
+        start = [self.names_seen - len(blocks[0][1]) + 1]
+        for _, names in blocks:
+            self.assertFalse([n for n in names if n[1] == 2], "a DOS name in /big")
+            start.append(start[-1] + len(names))
+        at = next(k for k in range(1, len(blocks)) if start[k + 1] > 256 - root)
+        self.assertGreater(256 - root, start[at], "the 256th entry is the last of its block")
+        shutil.copy(fx("names-bitmap"), img)
+        long_name(at)
+        self.slow_scan(img, 60000, 0)
+        self.assertEqual(self.names_seen, start[at + 1] - 1, "the blocks are listed in another order")
+
+        def volume(split):
+            # The last file before the block gets the system attribute. Its record is opened then, so the
+            # read of the block is not the next one on the disk: it takes a seek, in which the time ends.
+            res = self.repairable("names-bitmap", img, split)
+            self.assertTrue(set_key_attributes(img, blocks[at - 1][1][-1][2], set_bits=FILE_ATTR_SYSTEM))
+            return res
+
+        stops = set()
         for split in (False, True):
-            codes, allowed = self.repairable("names-bitmap", img, split)
+            codes, allowed = volume(split)
             end_ms = self.slow_scan(img, 60000, delay)[3]
             late = []
-            for budget in range(end_ms, end_ms - 10 * delay, -delay):
+            for budget in range(end_ms + delay, 0, -delay // 2):
                 v, _, end, _ = self.slow_scan(img, budget, delay)
-                if end != "complete" and before < self.names_seen < before + len(files):
+                if end != "complete" and start[at] < self.names_seen <= start[at + 1]:
                     self.assertCodes(v, codes + ["NAMES_TIMED_OUT"])
-                    # counted, or (before) not yet
-                    self.assertIn(self.names_seen, (at_clock, at_clock - 1), "the clock was read elsewhere")
+                    stops.add(self.names_seen)
                     late.append(budget)
-                    if len(late) == 4:
-                        break
-            self.assertGreater(len(late), 0, "no budget that ends inside /big")
-            for tag in ("entry", "dos-directory", "directory"):
+                elif late:
+                    break
+            self.assertGreater(len(late), 0, "no budget that ends in the block")
+            for tag in ("entry", "long-name", "zero-length", "dos-directory", "directory"):
                 with self.subTest(split=split, fault=tag):
-                    self.repairable("names-bitmap", img, split)
+                    volume(split)
+                    off, names = blocks[at]
+                    fault = start[0] if tag.endswith("directory") else start[at]
                     if tag == "entry":
-                        unknown_entry(files[i])
+                        self.assertTrue(set_key_attributes(img, names[-1][2], set_bits=FILE_ATTR_SYSTEM))
+                        self.assertEqual(clear_record_flags(img, names[-1][2], 1), 1)
+                    elif tag == "long-name":
+                        long_name(at)
+                    elif tag == "zero-length":
+                        edit_protected(img, off, 4096, lambda b: struct.pack_into("<H", b, names[-1][0] + 8, 0))
                     else:
                         if tag == "dos-directory":
                             self.assertTrue(set_name_type(img, "a-dir", "dos"))
                         self.assertEqual(clear_record_flags(img, "a-dir", 1), 1)
+                    self.assertCodes(self.slow_scan(img, 60000, 0)[0], codes + ["CHECK_FAILED"])
                     met = 0
-                    for budget in late:
+                    for budget in late + late:
                         v, _, end, ms = self.slow_scan(img, budget, delay)
                         self.assertEqual(end, "not complete")
-                        if self.names_seen <= before:
-                            continue  # a busy machine: the time was over before /big
-                        self.assertCodes(v, codes + ["CHECK_FAILED"], budget)
+                        if self.names_seen <= fault and "NAMES_TIMED_OUT" in v["reason_codes"]:
+                            continue  # a busy machine: the time was over before that block
+                        self.assertCodes(v, codes + ["CHECK_FAILED"], (budget, self.names_seen))
                         self.assertEqual(self.gates(v), (allowed[0],) + self.REFUSED)
                         met += ms >= budget
-                    self.assertGreater(met, 0, "no run in which the time was over inside /big")
-            os.unlink(img)
+                    self.assertGreater(met, 0, "no run in which the time was over in the block")
+        self.assertEqual(stops, {start[at + 1]}, "the clock was looked at inside a block")
+        os.unlink(img)
 
     def test_names_08h_known_directory_that_is_damaged(self):
         # /sub is known from the listing of the root, and the $MFT pass has read its record: it is torn,
@@ -1177,6 +1191,127 @@ class Probe(unittest.TestCase):
                         break
                 # the time ended: before the record was read, before the root was walked, during the walk
                 self.assertEqual(sorted(seen), ["root", "unread", "walk"])
+                os.unlink(img)
+
+    def late_budgets(self, img, codes, delay, before):
+        """Up to three time budgets that end in the walk, after the $MFT pass, when it has listed at most
+        `before` directories. The volume has no damage but the one that `codes` says."""
+        end_ms = self.slow_scan(img, 60000, delay)[3]
+        late = []
+        for budget in range(delay, end_ms + delay, delay):
+            v, dirs, end, _ = self.slow_scan(img, budget, delay)
+            if end == "not complete" and 0 < dirs <= before:
+                self.assertCodes(v, codes + ["NAMES_TIMED_OUT"])
+                late.append(budget)
+            elif late:
+                break
+        self.assertGreater(len(late), 0, "no budget that ends there")
+        return sorted({late[0], late[len(late) // 2], late[-1]})
+
+    # Damage in the structure of a directory record. The fix-ups are right, so the record can be read.
+    # name: (part of the record, function on (record, offset of that attribute, offset of its value))
+    RECORD_FAULTS = {
+        "allocated-size": (None, lambda r, a, v: struct.pack_into("<I", r, 0x1C, 2 * len(r))),
+        "attribute-length": (0x30, lambda r, a, v: struct.pack_into("<I", r, a + 4, 5000)),
+        "index-root-length": (0x90, lambda r, a, v: struct.pack_into("<I", r, v + 0x14, 0xFFFF)),
+        "index-block-size": (0x90, lambda r, a, v: struct.pack_into("<I", r, v + 8, 3000)),
+        "no-$I30-root": (0x90, lambda r, a, v: struct.pack_into(
+            "<H", r, a + struct.unpack_from("<H", r, a + 0x0A)[0] + 6, ord("1"))),
+        "root-entry-zero": (0x90, lambda r, a, v: struct.pack_into("<H", r, v + 0x20 + 8, 0)),
+        "root-entry-name": (0x90, lambda r, a, v: r.__setitem__(v + 0x20 + 0x10 + 0x40, 255)),
+        "run-list": (0xA0, lambda r, a, v: r.__setitem__(a + struct.unpack_from("<H", r, a + 0x20)[0], 0xF0)),
+        "bitmap-empty": (0xB0, lambda r, a, v: struct.pack_into("<I", r, a + 0x10, 0)),
+    }
+
+    def damage_record(self, img, name, fault):
+        """Put the fault into the record of the directory `name` that has the part: the base record, or an
+        extension record."""
+        type_, fn = self.RECORD_FAULTS[fault]
+        done = []
+
+        def edit(rec):
+            a = 0 if type_ is None else find_attr(rec, type_, unnamed=False)
+            if a is not None and not done:
+                fn(rec, a, a + struct.unpack_from("<H", rec, a + 0x14)[0])
+                done.append(True)
+
+        for off in directory_records(img, name):
+            edit_protected(img, off, 1024, edit)
+        self.assertTrue(done, "%s has no attribute 0x%x" % (name, type_ or 0))
+
+    def test_names_08i_damaged_record_of_an_unlisted_directory(self):
+        # The $MFT pass has read the record of a directory, and the walk has not come to it when the time
+        # ends. The pass makes the checks that the walk makes before it reads an index block, so the codes
+        # are those of the complete walk. /wide has everything in its record. /big has its index root in an
+        # extension record, as large directories have.
+        # Before, only the magic and the fix-ups were judged: NAMES_TIMED_OUT, and a repair was allowed.
+        delay = 25
+        img = os.path.join(TMP, "slow-record.img")
+        for src, name, faults in (("names-wide", "wide", tuple(self.RECORD_FAULTS)),
+                                  ("names-bitmap", "big", ("allocated-size", "index-root-length"))):
+            shutil.copy(fx(src), img)
+            self.assertEqual(len(directory_records(img, name)), 2 if name == "big" else 1)
+            self.damage_record(img, name, faults[0])
+            before = self.slow_scan(img, 60000, 0)[1]  # the walk ends at the directory
+            for split in (False, True):
+                codes, allowed = self.repairable(src, img, split)
+                late = self.late_budgets(img, codes, delay, before)
+                for fault in faults:
+                    with self.subTest(volume=src, split=split, fault=fault):
+                        self.repairable(src, img, split)
+                        self.damage_record(img, name, fault)
+                        self.assertCodes(self.slow_scan(img, 60000, 0)[0], codes + ["CHECK_FAILED"])
+                        met = 0
+                        for budget in late + late:
+                            v, dirs, end, ms = self.slow_scan(img, budget, delay)
+                            self.assertEqual(end, "not complete")
+                            if dirs == 0:
+                                continue  # a busy machine: perhaps not even the pass was made
+                            self.assertCodes(v, codes + ["CHECK_FAILED"], budget)
+                            self.assertEqual(self.gates(v), (allowed[0],) + self.REFUSED)
+                            met += ms >= budget and dirs <= before
+                            if met:
+                                break
+                        self.assertGreater(met, 0, "no run in which the time was over before the directory")
+            os.unlink(img)
+
+    def test_names_08i_damaged_record_that_no_name_reaches(self):
+        # A free record is made a directory in use, without any attribute. The library cannot open it, so no
+        # path leads to it, and a complete walk says nothing of it, as before. When the time runs out, it
+        # is a record that failed a check.
+        delay = 25
+        img = os.path.join(TMP, "slow-orphan.img")
+        want = run_probe(fx("names-nfd"))
+        # Not from the split: there the last free record is a new one, without the magic.
+        off = mft_free_record_offset(fx("names-nfd"), first=16)
+        self.assertIsNotNone(off, "no free record of $MFT below its initialized size")
+        for split in (False, True):
+            with self.subTest(split=split):
+                codes, allowed = self.repairable("names-nfd", img, split)
+                late = self.late_budgets(img, codes, delay, 2)
+
+                def orphan(rec):
+                    self.assertEqual(rec[:4], b"FILE")
+                    first = struct.unpack_from("<H", rec, 0x14)[0]
+                    struct.pack_into("<H", rec, 0x16, 3)
+                    struct.pack_into("<I", rec, 0x18, first + 8)
+                    struct.pack_into("<Q", rec, first, 0xFFFFFFFF)
+
+                edit_protected(img, off, 1024, orphan)
+                v, _, end, _ = self.slow_scan(img, 60000, 0)
+                self.assertEqual(end, "complete")
+                self.assertCodes(v, codes + ["NAMES_NOT_NFC"])
+                self.assertEqual(v["nonnfc_paths"], want["nonnfc_paths"])
+                self.assertEqual(self.gates(v), allowed)
+                met = 0
+                for budget in late + late:
+                    v, dirs, end, _ = self.slow_scan(img, budget, delay)
+                    if dirs == 0 or end == "complete":
+                        continue
+                    self.assertCodes(v, codes + ["CHECK_FAILED"], budget)
+                    self.assertEqual(self.gates(v), (allowed[0],) + self.REFUSED)
+                    met += 1
+                self.assertGreater(met, 0, "no run in which the time was over in the walk")
                 os.unlink(img)
 
     def test_names_02_dirty_with_nfd_name(self):

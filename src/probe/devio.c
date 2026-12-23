@@ -147,6 +147,46 @@ int devio_pread(devio *d, void *buf, size_t len, uint64_t off)
 	return apply_overlays(d, buf, len, off);
 }
 
+void devio_note_reads(devio *d, devio_note *notes, size_t cap)
+{
+	d->notes = notes;
+	d->cap_notes = notes ? cap : 0;
+	d->nnotes = 0;
+}
+
+void devio_shut(devio *d)
+{
+	d->shut = true;
+	d->refused = false;
+}
+
+void devio_unshut(devio *d)
+{
+	d->shut = false;
+}
+
+/* A read while the device is shut. A short count is one at the end of a note: the library asks for the rest. */
+static s64 noted_pread(devio *d, void *buf, size_t count, uint64_t off)
+{
+	size_t i;
+
+	for (i = 0; i < d->nnotes; i++) {
+		const devio_note *n = &d->notes[i];
+
+		if (off >= n->off && off - n->off < n->len) {
+			size_t at = (size_t)(off - n->off), have = n->len - at;
+
+			if (count > have)
+				count = have;
+			memcpy(buf, n->data + at, count);
+			return (s64)count;
+		}
+	}
+	d->refused = true;
+	errno = EIO;
+	return -1;
+}
+
 /* ---- struct ntfs_device_operations ------------------------------------- */
 
 static devio *priv(struct ntfs_device *dev)
@@ -228,6 +268,8 @@ static s64 op_pread(struct ntfs_device *dev, void *buf, s64 count, s64 offset)
 	}
 	if (count == 0)
 		return 0;
+	if (d->shut)
+		return noted_pread(d, buf, (size_t)count, (uint64_t)offset);
 #if defined(NTFSMAC_TEST_SEAMS)
 	if (d->read_delay_us != 0 && (uint64_t)offset != d->next_off)
 		seek_delay(d->read_delay_us);
@@ -241,6 +283,8 @@ static s64 op_pread(struct ntfs_device *dev, void *buf, s64 count, s64 offset)
 	r = pread(d->fd, buf, (size_t)count, (off_t)offset);
 	if (r > 0 && apply_overlays(d, buf, (size_t)r, (uint64_t)offset) != 0)
 		return -1;
+	if (r > 0 && d->nnotes < d->cap_notes)
+		d->notes[d->nnotes++] = (devio_note){ (uint64_t)offset, (size_t)r, buf };
 	return r;
 }
 

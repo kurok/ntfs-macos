@@ -287,6 +287,60 @@ def directory_record_offset(img, name):
         return _directory_record(f.read(), geometry(img), name.encode("utf-16-le"), len(name))
 
 
+def directory_records(img, name):
+    """Image offsets of the FILE records in use of the directory called `name`: its base record, then its
+    extension records (their base reference is that record), in the order of the image. [] if none."""
+    g = geometry(img)
+    with open(img, "rb") as f:
+        data = f.read()
+    base = _directory_record(data, g, name.encode("utf-16-le"), len(name))
+    if base is None:
+        return []
+    recno = struct.unpack_from("<I", data, base + 0x2C)[0]
+    out = [base]
+    for off in range(0, len(data) - g["rs"] + 1, g["rs"]):
+        if data[off:off + 4] == b"FILE" and struct.unpack_from("<H", data, off + 0x16)[0] & 1 and \
+                struct.unpack_from("<Q", data, off + 0x20)[0] & 0xFFFFFFFFFFFF == recno:
+            out.append(off)
+    return out
+
+
+def edit_protected(img, off, size, fn):
+    """Apply fn(block) to the FILE record or INDX block of `size` bytes at image offset `off`, with its
+    multi sector protection undone and redone: the damage is in the structure, not in the fix-ups."""
+    with open(img, "r+b") as f:
+        f.seek(off)
+        block, usn = unprotect(f.read(size))
+        fn(block)
+        f.seek(off)
+        f.write(protect(block, usn))
+
+
+def index_blocks(img, name):
+    """The INDX blocks (4096 bytes) of the directory called `name`, in the order in which ntfs_readdir()
+    lists them (by VCN): [(image offset, [(offset of the entry in the block, namespace, name)])]."""
+    recs = directory_records(img, name)
+    with open(img, "rb") as f:
+        data = f.read()
+    recno = struct.unpack_from("<I", data, recs[0] + 0x2C)[0]
+    out = []
+    for off in range(0, len(data) - 4095, 4096):
+        if data[off:off + 4] != b"INDX":
+            continue
+        blk, _ = unprotect(data[off:off + 4096])
+        eoff, end = struct.unpack_from("<II", blk, 0x18)
+        e, end, names = 0x18 + eoff, 0x18 + end, []
+        while e < end and not struct.unpack_from("<H", blk, e + 12)[0] & 2:
+            if struct.unpack_from("<I", blk, e + 16)[0] != recno:
+                break
+            n = blk[e + 16 + 0x40]
+            names.append((e, blk[e + 16 + 0x41], bytes(blk[e + 16 + 0x42:e + 16 + 0x42 + 2 * n]).decode("utf-16-le")))
+            e += struct.unpack_from("<H", blk, e + 8)[0]
+        if names:
+            out.append((struct.unpack_from("<Q", blk, 0x10)[0], off, names))
+    return [(off, names) for _, off, names in sorted(out)]
+
+
 def clear_record_flags(img, name, bits):
     """Clear `bits` (1 in use, 2 directory) in the flags of every FILE record in use that has a resident
     $FILE_NAME `name`. The key in the parent directory stays, so it now names a record that is not what

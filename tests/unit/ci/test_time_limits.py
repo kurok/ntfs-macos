@@ -182,7 +182,7 @@ class LeaksRunTest(unittest.TestCase):
             put(os.path.join(self.repo, rel), read(rel))
         if os.path.exists(SUPERVISE):
             put(os.path.join(self.repo, "scripts", "lib", "supervise.pl"), read("scripts", "lib", "supervise.pl"))
-        for f in ("guest.sh", "deps.sh"):
+        for f in ("guest.sh", "deps.sh", "vm-driver.sh"):
             put(os.path.join(self.repo, "scripts", "lib", f), read("scripts", "lib", f))
         tarball = re.search(r"^ntfs-3g\s+\S+\s+\S*/(\S+)", read("third_party", "deps.lock"), re.M).group(1)
         put(os.path.join(self.repo, "third_party", "cache", tarball), "")
@@ -258,6 +258,8 @@ class LeaksRunTest(unittest.TestCase):
         self.assertGreaterEqual(len(calls), 8)
         for ln in calls:
             self.assertRegex(ln, r'^\s*(lim [0-9]+ "|perl "\$root/scripts/lib/supervise\.pl" "\$deadline" )', ln)
+        # these functions of scripts/lib/vm-driver.sh call the guest themselves, without a limit
+        self.assertNotRegex(body, r"\bvmd_(guest|unpack|ntfs3g|run)\b", "a call without a limit")
 
 
 class StageLimitsTest(unittest.TestCase):

@@ -270,8 +270,15 @@ all_scripts | while IFS= read -r f; do
 		echo x >>"$work/users"
 	fi
 done >"$work/unread"
-if [ ! -s "$work/unread" ] && [ "$(wc -l <"$work/users")" -ge 4 ]; then r=0; else r=1; cat "$work/unread"; fi
+if [ ! -s "$work/unread" ] && [ "$(wc -l <"$work/users")" -ge 12 ]; then r=0; else r=1; cat "$work/unread"; fi
 check "every script that uses a function of vm-driver.sh reads it" $r
+# a second copy of these lines is how twelve scripts came to differ in the flags of the build (T-M7-134)
+all_scripts | while IFS= read -r f; do
+	[ "$f" = "$repo/scripts/lib/vm-driver.sh" ] ||
+		! grep -HnE '^[^#]*(build-ntfs3g\.sh .*--prefix ~/ntfsmac/deps|tar -cf - scripts/build-ntfs3g\.sh)' "$f" || :
+done >"$work/copies"
+if [ ! -s "$work/copies" ]; then r=0; else r=1; cut -c1-200 "$work/copies"; fi
+check "the NTFS-3G build in a guest and the list of its inputs are in scripts/lib/vm-driver.sh only" $r
 
 # no script but these has a walk over the parents of the processes, and every signal of a stop function goes to `stop`
 r=0

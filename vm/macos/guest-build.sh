@@ -23,8 +23,9 @@ root=$(CDPATH='' cd -- "$here/../.." && pwd)
 tart_sh=$here/tart.sh
 # shellcheck source=../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
-# shellcheck source=../../scripts/lib/deps.sh
-. "$root/scripts/lib/deps.sh"
+vmd_who=guest-build
+# shellcheck source=../../scripts/lib/vm-driver.sh
+. "$root/scripts/lib/vm-driver.sh"
 py=${PYTHON:-python3}
 name=ntfsmac-gbuild-$$
 
@@ -53,9 +54,7 @@ cleanup() {
 }
 guest_traps cleanup
 
-tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
-[ -n "$tarball" ] || die "no ntfs-3g entry in third_party/deps.lock"
-[ -f "$root/third_party/cache/$tarball" ] || die "$root/third_party/cache/$tarball is missing; run scripts/fetch-deps.sh ntfs-3g"
+vmd_need_tarball
 
 # the plan is made first: a script the parser does not understand, or a copy list that names a missing file, fails before a guest exists
 "$py" -I -B "$root/tests/unit/ci/guest_build_plan.py" "$root" "$tmp/plan" || die "the guest build plan could not be made"
@@ -78,16 +77,15 @@ rt 300 "cloning the guest" "$tart_sh" clone "$name" --from golden >&2 || die "co
 rt 400 "starting the guest" "$tart_sh" run "$name" >&2 || die "could not start the guest"
 
 echo "guest-build: building NTFS-3G in the guest" >&2
-(cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock \
-	third_party/patches src/probe "third_party/cache/$tarball") >"$tmp/ntfs3g-in.tar" || die "could not pack the NTFS-3G build inputs"
-rt 120 "copying the NTFS-3G build inputs" tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree' <"$tmp/ntfs3g-in.tar" ||
+vmd_ntfs3g_inputs >"$tmp/ntfs3g-in.tar" || die "could not pack the NTFS-3G build inputs"
+rt 120 "copying the NTFS-3G build inputs" tart exec -i "$name" /bin/sh -c "$(vmd_unpack_cmd tree)" <"$tmp/ntfs3g-in.tar" ||
 	die "could not copy the NTFS-3G build inputs to the guest"
-rt 600 "the NTFS-3G build in the guest" "$tart_sh" exec "$name" -- 'cd ~/ntfsmac/tree && env -u CFLAGS -u LDFLAGS sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build 2>&1' >"$out_dir/ntfs3g-build.log" ||
+rt 600 "the NTFS-3G build in the guest" "$tart_sh" exec "$name" -- "$(vmd_ntfs3g_cmd) 2>&1" >"$out_dir/ntfs3g-build.log" ||
 	{ tail -20 "$out_dir/ntfs3g-build.log" >&2; die "the NTFS-3G build in the guest failed"; }
 
 echo "guest-build: copying the sources of the VM scripts" >&2
 (cd "$tmp/plan/pack" && tar -cf - .) >"$tmp/pack.tar" || die "could not pack the sources of the VM scripts"
-rt 120 "copying the sources" tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/gbuild && mkdir -p ~/ntfsmac/gbuild && tar -xf - -C ~/ntfsmac/gbuild' <"$tmp/pack.tar" ||
+rt 120 "copying the sources" tart exec -i "$name" /bin/sh -c "$(vmd_unpack_cmd gbuild)" <"$tmp/pack.tar" ||
 	die "could not copy the sources to the guest"
 rc=0
 rt 600 "the cc lines" "$tart_sh" exec "$name" -- 'sh ~/ntfsmac/gbuild/build.sh 2>&1' >"$out_dir/guest-build.log" || rc=$?

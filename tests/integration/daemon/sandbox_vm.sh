@@ -42,8 +42,9 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
-# shellcheck source=../../../scripts/lib/deps.sh
-. "$root/scripts/lib/deps.sh"
+vmd_who=sandbox_vm
+# shellcheck source=../../../scripts/lib/vm-driver.sh
+. "$root/scripts/lib/vm-driver.sh"
 name=ntfsmac-sandbox-$$
 out=
 evidence=
@@ -67,21 +68,12 @@ cleanup() {
 }
 guest_traps cleanup
 
-tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
-[ -n "$tarball" ] || { echo "sandbox_vm: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }
-[ -f "$root/third_party/cache/$tarball" ] || { echo "sandbox_vm: $root/third_party/cache/$tarball is missing; run scripts/fetch-deps.sh ntfs-3g" >&2; exit 2; }
+vmd_need_tarball
 service=$(sed -n 's/^#define NTFSMAC_CTL_XPC_SERVICE "\(.*\)"$/\1/p' "$root/include/ntfsmac/ctl_proto.h")
 [ -n "$service" ] || { echo "sandbox_vm: no NTFSMAC_CTL_XPC_SERVICE in include/ntfsmac/ctl_proto.h" >&2; exit 2; }
 
-"$tart_sh" clone "$name" --from golden >&2
-"$tart_sh" run "$name" >&2
-
-echo "sandbox_vm: building NTFS-3G in the guest" >&2
-(cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock \
-	third_party/patches src/probe "third_party/cache/$tarball") |
-	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree'
-"$tart_sh" exec "$name" -- 'cd ~/ntfsmac/tree && sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build 2>&1' >&2 ||
-	{ echo "sandbox_vm: guest build failed" >&2; exit 2; }
+vmd_guest
+vmd_ntfs3g
 
 echo "sandbox_vm: copying the sources" >&2
 (cd "$root" && tar -cf - include integration/sandbox src/daemon/spawn.c src/daemon/mounts.c src/daemon/mounts.h src/daemon/unreaped.c src/daemon/unreaped.h src/daemon/spawn_config.h \
@@ -92,7 +84,7 @@ echo "sandbox_vm: copying the sources" >&2
 	src/daemon/unmount.c src/daemon/unmount_impl.h \
 	src/daemon/reconcile.c src/journal src/options src/sanitize src/common src/policy \
 	src/probe src/volmark tests/integration/daemon tests/unit/spawn/spawn_stub.c) |
-	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/sbx && mkdir -p ~/ntfsmac/sbx && tar -xf - -C ~/ntfsmac/sbx'
+	vmd_unpack sbx
 
 # The guest script: build, make the image, register the Mach service, run. Quoted so that
 # nothing expands on the host.
@@ -187,12 +179,10 @@ real) run_sbx real "$work/ntfsmac-probe" "$work/ntfsmac-volmark" "$img" ;;
 esac
 exit $rc'
 
-rc=0
 # --evidence without --out: the full output goes next to the evidence file
 [ -n "$out" ] || [ -z "$evidence" ] || out=${evidence%.txt}.out.txt
+vmd_run "$out" "CASE=$case_name; SERVICE=$service; export CASE SERVICE; $guest"
 if [ -n "$out" ]; then
-	"$tart_sh" exec "$name" -- "CASE=$case_name; SERVICE=$service; export CASE SERVICE; $guest" >"$out" 2>&1 || rc=$?
-	cat "$out"
 	[ -n "$evidence" ] || evidence=$(dirname -- "$out")/I-SBX-09-evidence.txt
 	# The T-M7-31 facts of fuse2 (what macFUSE and the real worker did; the rules are checked in the run itself)
 	if grep -q '^EVIDENCE I-SBX-09: ' "$out"; then
@@ -202,7 +192,5 @@ if [ -n "$out" ]; then
 		} >"$evidence"
 		echo "sandbox_vm: T-M7-31 evidence in $evidence" >&2
 	fi
-else
-	"$tart_sh" exec "$name" -- "CASE=$case_name; SERVICE=$service; export CASE SERVICE; $guest" || rc=$?
 fi
-exit "$rc"
+exit "$vmd_rc"

@@ -56,6 +56,12 @@ target_include_directories(claim_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(claim_test PRIVATE ntfsmac_daemon ntfsmac_options)
 add_test(NAME daemon.claim COMMAND claim_test)
 
+# T-M7-86: the decisions of an attach (U-DMN-ATR-*).
+add_executable(attach_rules_test attach_rules_test.c)
+target_include_directories(attach_rules_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(attach_rules_test PRIVATE ntfsmac_daemon ntfsmac_options)
+add_test(NAME daemon.attach_rules COMMAND attach_rules_test)
+
 # T-M7-21: the attach pre-flight, macFUSE facts and extension state (U-DMN-ATT-*).
 add_executable(preflight_test preflight_test.c)
 target_include_directories(preflight_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

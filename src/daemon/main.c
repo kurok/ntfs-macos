@@ -61,6 +61,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "attach_rules.h"
 #include "ctl_priv.h"
 #include "mountwatch.h"
 #include "qbounded.h"
@@ -2690,47 +2691,42 @@ static void log_worker_exit(const vol *v, const ntfsmac_child *child)
 }
 
 /*
- * The one retry of the worker start (section 4.1 step 8). Every fact below must hold, or the
- * failure is settled as it always was: the start chain exited on its own with the worker's exit
- * status 21 (ntfsmac_spawn_retry_wanted: never a timeout, never a refused vector), the session
- * channel carried no S record, nothing is mounted at the mount point, no process of the user
- * holds the device and none had to be killed for that (ntfsmac_spawn_retry_device_ok), and the
- * mount table shows no stray mount of this worker's user.
+ * The one retry of the worker start (section 4.1 step 8). Every fact must hold, or the failure is
+ * settled as it always was (ntfsmac_attach_retry_ok()): the start chain exited on its own with the
+ * worker's exit status 21 (never a timeout, never a refused vector), the session channel carried no
+ * S record, nothing is mounted at the mount point, no process of the user holds the device and none
+ * had to be killed for that, and the mount table shows no stray mount of this worker's user. The
+ * looks end at the first "no": the later ones change something (a leftover is killed) or take time.
  */
 static bool worker_retry_ok(vol *v, ntfsmac_dmn_status st, ntfsmac_child *child, int rd)
 {
+	ntfsmac_retry_facts f;
 	stray_arg sa;
+	size_t i;
 
-	if (!ntfsmac_spawn_retry_wanted(st, child))
-		return false;
-	if (stopping())
-		return false;
-	/*
-	 * The retry starts a new record stream, so nothing of the first one may be lost: a rw
-	 * ntfs-3g can emit E or W records while it unwinds a failed fuse_mount. Any flag (S, E, W, U,
-	 * a protocol error; EOF alone is tolerated, it follows every record already parsed) or a
-	 * failed read fails closed.
-	 */
-	if (ntfsmac_errwatch_pump(&v->ew, rd) != NTFSMAC_DMN_OK)
-		return false;
-	if ((v->ew.flags & ~(uint32_t)NTFSMAC_EW_EOF) != 0)
-		return false;
-	if (v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v))) /* T-M7-67: fail closed */
-		return false;
-	/* T-M7-79: the device is free, and no leftover was killed, now or when the worker ended */
-	if (!ntfsmac_spawn_retry_device_ok(child))
-		return false;
+	memset(&f, 0, sizeof f);
 	memset(&sa, 0, sizeof sa);
-	if (!mw_check(-1, v, &sa))
+	f.exit_refused = ntfsmac_spawn_retry_wanted(st, child);
+	if (!ntfsmac_attach_retry_ok(&f, NTFSMAC_RETRY_LOOK_EXIT))
 		return false;
-	if (sa.found) {
-		size_t i;
-
-		for (i = 0; i < sa.npaths; i++)
-			NTFSMAC_LOGW("%s: no retry: stray mount %s", v->bsd, sa.paths[i]);
+	f.stopping = stopping();
+	if (!ntfsmac_attach_retry_ok(&f, NTFSMAC_RETRY_LOOK_STOP))
 		return false;
-	}
-	return true;
+	f.channel_read = ntfsmac_errwatch_pump(&v->ew, rd) == NTFSMAC_DMN_OK;
+	f.channel_flags = v->ew.flags;
+	if (!ntfsmac_attach_retry_ok(&f, NTFSMAC_RETRY_LOOK_CHANNEL))
+		return false;
+	f.mount_seen = v->mp_valid ? mount_look(v) : 0;
+	if (!ntfsmac_attach_retry_ok(&f, NTFSMAC_RETRY_LOOK_MOUNT))
+		return false;
+	f.device_ok = ntfsmac_spawn_retry_device_ok(child);
+	if (!ntfsmac_attach_retry_ok(&f, NTFSMAC_RETRY_LOOK_DEVICE))
+		return false;
+	f.table_judged = mw_check(-1, v, &sa);
+	f.stray = sa.found;
+	for (i = 0; i < sa.npaths; i++)
+		NTFSMAC_LOGW("%s: no retry: stray mount %s", v->bsd, sa.paths[i]);
+	return ntfsmac_attach_retry_ok(&f, NTFSMAC_RETRY_LOOK_TABLE);
 }
 
 static const char *refuse_reason_for(const ntfsmac_probe_verdict *pv, ntfsmac_policy_note note)
@@ -3131,7 +3127,7 @@ static void attach_run(void *arg)
 	int fd = -1, rd = -1, wr = -1;
 	bool mounted_ro = false, ro_final;
 	ntfsmac_vol_mode mode;
-	char ro_token[32] = "";
+	const char *ro_token;
 	ntfsmac_policy_decision dec;
 	ntfsmac_vol_result vr;
 	ntfsmac_vol_reason why;
@@ -3347,11 +3343,6 @@ static void attach_run(void *arg)
 		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
 		goto out;
 	}
-	copy_str(ro_token, sizeof ro_token, ntfsmac_report_policy_note_token(da.out.policy.note));
-	if (da.out.evidence_removed)
-		copy_str(ro_token, sizeof ro_token, "external_check");
-	if (ntfsmac_session_serial_token(&da.out) != NULL)
-		copy_str(ro_token, sizeof ro_token, ntfsmac_session_serial_token(&da.out));
 
 	/*
 	 * H1 baseline: the FUSE mounts that this user has now are known and never touched. It is taken
@@ -3403,7 +3394,7 @@ static void attach_run(void *arg)
 		rd = wr = -1;
 	}
 	if (st != NTFSMAC_DMN_OK) {
-		why = st == NTFSMAC_DMN_E_DENIED ? NTFSMAC_VREASON_ARGV_REJECTED : NTFSMAC_VREASON_SPAWN;
+		why = ntfsmac_attach_fail_reason(st, false);
 		NTFSMAC_LOGE("%s: the worker cannot be started (%s); no session", v->bsd,
 			     ntfsmac_dmn_status_name(st));
 		if (wr >= 0)
@@ -3470,8 +3461,6 @@ static void attach_run(void *arg)
 	 */
 	ntfsmac_mountpoint_release(&v->mp);
 	mode = ba.res.mode == NTFSMAC_VMODE_RW ? NTFSMAC_VMODE_RW : NTFSMAC_VMODE_RO;
-	if (ba.res.reason != NTFSMAC_SREASON_NONE)
-		copy_str(ro_token, sizeof ro_token, ntfsmac_report_session_reason_token(ba.res.reason));
 #if defined(NTFSMAC_TEST_SEAMS)
 	if (g_opt.decided_delay_s != 0) {
 		/* M7-D03 test seam: the window between the session's begin and DECIDED */
@@ -3526,7 +3515,7 @@ static void attach_run(void *arg)
 	st = ntfsmac_spawn_worker(&wrun, &child, &mounted_ro);
 	if (st != NTFSMAC_DMN_OK && !child.ran) {
 		/* T-M7-21: no worker process existed, so the session ends the clean way */
-		why = st == NTFSMAC_DMN_E_DENIED ? NTFSMAC_VREASON_ARGV_REJECTED : NTFSMAC_VREASON_SPAWN;
+		why = ntfsmac_attach_fail_reason(st, false);
 		NTFSMAC_LOGE("%s: the worker did not start (%s)", v->bsd, ntfsmac_dmn_status_name(st));
 		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
 		device_free = settle_unstarted(v, &child, rd, wr);
@@ -3598,10 +3587,8 @@ static void attach_run(void *arg)
 	}
 	if (st != NTFSMAC_DMN_OK) {
 		ntfsmac_mw_nos nos = NTFSMAC_MW_NOS_NONE;
+		size_t marked = 0;
 
-		why = st == NTFSMAC_DMN_E_DENIED    ? NTFSMAC_VREASON_ARGV_REJECTED
-		      : st == NTFSMAC_DMN_E_TIMEOUT ? NTFSMAC_VREASON_MOUNT_TIMEOUT
-						    : NTFSMAC_VREASON_SPAWN;
 		/*
 		 * T-M7-31: the worker ended (also with exit 21 and its retry refused) or ran out of time
 		 * without its S record, and a FUSE mount sits at the mount point. Looked at before the
@@ -3617,11 +3604,7 @@ static void attach_run(void *arg)
 							      child.exit_code == NTFSMAC_WORKER_EXIT_FUSE_REFUSED);
 		}
 		if (nos == NTFSMAC_MW_NOS_FOREIGN) {
-			size_t marked = 0;
-
 			(void)foreign_at_mount_point(v, "after the worker ended without S", &marked, true);
-			if (marked > 0)
-				why = NTFSMAC_VREASON_STRAY_MOUNT;
 		} else if (nos == NTFSMAC_MW_NOS_LOG_EXIT21) {
 			NTFSMAC_LOGW("%s: the worker ended with exit %d (its mount_fuse() failed) and no S record, and "
 				     "a FUSE mount is at %s: it may be the worker's own dead row (a late completion of "
@@ -3633,6 +3616,7 @@ static void attach_run(void *arg)
 				     "confirmed (no S record); it may be the worker's own slow mount, so no other "
 				     "volume is stopped; it is force-unmounted with the failed start", v->bsd, v->mp.path);
 		}
+		why = ntfsmac_attach_fail_reason(st, marked > 0);
 		NTFSMAC_LOGE("%s: the worker did not mount (%s)", v->bsd, ntfsmac_dmn_status_name(st));
 		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
 		v->worker = child;
@@ -3705,12 +3689,8 @@ static void attach_run(void *arg)
 		notify_failed_start(v, stray, "mode_mismatch");
 		goto out;
 	}
-	if (!ro_final) {
-		/* rw as decided */
-	} else if (mode == NTFSMAC_VMODE_RW) {
-		/* An rw decision, a read-only mount: recorded as ro (section 4.1 step 8). */
-		copy_str(ro_token, sizeof ro_token, "engine_ro");
-	}
+	/* An rw decision, a read-only mount: recorded as ro (section 4.1 step 8). */
+	ro_token = ntfsmac_attach_ro_token(&da.out, ba.res.reason, ro_final && mode == NTFSMAC_VMODE_RW);
 	(void)sm_apply(v, NTFSMAC_VEV_MOUNTED, ro_final ? NTFSMAC_VMODE_RO : NTFSMAC_VMODE_RW,
 		       NTFSMAC_VREASON_NONE, ro_final ? ro_token : "");
 	timer_start(v);

@@ -9,6 +9,7 @@
 
 #include "../common/utf8_hex.h"
 #include "ctl_priv.h"
+#include "ntfsmac/label_cp.h"
 
 /* ------------------------------------------------------------------ */
 /* Wire names                                                          */
@@ -144,37 +145,6 @@ static lex put_utf8(unsigned cp, char *dst, size_t cap, size_t *n)
 	return LEX_OK;
 }
 
-/* Length of a well-formed UTF-8 sequence at p (no overlong, no surrogate), or 0. */
-static size_t utf8_seq_len(const unsigned char *p, size_t avail)
-{
-	unsigned char b = p[0];
-
-	if (b < 0x80)
-		return 1;
-	if (b >= 0xC2 && b <= 0xDF)
-		return avail >= 2 && (p[1] & 0xC0) == 0x80 ? 2 : 0;
-	if (b >= 0xE0 && b <= 0xEF) {
-		if (avail < 3 || (p[1] & 0xC0) != 0x80 || (p[2] & 0xC0) != 0x80)
-			return 0;
-		if (b == 0xE0 && p[1] < 0xA0)
-			return 0; /* overlong */
-		if (b == 0xED && p[1] >= 0xA0)
-			return 0; /* surrogate */
-		return 3;
-	}
-	if (b >= 0xF0 && b <= 0xF4) {
-		if (avail < 4 || (p[1] & 0xC0) != 0x80 || (p[2] & 0xC0) != 0x80 ||
-		    (p[3] & 0xC0) != 0x80)
-			return 0;
-		if (b == 0xF0 && p[1] < 0x90)
-			return 0; /* overlong */
-		if (b == 0xF4 && p[1] >= 0x90)
-			return 0; /* above U+10FFFF */
-		return 4;
-	}
-	return 0;
-}
-
 /*
  * Read a JSON string at c->p (which must be the opening quote) into dst, at
  * most `max` decoded bytes, NUL terminated. dst has room for max + 1.
@@ -250,7 +220,8 @@ static lex read_string(cursor *c, char *dst, size_t max, size_t *outlen)
 			continue;
 		}
 		{
-			size_t k = utf8_seq_len(c->p, (size_t)(c->end - c->p));
+			uint32_t cp;
+			size_t k = ntfsmac_utf8_decode(c->p, (size_t)(c->end - c->p), &cp);
 
 			if (k == 0)
 				return LEX_SYNTAX; /* invalid UTF-8 */

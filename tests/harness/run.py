@@ -11,7 +11,9 @@ Without --local, env A goes through vm/linux/run.sh and env B through the tart g
 agent (--vm NAME, the VM must be running); the result and evidence are copied back.
 --time-limit ends the cases after SECONDS: the finished ones keep their records, the running one is an
 error, the others are skipped with the reason. Without --local there is always a limit (default:
-NTFSMAC_HARNESS_LIMIT, else 900 for env A and 4800 for env B).
+NTFSMAC_HARNESS_LIMIT, else 900 for env A and 4800 for env B). The temporary files of a run with a limit
+are removed at its end, also when the limit, an error, Ctrl-C or SIGTERM ends it. When that could hang or reach a
+mounted volume, or fails, the directory stays and its path is printed.
 Exit: 0 no fail/error (skips allowed), 1 a case failed or errored, 2 usage or setup error.
 """
 
@@ -20,6 +22,7 @@ import json
 import os
 import platform
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -126,47 +129,86 @@ def forward(fd):
         os.write(2, data)
 
 
+def ended(p):
+    """Wait for a killed process. False when it does not end: it hangs in the kernel, for example on a dead mount."""
+    try:
+        p.wait(timeout=10)
+        return True
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def remove_work(work, has_ended):
+    """Remove the directory of a run, which holds the folder of a case that did not end. It stays, and its path is printed,
+    when the test process is still there or when something is mounted in it: a removal could hang, or delete files of the
+    mounted volume."""
+    why = "the test process has not ended"
+    for wait in (1, 0) if has_ended else ():  # a command of the case that was killed with it can still be ending
+        r = transport.LocalTransport().run("PATH=$PATH:/sbin:/usr/sbin mount", timeout=30)
+        if r.rc != 0:
+            why = "the mount table cannot be read"
+            break
+        if os.fsencode(" on " + os.path.realpath(work)) in r.out:
+            why = "something is mounted in it"
+            break
+        shutil.rmtree(work, ignore_errors=True)
+        if not os.path.lexists(work):
+            return
+        why = "it cannot be removed"
+        time.sleep(wait)
+    sys.stderr.write("run.py: left %s: %s\n" % (work, why))
+
+
 def run_limited(args, cases, rid, results_dir, meta):
     """Run the cases in a child process under args.time_limit and return their records. It is a process of its own, because
     a case can hang in the kernel on a dead mount, where no signal and no exception ends it; and its stderr is a pipe of
-    ours, so that such a process does not hold the stderr of the caller."""
-    fd, journal = tempfile.mkstemp(prefix="ntfsmac-records-", dir=args.tmp)
-    os.close(fd)
+    ours, so that such a process does not hold the stderr of the caller. Such a process cannot remove the folder of its
+    case either: all temporary files of the run are in one directory, which is removed here."""
+    # SIGTERM ends the run as Ctrl-C does: the test process is in a group of its own, which the signal does not reach
+    before = signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+    work = tempfile.mkdtemp(prefix="ntfsmac-run-", dir=args.tmp)
+    journal = os.path.join(work, "records")
+    with open(journal, "w"):
+        pass
     cmd = [sys.executable, "-B", os.path.join(HERE, "run.py"), "--local", "--env", args.env, "--cases", args.cases,
-           "--roots", args.roots, "--out", results_dir, "--run-id=" + rid, "--records", journal]
-    if args.tmp:
-        cmd += ["--tmp", args.tmp]
+           "--roots", args.roots, "--out", results_dir, "--run-id=" + rid, "--records", journal, "--tmp", work]
     if args.quiet:
         cmd += ["--quiet"]
-    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                         start_new_session=True)
-    out = threading.Thread(target=forward, args=(p.stderr.fileno(),), daemon=True)
-    out.start()
+    has_ended = True
     try:
-        reason = "the test process ended with status %d" % p.wait(timeout=args.time_limit)
-    except subprocess.TimeoutExpired:
-        reason = "time limit of %d s" % args.time_limit
-        kill_group(p)  # the case and the commands that it started
-    except BaseException:
-        kill_group(p)
-        raise
-    stopped = time.time()
-    try:
-        p.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        sys.stderr.write("run.py: the test process does not end (it hangs in the kernel)\n")
-    out.join(2)
-    records = []
-    with open(journal, "r", encoding="utf-8") as f:
-        for line in f:
-            try:
-                d = json.loads(line)
-            except ValueError:  # the last line of a killed process
-                break
-            records.append(d["record"])
-            meta.update(d["meta"])
-    last = os.path.getmtime(journal)  # the end of the last finished case
-    os.unlink(journal)
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                             start_new_session=True)
+        has_ended = False
+        out = threading.Thread(target=forward, args=(p.stderr.fileno(),), daemon=True)
+        out.start()
+        try:
+            reason = "the test process ended with status %d" % p.wait(timeout=args.time_limit)
+        except subprocess.TimeoutExpired:
+            reason = "time limit of %d s" % args.time_limit
+            kill_group(p)  # the case and the commands that it started
+        except BaseException:
+            kill_group(p)
+            has_ended = ended(p)
+            raise
+        stopped = time.time()
+        has_ended = ended(p)
+        if not has_ended:
+            sys.stderr.write("run.py: the test process does not end (it hangs in the kernel)\n")
+        out.join(2)
+        records = []
+        with open(journal, "r", encoding="utf-8") as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:  # the last line of a killed process
+                    break
+                records.append(d["record"])
+                meta.update(d["meta"])
+        last = os.path.getmtime(journal)  # the end of the last finished case
+    finally:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # nothing stops the removal half-way
+        remove_work(work, has_ended)
+        signal.signal(signal.SIGTERM, before)
     if len(records) < len(cases):
         records += runner.unfinished(cases[len(records):], rid, results_dir, round(max(0.0, stopped - last), 3), reason)
     return records
@@ -245,8 +287,6 @@ def collect(out_bytes, args):
                     b.write(a.read())
         return [os.path.join(dest, j) for j in jsons]
     finally:
-        import shutil
-
         shutil.rmtree(tmp, ignore_errors=True)
 
 

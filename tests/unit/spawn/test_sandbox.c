@@ -286,7 +286,7 @@ static void test_volmark(void)
 	run.total_sectors = 2048;
 	run.timeout_s = SBX_TIMEOUT_S;
 	forget();
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(code, 0);
 	w = wrapped();
 	CHECK(has(w, "-p " PROFILE_TEXT_VOLMARK));

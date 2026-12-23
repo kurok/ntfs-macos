@@ -217,12 +217,6 @@ static void put_probe(jw *w, const ntfsmac_probe_verdict *v, size_t room_for_tai
 	jw_raw(w, "]}");
 }
 
-size_t ntfsmac_report_status(const ntfsmac_report_vol *vol, const ntfsmac_probe_verdict *last,
-			     const ntfsmac_journal_entry *je, char *buf, size_t cap)
-{
-	return ntfsmac_report_status_ex(vol, last, je, false, 0, false, buf, cap);
-}
-
 size_t ntfsmac_report_status_ex(const ntfsmac_report_vol *vol, const ntfsmac_probe_verdict *last,
 				const ntfsmac_journal_entry *je, bool je_unreadable, size_t left_mounted,
 				bool reconcile_incomplete, char *buf, size_t cap)

@@ -494,7 +494,6 @@ static void test_bind_table(void)
 		CHECK(!ntfsmac_bind_same_device(&a, &c));
 		CHECK(!ntfsmac_bind_same_device(NULL, &c));
 	}
-	CHECK(strcmp(ntfsmac_bind_result_name(NTFSMAC_BIND_OK), "ok") == 0);
 }
 
 /*

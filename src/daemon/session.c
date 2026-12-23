@@ -48,23 +48,6 @@ ntfsmac_policy_mode ntfsmac_session_policy_mode(const ntfsmac_session_config *cf
 	return request_ro ? NTFSMAC_POLICY_MODE_RO : NTFSMAC_POLICY_MODE_AUTO;
 }
 
-const char *ntfsmac_bind_result_name(ntfsmac_bind_result r)
-{
-	switch (r) {
-	case NTFSMAC_BIND_OK:
-		return "ok";
-	case NTFSMAC_BIND_APPLE_MOUNTED:
-		return "apple_mounted";
-	case NTFSMAC_BIND_OTHER_MOUNTED:
-		return "other_mounted";
-	case NTFSMAC_BIND_DISK_CHANGED:
-		return "disk_changed";
-	case NTFSMAC_BIND_NO_ANSWER:
-		return "no_answer";
-	}
-	return "?";
-}
-
 /*
  * ADR-020 (5), section 4.1 step 6: the Disk Arbitration description of the disk is that of the
  * object the probe ran on (same BSD name and DAMediaPath) and no file system has it mounted.

@@ -86,7 +86,7 @@ bool ntfsmac_da_table_get_flag(const ntfsmac_da_table *t, const char *name, bool
  * (0 = the path was kept) is logged once per disk and change, not at every description. Only NTFS
  * candidates are recorded (the caller asks only for them), and a disk that disappears is
  * forgotten. Fixed size; a full table gives up the entry recorded first (by sequence number).
- * The caller locks.
+ * All zero is the empty table. The caller locks.
  */
 typedef struct ntfsmac_da_note_table {
 	unsigned count;
@@ -96,7 +96,6 @@ typedef struct ntfsmac_da_note_table {
 	unsigned long long seq[NTFSMAC_DA_TABLE_MAX]; /* when the entry was recorded */
 } ntfsmac_da_note_table;
 
-void ntfsmac_da_note_init(ntfsmac_da_note_table *t);
 /*
  * True when `state` for `name` is news, to be logged: a state other than 0 that differs from the
  * one recorded for the name (none recorded counts as 0). The state is recorded; a 0 drops the

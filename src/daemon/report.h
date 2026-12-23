@@ -42,13 +42,8 @@ size_t ntfsmac_report_list(const ntfsmac_report_vol *vols, size_t n, char *buf, 
  * member is then left out. The `journal` member is the text of ntfsmac_priv_journal_member() for an
  * entry that was read.
  * The path list is cut, whole paths only, so that the reply fits in `cap`.
- */
-size_t ntfsmac_report_status(const ntfsmac_report_vol *vol, const ntfsmac_probe_verdict *last,
-			     const ntfsmac_journal_entry *je, char *buf, size_t cap);
-
-/*
- * The same, plus `je_unreadable`: `je` stands in for an entry that could not be read, and the member
- * says so (T-M7-103); plus "restart_left_mounted":N when N > 0: the writable mounts that the restart left
+ * `je_unreadable`: `je` stands in for an entry that could not be read, and the member says so
+ * (T-M7-103). The reply has "restart_left_mounted":N when N > 0: the writable mounts that the restart left
  * mounted because they have a journal entry's name and are no entry's recorded mount (#9, owner
  * decision 2026-11-26; ntfsmac_reconcile_left_mounted()), and "restart_reconcile_incomplete":true
  * when `reconcile_incomplete`: the restart could not check every entry (T-M7-43;

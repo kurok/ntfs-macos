@@ -320,7 +320,11 @@ ntfsmac_ctl_refusal ntfsmac_ctl_authorise_privileged(const ntfsmac_ctl_env *env,
 void ntfsmac_ctl_put_error(char *reply, size_t cap, ntfsmac_ctl_error e, int refusal);
 void ntfsmac_ctl_put_parse_error(char *reply, size_t cap, ntfsmac_ctl_parse_result pr);
 
-/* ntfsmac_ctl_handle_line() with an explicit environment. */
+/*
+ * Handle one request line (no trailing newline) in the environment `env`. Split from the socket code, so that
+ * tests and the fuzz loop can call it without a socket. Never crashes on malformed input; a bad request gives an
+ * error reply.
+ */
 ntfsmac_dmn_status ntfsmac_ctl_handle_line_env(const ntfsmac_ctl_env *env,
 					       const ntfsmac_ctl_ops *ops, void *ctx,
 					       const ntfsmac_ctl_peer *peer, const char *line,
@@ -328,11 +332,11 @@ ntfsmac_dmn_status ntfsmac_ctl_handle_line_env(const ntfsmac_ctl_env *env,
 
 /* The environment of the XPC door: system facts, the shared replay table, channel XPC. */
 ntfsmac_ctl_env ntfsmac_ctl_default_env_xpc(void);
-/* The environment ntfsmac_ctl_start() uses: the same, channel socket (main.c adds the lock). */
+/* The environment of the socket door: the same, channel socket (main.c adds the lock). */
 ntfsmac_ctl_env ntfsmac_ctl_default_env_socket(void);
 
 /*
- * Stale-socket decision of ntfsmac_ctl_start() (ctl.c, M4 F-06), pure. Given the device and
+ * Stale-socket decision of ntfsmac_ctl_start_env() (ctl.c, M4 F-06), pure. Given the device and
  * inode of the socket that was examined and the result of a second lstat() of the path, say
  * whether the path may be unlinked (REMOVE), is already gone so that bind() may proceed (GONE),
  * or was replaced or cannot be examined and must be left alone (REFUSE).
@@ -354,7 +358,7 @@ typedef struct ntfsmac_ctl_stale_stat {
 ntfsmac_ctl_stale_action ntfsmac_ctl_stale_socket_decide(dev_t want_dev, ino_t want_ino,
 							 const ntfsmac_ctl_stale_stat *now);
 
-/* ntfsmac_ctl_start() with an explicit environment (tests). */
+/* Start the server on `socket_path` in the environment `env`; ntfsmac_ctl_stop() ends it. */
 ntfsmac_dmn_status ntfsmac_ctl_start_env(const char *socket_path, const ntfsmac_ctl_ops *ops,
 					 void *ctx, const ntfsmac_ctl_env *env,
 					 ntfsmac_ctl **out);
@@ -382,7 +386,7 @@ typedef struct ntfsmac_xpc ntfsmac_xpc; /* opaque */
  * then handled by ntfsmac_ctl_handle_line_env() with `env->channel` forced to
  * NTFSMAC_CTL_CHAN_XPC and the peer taken from the audit token of that message. Messages are
  * handled one at a time. Not implemented off macOS (E_NOTIMPL). T-M4-08 calls this after
- * ntfsmac_ctl_start() and stops it before exit; the launchd plist needs the MachServices entry.
+ * ntfsmac_ctl_start_env() and stops it before exit; the launchd plist needs the MachServices entry.
  */
 ntfsmac_dmn_status ntfsmac_xpc_start(const char *service, const ntfsmac_ctl_ops *ops, void *ctx,
 				     const ntfsmac_ctl_env *env, ntfsmac_xpc **out);

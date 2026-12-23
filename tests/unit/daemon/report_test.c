@@ -74,7 +74,7 @@ static void test_status(void)
 	e.marker = NTFSMAC_JOURNAL_MARKER_SET;
 	e.state = NTFSMAC_JOURNAL_STATE_OPEN;
 
-	CHECK(ntfsmac_report_status(&v, &pv, &e, buf, sizeof buf) > 0);
+	CHECK(ntfsmac_report_status_ex(&v, &pv, &e, false, 0, false, buf, sizeof buf) > 0);
 	root = parse(buf, &d);
 	CHECK(root != NULL);
 	if (root != NULL) {
@@ -101,14 +101,14 @@ static void test_status(void)
 			  NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT);
 	pv.nonnfc_count = 0;
 	pv.nonnfc_path_count = 0;
-	CHECK(ntfsmac_report_status(&v, &pv, NULL, buf, sizeof buf) > 0);
+	CHECK(ntfsmac_report_status_ex(&v, &pv, NULL, false, 0, false, buf, sizeof buf) > 0);
 	CHECK(strstr(buf, "\"reason_codes\":[\"FLAG_DIRTY\",\"NAMES_TIMED_OUT\"]") != NULL);
 
 	/* No probe, no entry: only the volume. */
-	CHECK(ntfsmac_report_status(&v, NULL, NULL, buf, sizeof buf) > 0);
+	CHECK(ntfsmac_report_status_ex(&v, NULL, NULL, false, 0, false, buf, sizeof buf) > 0);
 	CHECK(strstr(buf, "\"probe\"") == NULL && strstr(buf, "\"journal\"") == NULL);
 	CHECK(strstr(buf, "restart_left_mounted") == NULL);
-	CHECK_EQ_INT(ntfsmac_report_status(NULL, NULL, NULL, buf, sizeof buf), 0);
+	CHECK_EQ_INT(ntfsmac_report_status_ex(NULL, NULL, NULL, false, 0, false, buf, sizeof buf), 0);
 
 	/* T-M7-103: an entry that could not be read is not "no entry", and its times are not known. */
 	e.created = 0;
@@ -167,7 +167,7 @@ static void test_status_cut(void)
 		pv.nonnfc_paths[i][0] = '/';
 		pv.nonnfc_paths[i][400] = '\0';
 	}
-	n = ntfsmac_report_status(&v, &pv, NULL, buf, sizeof buf);
+	n = ntfsmac_report_status_ex(&v, &pv, NULL, false, 0, false, buf, sizeof buf);
 	CHECK(n > 0 && n < sizeof buf);
 	root = parse(buf, &d);
 	CHECK(root != NULL);

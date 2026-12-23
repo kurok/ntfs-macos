@@ -75,7 +75,9 @@ static void test_extension(void)
 	CHECK(strstr(ntfsmac_preflight_result_name(NTFSMAC_PREFLIGHT_MACFUSE_VERSION), "version") != NULL);
 }
 
-/* ---- 04: the facts ---- */
+/* ---- 04: the facts (the test drops the kept answer through a test seam) ---- */
+
+#if defined(NTFSMAC_TEST_SEAMS)
 
 typedef struct helper {
 	ntfsmac_doctor_ext_state answer;
@@ -241,13 +243,16 @@ static void test_facts(void)
 	if (system(cmd) != 0)
 		fprintf(stderr, "cleanup of %s failed\n", g_dir);
 }
+#endif
 
 int main(void)
 {
 	test_missing();
 	test_version();
 	test_extension();
+#if defined(NTFSMAC_TEST_SEAMS)
 	test_facts();
+#endif
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

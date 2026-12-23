@@ -40,7 +40,7 @@ typedef void (*ntfsmac_log_sink_fn)(ntfsmac_log_level level, const char *msg, vo
 void ntfsmac_log_set_level(ntfsmac_log_level level);
 ntfsmac_log_level ntfsmac_log_get_level(void);
 
-/* Install a sink (NULL restores the stderr sink). Call before starting threads. */
+/* Install a sink (NULL restores the stderr sink). Only tests call it. Call before starting threads. */
 void ntfsmac_log_set_sink(ntfsmac_log_sink_fn fn, void *ctx);
 
 /* Short upper-case name: "DEBUG", "INFO", "WARN", "ERROR". */

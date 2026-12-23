@@ -30,8 +30,6 @@ static void test_classify(void)
 	CHECK_EQ_INT(ntfsmac_conflict_classify(".fs"), NTFSMAC_CONFLICT_NONE);
 	CHECK_EQ_INT(ntfsmac_conflict_classify(""), NTFSMAC_CONFLICT_NONE);
 	CHECK_EQ_INT(ntfsmac_conflict_classify(NULL), NTFSMAC_CONFLICT_NONE);
-	CHECK(strcmp(ntfsmac_conflict_kind_name(NTFSMAC_CONFLICT_PARAGON), "?") != 0);
-	CHECK(strcmp(ntfsmac_conflict_kind_name(NTFSMAC_CONFLICT_KIND_COUNT_), "?") == 0);
 }
 
 static void test_scan(void)

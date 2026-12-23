@@ -20,6 +20,7 @@
 #include "internal.h"
 #include "unreaped.h"
 
+#if defined(NTFSMAC_TEST_SEAMS)
 static char g_last[600];
 static ntfsmac_notify_kind g_kind;
 static int g_calls;
@@ -31,6 +32,7 @@ static void sink(ntfsmac_notify_kind kind, const char *text, void *ctx)
 	snprintf(g_last, sizeof g_last, "%s", text);
 	g_calls++;
 }
+#endif
 
 static bool has(ntfsmac_notify_kind k, const char *label, const char *reason, const char *want)
 {
@@ -111,6 +113,7 @@ static void test_all_kinds(void)
 	}
 }
 
+#if defined(NTFSMAC_TEST_SEAMS)
 /* U-DMN-NT-04: the sink gets the text and the kind; post refuses a bad kind. */
 static void test_sink(void)
 {
@@ -123,6 +126,7 @@ static void test_sink(void)
 	CHECK_EQ_INT(g_calls, 1);
 	ntfsmac_notify_set_sink(NULL, NULL);
 }
+#endif
 
 /* U-DMN-NT-05 (T-M7-06): the outcome of a helper run, as a pure function driven by fake outcomes. */
 static void test_banner_classify(void)
@@ -226,6 +230,12 @@ static void test_banner_probe(void)
 	CHECK(strcmp(ntfsmac_banner_state_name((ntfsmac_banner_state)99), "unknown") == 0);
 }
 
+/* A banner that starts and ends now, with the outcome `o`: a fresh sequence number is always the newest. */
+static void banner_record(const ntfsmac_banner_outcome *o)
+{
+	CHECK(ntfsmac_banner_record_seq(ntfsmac_banner_begin(), o));
+}
+
 /* U-DMN-NT-10: a slow older banner never overwrites a newer outcome. */
 static void test_banner_seq(void)
 {
@@ -240,7 +250,7 @@ static void test_banner_seq(void)
 	CHECK_EQ_INT(ntfsmac_banner_last().state, NTFSMAC_BANNER_OK);
 	CHECK(ntfsmac_banner_record_seq(newer, &to)); /* same banner may refine its own record */
 	CHECK_EQ_INT(ntfsmac_banner_last().state, NTFSMAC_BANNER_TIMEOUT);
-	ntfsmac_banner_record(&never); /* a fresh sequence number: always newest */
+	banner_record(&never);
 	CHECK_EQ_INT(ntfsmac_banner_last().state, NTFSMAC_BANNER_NEVER);
 }
 
@@ -285,16 +295,18 @@ static void test_banner_store(void)
 	ntfsmac_banner_outcome o = ntfsmac_banner_last();
 
 	CHECK_EQ_INT(o.state, NTFSMAC_BANNER_NEVER);
+#if defined(NTFSMAC_TEST_SEAMS)
 	ntfsmac_notify_set_sink(sink, NULL);
 	CHECK_EQ_INT(ntfsmac_notify_post(NTFSMAC_NOTIFY_MOUNTED_RW, "Disk", NULL), NTFSMAC_DMN_OK);
 	ntfsmac_notify_set_sink(NULL, NULL);
 	g_calls = 0;
 	CHECK_EQ_INT(ntfsmac_banner_last().state, NTFSMAC_BANNER_NEVER);
-	ntfsmac_banner_record(&sr);
+#endif
+	banner_record(&sr);
 	o = ntfsmac_banner_last();
 	CHECK_EQ_INT(o.state, NTFSMAC_BANNER_SUDO_REFUSED);
 	CHECK_EQ_INT(o.exit_code, 1);
-	ntfsmac_banner_record(&never);
+	banner_record(&never);
 	CHECK_EQ_INT(ntfsmac_banner_last().state, NTFSMAC_BANNER_NEVER);
 }
 
@@ -559,7 +571,9 @@ int main(void)
 	test_wording();
 	test_safety();
 	test_all_kinds();
+#if defined(NTFSMAC_TEST_SEAMS)
 	test_sink();
+#endif
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

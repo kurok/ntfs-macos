@@ -89,6 +89,7 @@ ntfsmac_doctor_ext_state ntfsmac_preflight_ext_state(ntfsmac_doctor_ext_fn fn, v
 	return s;
 }
 
+#if defined(NTFSMAC_TEST_SEAMS)
 void ntfsmac_preflight_ext_forget(void)
 {
 	pthread_mutex_lock(&g_ext_mu);
@@ -99,6 +100,7 @@ void ntfsmac_preflight_ext_forget(void)
 	g_ext_newest_enabled = false;
 	pthread_mutex_unlock(&g_ext_mu);
 }
+#endif
 
 ntfsmac_preflight_result ntfsmac_preflight_macfuse(const char *fs_dir, ntfsmac_doctor_ext_fn fn,
 						   void *ctx, long uid, uint64_t now_ms)

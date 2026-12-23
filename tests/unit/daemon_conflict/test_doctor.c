@@ -147,6 +147,12 @@ static void test_no_macfuse_no_journal(void)
 	tmp_rmrf(base);
 }
 
+/* A banner that starts and ends now, with the outcome `o`. */
+static void banner_record(const ntfsmac_banner_outcome *o)
+{
+	(void)ntfsmac_banner_record_seq(ntfsmac_banner_begin(), o);
+}
+
 /* U-DMN-DOC-09 (T-M7-06): the last banner outcome is a finding of its own. */
 static void test_notify_delivery(void)
 {
@@ -164,18 +170,18 @@ static void test_notify_delivery(void)
 	tmp_mkdir(base, "fs");
 
 	memset(&c, 0, sizeof c);
-	ntfsmac_banner_record(&sr);
+	banner_record(&sr);
 	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
 	EXPECT(c, NTFSMAC_DOCTOR_NOTIFY_DELIVERY, false, 3001);
 	memset(&c, 0, sizeof c);
-	ntfsmac_banner_record(&to);
+	banner_record(&to);
 	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
 	EXPECT(c, NTFSMAC_DOCTOR_NOTIFY_DELIVERY, false, 4000);
 	memset(&c, 0, sizeof c);
-	ntfsmac_banner_record(&ok);
+	banner_record(&ok);
 	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
 	EXPECT(c, NTFSMAC_DOCTOR_NOTIFY_DELIVERY, true, 1000);
-	ntfsmac_banner_record(&never);
+	banner_record(&never);
 	tmp_rmrf(base);
 }
 
@@ -716,7 +722,7 @@ static void test_run_control(void)
 	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(c.n, 1);
 	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, NULL, NULL), NTFSMAC_DMN_E_INVAL);
-	CHECK_EQ_INT(ntfsmac_doctor_run(NULL, NULL), NTFSMAC_DMN_E_INVAL);
+	CHECK_EQ_INT(ntfsmac_doctor_run_env(NULL, NULL, NULL), NTFSMAC_DMN_E_INVAL);
 	tmp_rmrf(base);
 }
 

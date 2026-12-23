@@ -75,7 +75,7 @@ void ntfsmac_test_reap_set(ntfsmac_reap_fn fn);
 
 /*
  * Hand a child that was killed and not yet reaped to the list that ntfsmac_mw_reap_pending() reaps:
- * the stuck children of run_bounded, a volmark (T-M7-30), a worker (ntfsmac_child_abandon(),
+ * the stuck children of a bounded run, a volmark (T-M7-30), a worker (ntfsmac_child_abandon(),
  * T-M7-33) and a helper of the console user (T-M7-96). `pid` must be a child of this process that is not reaped yet. True when it was taken;
  * false when the list is full (64 children stuck at once): the pid is then dropped and logged, it
  * stays unreaped, and the daemon goes on.

@@ -159,11 +159,6 @@ bool ntfsmac_da_table_get_flag(const ntfsmac_da_table *t, const char *name, bool
 	return true;
 }
 
-void ntfsmac_da_note_init(ntfsmac_da_note_table *t)
-{
-	memset(t, 0, sizeof *t);
-}
-
 static int note_find(const ntfsmac_da_note_table *t, const char *name)
 {
 	unsigned i;

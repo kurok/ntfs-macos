@@ -1003,6 +1003,74 @@ static void test_socket_dir_swap_before_bind(void)
 	(void)rmdir(g_scratch);
 }
 
+/* right before the bind: a file takes the socket's name */
+static void plant_file_before_bind(void *ctx, const char *p)
+{
+	int fd = open(p, O_CREAT | O_EXCL | O_WRONLY, 0600);
+
+	(void)ctx;
+	if (fd < 0)
+		perror("plant_file_before_bind");
+	else
+		close(fd);
+}
+
+/* the same with a socket of somebody else, which the daemon must not take for its own and remove */
+static void plant_socket_before_bind(void *ctx, const char *p)
+{
+	struct sockaddr_un sa;
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+
+	(void)ctx;
+	memset(&sa, 0, sizeof sa);
+	sa.sun_family = AF_UNIX;
+	snprintf(sa.sun_path, sizeof sa.sun_path, "%s", p);
+	if (fd < 0 || bind(fd, (struct sockaddr *)&sa, sizeof sa) != 0)
+		perror("plant_socket_before_bind");
+	if (fd >= 0)
+		close(fd);
+}
+
+/* all of them: a lost one can have a higher number than those that were closed again */
+static int open_fds(void)
+{
+	int fd, n = 0;
+
+	for (fd = 0; fd < 256; fd++)
+		n += fcntl(fd, F_GETFD) != -1;
+	return n;
+}
+
+/*
+ * U-CTL-SOCK-16: the bind is made in a short child, on the socket of this process. A bind that fails
+ * there fails the start here, leaves the file or the foreign socket alone and leaves no descriptor open.
+ */
+static void test_bind_fails(void)
+{
+	srv v;
+	struct stat st;
+	ntfsmac_ctl *c = (ntfsmac_ctl *)1;
+	int fds0;
+
+	srv_start(&v); /* the start works, and with it the environment for the second one is set */
+	ntfsmac_ctl_stop(v.ctl);
+	fds0 = open_fds();
+	v.env.before_bind = plant_file_before_bind;
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(path, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_E_IO);
+	CHECK(c == NULL);
+	CHECK(lstat(path, &st) == 0 && S_ISREG(st.st_mode));
+	CHECK_EQ_INT(open_fds(), fds0);
+	(void)unlink(path);
+
+	c = (ntfsmac_ctl *)1;
+	v.env.before_bind = plant_socket_before_bind;
+	CHECK_EQ_INT(ntfsmac_ctl_start_env(path, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_E_IO);
+	CHECK(c == NULL);
+	CHECK(lstat(path, &st) == 0 && S_ISSOCK(st.st_mode));
+	CHECK_EQ_INT(open_fds(), fds0);
+	(void)unlink(path);
+}
+
 /* U-CTL-SOCK-07: a live daemon is never taken over (L2). */
 static void test_live_socket(void)
 {
@@ -1484,6 +1552,7 @@ int main(void)
 	test_socket_dir();
 	test_socket_dir_create_and_swap();
 	test_socket_dir_swap_before_bind();
+	test_bind_fails();
 	test_live_socket();
 	test_live_socket_full_queue();
 	test_full_queue_stale();

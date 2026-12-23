@@ -1014,5 +1014,5 @@ int main(void)
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir); /* our own temporary directory */
 	if (system(cmd) != 0)
 		fprintf(stderr, "cleanup failed\n");
-	return check_failures() == 0 ? 0 : 1;
+	return g_failures == 0 ? 0 : 1;
 }

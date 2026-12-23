@@ -4,6 +4,9 @@
 # in every build as plain concurrency tests. Under the tsan preset
 # (cmake --preset tsan) ThreadSanitizer checks them for data races.
 
+# check.h, the CHECK and REQUIRE macros of the unit tests
+include_directories(${PROJECT_SOURCE_DIR}/tests/common)
+
 foreach(t statemachine ctl_journal session)
   add_executable(tsan_${t} tsan_${t}.c)
   target_include_directories(tsan_${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

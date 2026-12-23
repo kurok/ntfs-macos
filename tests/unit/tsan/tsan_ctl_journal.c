@@ -809,8 +809,8 @@ int main(void)
 
 	ntfsmac_journal_close(g_j);
 	remove_tree();
-	if (check_failures() != 0) {
-		fprintf(stderr, "%d check(s) failed\n", check_failures());
+	if (g_failures != 0) {
+		fprintf(stderr, "%d check(s) failed\n", g_failures);
 		return 1;
 	}
 	return 0;

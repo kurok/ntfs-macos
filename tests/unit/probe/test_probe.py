@@ -1117,16 +1117,20 @@ class Probe(unittest.TestCase):
             codes, allowed = volume(split)
             end_ms = self.slow_scan(img, 60000, delay)[3]
             late = []
-            for budget in range(end_ms + delay, 0, -delay // 2):
-                v, _, end, _ = self.slow_scan(img, budget, delay)
-                if end == "complete" or self.names_seen > start[-1]:
-                    continue
-                if self.names_seen < start[0]:  # /big was not started
+            for _ in range(5):  # more than once: a busy machine can miss the 50 ms of a block
+                for budget in range(end_ms + 2 * delay, 0, -delay // 2):
+                    v, _, end, _ = self.slow_scan(img, budget, delay)
+                    if end == "complete" or self.names_seen > start[-1]:
+                        continue
+                    if self.names_seen < start[0]:  # /big was not started
+                        break
+                    self.assertCodes(v, codes + ["NAMES_TIMED_OUT"])
+                    stops.add(self.names_seen)
+                    if start[at] < self.names_seen <= start[at + 1]:
+                        late.append(budget)
+                if late and start[0] in stops:
                     break
-                self.assertCodes(v, codes + ["NAMES_TIMED_OUT"])
-                stops.add(self.names_seen)
-                if start[at] < self.names_seen <= start[at + 1]:
-                    late.append(budget)
+            late = sorted(set(late), reverse=True)
             self.assertGreater(len(late), 0, "no budget that ends in the block")
             for tag in ("entry", "long-name", "zero-length", "dos-directory", "directory"):
                 with self.subTest(split=split, fault=tag):
@@ -1146,7 +1150,12 @@ class Probe(unittest.TestCase):
                         self.assertEqual(clear_record_flags(img, "a-dir", 1), 1)
                     self.assertCodes(self.slow_scan(img, 60000, 0)[0], codes + ["CHECK_FAILED"])
                     met = 0
-                    for budget in late + late:
+                    # The budgets of the sound volume. This one can end some milliseconds before them, or a
+                    # busy machine moves the end: then look around them until the time ends in the block.
+                    around = range(late[0] + delay, late[-1] - 2 * delay, -delay // 4)
+                    for n, budget in enumerate(late + late + 3 * list(around)):
+                        if met and n >= 2 * len(late):
+                            break
                         v, _, end, ms = self.slow_scan(img, budget, delay)
                         self.assertEqual(end, "not complete")
                         if self.names_seen <= fault and "NAMES_TIMED_OUT" in v["reason_codes"]:
@@ -1203,7 +1212,7 @@ class Probe(unittest.TestCase):
         `before` directories. The volume has no damage but the one that `codes` says."""
         end_ms = self.slow_scan(img, 60000, delay)[3]
         late = []
-        for budget in range(delay, end_ms + delay, delay):
+        for budget in 3 * list(range(delay, end_ms + delay, delay)):
             v, dirs, end, _ = self.slow_scan(img, budget, delay)
             if end == "not complete" and 0 < dirs <= before:
                 self.assertCodes(v, codes + ["NAMES_TIMED_OUT"])

@@ -321,11 +321,15 @@ static bool match_word(cursor *c, const char *w)
 /* Value checks                                                        */
 /* ------------------------------------------------------------------ */
 
+_Static_assert(4 + NTFSMAC_CTL_BSD_DIGITS_MAX + 1 + NTFSMAC_CTL_BSD_DIGITS_MAX <= NTFSMAC_CTL_BSD_MAX,
+	       "the longest disk name fits a request");
+
+/* A number in the name of a disk. */
 static bool all_digits(const char *s, size_t n)
 {
 	size_t i;
 
-	if (n == 0 || n > 9)
+	if (n == 0 || n > NTFSMAC_CTL_BSD_DIGITS_MAX)
 		return false;
 	for (i = 0; i < n; i++)
 		if (s[i] < '0' || s[i] > '9')

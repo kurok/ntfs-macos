@@ -9,6 +9,7 @@
  * request or from a disk. The name functions live in src/daemon/ctl_parse.c.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -44,6 +45,16 @@ extern "C" {
 
 /* The reply buffer the daemon hands to every operation. */
 #define NTFSMAC_CTL_REPLY_MAX (64u * 1024u)
+
+/*
+ * The one rule for the name of a disk (T-M7-106): "disk" and a number, optionally "s" and a number,
+ * each of at most NTFSMAC_CTL_BSD_DIGITS_MAX digits. Never a path. The CLI asks it before it sends a
+ * request, the daemon asks it again for each request and each session, and Disk Arbitration for each
+ * disk it reports (ntfsmac_da_bsd_name_valid()), so the daemon never has a disk with a longer number.
+ * No real disk has one. The longest name has 17 bytes. Defined in src/daemon/ctl_parse.c.
+ */
+#define NTFSMAC_CTL_BSD_DIGITS_MAX 6u
+bool ntfsmac_ctl_bsd_valid(const char *s);
 
 /* Smallest reply buffer ntfsmac_ctl_handle_line() accepts. */
 #define NTFSMAC_CTL_REPLY_MIN 256u

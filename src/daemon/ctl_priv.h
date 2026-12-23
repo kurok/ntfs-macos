@@ -76,9 +76,6 @@ typedef struct ntfsmac_ctl_request {
 ntfsmac_ctl_parse_result ntfsmac_ctl_parse_request(const char *line, size_t len,
 						   ntfsmac_ctl_request *out);
 
-/* "disk" digits, optionally "s" digits (at most 9 digits each); at most 31 bytes. */
-bool ntfsmac_ctl_bsd_valid(const char *s);
-
 /* ------------------------------------------------------------------ */
 /* System facts and the peer checks (ctl_peer.c)                       */
 /* ------------------------------------------------------------------ */

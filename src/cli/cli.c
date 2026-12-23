@@ -62,16 +62,6 @@ static int bad_usage(const ntfsmac_cli_ctx *ctx, const char *msg)
 	return NTFSMAC_CLI_EXIT_USAGE;
 }
 
-/* A BSD name as the user types it; the daemon checks it again. */
-static bool plausible_bsd(const char *s)
-{
-	size_t n = strlen(s);
-
-	if (n > 5 && strncmp(s, "/dev/", 5) == 0)
-		return false; /* name only, never a path */
-	return n > 0 && n <= NTFSMAC_CTL_LINE_MAX;
-}
-
 int ntfsmac_cli_main(int argc, char **argv, FILE *out, FILE *err)
 {
 	return ntfsmac_cli_main_hooks(argc, argv, out, err, NULL);
@@ -125,7 +115,7 @@ int ntfsmac_cli_main_hooks(int argc, char **argv, FILE *out, FILE *err,
 		return ntfsmac_cli_run_request(&ctx, c, &req);
 	}
 	if (strcmp(cmd, "status") == 0) {
-		if (i + 1 != argc || !plausible_bsd(argv[i]))
+		if (i + 1 != argc || !ntfsmac_ctl_bsd_valid(argv[i]))
 			return bad_usage(&ctx, "status needs one BSD name, for example disk4s1");
 		ntfsmac_cli_req_begin(&req, NTFSMAC_CTL_CMD_STATUS);
 		ntfsmac_cli_req_str(&req, "bsd", argv[i]);
@@ -145,7 +135,7 @@ int ntfsmac_cli_main_hooks(int argc, char **argv, FILE *out, FILE *err,
 			else
 				return bad_usage(&ctx, "unexpected argument");
 		}
-		if (bsd == NULL || !plausible_bsd(bsd))
+		if (!ntfsmac_ctl_bsd_valid(bsd))
 			return bad_usage(&ctx, "a BSD name is needed, for example disk4s1");
 		if (is_mount) {
 			ntfsmac_cli_req_begin(&req, NTFSMAC_CTL_CMD_MOUNT);

@@ -2,12 +2,16 @@
 /* Pure helpers of the Disk Arbitration module. See da_filter.h. */
 #include "da_filter.h"
 
+#include "ntfsmac/ctl_proto.h"
+
 #include <stdio.h>
 #include <string.h>
 
 #define GPT_BASIC_DATA "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
 #define MBR_NTFS "Windows_NTFS"
-#define NUM_MAX 6
+
+_Static_assert(4 + NTFSMAC_CTL_BSD_DIGITS_MAX + 1 + NTFSMAC_CTL_BSD_DIGITS_MAX < NTFSMAC_DA_NAME_MAX,
+	       "the longest disk name fits the tables");
 
 static bool equal_nocase(const char *a, const char *b)
 {
@@ -24,33 +28,9 @@ static bool equal_nocase(const char *a, const char *b)
 	return *a == *b;
 }
 
-static size_t digits(const char *s)
-{
-	size_t n = 0;
-
-	while (s[n] >= '0' && s[n] <= '9')
-		n++;
-	return n;
-}
-
 bool ntfsmac_da_bsd_name_valid(const char *name)
 {
-	size_t n;
-
-	if (name == NULL || strncmp(name, "disk", 4) != 0)
-		return false;
-	name += 4;
-	n = digits(name);
-	if (n == 0 || n > NUM_MAX)
-		return false;
-	name += n;
-	if (*name == '\0')
-		return true;
-	if (*name != 's')
-		return false;
-	name++;
-	n = digits(name);
-	return n != 0 && n <= NUM_MAX && name[n] == '\0';
+	return ntfsmac_ctl_bsd_valid(name);
 }
 
 bool ntfsmac_da_content_is_candidate(const char *content, bool whole)

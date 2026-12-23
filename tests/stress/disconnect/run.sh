@@ -122,7 +122,6 @@ name=ntfsmac-disc-$$
 dpid=
 started=$($py -B -c 'import time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))')
 cleanup() {
-	trap '' INT TERM HUP
 	if [ -n "$dpid" ]; then
 		kill "$dpid" 2>/dev/null || true
 		wait "$dpid" 2>/dev/null || true
@@ -135,8 +134,7 @@ cleanup() {
 	fi
 	rm -rf "$tmp"
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 if [ -z "$fx" ]; then
 	fx=$tmp/fixtures

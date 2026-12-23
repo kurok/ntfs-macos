@@ -181,8 +181,7 @@ cleanup() {
 	[ "$env_name" != B ] || guest_delete perf "$name" /dev/null
 	rm -rf "$tmp"
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 # ---- the image: made in Environment A (mkntfs, 4 KiB clusters, quick format, then the pre-built directories written
 # by NTFS-3G: env_a.sh make-image) or given; the same bytes go to A and B, and are saved and hashed after this step

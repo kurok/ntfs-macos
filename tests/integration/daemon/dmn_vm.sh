@@ -200,15 +200,13 @@ fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/dmn_vm.XXXXXX")
 cleanup() {
-	trap '' INT TERM HUP # a second signal (dmn_all.sh sends one) must not stop the delete of the guest
 	guest_delete dmn_vm "$name"
 	rm -rf "$tmp"
 }
 if [ "$keep" -eq 1 ]; then
 	cleanup() { rm -rf "$tmp"; echo "dmn_vm: guest $name kept (--keep): delete it with vm/macos/tart.sh delete $name" >&2; }
 fi
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
 [ -n "$tarball" ] || { echo "dmn_vm: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }

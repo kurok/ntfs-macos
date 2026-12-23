@@ -29,9 +29,10 @@ name=ntfsmac-rellogin-$$
 
 command -v tart >/dev/null 2>&1 || { echo "release_guest_login_vm: tart not found" >&2; exit 2; }
 # shellcheck disable=SC2329 # called by the EXIT trap
-cleanup() { guest_delete release_guest_login_vm "$name" /dev/null; }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+cleanup() {
+	guest_delete release_guest_login_vm "$name" /dev/null
+}
+guest_traps cleanup
 
 "$tart_sh" clone "$name" --from golden >&2
 "$tart_sh" run "$name" >&2

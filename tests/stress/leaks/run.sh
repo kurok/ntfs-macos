@@ -86,8 +86,7 @@ cleanup() {
 	fi
 	rm -rf "$tmp"
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 # lim SECONDS WHAT CMD...: CMD under a time limit; the limit is a setup error (exit 2), any other failure is returned
 lim() {

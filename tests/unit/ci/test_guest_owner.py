@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-"""A script deletes only the guest that its own run made (T-M7-137), with a stub `tart` binary: no VM.
+"""A script deletes the guest that its own run made (T-M7-137), also after a second signal (T-M7-139), and no other guest.
+With a stub `tart` binary: no VM.
 
 vm/macos/tart.sh `clone` writes down which run makes the guest ($NTFSMAC_GUEST_RUN, set by scripts/lib/guest.sh), and the
 clean-up of a script uses `tart.sh delete --own`, which leaves a guest of another run alone. Checked: tart.sh itself; the
-real scripts when their guest exists already; a guest whose clone was interrupted is still deleted; and that every script
-that makes a guest uses scripts/lib/guest.sh.
+real scripts when their guest exists already; a guest whose clone was interrupted is still deleted, also when a second signal
+comes while it is deleted; a delete that hangs is given up; and that every script that makes a guest uses scripts/lib/guest.sh
+and sets its clean-up with guest_traps, before the clone.
 """
 import os
 import platform
@@ -36,11 +38,28 @@ list)
 clone)
 	mkdir "$g/$3" || exit 1
 	[ -z "${STUB_CLONE_HANGS:-}" ] || exec sleep 60 ;;
-delete) rm -rf "${g:?}/$2" ;;
+delete)
+	: >"$g/$2/deleting"
+	n=0; while [ -n "${STUB_DELETE_WAITS:-}" ] && [ ! -e "$STUB_DIR/go" ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n + 1)); done
+	rm -rf "${g:?}/$2" ;;
 exec) exit 1 ;;
 esac
 exit 0
 '''
+
+
+# the real scripts that start without a build and without images: (the start of the guest's name, arguments)
+BY_PID = {
+    "tests/integration/daemon/errwatch_vm.sh": ("ntfsmac-errwatch-", ["--out", "OUT"]),
+    "tests/integration/daemon/journal_vm.sh": ("ntfsmac-journal-", ["--out", "OUT"]),
+    "tests/integration/daemon/sandbox_vm.sh": ("ntfsmac-sandbox-", ["--out", "OUT"]),
+    "tests/integration/daemon/spawn_vm.sh": ("ntfsmac-spawn-", ["--out", "OUT"]),
+    "tests/integration/daemon/xpc_vm.sh": ("ntfsmac-xpc-", ["--out", "OUT"]),
+    "tests/integration/packaging/release_guest_login_vm.sh": ("ntfsmac-rellogin-", []),
+    "tests/integration/readdir/readdir_vm.sh": ("ntfsmac-rdir-", ["--out", "OUT"]),
+    "tests/integration/smoke/sync_trace.sh": ("ntfsmac-m206-", ["--out", "OUT"]),
+    "vm/macos/guest-build.sh": ("ntfsmac-gbuild-", ["--out-dir", "OUT"]),
+}
 
 
 def put(path, text):
@@ -53,6 +72,14 @@ def put(path, text):
 def read(rel):
     with open(os.path.join(REPO, *rel.split("/")), encoding="utf-8") as f:
         return f.read()
+
+
+def skip_without_tarball(test):
+    for ln in read("third_party/deps.lock").splitlines():
+        if ln.split()[:1] == ["ntfs-3g"]:
+            tb = ln.split()[2].rsplit("/", 1)[1]
+    if not os.path.exists(os.path.join(REPO, "third_party", "cache", tb)):
+        test.skipTest("third_party/cache/%s is missing (the scripts refuse to start without it)" % tb)
 
 
 class Stub(object):
@@ -166,24 +193,8 @@ class TartShTest(unittest.TestCase):
 class RealScriptsTest(unittest.TestCase):
     """The real scripts, as far as they start without a build and without images."""
 
-    BY_PID = {  # script: (the start of its guest's name, arguments)
-        "tests/integration/daemon/errwatch_vm.sh": ("ntfsmac-errwatch-", ["--out", "OUT"]),
-        "tests/integration/daemon/journal_vm.sh": ("ntfsmac-journal-", ["--out", "OUT"]),
-        "tests/integration/daemon/sandbox_vm.sh": ("ntfsmac-sandbox-", ["--out", "OUT"]),
-        "tests/integration/daemon/spawn_vm.sh": ("ntfsmac-spawn-", ["--out", "OUT"]),
-        "tests/integration/daemon/xpc_vm.sh": ("ntfsmac-xpc-", ["--out", "OUT"]),
-        "tests/integration/packaging/release_guest_login_vm.sh": ("ntfsmac-rellogin-", []),
-        "tests/integration/readdir/readdir_vm.sh": ("ntfsmac-rdir-", ["--out", "OUT"]),
-        "tests/integration/smoke/sync_trace.sh": ("ntfsmac-m206-", ["--out", "OUT"]),
-        "vm/macos/guest-build.sh": ("ntfsmac-gbuild-", ["--out-dir", "OUT"]),
-    }
-
     def setUp(self):
-        for ln in read("third_party/deps.lock").splitlines():
-            if ln.split()[:1] == ["ntfs-3g"]:
-                tb = ln.split()[2].rsplit("/", 1)[1]
-        if not os.path.exists(os.path.join(REPO, "third_party", "cache", tb)):
-            self.skipTest("third_party/cache/%s is missing (the scripts refuse to start without it)" % tb)
+        skip_without_tarball(self)
 
     def end(self, p):
         self.addCleanup(p.kill)
@@ -201,7 +212,7 @@ class RealScriptsTest(unittest.TestCase):
 
     def test_a_guest_with_the_process_number_of_the_script(self):
         runs = []
-        for script, (start, args) in self.BY_PID.items():
+        for script, (start, args) in BY_PID.items():
             self.assertRegex(read(script), r"(?m)^\s*(name=%s|vm=%s)\$\$" % (start, start[len("ntfsmac-"):]), script)
             s = Stub(self)
             # exec keeps the process number, which is a part of the guest's name
@@ -266,13 +277,159 @@ class RealScriptsTest(unittest.TestCase):
         self.assertEqual(s.guests(), [], out)
 
 
+def guest_scripts():
+    """The scripts that delete a guest in their clean-up: (path, text)."""
+    for rel in EveryScriptTest.scripts():
+        text = read(rel)
+        if "guest_delete " in text and rel != "scripts/lib/guest.sh":
+            yield rel, text
+
+
+@unittest.skipUnless(ON_MAC, "vm/macos/tart.sh needs macOS arm64")
+class SecondSignalTest(unittest.TestCase):
+    """The first signal ends the clone and starts the clean-up; the second one comes while the guest is deleted."""
+
+    # what the clean-ups use; a script that uses another variable fails here: add it
+    BEFORE = r'''
+set -eu
+tart_sh=$1/vm/macos/tart.sh
+. "$1/scripts/lib/guest.sh"
+log() { echo "$*" >&2; }
+name=ntfsmac-two vm=$name VM=two vms=$name build_vm=$name verify_vm=ntfsmac-none tag=two
+keep=0 keep_vm=0 shared=0 own_vm=1 vm_up=1 vm_started=1 ok=0 env_name=B dpid= tmpimg=
+tmp=$STUB_DIR/t rl_tmp=$STUB_DIR/t slot=1 slot_dir=$STUB_DIR/slots
+mkdir -p "$tmp" "$slot_dir/slot-1"
+echo $$ >"$slot_dir/slot-1/pid"
+'''
+
+    def two_signals(self, runs):
+        """runs: (what, Stub, process); each process is in a clone that does not end."""
+        def wait_for(marker):
+            for what, s, p in runs:
+                deadline = time.time() + 30
+                while time.time() < deadline and p.poll() is None and \
+                        not any(os.path.exists(os.path.join(s.d, "guests", g, marker)) for g in s.guests()):
+                    time.sleep(0.02)
+
+        wait_for("")
+        for what, s, p in runs:
+            try:
+                os.killpg(p.pid, signal.SIGTERM)
+            except OSError:  # it ended before its clone: reported below
+                pass
+        wait_for("deleting")
+        wrong = []
+        for what, s, p in runs:  # the delete waits for the file `go`, so these signals do come while it runs
+            if not any(os.path.exists(os.path.join(s.d, "guests", g, "deleting")) for g in s.guests()):
+                wrong.append("%s: no delete was started" % what)
+                continue
+            for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                try:
+                    os.killpg(p.pid, sig)
+                except OSError:  # ended by the signal before
+                    pass
+        time.sleep(0.3)
+        for what, s, p in runs:
+            put(os.path.join(s.d, "go"), "")
+        for what, s, p in runs:
+            out = p.communicate(timeout=60)[0].decode()
+            if not any(c.startswith("clone ") for c in s.calls()):
+                wrong.append("%s: no clone was started\n%s" % (what, out))
+            elif s.guests() or p.returncode != 130:
+                wrong.append("%s: guests left %s, exit %s\n%s" % (what, s.guests(), p.returncode, out))
+        self.assertEqual(wrong, [], "\n".join(wrong))
+
+    def popen(self, s, argv):
+        p = subprocess.Popen(argv, env=dict(s.env, STUB_CLONE_HANGS="1", STUB_DELETE_WAITS="1"), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, cwd=s.d)
+
+        def end():  # nothing of a failed test stays
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            p.wait()
+            p.stdout.close()
+
+        self.addCleanup(end)
+        return p
+
+    def test_the_clean_up_of_every_script(self):
+        # the clean-up and the traps, cut out of the script, so that no script needs its build, its images or its package
+        runs, slots = [], []
+        for rel, text in guest_scripts():
+            if rel == "tests/integration/daemon/dmn_all.sh":
+                continue  # its clean-up ends drivers too: test_dmn_all.py runs all of it
+            part = re.search(r"^cleanup\(\) \{.*?^guest_traps cleanup$", text, re.M | re.S)
+            self.assertIsNotNone(part, "%s: no function cleanup() with `guest_traps cleanup` after it" % rel)
+            slot = re.search(r"^release_slot\(\) \{.*?^\}$", text, re.M | re.S)
+            s = Stub(self)
+            sh = self.BEFORE + (slot.group(0) + "\n" if slot else "") + part.group(0) + '\n"$tart_sh" clone "$name" --from golden\n'
+            runs.append((rel, s, self.popen(s, ["sh", "-c", sh, "sh", REPO])))
+            if slot:
+                slots.append((rel, s))
+        self.assertGreaterEqual(len(runs), 24)
+        self.two_signals(runs)
+        self.assertEqual([rel for rel, s in slots], ["scripts/repro-check.sh"])
+        for rel, s in slots:
+            self.assertEqual(os.listdir(os.path.join(s.d, "slots")), [], "%s did not give its slot back" % rel)
+
+    def test_the_real_scripts(self):
+        skip_without_tarball(self)
+        runs = []
+        for script, (_start, args) in BY_PID.items():
+            s = Stub(self)
+            runs.append((script, s, self.popen(s, ["sh", os.path.join(REPO, *script.split("/"))] +
+                                               [os.path.join(s.d, "out") if a == "OUT" else a for a in args])))
+        s = Stub(self)
+        runs.append(("tart.sh selftest", s, self.popen(s, ["bash", TART_SH, "selftest"])))
+        self.two_signals(runs)
+
+    def test_a_step_that_fails_does_not_end_the_clean_up(self):
+        for end, status in (("kill -TERM $$; sleep 5", 130), ("exit 2", 2), ("exit 0", 0)):
+            s = Stub(self)
+            r = subprocess.run(["sh", "-euc", '. "$1/scripts/lib/guest.sh"; c() { false; echo rest; false; }; guest_traps c; ' + end,
+                                "sh", REPO], env=s.env, stdout=subprocess.PIPE, timeout=30)
+            self.assertEqual((r.returncode, r.stdout), (status, b"rest\n"), end)
+
+    def test_a_script_goes_on_after_its_clean_up(self):
+        # repro-check.sh calls its clean-up itself and then compares: that part can be stopped, with the same status
+        s = Stub(self)
+        p = self.popen(s, ["sh", "-euc", '. "$1/scripts/lib/guest.sh"; c() { echo c >>"$STUB_DIR/ran"; }; guest_traps c; c; trap - EXIT; '
+                           ': >"$STUB_DIR/on"; sleep 60', "sh", REPO])
+        deadline = time.time() + 30
+        while time.time() < deadline and not os.path.exists(os.path.join(s.d, "on")):
+            time.sleep(0.02)
+        os.killpg(p.pid, signal.SIGTERM)
+        p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 130)
+        self.assertIn("\ncleanup\ntrap - EXIT\n", read("scripts/repro-check.sh"))
+
+    def test_a_delete_that_hangs_is_given_up(self):
+        # the signals are ignored then, so nothing but KILL could end it
+        s = Stub(self)
+        sh = '. "$1/scripts/lib/guest.sh"; tart_sh=$1/vm/macos/tart.sh; "$tart_sh" clone a --from golden; guest_delete me ntfsmac-a'
+        with open(os.path.join(s.d, "log"), "w") as log:  # no pipe: the hanging tart keeps it open
+            p = subprocess.Popen(["sh", "-euc", sh, "sh", REPO], stdout=log, stderr=log, start_new_session=True,
+                                 env=dict(s.env, STUB_DELETE_WAITS="1", NTFSMAC_DELETE_LIMIT="3"))
+            try:
+                rc = p.wait(timeout=30)
+            finally:
+                os.killpg(p.pid, signal.SIGKILL)
+        with open(os.path.join(s.d, "log")) as f:
+            out = f.read()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("me: WARNING: could not delete ntfsmac-a", out)
+
+
 class EveryScriptTest(unittest.TestCase):
     """A new script cannot miss the rule."""
 
-    # deletes the guest before it makes a new one on purpose (--force), and sets its trap after the clone
+    # deletes the guest that is there before it makes a new one, on purpose (--rebuild)
     EXCEPT = {"vm/macos/provision-finder-base.sh"}
 
-    def scripts(self):
+    @staticmethod
+    def scripts():
         for top in ("scripts", "tests", "vm", "packaging"):
             for d, _dirs, files in os.walk(os.path.join(REPO, top)):
                 for f in files:
@@ -296,6 +453,22 @@ class EveryScriptTest(unittest.TestCase):
             if first:
                 self.assertLess(m.start(), first.start(), rel)
         self.assertGreaterEqual(n, 24)
+
+    def test_a_clean_up_is_set_with_guest_traps_before_the_clone(self):
+        n = 0
+        for rel, text in guest_scripts():
+            n += 1
+            if rel == "tests/integration/daemon/dmn_all.sh":  # it ends drivers too and keeps their status: traps of its own
+                self.assertEqual(len(re.findall(r"""^\s*trap 'trap "" INT TERM HUP; exit 130' INT TERM HUP$""", text, re.M)), 2)
+                self.assertEqual(len(re.findall(r"^\s*(?:on_exit|lane2_exit)\(\) \{\n(?:\s*oe_rc=\$\?\n)?\s*trap '' INT TERM HUP$", text, re.M)), 2)
+                continue
+            traps = re.search(r"^guest_traps cleanup$", text, re.M)
+            self.assertIsNotNone(traps, "%s: no `guest_traps cleanup`" % rel)
+            first = re.search(r'^[^#\n]*("\$tart_sh" clone|dmn_vm\.sh")', text, re.M)
+            self.assertIsNotNone(first, rel)
+            self.assertLess(traps.start(), first.start(), "%s: the clone comes before the clean-up is set" % rel)
+            self.assertNotRegex(text, r"(?m)^trap cleanup EXIT\ntrap ", rel)
+        self.assertGreaterEqual(n, 25)
 
     def test_a_script_that_makes_a_guest_has_a_clean_up(self):
         for rel in self.scripts():

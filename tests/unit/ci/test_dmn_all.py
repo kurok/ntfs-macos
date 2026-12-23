@@ -569,20 +569,9 @@ exit 0
 class DriverStopTest(unittest.TestCase):
     """a driver that gets a second signal while it deletes its guest still deletes it"""
 
-    ALL_DRIVERS = ("attach_vm.sh", "dmn_mirror_vm.sh", "dmn_vm.sh", "errwatch_vm.sh", "journal_vm.sh", "sandbox_vm.sh",
-                   "spawn_vm.sh", "xpc_vm.sh")
-
-    def test_every_driver_ignores_signals_in_its_cleanup(self):
-        for script in self.ALL_DRIVERS:
-            with open(os.path.join(DAEMON, script)) as f:
-                text = f.read()
-            m = re.search(r"^cleanup\(\) \{\n(.*?)^\}", text, re.S | re.M)  # the first one: the host's, not the guest's
-            self.assertIn("guest_delete ", m.group(1), script)
-            self.assertTrue(m.group(1).startswith("\ttrap '' INT TERM HUP"), script)
-
     @unittest.skipUnless(platform.system() == "Darwin" and platform.machine() == "arm64", "vm/macos/tart.sh needs macOS arm64")
     def test_a_second_signal_does_not_stop_the_delete(self):
-        # the drivers that need no images; attach_vm.sh and dmn_vm.sh have the same cleanup (the test above)
+        # the drivers that need no images; test_guest_owner.py runs the clean-up of every script
         runs = []
         for script in ("errwatch_vm.sh", "journal_vm.sh", "sandbox_vm.sh", "spawn_vm.sh", "xpc_vm.sh"):
             tmp = tempfile.TemporaryDirectory()

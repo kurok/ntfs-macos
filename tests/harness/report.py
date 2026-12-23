@@ -426,6 +426,7 @@ def _copy_scrubbed(src, dst, repo):
 # Stages that scripts/ci-local.sh runs itself, per environment (recorded in <date>-<sha>-<env>-ci.json). The one
 # list for full mode and for `ci-local.sh --verify-result --require-env`. `bootstrap` is in it: full mode always
 # runs it first, so a gate result without STAGE-HOST-BOOTSTRAP (M5-F12) is one from a run that skipped it.
+# The stage `coverage` is not in it: a measurement is no condition of a gate, and no result file has it (T-M7-120).
 OWN_STAGES = (("host", "bootstrap"), ("host", "tsan"), ("host", "static-analysis"), ("A", "linux-build-test"), ("A", "fuzz-short"),
               ("B", "package"))
 # An own stage run with weaker parameters than the gate's (fuzz-short below 300 s per target) is recorded with this

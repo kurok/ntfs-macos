@@ -35,7 +35,6 @@
 #include <IOKit/IOTypes.h>
 #include <dispatch/dispatch.h>
 #include <pthread.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -55,7 +54,7 @@ struct ntfsmac_da {
 	pthread_mutex_t lock;
 	ntfsmac_da_table dissent; /* flag: a mount of this disk was refused */
 	ntfsmac_da_table known;   /* candidates seen; flag: reported as mounted */
-	ntfsmac_da_fuse_table fuse; /* macFUSE disks of live mounts and their mount paths */
+	ntfsmac_da_table fuse;    /* macFUSE disks that got a mount path; the flag is not used */
 	bool fuse_full_logged;
 };
 
@@ -217,8 +216,8 @@ static ntfsmac_dmn_status map_dareturn(DAReturn r)
 /* ---------------------------------------------------------------- */
 
 /*
- * macFUSE's disk of a mount ("macfuse-local") is remembered with its mount path while the path is
- * known: once the disk disappears the description no longer has it.
+ * macFUSE's disk of a mount ("macfuse-local") is remembered by its name once it has a mount path,
+ * so that on_disappeared() can report its end. The path goes to the daemon here and is not kept.
  */
 static void fuse_track(struct ntfsmac_da *da, const ntfsmac_disk_info *info)
 {
@@ -227,13 +226,13 @@ static void fuse_track(struct ntfsmac_da *da, const ntfsmac_disk_info *info)
 	if (strcmp(info->volume_kind, "macfuse-local") != 0 || info->volume_path[0] == '\0')
 		return;
 	pthread_mutex_lock(&da->lock);
-	ok = ntfsmac_da_fuse_add(&da->fuse, info->bsd_name, info->volume_path);
-	full = !ok && !da->fuse_full_logged;
+	ok = ntfsmac_da_table_add(&da->fuse, info->bsd_name);
+	full = !ok && da->fuse.count >= NTFSMAC_DA_TABLE_MAX && !da->fuse_full_logged;
 	if (full)
 		da->fuse_full_logged = true;
 	pthread_mutex_unlock(&da->lock);
 	if (full)
-		fprintf(stderr, "ntfsmacd: the table of macFUSE disks is full: unmounts of later mounts are not reported\n");
+		NTFSMAC_LOGW("the table of macFUSE disks is full: unmounts of later mounts are not reported");
 	/* The entry is kept when a later change shows no path: an orderly umount sends that change
 	 * before the disappearance (T-M5-05 VM run). The daemon binds the BSD name to its session. */
 	if (ok && da->cb.fuse_volume_mounted != NULL)
@@ -269,7 +268,7 @@ static void on_disappeared(DADiskRef disk, void *context)
 {
 	struct ntfsmac_da *da = context;
 	const char *bsd = DADiskGetBSDName(disk);
-	char name[NTFSMAC_DA_NAME_MAX], fuse_path[NTFSMAC_DA_FUSE_PATH_MAX];
+	char name[NTFSMAC_DA_NAME_MAX];
 	bool was_known, flag, was_fuse;
 
 	if (bsd == NULL || !ntfsmac_da_bsd_name_valid(bsd) || strlen(bsd) >= sizeof name)
@@ -279,7 +278,7 @@ static void on_disappeared(DADiskRef disk, void *context)
 	ntfsmac_da_note_forget(&g_mp_note, name); /* a new disk under the name starts afresh */
 	pthread_mutex_unlock(&g_mp_note_mu);
 	pthread_mutex_lock(&da->lock);
-	was_fuse = ntfsmac_da_fuse_take(&da->fuse, name, fuse_path, sizeof fuse_path);
+	was_fuse = ntfsmac_da_table_remove(&da->fuse, name, NULL);
 	pthread_mutex_unlock(&da->lock);
 	if (was_fuse && da->cb.fuse_volume_gone != NULL)
 		da->cb.fuse_volume_gone(name, da->ctx);
@@ -360,7 +359,7 @@ ntfsmac_dmn_status ntfsmac_da_start(const ntfsmac_da_callbacks *cb, void *ctx,
 	pthread_mutex_init(&da->lock, NULL);
 	ntfsmac_da_table_init(&da->dissent);
 	ntfsmac_da_table_init(&da->known);
-	ntfsmac_da_fuse_init(&da->fuse);
+	ntfsmac_da_table_init(&da->fuse);
 	da->session = DASessionCreate(kCFAllocatorDefault);
 	da->queue = dispatch_queue_create("ntfsmac.da", DISPATCH_QUEUE_SERIAL);
 	watch = CFArrayCreate(kCFAllocatorDefault, (const void **)&watch_key, 1,

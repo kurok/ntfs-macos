@@ -15,6 +15,9 @@ foreach(_h probe policy journal options)
   list(APPEND _hdr_tus ${_tu})
 endforeach()
 
+# check.h, the CHECK and REQUIRE macros of the unit tests
+include_directories(${PROJECT_SOURCE_DIR}/tests/common)
+
 add_executable(test_headers test_headers.c ${_hdr_tus})
 target_include_directories(test_headers PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(test_headers PRIVATE ntfsmac_options)

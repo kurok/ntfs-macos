@@ -9,17 +9,9 @@
 #include "ntfsmac/policy.h"
 #include "ntfsmac/probe.h"
 
-#include <stdio.h>
-#include <string.h>
+#include "check.h"
 
-#define CHECK(cond)                                                      \
-	do {                                                             \
-		if (!(cond)) {                                           \
-			fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__,    \
-				__LINE__, #cond);                        \
-			return 1;                                        \
-		}                                                        \
-	} while (0)
+#include <string.h>
 
 /* Section 3.1 counts. */
 _Static_assert(NTFSMAC_PROBE_STATE_COUNT_ == 10, "10 states (mirror_split, ADR-021; names_not_nfc, ADR-023)");
@@ -73,37 +65,37 @@ int main(void)
 	ntfsmac_argv_expect ex;
 	size_t i;
 
-	CHECK(sizeof(k_state_names) / sizeof(k_state_names[0]) == NTFSMAC_PROBE_STATE_COUNT_);
-	CHECK(sizeof(k_reason_names) / sizeof(k_reason_names[0]) == NTFSMAC_PROBE_REASON_COUNT_);
-	CHECK(strcmp(k_state_names[NTFSMAC_PROBE_STATE_CLEAN], "clean") == 0);
-	CHECK(strcmp(k_state_names[NTFSMAC_PROBE_STATE_UNKNOWN], "unknown") == 0);
-	CHECK(strcmp(k_reason_names[NTFSMAC_PROBE_REASON_CHECK_FAILED], "CHECK_FAILED") == 0);
+	REQUIRE(sizeof(k_state_names) / sizeof(k_state_names[0]) == NTFSMAC_PROBE_STATE_COUNT_);
+	REQUIRE(sizeof(k_reason_names) / sizeof(k_reason_names[0]) == NTFSMAC_PROBE_REASON_COUNT_);
+	REQUIRE(strcmp(k_state_names[NTFSMAC_PROBE_STATE_CLEAN], "clean") == 0);
+	REQUIRE(strcmp(k_state_names[NTFSMAC_PROBE_STATE_UNKNOWN], "unknown") == 0);
+	REQUIRE(strcmp(k_reason_names[NTFSMAC_PROBE_REASON_CHECK_FAILED], "CHECK_FAILED") == 0);
 
 	/* Reason names are distinct and the bit set covers exactly the list. */
 	for (i = 0; i + 1 < NTFSMAC_PROBE_REASON_COUNT_; i++)
-		CHECK(strcmp(k_reason_names[i], k_reason_names[i + 1]) != 0);
-	CHECK(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_CHECK_FAILED) == UINT32_C(1) << 15);
-	CHECK(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_MFTMIRR_STALE) == UINT32_C(1) << 16);
-	CHECK(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_NOT_NFC) == UINT32_C(1) << 17);
-	CHECK(strcmp(k_reason_names[NTFSMAC_PROBE_REASON_NAMES_NOT_NFC], "NAMES_NOT_NFC") == 0);
-	CHECK(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT) == UINT32_C(1) << 18);
-	CHECK(strcmp(k_reason_names[NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT], "NAMES_TIMED_OUT") == 0);
-	CHECK(strcmp(k_state_names[NTFSMAC_PROBE_STATE_MIRROR_SPLIT], "mirror_split") == 0);
-	CHECK(strcmp(k_state_names[NTFSMAC_PROBE_STATE_NAMES_NOT_NFC], "names_not_nfc") == 0);
-	CHECK(NTFSMAC_PROBE_STATE_NAMES_NOT_NFC == NTFSMAC_PROBE_STATE_MIRROR_SPLIT + 1);
-	CHECK(NTFSMAC_PROBE_VOLFLAG_BIT(NTFSMAC_PROBE_VOLFLAG_UNKNOWN_BITS) == UINT32_C(1) << 8);
+		REQUIRE(strcmp(k_reason_names[i], k_reason_names[i + 1]) != 0);
+	REQUIRE(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_CHECK_FAILED) == UINT32_C(1) << 15);
+	REQUIRE(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_MFTMIRR_STALE) == UINT32_C(1) << 16);
+	REQUIRE(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_NOT_NFC) == UINT32_C(1) << 17);
+	REQUIRE(strcmp(k_reason_names[NTFSMAC_PROBE_REASON_NAMES_NOT_NFC], "NAMES_NOT_NFC") == 0);
+	REQUIRE(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT) == UINT32_C(1) << 18);
+	REQUIRE(strcmp(k_reason_names[NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT], "NAMES_TIMED_OUT") == 0);
+	REQUIRE(strcmp(k_state_names[NTFSMAC_PROBE_STATE_MIRROR_SPLIT], "mirror_split") == 0);
+	REQUIRE(strcmp(k_state_names[NTFSMAC_PROBE_STATE_NAMES_NOT_NFC], "names_not_nfc") == 0);
+	REQUIRE(NTFSMAC_PROBE_STATE_NAMES_NOT_NFC == NTFSMAC_PROBE_STATE_MIRROR_SPLIT + 1);
+	REQUIRE(NTFSMAC_PROBE_VOLFLAG_BIT(NTFSMAC_PROBE_VOLFLAG_UNKNOWN_BITS) == UINT32_C(1) << 8);
 
 	memset(&v, 0, sizeof(v));
 	v.state = NTFSMAC_PROBE_STATE_CLEAN;
 	v.logfile = NTFSMAC_PROBE_LOGFILE_CLEAN;
-	CHECK(sizeof(v.label) == NTFSMAC_PROBE_LABEL_MAX_BYTES + 1);
-	CHECK(sizeof(v.nonnfc_paths) / sizeof(v.nonnfc_paths[0]) == 16);
-	CHECK(sizeof(v.nonnfc_paths[0]) == 512 + 1);
+	REQUIRE(sizeof(v.label) == NTFSMAC_PROBE_LABEL_MAX_BYTES + 1);
+	REQUIRE(sizeof(v.nonnfc_paths) / sizeof(v.nonnfc_paths[0]) == 16);
+	REQUIRE(sizeof(v.nonnfc_paths[0]) == 512 + 1);
 
 	memset(&e, 0, sizeof(e));
 	e.marker = NTFSMAC_JOURNAL_MARKER_PENDING;
 	e.state = NTFSMAC_JOURNAL_STATE_OPEN;
-	CHECK(sizeof(e.label) == NTFSMAC_JOURNAL_LABEL_MAX_BYTES + 1);
+	REQUIRE(sizeof(e.label) == NTFSMAC_JOURNAL_LABEL_MAX_BYTES + 1);
 
 	in.verdict = &v;
 	in.journal = &e;
@@ -112,17 +104,17 @@ int main(void)
 	r.decision = NTFSMAC_POLICY_REFUSE;
 	r.journal_action = NTFSMAC_POLICY_JOURNAL_KEEP;
 	r.note = NTFSMAC_POLICY_NOTE_NONE;
-	CHECK(in.verdict == &v && r.decision == NTFSMAC_POLICY_REFUSE);
-	CHECK(NTFSMAC_GATE_ALLOWED == 0 && NTFSMAC_ARGV_OK == 0 && NTFSMAC_OPTIONS_OK == 0);
-	CHECK(NTFSMAC_PROBE_OK == 0 && NTFSMAC_JOURNAL_OK == 0);
+	REQUIRE(in.verdict == &v && r.decision == NTFSMAC_POLICY_REFUSE);
+	REQUIRE(NTFSMAC_GATE_ALLOWED == 0 && NTFSMAC_ARGV_OK == 0 && NTFSMAC_OPTIONS_OK == 0);
+	REQUIRE(NTFSMAC_PROBE_OK == 0 && NTFSMAC_JOURNAL_OK == 0);
 
 	memset(&oi, 0, sizeof(oi));
 	memset(&wa, 0, sizeof(wa));
 	memset(&ex, 0, sizeof(ex));
-	CHECK(sizeof(wa.devpath) >= sizeof("/dev/fd/255"));
-	CHECK(sizeof(wa.mountpoint) >= sizeof(NTFSMAC_VOLUMES_PREFIX) + NTFSMAC_LEAF_MAX_BYTES);
-	CHECK(sizeof(wa.optstr) == NTFSMAC_OPTSTR_MAX_BYTES + 1);
-	CHECK(oi.decision == NTFSMAC_POLICY_RW && ex.decision == NTFSMAC_POLICY_RW);
+	REQUIRE(sizeof(wa.devpath) >= sizeof("/dev/fd/255"));
+	REQUIRE(sizeof(wa.mountpoint) >= sizeof(NTFSMAC_VOLUMES_PREFIX) + NTFSMAC_LEAF_MAX_BYTES);
+	REQUIRE(sizeof(wa.optstr) == NTFSMAC_OPTSTR_MAX_BYTES + 1);
+	REQUIRE(oi.decision == NTFSMAC_POLICY_RW && ex.decision == NTFSMAC_POLICY_RW);
 
 	puts("contracts headers: ok");
 	return 0;

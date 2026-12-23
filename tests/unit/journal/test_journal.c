@@ -935,10 +935,10 @@ static void test_list(void)
 	char base[PATH_MAX_T], jdir[PATH_MAX_T], p[PATH_MAX_T];
 	ntfsmac_journal *j = open_fresh(base, sizeof(base), jdir, sizeof(jdir));
 	struct list_ctx c;
-	unsigned skipped = 99;
+	ntfsmac_journal_list_info info;
 
-	REQUIRE_ST(ntfsmac_journal_list(j, list_cb, &c, &skipped), NTFSMAC_JOURNAL_OK);
-	REQUIRE(skipped == 0);
+	REQUIRE_ST(ntfsmac_journal_list_ex(j, 0, list_cb, &c, &info), NTFSMAC_JOURNAL_OK);
+	REQUIRE(info.skipped == 0);
 	memset(&c, 0, sizeof(c));
 	for (uint64_t s = 3; s >= 1; s--)
 		make_entry(j, s, NTFSMAC_JOURNAL_MARKER_NONE, NTFSMAC_JOURNAL_STATE_OPEN);
@@ -948,14 +948,14 @@ static void test_list(void)
 	jt_write_file(p, "stray", 5, 0600);
 	jt_path(p, sizeof(p), jdir, "not-an-entry", NULL);
 	jt_write_file(p, "x", 1, 0600);
-	REQUIRE_ST(ntfsmac_journal_list(j, list_cb, &c, &skipped), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_list_ex(j, 0, list_cb, &c, &info), NTFSMAC_JOURNAL_OK);
 	REQUIRE(c.n == 3 && c.serial[0] == 1 && c.serial[1] == 2 && c.serial[2] == 3);
-	REQUIRE(skipped == 1);
+	REQUIRE(info.skipped == 1);
 	memset(&c, 0, sizeof(c));
 	c.stop_after = 2;
-	REQUIRE_ST(ntfsmac_journal_list(j, list_cb, &c, NULL), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_list_ex(j, 0, list_cb, &c, NULL), NTFSMAC_JOURNAL_OK);
 	REQUIRE(c.n == 2);
-	REQUIRE_ST(ntfsmac_journal_list(j, NULL, &c, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
+	REQUIRE_ST(ntfsmac_journal_list_ex(j, 0, NULL, &c, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
 	REQUIRE_ST(ntfsmac_journal_list_tombstones(j, NULL, NULL), NTFSMAC_JOURNAL_ERR_INVALID);
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
@@ -1323,11 +1323,11 @@ static void test_identity(void)
 	/* U-JRN-ID-04: list gives both kinds; open removes stray temporaries of both kinds */
 	{
 		int count = 0;
-		unsigned skipped = 0;
+		ntfsmac_journal_list_info info;
 
-		REQUIRE_ST(ntfsmac_journal_list(j, count_cb, &count, &skipped), NTFSMAC_JOURNAL_OK);
-		REQUIRE(count == 2);   /* 0xC0 of size JT_TS, 0xC1 of format 1 */
-		REQUIRE(skipped == 1); /* 0xC0 of size JT_TS + 5: corrupt */
+		REQUIRE_ST(ntfsmac_journal_list_ex(j, 0, count_cb, &count, &info), NTFSMAC_JOURNAL_OK);
+		REQUIRE(count == 2);        /* 0xC0 of size JT_TS, 0xC1 of format 1 */
+		REQUIRE(info.skipped == 1); /* 0xC0 of size JT_TS + 5: corrupt */
 	}
 	ntfsmac_journal_close(j);
 	jt_path(p, sizeof(p), jdir, ".00000000000000C0-0000000000000001.tmp", NULL);
@@ -1531,7 +1531,7 @@ static void test_open_ro(void)
 	struct tomb_ctx tc;
 	struct stat st;
 	int count = 0;
-	unsigned skipped = 99;
+	ntfsmac_journal_list_info info;
 
 	REQUIRE_ST(ntfsmac_journal_open_ro(NULL, &r), NTFSMAC_JOURNAL_ERR_INVALID);
 	REQUIRE_ST(ntfsmac_journal_open_ro("", &r), NTFSMAC_JOURNAL_ERR_INVALID);
@@ -1559,8 +1559,8 @@ static void test_open_ro(void)
 	REQUIRE_ST(ntfsmac_journal_open_ro(jdir, &r), NTFSMAC_JOURNAL_OK);
 	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 1); /* not removed */
 	REQUIRE_ST(ntfsmac_journal_get(r, 0x21, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	REQUIRE_ST(ntfsmac_journal_list(r, count_cb, &count, &skipped), NTFSMAC_JOURNAL_OK);
-	REQUIRE(count == 2 && skipped == 0);
+	REQUIRE_ST(ntfsmac_journal_list_ex(r, 0, count_cb, &count, &info), NTFSMAC_JOURNAL_OK);
+	REQUIRE(count == 2 && info.skipped == 0);
 	tombs(r, &tc);
 	REQUIRE(tc.n == 1 && has_tomb(&tc, 0x23, 1700000100));
 	ro_writes_refused(r, jdir);
@@ -1578,7 +1578,7 @@ static void test_open_ro(void)
 	tombs(r, &tc);
 	REQUIRE(tc.n == 0);
 	count = 0;
-	REQUIRE_ST(ntfsmac_journal_list(r, count_cb, &count, &skipped), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_list_ex(r, 0, count_cb, &count, &info), NTFSMAC_JOURNAL_OK);
 	REQUIRE(count == 1);
 	ro_writes_refused(r, jdir);
 	ntfsmac_journal_close(r);

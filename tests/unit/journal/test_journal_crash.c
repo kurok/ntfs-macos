@@ -95,18 +95,18 @@ static int count_cb(const ntfsmac_journal_entry *e, void *ctx)
 static void check_readable_and_cleanable(ntfsmac_journal *j, const char *jdir,
 					 unsigned want_entries)
 {
-	unsigned n = 0, skipped = 99;
+	unsigned n = 0;
+	ntfsmac_journal_list_info info;
 	ntfsmac_journal *j2 = NULL;
 
-	REQUIRE_ST(ntfsmac_journal_list(j, count_cb, &n, &skipped), NTFSMAC_JOURNAL_OK);
-	REQUIRE(skipped == 0);
+	REQUIRE_ST(ntfsmac_journal_list_ex(j, 0, count_cb, &n, &info), NTFSMAC_JOURNAL_OK);
+	REQUIRE(info.skipped == 0);
 	REQUIRE(n == want_entries);
 	REQUIRE_ST(ntfsmac_journal_open(jdir, &j2), NTFSMAC_JOURNAL_OK);
 	REQUIRE(jt_count_names(jdir, jt_is_tmp) == 0);
 	n = 0;
-	skipped = 99;
-	REQUIRE_ST(ntfsmac_journal_list(j2, count_cb, &n, &skipped), NTFSMAC_JOURNAL_OK);
-	REQUIRE(skipped == 0 && n == want_entries);
+	REQUIRE_ST(ntfsmac_journal_list_ex(j2, 0, count_cb, &n, &info), NTFSMAC_JOURNAL_OK);
+	REQUIRE(info.skipped == 0 && n == want_entries);
 	ntfsmac_journal_close(j2);
 }
 
@@ -520,7 +520,8 @@ static int g_conc_fired;
 static void conc_hook(const char *point)
 {
 	ntfsmac_journal *r = NULL;
-	unsigned n = 0, skipped = 0;
+	unsigned n = 0;
+	ntfsmac_journal_list_info info;
 
 	if (strcmp(point, g_conc_point) != 0)
 		return;
@@ -530,8 +531,8 @@ static void conc_hook(const char *point)
 		REQUIRE_ST(ntfsmac_journal_open(g_conc_jdir, &r), NTFSMAC_JOURNAL_OK);
 	} else {
 		REQUIRE_ST(ntfsmac_journal_open_ro(g_conc_jdir, &r), NTFSMAC_JOURNAL_OK);
-		REQUIRE_ST(ntfsmac_journal_list(r, count_cb, &n, &skipped), NTFSMAC_JOURNAL_OK);
-		REQUIRE(skipped == 0 && n >= 1);
+		REQUIRE_ST(ntfsmac_journal_list_ex(r, 0, count_cb, &n, &info), NTFSMAC_JOURNAL_OK);
+		REQUIRE(info.skipped == 0 && n >= 1);
 	}
 	ntfsmac_journal_close(r);
 }

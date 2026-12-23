@@ -283,11 +283,6 @@ ntfsmac_journal_status ntfsmac_journal_remove(ntfsmac_journal *j, uint64_t seria
 typedef int (*ntfsmac_journal_entry_cb)(const ntfsmac_journal_entry *e, void *ctx);
 typedef int (*ntfsmac_journal_tombstone_cb)(uint64_t serial, int64_t when_utc, void *ctx);
 
-/* Entries (for `doctor` and daemon start reconciliation); unreadable files are skipped and counted in *skipped if non-NULL. */
-ntfsmac_journal_status ntfsmac_journal_list(ntfsmac_journal *j,
-					    ntfsmac_journal_entry_cb cb, void *ctx,
-					    unsigned *skipped);
-
 /*
  * Bound of a listing (T-M7-15). Live entries are never pruned (only `journal_clear`, a clean
  * session, external-check evidence or a repair remove one), so the directory can hold more than
@@ -306,8 +301,9 @@ typedef struct ntfsmac_journal_list_info {
 } ntfsmac_journal_list_info;
 
 /*
- * As ntfsmac_journal_list(), with the bound `max_items` (0: NTFSMAC_JOURNAL_LIST_MAX; a test uses
- * a small one) and the counts in `info` (may be NULL). A cut listing returns OK.
+ * Entries (for `doctor` and daemon start reconciliation), with the bound `max_items` (0:
+ * NTFSMAC_JOURNAL_LIST_MAX; a test uses a small one). Unreadable files are skipped. The counts are
+ * in `info` (may be NULL). A cut listing returns OK.
  */
 ntfsmac_journal_status ntfsmac_journal_list_ex(ntfsmac_journal *j, size_t max_items,
 					       ntfsmac_journal_entry_cb cb, void *ctx,

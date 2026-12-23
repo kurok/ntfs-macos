@@ -34,6 +34,10 @@
 #             the worker was not really stopped with its mount in place, or macOS was not busy
 #   I-DMN-39  (T-M7-80) a process that still maps a file of a mount that was removed by force, and then maps
 #             a file of the new mount: does the search find it?
+#   I-DMN-40  (T-M7-140) a: a process that holds a directory or a file of the volume that was deleted
+#             meanwhile: the search finds it, or it says that a look failed. b: a process with the name of an
+#             indexer (a copy of dmn_holders) holds the volume: no look fails in this guest, so the daemon
+#             waits ("started"), and it unmounts the volume when the process has ended
 #   I-DMN-17  a dummy third-party NTFS bundle (/Library/Filesystems/ufsd_NTFS.fs, an empty
 #             directory in the disposable guest) is present: no dissent, no automount, and
 #             `ntfsmac doctor` names the bundle
@@ -307,6 +311,57 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 			sed "s/^/EVIDENCE I-DMN-37 $how log: /"
 		stop_holder
 	done
+
+	echo "== I-DMN-40 a (T-M7-140): the search and a deleted directory or file"
+	# The first search is the control. The last one comes later because the kernel can answer from attributes that
+	# it has kept; whether it asked the file system by then is not known.
+	for how in cwd open map; do
+		target=$mp/deleted-$how
+		if [ "$how" = cwd ]; then mkdir "$target"; else echo "deleted" >"$target"; fi
+		start_holder "$how" "$target"
+		r=$(search_as_root)
+		check "I-DMN-40 a $how: before the delete the search finds the process" finds "$r" "$hpid"
+		check "I-DMN-40 a $how: and no look failed ($r)" contains "$r" " unknown=0 "
+		if [ "$how" = cwd ]; then rmdir "$target"; else rm -f "$target"; fi
+		check "I-DMN-40 a $how: the name is gone" [ ! -e "$target" ]
+		for after in 0 10; do
+			sleep "$after"
+			r=$(search_as_root)
+			echo "EVIDENCE I-DMN-40 a $how, $after s after the delete: $r (holder $hpid)"
+			check "I-DMN-40 a $how, $after s after the delete: the search finds the process" finds "$r" "$hpid"
+		done
+		stop_holder
+	done
+
+	echo "== I-DMN-40 b (T-M7-140): the wait for an indexer starts when every look works"
+	cp "$work/bin/dmn_holders" "$work/bin/mdworker_held"
+	: >"$work/holder.out"
+	"$work/bin/mdworker_held" hold open "$mp/held.txt" >"$work/holder.out" 2>&1 &
+	hpid=$!
+	if wait_for 10 grep -q '^ready ' "$work/holder.out"; then
+		l40=$(logcat | wc -l | tr -d ' ')
+		out=$("$CLI" unmount "$bsd" 2>&1)
+		rc=$?
+		echo "$out"
+		sleep 5 # two more steps of the wait
+		st=$(state_of "$bsd")
+		echo "EVIDENCE I-DMN-40 b: ntfsmac unmount rc $rc, state after 5 s $st, holder $hpid ($(ps -o comm= -p "$hpid"))"
+		check "I-DMN-40 b: the request does not say that the volume is in use" lacks "$out" "in use"
+		eq "I-DMN-40 b: the volume stays Unmounting while the process holds it" "$st" Unmounting
+		check "I-DMN-40 b: the mount is still there" sh -c 'mount | grep -qF " on $1 ("' _ "$mp"
+		stop_holder
+		check "I-DMN-40 b: the volume is unmounted once the process has ended" wait_for 30 has_state "$bsd" Appeared
+		log40=$(logcat | tail -n +"$((l40 + 1))")
+		printf '%s\n' "$log40" | grep -F -e "$bsd: unmount" -e "the search for the processes" |
+			sed 's/^/EVIDENCE I-DMN-40 b log: /'
+		check "I-DMN-40 b: the log says that the daemon waits" contains "$log40" "held only by Spotlight or Quick Look"
+		check "I-DMN-40 b: and no look at a process failed" lacks "$log40" "could not be looked at"
+		"$CLI" mount "$bsd" 2>&1
+		check "I-DMN-40 b: the volume is mounted again" wait_for 120 has_state "$bsd" Mounted
+	else
+		failf "I-DMN-40 b: the process did not start: $(cat "$work/holder.out")"
+	fi
+	stop_holder
 
 	# I-DMN-39: the search asks for the regions with a file only (value 22, src/daemon/unmount.c). As the
 	# kernel's source reads, that call answers EINVAL when the next file belongs to a mount that was removed

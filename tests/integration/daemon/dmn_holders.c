@@ -12,7 +12,8 @@
  *       again, at a higher address, and prints "mapped" and what the kernel says about the first mapping.
  *       With a forced unmount and a new mount before GO, the first mapping has a file that is dead.
  *   dmn_holders search PATH SECONDS
- *       "SEARCH n=N ms=M pids=P P ..." or "SEARCH blocked after SECONDS s". Run it as root, like the daemon.
+ *       "SEARCH n=N ms=M unknown=U pids=P P ..." or "SEARCH blocked after SECONDS s". U: the processes that could
+ *       not be looked at. Run it as root, like the daemon.
  *   dmn_holders stat PATH SECONDS
  *       lstat(PATH), to compare: "STAT rc=R errno=E ms=M" or "STAT blocked after SECONDS s".
  *
@@ -145,10 +146,11 @@ static void do_search(const char *path, char *out, size_t cap)
 {
 	pid_t pids[64];
 	long t0 = now_ms();
-	size_t n = ntfsmac_unmount_holders(path, pids, sizeof pids / sizeof pids[0]);
+	size_t unknown = 0;
+	size_t n = ntfsmac_unmount_holders(path, pids, sizeof pids / sizeof pids[0], &unknown);
 	size_t i, len;
 
-	len = (size_t)snprintf(out, cap, "SEARCH n=%zu ms=%ld pids=", n, now_ms() - t0);
+	len = (size_t)snprintf(out, cap, "SEARCH n=%zu ms=%ld unknown=%zu pids=", n, now_ms() - t0, unknown);
 	for (i = 0; i < n && len < cap; i++)
 		len += (size_t)snprintf(out + len, cap - len, "%s%d", i > 0 ? " " : "", (int)pids[i]);
 }

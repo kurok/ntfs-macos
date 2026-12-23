@@ -951,16 +951,19 @@ bool ntfsmac_unmount_seen(bool mount_gone, bool daemon_requested, bool da_volume
  * so `ntfsmac unmount` asks again while every holder found is one of them, up to a wall-clock deadline.
  * holder_is_indexer: the process name is mds, mds_*, mdworker*, QuickLook* or quicklook*.
  * holders: every process that holds the volume (up to `cap`); 0 where the lookup is not available.
+ * `*unknown` (may be NULL): the number of processes that may hold it, because a look at them failed; a search
+ * that got no list of the processes gives 1. It is logged once for each search (T-M7-140).
  * classify: counts the indexers among pids[0..n) and names the process to report: the first non-indexer,
  * else the first holder.
  * wait_decide (pure): WAIT while all holders are indexers and the deadline is ahead; ABORT at once on force,
  * a stopping daemon or a volume that is gone; BUSY (report the holder) when any holder is not an indexer,
- * when no holder is known at the first look, or at the deadline. In a wait that already runs, no known
- * holder means WAIT: the indexer that held the volume a moment ago has let go of it, so one more try.
+ * when a look at a process failed, when no holder is known at the first look, or at the deadline. In a wait
+ * that already runs, no known holder means WAIT: the indexer that held the volume a moment ago has let go of
+ * it, so one more try.
  */
 bool ntfsmac_unmount_holder_is_indexer(const char *name);
 bool ntfsmac_unmount_pid_is_indexer(pid_t pid);
-size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap);
+size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap, size_t *unknown);
 size_t ntfsmac_unmount_classify(const pid_t *pids, size_t n, bool (*is_indexer)(pid_t), pid_t *report,
 				size_t *nindexers);
 
@@ -976,6 +979,7 @@ typedef struct ntfsmac_umw_in {
 	bool gone;                 /* the disk is gone, the worker ended, or the volume left Unmounting */
 	bool running;              /* the wait already runs (false: the first look, which may start it) */
 	size_t nholders, nindexers;
+	size_t nunknown;           /* processes that could not be looked at */
 	uint64_t now_ms, deadline_ms; /* monotonic */
 } ntfsmac_umw_in;
 
@@ -993,7 +997,8 @@ typedef struct ntfsmac_umwait {
 } ntfsmac_umwait;
 
 typedef struct ntfsmac_umwait_ops {
-	size_t (*holders)(void *ctx, pid_t *pids, size_t cap); /* every holder of the volume: the one search of a step */
+	/* every holder of the volume, and the number of failed looks (0 before the call): the one search of a step */
+	size_t (*holders)(void *ctx, pid_t *pids, size_t cap, size_t *unknown);
 	bool (*is_indexer)(void *ctx, pid_t pid);
 	uint64_t (*now_ms)(void *ctx);
 	bool (*stopping)(void *ctx);

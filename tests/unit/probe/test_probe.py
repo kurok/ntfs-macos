@@ -1255,6 +1255,15 @@ class Probe(unittest.TestCase):
         self.assertGreater(len(late), 0, "no budget that ends there")
         return sorted({late[0], late[len(late) // 2], late[-1]})
 
+    def late_or_any(self, late, img, delay, met):
+        """The budgets `late`, twice. When a busy machine made them end elsewhere (met() is still 0), then
+        every budget up to the end of the scan of `img`, in up to three rounds with a new measurement."""
+        yield from late + late
+        for _ in range(3):
+            if met():
+                return
+            yield from range(delay, self.slow_scan(img, 60000, delay)[3] + delay, delay)
+
     # Damage in the structure of a directory record. The fix-ups are right, so the record can be read.
     # name: (part of the record, function on (record, offset of that attribute, offset of its value))
     RECORD_FAULTS = {
@@ -1310,7 +1319,7 @@ class Probe(unittest.TestCase):
                         self.damage_record(img, name, fault)
                         self.assertCodes(self.slow_scan(img, 60000, 0)[0], codes + ["CHECK_FAILED"])
                         met = 0
-                        for budget in late + late:
+                        for budget in self.late_or_any(late, img, delay, lambda: met):
                             v, dirs, end, ms = self.slow_scan(img, budget, delay)
                             self.assertEqual(end, "not complete")
                             if dirs == 0:
@@ -1353,7 +1362,7 @@ class Probe(unittest.TestCase):
                 self.assertEqual(v["nonnfc_paths"], want["nonnfc_paths"])
                 self.assertEqual(self.gates(v), allowed)
                 met = 0
-                for budget in late + late:
+                for budget in self.late_or_any(late, img, delay, lambda: met):
                     v, dirs, end, _ = self.slow_scan(img, budget, delay)
                     if dirs == 0 or end == "complete":
                         continue
@@ -1392,19 +1401,26 @@ class Probe(unittest.TestCase):
                     edit_protected(img, directory_records(img, "$Extend")[0], 1024, edit)
                     self.assertCodes(self.slow_scan(img, 60000, 0)[0],
                                      codes + ["CHECK_FAILED" if damaged else "NAMES_NOT_NFC"])
-                    found = 0
-                    for _ in range(3 if damaged else 1):
+                    found = timed_out = 0
+                    for _ in range(3):
+                        if timed_out and not damaged:
+                            break
                         for budget in range(delay // 2, 20 * delay, delay // 2):
-                            v, dirs, _, _ = self.slow_scan(img, budget, delay)
+                            v, dirs, _, ms = self.slow_scan(img, budget, delay)
                             if dirs > 0 or found:
                                 break  # the walk has started
+                            if "HIBER_UNREADABLE" in v["reason_codes"]:
+                                self.assertGreaterEqual(ms, budget)
+                                continue  # a busy machine: not even the root was listed
                             if damaged and "CHECK_FAILED" in v["reason_codes"]:
                                 self.assertCodes(v, codes + ["CHECK_FAILED"], budget)
                                 self.assertEqual(self.gates(v), (allowed[0],) + self.REFUSED)
                                 found = 1
                             else:
                                 self.assertCodes(v, codes + ["NAMES_TIMED_OUT"], budget)
+                                timed_out += 1
                     self.assertEqual(found, damaged, "no run in which the time was over in the pass")
+                    self.assertGreater(timed_out, 0, "no run in which the time was over with nothing found")
                     os.unlink(img)
 
     @waits
@@ -1706,7 +1722,8 @@ def start_waiting_tests():
         if getattr(getattr(Probe, name), "waits", False):
             out = tempfile.TemporaryFile()
             beside.append((name, (subprocess.Popen([sys.executable, "-B", os.path.abspath(__file__)] + sys.argv[1:]
-                                                   + ["Probe." + name], stdout=out, stderr=out, env=env), out)))
+                                                   + ["Probe." + name], stdout=out, stderr=out, env=env,
+                                                   start_new_session=True), out)))
     return beside
 
 
@@ -1751,7 +1768,7 @@ def main():
     for e in MANIFEST["fixtures"]:
         MANIFEST_BY_NAME[e["name"]] = e
     collect(ARGS.images)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # through the cleanup below
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # ends also a test, through the cleanup below
     TMP = tempfile.mkdtemp(prefix="probe-test-")
     reports = asan_reports.own_reports("probe.run")
     print("fixtures: %d images from %s" % (len(FIX), ", ".join(ARGS.images)), file=sys.stderr)
@@ -1765,7 +1782,10 @@ def main():
     finally:
         for _, (p, out) in beside:
             if p.poll() is None:
-                p.kill()
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)  # with the probe that it runs
+                except (ProcessLookupError, PermissionError):
+                    pass  # it has just ended (macOS says EPERM for a zombie)
                 p.wait()
             out.close()
         shutil.rmtree(TMP, ignore_errors=True)

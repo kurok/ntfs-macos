@@ -3,7 +3,7 @@
 #define NTFSMAC_DAEMON_REPORT_H
 
 /*
- * Replies of `list`, `status`, `mount` and `doctor` and the fixed tokens behind them (T-M4-08;
+ * Replies of `list`, `status`, `mount`, `unmount` and `doctor` and the fixed tokens behind them (T-M4-08;
  * docs/ARCHITECTURE.md section 3.4). Pure C: the daemon (main.c) copies what it knows about a
  * volume into plain structs and these functions write one JSON line. Every string is escaped,
  * and the only strings that go in are fixed tokens, the sanitised label (ADR-016) and the path
@@ -12,6 +12,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <sys/types.h>
 
 #include "internal.h"
 #include "reason_text.h"
@@ -78,6 +79,30 @@ typedef enum ntfsmac_mount_rq_state {
 ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, ntfsmac_mount_rq_state rs,
 					      const char *refusal, const ntfsmac_report_vol *rv,
 					      char *buf, size_t cap);
+
+/*
+ * A request that was not carried out: {"ok":false,"error":"failed","reason":<reason>}, with "denied" in place of
+ * "failed" when `st` is NTFSMAC_DMN_E_DENIED. `reason` is a fixed word of ctl_proto.h. Returns `st`.
+ */
+ntfsmac_dmn_status ntfsmac_report_failed(ntfsmac_dmn_status st, const char *reason, char *buf, size_t cap);
+
+/* What became of one `unmount` request by the end of its wait. */
+typedef struct ntfsmac_report_unmount {
+	ntfsmac_dmn_status st;
+	pid_t busy;    /* E_BUSY: a process that holds the volume; 0 when none was found */
+	bool waiting;  /* OK: not made yet (the queue is busy, or Spotlight or Quick Look holds the volume) */
+	bool running;  /* E_STATE because an unmount of the volume is still running */
+	bool stopping; /* E_STATE because the daemon stops */
+} ntfsmac_report_unmount;
+
+/*
+ * The reply of `unmount`; returns `a->st`:
+ *   OK        {"ok":true,"result":"unmounting"}, or "started" when `waiting`
+ *   E_BUSY    {"ok":false,"error":"failed","status":"busy","busy_pid":N}
+ *   E_STATE   {"ok":false,"error":"failed","reason":R}: "stopping", "unmount_running" or "wrong_state"
+ *   any other an empty string: the control socket writes the reply from the status
+ */
+ntfsmac_dmn_status ntfsmac_report_unmount_reply(const ntfsmac_report_unmount *a, char *buf, size_t cap);
 
 /* {"ok":true,"findings":[{"code":N,"ok":bool,"value":N},..]} from the doctor findings. */
 size_t ntfsmac_report_doctor(const ntfsmac_doctor_finding *f, size_t n, char *buf, size_t cap);

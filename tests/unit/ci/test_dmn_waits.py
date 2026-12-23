@@ -50,6 +50,10 @@ CLIS = {
     "busy": 'n=$(cat "$T/asked" 2>/dev/null || echo 0); echo $((n + 1)) >"$T/asked"\n'
             '[ "$n" -ge 2 ] || { echo "The daemon is busy with the session journal (a repair or a mount is running)."; exit 1; }\n'
             'echo "disk9:"; echo "  state: Mounted"; echo "  mount: rw"',
+    # question N gets the state N of $FAKE_STATES (STATE or STATE/MOUNT), later ones the last
+    "flaps": 'n=$(($(cat "$T/asked" 2>/dev/null || echo 0) + 1)); echo $n >"$T/asked"\n'
+             'set -- $FAKE_STATES; [ $n -le $# ] || n=$#; shift $((n - 1))\n'
+             'echo "disk9:"; echo "  state: ${1%/*}"; case $1 in */*) echo "  mount: ${1#*/}" ;; esac',
     # the row is there, and then the answer to `status` stops in the middle: the daemon died, or the deadline ended it
     "half": 'case $1 in list) echo "%s"; echo "disk9  VOL  Mounted  rw  /Volumes/VOL  -" ;; *) printf "disk9:\\n  state: Mou"; exit 1 ;; esac' % HEAD,
     "halfhang": 'case $1 in list) echo "%s"; echo "disk9  VOL  Mounted  rw  /Volumes/VOL  -" ;; '
@@ -70,6 +74,8 @@ STUBS = {
     "mount": 'printf "%s\\n" "${FAKE_MOUNT:-}"',
     "hdiutil": '[ "${FAKE_HDIUTIL:-}" != hang ] || exec sleep 25\n[ "${FAKE_HDIUTIL:-}" != fail ] || { echo "attach failed"; exit 1; }\n'
                'echo "$*" >"$T/hdiutil.args"; echo "/dev/disk9   "; echo "/dev/disk9s1  "',
+    "osascript": 'echo "$*" >>"$T/osascript.args"\ncase ${FAKE_AE:-} in yes) echo "Macintosh HD" ;; hang) exec sleep 25 ;;\n'
+                 '*) echo "execution error: Not authorized to send Apple events to Finder. (-1743)" >&2; exit 1 ;; esac',
 }
 # what the suites had before T-M7-82 (dmn_lib.sh, disc_guest.sh, dmn_kill_guest.sh at e9f5529)
 OLD_FORMS = '''
@@ -238,8 +244,50 @@ class Waits(Helpers):
         dt = time.time() - t0
         self.assertTrue(4 <= dt < 15, dt)
 
+    def test_wait_settled_needs_the_same_end_state_twice(self):
+        for states, asked in (("Mounted", 2), ("Failed", 2), ("Mounting Mounted", 3),
+                              ("Mounted Unmounting Failed", 4),       # Mounted was not the end
+                              ("Mounted Failed", 4),                  # two end states, but not the same one
+                              ("Mounted/rw Mounted/ro", 4)):          # the same state in another mode
+            with self.subTest(states=states):
+                self.true("flaps", "wait_settled 10 disk9", FAKE_STATES=states)
+                with open(os.path.join(self.t, "asked")) as f:
+                    self.assertEqual(int(f.read()), asked)
+        t0 = time.time()
+        self.true("flaps", "steady_row disk9", FAKE_STATES="Mounted")
+        self.assertGreaterEqual(time.time() - t0, 0.5)
+        self.false("flaps", "wait_settled 1 disk9", FAKE_STATES="Mounting")
+        for cli in ("error", "empty", "half"):
+            self.false(cli, "wait_settled 1 disk9")  # no answer is no state
+
+    def ae(self, code, **env):
+        """run CODE after apple_events -> (its stdout, how often osascript was called in all)"""
+        out = self.sh("empty", code, AE_FILE=os.path.join(self.t, "ae"), **env)[1]
+        with open(os.path.join(self.t, "osascript.args")) as f:
+            return out, len(f.read().splitlines())
+
+    AE = 'if apple_events %s; then echo "yes $ae_rc"; else echo "no $ae_rc $ae_out"; fi'
+
+    def test_apple_events_are_asked_once_for_all_suites(self):
+        no = "no 1 execution error: Not authorized to send Apple events to Finder. (-1743)\n"
+        self.assertEqual(self.ae(self.AE % ""), (no, 1))
+        self.assertEqual(self.ae(self.AE % "", FAKE_AE="yes"), (no, 1))  # the next suite: the kept answer
+        # a person attends, or the permission must be there: a kept "no" does not count, and a kept "yes" does
+        self.assertEqual(self.ae(self.AE % "5"), (no, 2))
+        self.assertEqual(self.ae(self.AE % "5", FAKE_AE="yes"), ("yes 0\n", 3))
+        self.assertEqual(self.ae(self.AE % "5"), ("yes 0\n", 3))
+        self.assertEqual(self.ae(self.AE % ""), ("yes 0\n", 3))
+
+    def test_apple_events_have_a_limit(self):
+        t0 = time.time()
+        out, n = self.ae(self.AE % "", FAKE_AE="hang")
+        self.assertTrue(9 <= time.time() - t0 < 20, "10 s, not the 40 s and 45 s of the real questions")
+        self.assertRegex(out, r"^no [1-9]")
+        self.assertEqual(self.ae(self.AE % "", FAKE_AE="hang"), (out, 1))
+
     def test_the_callers_variables_stay(self):
         rc, out = self.sh("empty", "i=7 t=8 s=9 n=10 p=11; wait_for 1 false; wait_for 1 gone disk9; tmo 5 true; settled_row disk9; "
+                                   "wait_settled 1 disk9; AE_FILE=$T/ae; apple_events; "
                                    "same_daemon 1; attach_image x >/dev/null; echo $i $t $s $n $p")
         self.assertEqual(out, "7 8 9 10 11\n")
 
@@ -432,7 +480,7 @@ class Suites(unittest.TestCase):
     def test_no_definition_twice(self):
         shared = functions(read(WAITS))
         for need in ("answers", "gone", "left_mounted", "settled_after", "same_daemon", "no_workers", "no_fuse_mounts",
-                     "path_gone", "sget", "list", "attach_image", "wait_for", "tmo"):
+                     "path_gone", "wait_settled", "apple_events", "sget", "list", "attach_image", "wait_for", "tmo"):
             self.assertIn(need, shared)
         found = suites()
         for need in ("tests/stress/disconnect/disc_guest.sh", "tests/stress/kill/kill_guest.sh", "tests/stress/soak/mix_guest.sh",
@@ -446,6 +494,12 @@ class Suites(unittest.TestCase):
             for ln in read(rel).split("\n"):
                 if "wait_for" in ln and not ln.lstrip().startswith("#"):
                     self.assertNotRegex(ln, r"!= Mounted|-z .*\$\(row|sh -c .*dmn_lib\.sh", rel)
+
+    def test_no_plain_sleep_after_the_wait_for_the_end_of_an_attach(self):
+        # wait_settled looks twice, 0.5 s apart; about 60 s of the daemon stage were such sleeps (T-M7-133)
+        for rel in suites():
+            if rel.startswith("tests/integration/"):
+                self.assertNotRegex(read(rel), r"wait_for \S+ settled_(row|s) [^\n]*\n\s*sleep |settled_(row|s) [^\n]*; sleep ", rel)
 
     def test_the_library_sources_the_helpers(self):
         self.assertRegex(read(LIB), r'(?m)^\. "\$d/%s"' % re.escape(WAITS))

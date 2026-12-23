@@ -110,8 +110,7 @@ echo "== start the job and attach a clean volume"
 start_daemon
 img=$(fresh_image clean-64m-4k)
 bsd=$(attach_image "$img")
-wait_for 120 settled_row "$bsd" || true
-sleep 1
+wait_settled 120 "$bsd" || true
 mp=$(mpoint_of "$bsd")
 leaf=${mp#/Volumes/}
 eq "the volume mounts rw" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
@@ -129,8 +128,15 @@ note "mdls kMDItemDisplayName: $(mdls -name kMDItemDisplayName "$mp" 2>&1 | head
 note "Finder running: $(pgrep -x Finder | head -1 || true) (empty: no Finder in this session)"
 
 echo "== can this session drive Finder?"
-out=$(asc 'tell application "Finder" to get name of every disk')
-rc=$?
+# the longer limit when a person attends the run or the run requires Finder
+limit=
+[ "$FINDER_REQUIRED" -eq 0 ] && [ "$guided" -eq 0 ] || limit=45
+if apple_events $limit; then
+	out=$(asc 'tell application "Finder" to get name of every disk')
+	rc=$?
+else
+	out=$ae_out rc=$ae_rc
+fi
 echo "osascript rc $rc: $out"
 runnable=0
 if [ "$rc" -eq 0 ]; then

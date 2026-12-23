@@ -51,7 +51,7 @@ set_flags() {
 	eq "$_sf_id: the flags on the image before the attach" "$(flags_of "$_sf_img")" "$_sf_want"
 }
 lsn_of() { "$work/bin/logfile_mark" "$1" --dump 2>&1 | sed -n 's/^current_lsn=\(0x[0-9a-fA-F]*\)$/\1/p'; }
-settle() { wait_for 120 settled_row "$1" || true; sleep 1; }
+settle() { wait_settled 120 "$1" || true; }
 attach_settle() { _b=$(attach_image "$1"); settle "$_b"; mount_diag "$_b" >&2; echo "$_b"; }
 tombstones() { sudo -n sh -c "ls $JDIR/cleared 2>/dev/null | wc -l" | tr -d ' '; }
 # priv CLI SUBCOMMAND... : run a privileged CLI as root (sudo), print the output; rc in $prc
@@ -355,8 +355,7 @@ sleep 8
 note "Apple's mount before the daemon: $(apple_mounted "$bsd" || true)"
 check "Apple's driver has the disk mounted (the premise)" [ -n "$(apple_mounted "$bsd")" ]
 start_daemon
-wait_for 90 settled_row "$bsd" || true
-sleep 3
+wait_settled 90 "$bsd" || true
 echo "-- ($bsd) $(row "$bsd")"
 echo "-- mount table for the disk:"; mount | grep -F "$bsd" || true
 logcat | grep -F "$bsd" | tail -12

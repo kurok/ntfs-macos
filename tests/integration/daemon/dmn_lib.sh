@@ -101,8 +101,7 @@ check_same_daemon() {
 # caller checks that it is Mounted rw
 rw_mount() {
 	_rm=$(attach_image "$1") || return 1
-	wait_for "${2:-120}" settled_row "$_rm" || true
-	sleep 1
+	wait_settled "${2:-120}" "$_rm" || true
 	mount_diag "$_rm" >&2
 	echo "$_rm"
 }

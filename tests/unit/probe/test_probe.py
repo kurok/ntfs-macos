@@ -12,6 +12,9 @@ Every probe run in this file goes through run_probe(), which
   - parses the output strictly (no duplicate key, at most 64 KiB), validates it against
     docs/schemas/probe.schema.json with the validator of tests/unit/contracts, and checks the
     cross-field rules of ARCHITECTURE.md section 3.1 that the schema cannot express.
+
+Tests marked @waits run beside the others, each in a process of its own; with an argument of
+unittest (-k PATTERN, Probe.NAME) the chosen tests run here, one after the other.
 """
 import argparse
 import hashlib
@@ -44,6 +47,13 @@ MANIFEST = {}
 SCHEMA = None
 CONTRACT = None
 TMP = None
+
+def waits(test):
+    """Mark a test that spends its time in simulated seeks: main() runs it in a process of its own, beside
+    the others (they would add up to ten minutes one after the other, and use almost no processor)."""
+    test.waits = True
+    return test
+
 
 def load_contract():
     spec = importlib.util.spec_from_file_location("probe_schema_test", ARGS.contract)
@@ -908,6 +918,7 @@ class Probe(unittest.TestCase):
 
     REFUSED = ("probe_not_dirty_flag", "probe_not_mirror_split")
 
+    @waits
     def test_names_08c_time_runs_out_after_the_root(self):
         # A slow volume: the root is listed for check 5, then the time runs out in the $MFT pass or in the
         # walk (names-deep: more than 10 reads of 100 ms against 700 ms). hiberfile keeps its answer, and
@@ -947,6 +958,7 @@ class Probe(unittest.TestCase):
         self.assertEqual((v["reason_codes"], end), (["NAMES_TIMED_OUT"], "not complete"))
         self.assertGreater(dirs, 0)
 
+    @waits
     def test_names_08d_time_runs_out_and_a_read_fails(self):
         # The new code is given only when the time limit was the whole cause. This volume is dirty and has a
         # record of $MFT that cannot be read (a free one, which only the $MFT pass reads); one of the runs
@@ -979,6 +991,7 @@ class Probe(unittest.TestCase):
         self.assertGreater(met, both)
         os.unlink(img)
 
+    @waits
     def test_names_08e_time_runs_out_at_an_unlisted_directory(self):
         # The volume of 07g, dirty: every directory of the tree is listed, and the check for directories
         # that no listing shows has one in its hand when the time runs out. That is a finding that nobody
@@ -1018,6 +1031,7 @@ class Probe(unittest.TestCase):
     def assertCodes(self, v, codes, msg=None):
         self.assertEqual(sorted(v["reason_codes"]), sorted(codes), msg)
 
+    @waits
     def test_names_08f_damaged_entry_of_the_root_before_the_time_runs_out(self):
         # An entry of the root with the system attribute whose record cannot be opened: the listing for
         # check 5 has met it, and the walk would fail at it. Wherever the time ends after that, the codes
@@ -1067,7 +1081,15 @@ class Probe(unittest.TestCase):
                 self.assertEqual(self.gates(v), ("ro",) + self.REFUSED)
         os.unlink(img)
 
+    @waits
     def test_names_08g_damage_in_the_block_that_the_clock_ends(self):
+        self.damage_in_the_block_that_the_clock_ends(split=False)
+
+    @waits
+    def test_names_08g_damage_in_the_block_that_the_clock_ends_split(self):
+        self.damage_in_the_block_that_the_clock_ends(split=True)
+
+    def damage_in_the_block_that_the_clock_ends(self, split):
         # The time runs out while an index block of /big is read. The clock is looked at between blocks
         # only, so that block is judged to its last entry. A run that says NAMES_TIMED_OUT has therefore not
         # started the block with the fault. The faults: the last entry of the block is a file with the
@@ -1113,62 +1135,62 @@ class Probe(unittest.TestCase):
             return res
 
         stops = set()
-        for split in (False, True):
-            codes, allowed = volume(split)
-            end_ms = self.slow_scan(img, 60000, delay)[3]
-            late = []
-            for _ in range(5):  # more than once: a busy machine can miss the 50 ms of a block
-                for budget in range(end_ms + 2 * delay, 0, -delay // 2):
-                    v, _, end, _ = self.slow_scan(img, budget, delay)
-                    if end == "complete" or self.names_seen > start[-1]:
-                        continue
-                    if self.names_seen < start[0]:  # /big was not started
-                        break
-                    self.assertCodes(v, codes + ["NAMES_TIMED_OUT"])
-                    stops.add(self.names_seen)
-                    if start[at] < self.names_seen <= start[at + 1]:
-                        late.append(budget)
-                if late and start[0] in stops:
+        codes, allowed = volume(split)
+        end_ms = self.slow_scan(img, 60000, delay)[3]
+        late = []
+        for _ in range(5):  # more than once: a busy machine can miss the 50 ms of a block
+            for budget in range(end_ms + 2 * delay, 0, -delay // 2):
+                v, _, end, _ = self.slow_scan(img, budget, delay)
+                if end == "complete" or self.names_seen > start[-1]:
+                    continue
+                if self.names_seen < start[0]:  # /big was not started
                     break
-            late = sorted(set(late), reverse=True)
-            self.assertGreater(len(late), 0, "no budget that ends in the block")
-            for tag in ("entry", "long-name", "zero-length", "dos-directory", "directory"):
-                with self.subTest(split=split, fault=tag):
-                    volume(split)
-                    off, names = blocks[at]
-                    fault = start[0] if tag.endswith("directory") else start[at]
-                    if tag == "entry":
-                        self.assertTrue(set_key_attributes(img, names[-1][2], set_bits=FILE_ATTR_SYSTEM))
-                        self.assertEqual(clear_record_flags(img, names[-1][2], 1), 1)
-                    elif tag == "long-name":
-                        long_name(at)
-                    elif tag == "zero-length":
-                        edit_protected(img, off, 4096, lambda b: struct.pack_into("<H", b, names[-1][0] + 8, 0))
-                    else:
-                        if tag == "dos-directory":
-                            self.assertTrue(set_name_type(img, "a-dir", "dos"))
-                        self.assertEqual(clear_record_flags(img, "a-dir", 1), 1)
-                    self.assertCodes(self.slow_scan(img, 60000, 0)[0], codes + ["CHECK_FAILED"])
-                    met = 0
-                    # The budgets of the sound volume. This one can end some milliseconds before them, or a
-                    # busy machine moves the end: then look around them until the time ends in the block.
-                    around = range(late[0] + delay, late[-1] - 2 * delay, -delay // 4)
-                    for n, budget in enumerate(late + late + 3 * list(around)):
-                        if met and n >= 2 * len(late):
-                            break
-                        v, _, end, ms = self.slow_scan(img, budget, delay)
-                        self.assertEqual(end, "not complete")
-                        if self.names_seen <= fault and "NAMES_TIMED_OUT" in v["reason_codes"]:
-                            continue  # a busy machine: the time was over before that block
-                        self.assertCodes(v, codes + ["CHECK_FAILED"], (budget, self.names_seen))
-                        self.assertEqual(self.gates(v), (allowed[0],) + self.REFUSED)
-                        met += ms >= budget
-                    self.assertGreater(met, 0, "no run in which the time was over in the block")
+                self.assertCodes(v, codes + ["NAMES_TIMED_OUT"])
+                stops.add(self.names_seen)
+                if start[at] < self.names_seen <= start[at + 1]:
+                    late.append(budget)
+            if late and {start[0], start[at + 1]} <= stops:
+                break
+        late = sorted(set(late), reverse=True)
+        self.assertGreater(len(late), 0, "no budget that ends in the block")
+        for tag in ("entry", "long-name", "zero-length", "dos-directory", "directory"):
+            with self.subTest(split=split, fault=tag):
+                volume(split)
+                off, names = blocks[at]
+                fault = start[0] if tag.endswith("directory") else start[at]
+                if tag == "entry":
+                    self.assertTrue(set_key_attributes(img, names[-1][2], set_bits=FILE_ATTR_SYSTEM))
+                    self.assertEqual(clear_record_flags(img, names[-1][2], 1), 1)
+                elif tag == "long-name":
+                    long_name(at)
+                elif tag == "zero-length":
+                    edit_protected(img, off, 4096, lambda b: struct.pack_into("<H", b, names[-1][0] + 8, 0))
+                else:
+                    if tag == "dos-directory":
+                        self.assertTrue(set_name_type(img, "a-dir", "dos"))
+                    self.assertEqual(clear_record_flags(img, "a-dir", 1), 1)
+                self.assertCodes(self.slow_scan(img, 60000, 0)[0], codes + ["CHECK_FAILED"])
+                met = 0
+                # The budgets of the sound volume. This one can end some milliseconds before them, or a
+                # busy machine moves the end: then look around them until the time ends in the block.
+                around = range(late[0] + delay, late[-1] - 2 * delay, -delay // 4)
+                for n, budget in enumerate(late + late + 3 * list(around)):
+                    if met and n >= 2 * len(late):
+                        break
+                    v, _, end, ms = self.slow_scan(img, budget, delay)
+                    self.assertEqual(end, "not complete")
+                    if self.names_seen <= fault and "NAMES_TIMED_OUT" in v["reason_codes"]:
+                        continue  # a busy machine: the time was over before that block
+                    self.assertCodes(v, codes + ["CHECK_FAILED"], (budget, self.names_seen))
+                    self.assertEqual(self.gates(v), (allowed[0],) + self.REFUSED)
+                    met += ms >= budget
+                self.assertGreater(met, 0, "no run in which the time was over in the block")
         self.assertEqual(stops - set(start), set(), "the clock was looked at inside a block")
         # after the index root of /big, before its first block, and after the block with the 256th entry
         self.assertEqual({start[0], start[at + 1]} - stops, set(), "the clock was not looked at there")
         os.unlink(img)
 
+    @waits
     def test_names_08h_known_directory_that_is_damaged(self):
         # /sub is known from the listing of the root, and the $MFT pass has read its record: it is torn,
         # free, or not a directory. The walk has not come to it when the time ends. That is known damage,
@@ -1253,6 +1275,7 @@ class Probe(unittest.TestCase):
             edit_protected(img, off, 1024, edit)
         self.assertTrue(done, "%s has no attribute 0x%x" % (name, type_ or 0))
 
+    @waits
     def test_names_08i_damaged_record_of_an_unlisted_directory(self):
         # The $MFT pass has read the record of a directory, and the walk has not come to it when the time
         # ends. The pass makes the checks that the walk makes before it reads an index block, so the codes
@@ -1289,6 +1312,7 @@ class Probe(unittest.TestCase):
                         self.assertGreater(met, 0, "no run in which the time was over before the directory")
             os.unlink(img)
 
+    @waits
     def test_names_08i_damaged_record_that_no_name_reaches(self):
         # A free record is made a directory in use, without any attribute. The library cannot open it, so no
         # path leads to it, and a complete walk says nothing of it, as before. When the time runs out, it
@@ -1328,6 +1352,7 @@ class Probe(unittest.TestCase):
                 self.assertGreater(met, 0, "no run in which the time was over in the walk")
                 os.unlink(img)
 
+    @waits
     def test_names_08i_damage_behind_a_record_that_needs_a_read(self):
         # To list a directory, the library opens the record of an entry with the system attribute. The first
         # entry of /$Extend has it, and leads here to the record of /big, whose attribute list is outside the
@@ -1371,6 +1396,7 @@ class Probe(unittest.TestCase):
                     self.assertEqual(found, damaged, "no run in which the time was over in the pass")
                     os.unlink(img)
 
+    @waits
     def test_names_08i_extension_record_that_says_directory(self):
         # The flag for a directory in the extension record of /big, as another driver may set it. The library
         # does not open such a record by its number, and that is no damage: nothing changes.
@@ -1660,6 +1686,30 @@ def collect(dirs):
                 LISTS.setdefault(fn[:-4], d)
 
 
+def start_waiting_tests():
+    """Start each test marked with @waits in a process of its own: [(name, (process, output file))]."""
+    beside = []
+    for name in unittest.TestLoader().getTestCaseNames(Probe):
+        if getattr(getattr(Probe, name), "waits", False):
+            out = tempfile.TemporaryFile()
+            beside.append((name, (subprocess.Popen([sys.executable, "-B", os.path.abspath(__file__)] + sys.argv[1:]
+                                                   + ["Probe." + name], stdout=out, stderr=out), out)))
+    return beside
+
+
+def finish_waiting_tests(beside):
+    """Wait for them and print what each one said; return the names of those that failed or did not run."""
+    bad = []
+    for name, (p, out) in beside:
+        rc = p.wait()
+        out.seek(0)
+        text = out.read().decode("utf-8", errors="replace")
+        print("---- beside: %s (exit %d)\n%s" % (name, rc, text), file=sys.stderr)
+        if rc != 0 or not re.search(r"^Ran 1 test in ", text, re.M):
+            bad.append(name)
+    return bad
+
+
 def main():
     global ARGS, SCHEMA, CONTRACT, TMP, MANIFEST
     ap = argparse.ArgumentParser()
@@ -1680,14 +1730,27 @@ def main():
     for e in MANIFEST["fixtures"]:
         MANIFEST_BY_NAME[e["name"]] = e
     collect(ARGS.images)
+    beside = [] if rest else start_waiting_tests()
+    if beside:
+        rest = ["Probe." + n for n in unittest.TestLoader().getTestCaseNames(Probe) if n not in dict(beside)]
     TMP = tempfile.mkdtemp(prefix="probe-test-")
     reports = asan_reports.own_reports("probe.run")
     print("fixtures: %d images from %s" % (len(FIX), ", ".join(ARGS.images)), file=sys.stderr)
+    bad = []
     try:
         res = unittest.main(argv=[sys.argv[0]] + rest, verbosity=2, exit=False)
+        bad = finish_waiting_tests(beside)
     finally:
+        for _, (p, out) in beside:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+            out.close()
         shutil.rmtree(TMP, ignore_errors=True)
-    if asan_reports.found(reports):
+    if beside:
+        print("%d tests here, %d beside them; failed beside them: %s"
+              % (res.result.testsRun, len(beside), ", ".join(bad) or "none"), file=sys.stderr)
+    if asan_reports.found(reports) or bad:
         return 1
     return 0 if res.result.wasSuccessful() else 1
 

@@ -302,6 +302,181 @@ class DmnAllTest(unittest.TestCase):
             self.assertEqual(int(f.read()), holder.pid)
         self.assert_summary(ALL)
 
+    def start(self, *args, **env):
+        argv = ["sh", os.path.join(self.fake, "tests", "integration", "daemon", "dmn_all.sh"), "--fixtures", self.fx,
+                "--out-dir", self.out, "--slot-dir", self.slots] + list(args)
+        e = dict(os.environ, STUB_DIR=self.sd, TMPDIR=self.tmpdir, NTFSMAC_SLOT_WAIT="0.2", **env)
+        p = subprocess.Popen(argv, env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        for f in (p.stdout.close, p.stderr.close, p.kill):
+            self.addCleanup(f)
+        return p
+
+    def term_tree(self, p):
+        """TERM to every process of the run, as stop_stages of run-suite.sh does: one pid at a time, all of them started by p"""
+        rows = subprocess.run(["ps", "-axo", "pid=,ppid="], stdout=subprocess.PIPE).stdout.decode().splitlines()
+        rows = [tuple(int(x) for x in ln.split()) for ln in rows]
+        tree = [p.pid]
+        for pid in tree:
+            tree += [c for c, parent in rows if parent == pid]
+        for pid in tree:
+            self.assertGreater(pid, 1)
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+
+    def wait_event(self, what):
+        path = os.path.join(self.sd, "events")
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            if os.path.exists(path):
+                with open(path) as f:
+                    if what in f.read():
+                        return
+            time.sleep(0.05)
+        self.fail("no event: " + what)
+
+    def hold_slot_2(self):
+        """another run (a process of this test) holds slot-2; returns its pid"""
+        os.makedirs(os.path.join(self.slots, "slot-2"))
+        holder = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        with open(os.path.join(self.slots, "slot-2", "pid"), "w") as f:
+            f.write("%d\n" % holder.pid)
+        return holder.pid
+
+    def test_a_slot_that_becomes_free_during_the_first_job_is_used_at_once(self):
+        # dmn is the first and by far the longest job: the slot of another run that ends must not stay unused until dmn ends
+        self.hold_slot_2()
+        p = self.start(STUB_SLEEP="dmn=6,spawn=0.2,sandbox=0.2")
+        self.wait_event("dmn start")
+        time.sleep(1)
+        self.assertEqual(sorted(self.events()), ["dmn"])  # one guest while the slot is held
+        shutil.rmtree(os.path.join(self.slots, "slot-2"))
+        out, err = p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 0, err.decode())
+        ev = self.events()
+        for n in ALL:
+            if n != "dmn":
+                self.assertLess(ev[n][0], ev["dmn"][1], n)  # all of them next to dmn
+        self.assertEqual(self.max_guests(), 2)
+        self.assertEqual(out.decode().count("holding slot-2 as well"), 1)
+        self.assert_summary(ALL)
+        self.assert_clean_end()
+
+    def test_a_signal_while_the_second_lane_looks_for_a_slot(self):
+        pid = self.hold_slot_2()
+        for whole_tree in (True, False):
+            with self.subTest(whole_tree=whole_tree):
+                p = self.start(STUB_SLEEP="dmn=60")
+                self.wait_event("dmn start")
+                time.sleep(0.5)
+                t0 = time.time()
+                if whole_tree:
+                    self.term_tree(p)
+                else:
+                    p.terminate()  # the main shell only
+                p.communicate(timeout=60)
+                self.assertLess(time.time() - t0, 20)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertEqual(sorted(self.events()), ["dmn"])
+                self.assertEqual(os.listdir(os.path.join(self.sd, "guests")), [])
+                self.assertEqual(os.listdir(self.tmpdir), [])
+                self.assertEqual(os.listdir(self.slots), ["slot-2"])  # that of the other run
+                with open(os.path.join(self.slots, "slot-2", "pid")) as f:
+                    self.assertEqual(int(f.read()), pid)
+                os.remove(os.path.join(self.sd, "events"))
+
+    def test_a_signal_after_a_late_start_of_the_second_lane(self):
+        self.hold_slot_2()
+        p = self.start(STUB_SLEEP="dmn=60,spawn=60")
+        self.wait_event("dmn start")
+        shutil.rmtree(os.path.join(self.slots, "slot-2"))
+        self.wait_event("spawn start")
+        self.assertTrue(self.two_guests())
+        p.terminate()  # the main shell only: it must end the other lane too
+        p.communicate(timeout=60)
+        self.assertNotEqual(p.returncode, 0)
+        self.assert_clean_end()
+
+    def test_a_second_lane_that_was_killed_leaves_no_slot(self):
+        # SIGKILL of the lane alone: it releases nothing itself, and the first lane runs the jobs that are left
+        p = self.start(STUB_SLEEP="dmn=3,spawn=60")
+        self.wait_event("spawn start")
+        lanes = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], stdout=subprocess.PIPE).stdout.decode()
+        kids = [int(ln.split()[0]) for ln in lanes.splitlines() if ln.split()[1] == str(p.pid) and "dmn_all.sh" in ln]
+        self.assertEqual(len(kids), 1, lanes)
+        self.assertGreater(kids[0], 1)
+        os.kill(kids[0], signal.SIGKILL)  # a child of the run that this test started
+        out, err = p.communicate(timeout=60)  # dmn ends after 3 s; then the first lane runs sandbox, attach and xpc
+        self.assertEqual(p.returncode, 1, err.decode())  # the drivers of the shared group have no result
+        self.assertEqual(os.listdir(self.slots), [], "a slot was left")
+        self.assertEqual({ln.split()[0]: ln.split()[2] for ln in self.summary()},
+                         {n: "2" if n in SHARED else "0" for n in ALL})
+        # its driver goes on without it: end it (a process of this run, by its pid)
+        for ln in lanes.splitlines():
+            if ln.split()[1] == str(kids[0]) and "spawn_vm.sh" in ln and int(ln.split()[0]) > 1:
+                os.kill(int(ln.split()[0]), signal.SIGTERM)
+
+    def wait_ended(self):
+        """until no process of the run is left: each has the directory of this test in its command line"""
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            ps = subprocess.run(["ps", "-axo", "command="], stdout=subprocess.PIPE).stdout.decode()
+            if self.fake not in ps:
+                return
+            time.sleep(0.1)
+        self.fail("a process of the run is left:\n" + "\n".join(x for x in ps.splitlines() if self.fake in x))
+
+    def slot_2_pid(self):
+        with open(os.path.join(self.slots, "slot-2", "pid")) as f:
+            return int(f.read())
+
+    def test_main_shell_killed_while_the_second_lane_looks_for_a_slot(self):
+        # its slots count as free then, so a new run can take both: the lane must not make a guest under the dead pid
+        self.hold_slot_2()
+        p = self.start(STUB_SLEEP="dmn=2")
+        self.wait_event("dmn start")
+        time.sleep(0.5)
+        p.kill()  # the main shell only
+        p.wait()
+        shutil.rmtree(os.path.join(self.slots, "slot-2"))
+        self.wait_ended()
+        self.assertEqual(sorted(self.events()), ["dmn"])  # its driver went on alone, and nothing new started
+        self.assertEqual(os.listdir(os.path.join(self.sd, "guests")), [])
+        self.assertEqual(os.listdir(self.slots), ["slot-1"])  # that of the dead shell: stale
+
+    def test_main_shell_killed_while_the_second_lane_has_a_guest(self):
+        for taken in (False, True):
+            with self.subTest(slot_taken_by_a_new_run=taken):
+                p = self.start(STUB_SLEEP="dmn=2,spawn=1.5")
+                self.wait_event("spawn start")
+                self.assertEqual(self.slot_2_pid(), p.pid)
+                p.kill()
+                p.wait()
+                if taken:
+                    put(os.path.join(self.slots, "slot-2", "pid"), "%d\n" % os.getpid())
+                self.wait_ended()
+                self.assertEqual(sorted(self.events()), ["dmn", "spawn"])  # no other driver in the shared guest
+                self.assertEqual(os.listdir(os.path.join(self.sd, "guests")), [])
+                self.assertEqual(sorted(os.listdir(self.slots)), ["slot-1", "slot-2"] if taken else ["slot-1"])
+                if taken:
+                    self.assertEqual(self.slot_2_pid(), os.getpid())
+                shutil.rmtree(self.slots)
+                os.remove(os.path.join(self.sd, "events"))
+
+    def test_the_second_lane_starts_nothing_without_its_slot(self):
+        # as after a KILL of the main shell when another process has got its pid: it seems to live, but a new run has the slot
+        p = self.start(STUB_SLEEP="dmn=2,spawn=1")
+        self.wait_event("spawn start")
+        put(os.path.join(self.slots, "slot-2", "pid"), "%d\n" % os.getpid())
+        out, err = p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 1, err.decode())  # the rest of the shared group has no result
+        self.assertEqual(sorted(self.events()), ["attach", "dmn", "sandbox", "spawn", "xpc"])
+        self.assertEqual(self.slot_2_pid(), os.getpid())
+        self.assertEqual(os.listdir(os.path.join(self.sd, "guests")), [])
+
     def test_lanes_1_never_takes_a_second_slot(self):
         r = self.run_all("--lanes", "1", STUB_SLEEP="dmn=0.3")
         self.assertEqual(r.returncode, 0, r.stderr.decode())

@@ -23,7 +23,7 @@
 # Lanes (default 2, --lanes 1 gives the old strictly sequential order): after guest-build the stages run in two
 # lanes, each lane one guest at a time, so at most TWO guests exist (each lane holds one VM slot):
 #     phase 1  guest-build                             (alone)
-#     phase 2  integration, compat   ||   daemon       (about 2000 s ||  1865 s)
+#     phase 2  integration, compat   ||   daemon       (2104 s || 2779 s on 2026-12-16 at fc2d047)
 #     phase 3  stress-soak           ||   stress-kill, stress-leaks
 #     phase 4  stress-parallel       ||   stress-disconnect
 #     phase 5  any other registered stress entry, alone
@@ -808,8 +808,8 @@ st_daemon() {
 		fail_stage daemon "build/release/src/daemon/ntfsmacd is missing: cmake --build --preset release"
 	else
 		NOTE_FILE=$work/artifacts/daemon/summary.txt
-		# this run holds the first slot; dmn_all.sh runs a second guest only when another slot of slot_dir is free (with two
-		# lanes both are held by this run in phase 2, so it then shares guests in one; NTFSMAC_DMN_SHARE=0: the old order)
+		# this run holds the first slot; dmn_all.sh runs a second guest only when another slot of slot_dir is free: with two
+		# lanes that is when lane 1 of phase 2 has ended (run_phase; NTFSMAC_DMN_SHARE=0: the old order)
 		set -- --fixtures "$fixtures" --out-dir "$work/artifacts/daemon"
 		if [ "$lanes" -ge 2 ]; then set -- "$@" --lane-slot-dir "$slot_dir"; else set -- "$@" --lanes 1; fi
 		stage daemon "tests/integration/daemon/dmn_all.sh --fixtures DIR (every I-DMN driver; module-level drivers share a guest)" \
@@ -874,8 +874,39 @@ run_lane() {
 	done
 }
 
-# run_phase "NAMES of lane 1" "NAMES of lane 2": both lanes at the same time when this run can hold a second slot (a
-# lane is a subshell: it cannot change variables here, so failures are read back from the records), else one after the other
+# guest_of NAME: go_out = why a guest that the stage NAME made may still exist, empty when there is none. A script that cannot
+# delete its guest only warns (guest_delete), so the list of the VMs is asked: a guest of the kind of this stage that was not
+# there when the stage started counts, also one of somebody else (it cannot be told from ours).
+guest_of() {
+	go_out=
+	if [ -s "$work/left/$1" ]; then
+		go_out="stage $1 may have left a guest"
+	elif ! list_guests; then
+		go_out="tart list failed"
+	else
+		kinds_of "$1"
+		for go_v in $(printf '%s\n' "$lg_out" | grep -E "^ntfsmac-($ki_out)-[0-9]+\$" || true); do
+			grep -qxF -- "$go_v" "$work/guests/$1" 2>/dev/null || go_out="the guest $go_v was not there before stage $1"
+		done
+	fi
+}
+# early_release NAME...: lane 1 with these stages has ended, and a stage of lane 2 can use its slot (the daemon stage, for a
+# second guest). Not when the lane ended with an error or by a signal, or a guest of it may still exist: then the slot is
+# kept to the end of the phase, because that guest still counts.
+early_release() {
+	[ "$rp_s1" -eq 0 ] && [ "$terminating" -eq 0 ] || return 0
+	for er_n in "$@"; do
+		guest_of "$er_n"
+		[ -z "$go_out" ] || { echo "run-suite: lane 1 has ended, but slot-$slot2 is kept: $go_out" >&2; return 0; }
+	done
+	[ "$terminating" -eq 0 ] || return 0 # a signal that came during the look
+	echo "run-suite: lane 1 has ended: slot-$slot2 is free for the second guest of lane 2" >&2
+	release_second_slot
+}
+# run_phase "NAMES of lane 1" "NAMES of lane 2" [early]: both lanes at the same time when this run can hold a second slot (a
+# lane is a subshell: it cannot change variables here, so failures are read back from the records), else one after the
+# other. early: the second slot is given back as soon as lane 1 has ended. Only for phase 2: no stage of the later phases
+# can use the slot, and another run could take it, so that the next phase would have one lane.
 run_phase() {
 	rp_one=$1
 	rp_two=$2
@@ -893,6 +924,8 @@ run_phase() {
 		rp_s1=0
 		rp_s2=0
 		wait "$rp_p1" || rp_s1=$?
+		# shellcheck disable=SC2086
+		[ "${3:-}" != early ] || early_release $rp_one
 		wait "$rp_p2" || rp_s2=$?
 		waiting=0
 		[ "$terminating" -eq 0 ] || exit 130
@@ -953,8 +986,8 @@ run_one guest-build
 flush_records
 
 if [ "$lanes" -ge 2 ] && [ "$quick" -eq 0 ] && [ -z "$cases" ] && [ -z "$blocked" ]; then
-	# phase 2: the long functional suites, about 2000 s || 1865 s
-	run_phase "integration compat" "daemon"
+	# phase 2: the long functional suites, 2104 s (1873 + 231) || 2779 s on 2026-12-16 at fc2d047
+	run_phase "integration compat" "daemon" early
 	flush_records
 	if [ -z "$entries" ]; then
 		run_one stress

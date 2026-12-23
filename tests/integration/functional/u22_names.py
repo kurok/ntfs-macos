@@ -26,31 +26,23 @@ Run (clones the VM, builds NTFS-3G in it, always deletes the VM):
 Without NTFSMAC_B_VM the case skips with a note.
 """
 
-import argparse
-import hashlib
-import json
 import os
 import shlex
-import shutil
 import sys
-import tempfile
 import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = os.path.dirname(os.path.dirname(HERE))
-REPO = os.path.dirname(TESTS)
 for p in (TESTS, HERE):
     if p not in sys.path:
         sys.path.insert(0, p)
 
 import fsops  # noqa: E402
-from harness import core, transport, volume as hv  # noqa: E402
-from harness.core import Fail, case  # noqa: E402
+from harness import case, crossenv, volume as hv  # noqa: E402
+from harness.seeded import sha256_file  # noqa: E402
 
 CASE_ID = "I-NAME-U22"
 SHIP = ("harness", "integration/functional", "tools")
-GUEST_PATH = 'PATH="$HOME/ntfsmac/deps/bin:$HOME/ntfsmac/deps/sbin:$PATH"'
-EXIT_SKIP = 3
 IMG_MIB = 64
 
 NFC = lambda s: unicodedata.normalize("NFC", s)  # noqa: E731
@@ -103,35 +95,10 @@ def _lookup_all(root):
     return out
 
 
-def _sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        while True:
-            b = f.read(1 << 20)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()
-
-
 # ---------------------------------------------------------------- phases
 
-def _phase_ctx(env, work):
-    c = core.Case(CASE_ID, (env,), None, "u22 phase", None)
-    return core.Ctx(c, env, work, os.path.join(work, "evidence"), transport.LocalTransport(), quiet=False)
-
-
-def _os_string(t):
-    r = t.run("sw_vers -productName && sw_vers -productVersion && sw_vers -buildVersion && uname -m")
-    if r.rc == 0:
-        n, v, b, a = r.out.decode().split()[:4]
-        return "%s %s (%s) %s" % (n, v, b, a)
-    r = t.run(". /etc/os-release 2>/dev/null && echo \"$PRETTY_NAME $(uname -m)\"")
-    return r.out.decode().strip() if r.rc == 0 and r.out.strip() else "unknown"
-
-
 def phase_a1(work):
-    ctx = _phase_ctx("A", work)
+    ctx = crossenv.phase_ctx(CASE_ID, "A", work, "u22 phase")
     try:
         vol = ctx.volume(IMG_MIB * 1024 * 1024)
         fsops.mount(ctx, vol)
@@ -148,17 +115,10 @@ def phase_a1(work):
         listing = _root_listing(root)
         fsops.unmount(ctx, vol)
         fsops.fsck(ctx, vol)
-        return {"image_sha256": _sha256_file(vol.img), "listing_on_linux": listing,
-                "ntfs3g_version": hv.detect_ntfs3g(ctx.transport), "os": _os_string(ctx.transport)}
+        return {"image_sha256": sha256_file(vol.img), "listing_on_linux": listing,
+                "ntfs3g_version": hv.detect_ntfs3g(ctx.transport), "os": crossenv.os_string(ctx.transport)}
     finally:
         ctx.close()
-
-
-def _b_volume(ctx):
-    vol = hv.MacosNtfs3g(ctx, 0)
-    os.makedirs(vol.mnt, exist_ok=True)
-    ctx.add_cleanup(vol.cleanup)
-    return vol
 
 
 def _debug_names(raw_log):
@@ -174,17 +134,10 @@ def _debug_names(raw_log):
 
 
 def phase_b(work):
-    ctx = _phase_ctx("B", work)
+    ctx = crossenv.phase_ctx(CASE_ID, "B", work, "u22 phase")
     try:
-        ver = hv.detect_macfuse(ctx.transport)
-        missing = [x for x in ("ntfs-3g", "mkntfs", "ntfsfix") if hv.guest_tool(x) is None]
-        if ver is None or missing:
-            sys.stderr.write("SKIP: macFUSE %s, missing tools %s\n" % (ver, missing))
-            return EXIT_SKIP, None
-        vol = _b_volume(ctx)
-        if not os.path.exists(vol.img) or os.path.getsize(vol.img) < 1024 * 1024:
-            raise RuntimeError("the image from Environment A is missing in the guest")
-        doc = {"sha_in": _sha256_file(vol.img)}
+        vol = crossenv.arrived_volume(ctx)
+        doc = {"sha_in": sha256_file(vol.img)}
         # 1 and 2: listing and lookups, default and nonfconv.
         for label, extra in (("default", ""), ("nonfconv", "nonfconv")):
             fsops.mount(ctx, vol, rw=False, extra=extra)
@@ -232,22 +185,22 @@ def phase_b(work):
         finally:
             fsops.unmount(ctx, vol)
         fsops.fsck(ctx, vol)
-        doc["image_sha256"] = _sha256_file(vol.img)
-        doc["os"] = _os_string(ctx.transport)
+        doc["image_sha256"] = sha256_file(vol.img)
+        doc["os"] = crossenv.os_string(ctx.transport)
         doc["macfuse_version"] = hv.detect_macfuse(ctx.transport)
         doc["ntfs3g_version"] = hv.detect_ntfs3g(ctx.transport)
-        return 0, doc
+        return doc
     finally:
         ctx.close()
 
 
 def phase_a2(work):
-    ctx = _phase_ctx("A", work)
+    ctx = crossenv.phase_ctx(CASE_ID, "A", work, "u22 phase")
     try:
         vol = hv.LinuxNtfs3g(ctx, 0)
         os.makedirs(vol.mnt, exist_ok=True)
         ctx.add_cleanup(vol.cleanup)
-        image_sha = _sha256_file(vol.img)
+        image_sha = sha256_file(vol.img)
         fix = ctx.sh("ntfsfix -n %s" % shlex.quote(vol.img), check=False)
         src = os.path.join(TESTS, "tools", "treedump.c")
         exe = os.path.join(work, "treedump")
@@ -270,7 +223,7 @@ def phase_a2(work):
         finally:
             fsops.unmount(ctx, vol)
         return {"image_sha256": image_sha, "names": names, "contents": contents, "treedump": treedump,
-                "ntfsfix_rc": fix.rc, "ntfs3g_version": hv.detect_ntfs3g(ctx.transport), "os": _os_string(ctx.transport)}
+                "ntfsfix_rc": fix.rc, "ntfs3g_version": hv.detect_ntfs3g(ctx.transport), "os": crossenv.os_string(ctx.transport)}
     finally:
         ctx.close()
 
@@ -366,127 +319,19 @@ def judge(a1, b, a2):
     return bad, facts
 
 
-# ---------------------------------------------------------------- the case (host side)
+# ---------------------------------------------------------------- the case
 
-def _tart_sh():
-    return os.path.join(REPO, "vm", "macos", "tart.sh")
-
-
-def _jdump(path, obj):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(obj, f, indent=1, sort_keys=True)
+CASE = crossenv.ThreePhases(CASE_ID, "integration/functional/u22_names.py", SHIP, "u22", phase_a1, phase_b, phase_a2, judge,
+                            "the rule 'NTFS-3G nfconv converts'",
+                            "every observation matches the rule (default mount: lookups are converted to NFC, listings to NFD; "
+                            "nonfconv: exact bytes; the worker receives the program's spelling in both)",
+                            texts={"treedump": "treedump-linux-final.txt"})
 
 
 @case(CASE_ID, envs=("host",), title="U22: names that differ only in normalisation, written on Linux, read on macOS by both forms")
 def i_name_u22(ctx):
-    vm_name = os.environ.get("NTFSMAC_B_VM")
-    if not vm_name:
-        ctx.skip("NTFSMAC_B_VM is not set: this case drives a running Environment B guest with NTFS-3G built "
-                 "in it; run tests/harness/run-env-b.sh --orchestrate --cases I-NAME-U22")
-    vm = transport.VmTransport(vm_name, _tart_sh())
-    linux = transport.ContainerTransport(os.path.join(REPO, "vm", "linux", "run.sh"))
-
-    d = vm.run("mktemp -d /tmp/ntfsmac-u22.XXXXXX")
-    if d.rc != 0:
-        raise RuntimeError("cannot reach the guest: %s" % d.err.decode("utf-8", "replace"))
-    gdir = d.out.decode().strip()
-    ctx.add_cleanup(lambda: vm.run("rm -rf %s" % shlex.quote(gdir)))
-    vm.put_tree(TESTS, SHIP, gdir)
-    build_root = os.path.join(REPO, "build", "u22")
-    os.makedirs(build_root, exist_ok=True)
-    hdir = tempfile.mkdtemp(prefix="run-", dir=build_root)
-    ctx.add_cleanup(lambda: shutil.rmtree(hdir, ignore_errors=True))
-    img1, img2 = os.path.join(hdir, "a.img"), os.path.join(hdir, "b.img")
-    prog = "integration/functional/u22_names.py"
-
-    # Phase A1. A container lives for one call, so the image and the JSON leave it in one tar stream.
-    tar_path = os.path.join(hdir, "a1.tar")
-    r = linux.run_to_file("rm -rf /tmp/u22 && mkdir -p /tmp/u22 && PYTHONDONTWRITEBYTECODE=1 python3 /work/tests/%s "
-                          "phase-a1 --dir /tmp/u22 1>&2 && tar -cf - -C /tmp/u22 vol.img a1.json" % prog, tar_path, timeout=900)
-    ctx.log("phase A1 -> rc=%d\n%s" % (r.rc, r.err.decode("utf-8", "replace")[-3000:]))
-    if r.rc != 0:
-        raise RuntimeError("phase A1 failed (rc=%d)" % r.rc)
-    with open(tar_path, "rb") as f:
-        transport.extract_tar(f.read(), os.path.join(hdir, "a1"))
-    os.remove(tar_path)
-    shutil.move(os.path.join(hdir, "a1", "vol.img"), img1)
-    with open(os.path.join(hdir, "a1", "a1.json"), "r", encoding="utf-8") as f:
-        a1 = json.load(f)
-    if fsops_sha(img1) != a1["image_sha256"]:
-        raise Fail("image changed in transit container -> host")
-
-    # Phase B.
-    py = "$(if [ -x /usr/bin/python3 ]; then echo /usr/bin/python3; else echo python3; fi)"
-    cmd = ("cat > %s/vol.img && PYTHONDONTWRITEBYTECODE=1 %s %s %s/%s phase-b --dir %s" % (gdir, GUEST_PATH, py, gdir, prog, gdir))
-    r = vm.run_from_file(cmd, img1, timeout=1800)
-    ctx.log("phase B -> rc=%d\n%s" % (r.rc, r.err.decode("utf-8", "replace")[-6000:]))
-    if r.rc == EXIT_SKIP:
-        ctx.skip("phase B skipped in the guest: %s" % r.err.decode("utf-8", "replace").strip().splitlines()[-1])
-    if r.rc != 0:
-        raise RuntimeError("phase B failed in the guest (rc=%d)" % r.rc)
-    b = json.loads(r.out.decode("utf-8"))
-    ctx.meta.update({"guest_os": b["os"], "macfuse_version": b["macfuse_version"], "ntfs3g_version": b["ntfs3g_version"]})
-    r = vm.run_to_file("cat %s/vol.img" % gdir, img2, timeout=900)
-    if r.rc != 0:
-        raise RuntimeError("copying the image out of the guest failed")
-    if fsops_sha(img2) != b["image_sha256"]:
-        raise Fail("image changed in transit guest -> host")
-
-    # Phase A2.
-    r = linux.run_from_file("rm -rf /tmp/u22 && mkdir -p /tmp/u22 && cat > /tmp/u22/vol.img && "
-                            "PYTHONDONTWRITEBYTECODE=1 python3 /work/tests/%s phase-a2 --dir /tmp/u22" % prog, img2, timeout=900)
-    ctx.log("phase A2 -> rc=%d\n%s" % (r.rc, r.err.decode("utf-8", "replace")[-3000:]))
-    if r.rc != 0:
-        raise RuntimeError("phase A2 failed (rc=%d)" % r.rc)
-    a2 = json.loads(r.out.decode("utf-8"))
-    for p in (img1, img2):
-        os.remove(p)
-
-    _jdump(ctx.evidence_file("phase-a1.json"), a1)
-    _jdump(ctx.evidence_file("phase-b.json"), b)
-    _jdump(ctx.evidence_file("phase-a2.json"), dict((k, v) for k, v in a2.items() if k != "treedump"))
-    with open(ctx.evidence_file("treedump-linux-final.txt"), "w", encoding="utf-8", errors="surrogateescape") as f:
-        f.write(a2["treedump"])
-    bad, facts = judge(a1, b, a2)
-    for f_ in facts:
-        ctx.log("fact: " + f_)
-    ctx.log("Linux: NTFS-3G %s on %s; macOS: %s, macFUSE %s, NTFS-3G %s" % (
-        a1["ntfs3g_version"], a1["os"], b["os"], b["macfuse_version"], b["ntfs3g_version"]))
-    if bad:
-        for x in bad[:40]:
-            ctx.log("MISMATCH " + x)
-        raise Fail("%d observations differ from the rule 'NTFS-3G nfconv converts', first: %s" % (len(bad), bad[0]))
-    ctx.log("PASS: every observation matches the rule (default mount: lookups are converted to NFC, listings to NFD; "
-            "nonfconv: exact bytes; the worker receives the program's spelling in both)")
-
-
-def fsops_sha(path):
-    return _sha256_file(path)
-
-
-def main(argv):
-    p = argparse.ArgumentParser(prog="u22_names.py", description="I-NAME-U22 phase programs (internal)")
-    sub = p.add_subparsers(dest="phase", required=True)
-    for name in ("phase-a1", "phase-b", "phase-a2"):
-        s = sub.add_parser(name)
-        s.add_argument("--dir", required=True)
-    args = p.parse_args(argv)
-    work = os.path.abspath(args.dir)
-    os.makedirs(work, exist_ok=True)
-    if args.phase == "phase-a1":
-        doc = phase_a1(work)
-        with open(os.path.join(work, "a1.json"), "w", encoding="utf-8") as f:
-            json.dump(doc, f)
-        return 0
-    if args.phase == "phase-a2":
-        sys.stdout.write(json.dumps(phase_a2(work)))
-        return 0
-    rc, doc = phase_b(work)
-    if rc != 0:
-        return rc
-    sys.stdout.write(json.dumps(doc))
-    return 0
+    CASE.run(ctx)
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(CASE.main(sys.argv[1:]))

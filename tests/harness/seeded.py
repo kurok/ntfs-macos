@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Seeded test data shared by the integrity and compatibility cases: deterministic file sizes and
-contents from a seed, a writer that returns the expected (size, SHA-256) per file, and a tree hasher
-and comparator. Standard library only; runs under Python 3.9 in the macOS guest."""
+contents from a seed, a writer that returns the expected (size, SHA-256) per file, the SHA-256 of a file,
+and a tree hasher and comparator. Standard library only; runs under Python 3.9 in the macOS guest."""
 
 import hashlib
 import math
@@ -56,6 +56,14 @@ def write_files(root, seed, sizes):
 # macOS creates these in the volume root of every mount, whatever the file system driver does
 # (observed: .fseventsd/fseventsd-uuid, T-M2-03). They are not test data.
 MACOS_ROOT_METADATA = (".fseventsd",)
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(CHUNK), b""):
+            h.update(b)
+    return h.hexdigest()
 
 
 def hash_tree(root):

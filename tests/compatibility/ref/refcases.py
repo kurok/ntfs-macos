@@ -37,12 +37,11 @@ for p in (TESTS, HERE):
         sys.path.insert(0, p)
 
 import reflib  # noqa: E402
-from harness import transport  # noqa: E402
+from harness import crossenv, transport  # noqa: E402
 from harness.core import Fail, case  # noqa: E402
+from harness.seeded import sha256_file  # noqa: E402
 
 SHIP = ("harness", "compatibility", "tools", "integration/functional", "integration/xattr")
-GUEST_PATH = 'PATH="$HOME/ntfsmac/deps/bin:$HOME/ntfsmac/deps/sbin:$PATH"'
-EXIT_SKIP = 3
 
 
 def _jdump(path, obj):
@@ -90,12 +89,11 @@ def run_ref(ctx, n):
     a = json.loads(r.out.decode("utf-8"))
 
     # Phase B in the guest.
-    py = "$(if [ -x /usr/bin/python3 ]; then echo /usr/bin/python3; else echo python3; fi)"
     cmd = "PYTHONDONTWRITEBYTECODE=1 %s %s %s/compatibility/ref/reflib.py phase-b --op %d --dir %s/out --repo %s/repo" % (
-        GUEST_PATH, py, gdir, n, gdir, gdir)
+        crossenv.GUEST_PATH, crossenv.GUEST_PYTHON, gdir, n, gdir, gdir)
     r = vm.run(cmd, timeout=3600)
     _log_remote(ctx, "phase B (guest)", r)
-    if r.rc == EXIT_SKIP:
+    if r.rc == crossenv.EXIT_SKIP:
         ctx.skip("phase B skipped in the guest: %s" % r.err.decode("utf-8", "replace").strip().splitlines()[-1])
     if r.rc != 0:
         raise RuntimeError("phase B failed in the guest (rc=%d)" % r.rc)
@@ -107,7 +105,7 @@ def run_ref(ctx, n):
     _log_remote(ctx, "copy image out", r)
     if r.rc != 0:
         raise RuntimeError("copying the image out of the guest failed (rc=%d)" % r.rc)
-    if os.path.getsize(host_img) != b["image_size"] or reflib.sha256_path(host_img) != b["image_sha256"]:
+    if os.path.getsize(host_img) != b["image_size"] or sha256_file(host_img) != b["image_sha256"]:
         raise Fail("image changed in transit guest -> host")
     r = linux.run_from_file("mkdir -p /tmp/%s && cat > /tmp/%s/vol.img && PYTHONDONTWRITEBYTECODE=1 python3 "
                             "/work/tests/compatibility/ref/reflib.py dump --op %d --dir /tmp/%s --repo /work" % (

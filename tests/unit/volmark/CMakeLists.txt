@@ -14,6 +14,9 @@ set(NTFSMAC_VOLMARK_FIXTURES "" CACHE STRING "Directories with fixture images fo
 set(NTFSMAC_VOLMARK_FAULT_BIN "" CACHE FILEPATH "volmark_test built against the fault-layer libntfs-3g")
 set(NTFSMAC_VOLMARK_OUT "" CACHE PATH "Where volmark.run writes vmk-split.img and its record-3 report")
 
+# check.h, the CHECK and REQUIRE macros of the unit tests
+include_directories(${PROJECT_SOURCE_DIR}/tests/common)
+
 add_executable(test_volmark_args test_args.c)
 target_link_libraries(test_volmark_args PRIVATE ntfsmac_volmark_pure ntfsmac_options)
 add_test(NAME volmark.args COMMAND test_volmark_args)

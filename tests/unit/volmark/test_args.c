@@ -7,17 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "check.h"
 #include "volmark.h"
-
-static int failures;
-
-#define CHECK(cond)                                                                   \
-	do {                                                                          \
-		if (!(cond)) {                                                        \
-			fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
-			failures++;                                                   \
-		}                                                                     \
-	} while (0)
 
 static int parse(bool test_opts, volmark_args *a, const char *a0, const char *a1, const char *a2,
 		 const char *a3, const char *a4, const char *a5, const char *a6, const char *a7)
@@ -188,7 +179,7 @@ static void test_flags(void)
 			CHECK(rc == VOLMARK_EXIT_OK);
 			CHECK(out == f);
 		}
-		if (failures > 20)
+		if (g_failures > 20)
 			return;
 	}
 }
@@ -248,8 +239,8 @@ int main(void)
 	test_go_fd();
 	test_numbers();
 	test_flags();
-	if (failures) {
-		fprintf(stderr, "volmark.args: %d failure(s)\n", failures);
+	if (g_failures) {
+		fprintf(stderr, "volmark.args: %d failure(s)\n", g_failures);
 		return 1;
 	}
 	printf("volmark.args: ok\n");

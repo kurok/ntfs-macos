@@ -7,6 +7,8 @@
  * U-DMN-UM-10 (T-M7-80): that call and the decision after it make one search together.
  * U-DMN-UM-12 (T-M7-148): what a queued `unmount` request does, also once the daemon stops.
  * U-DMN-UM-13 (T-M7-147): the retries of the unmount after a write error: their order, pause and limit.
+ * U-DMN-UM-14 (T-M7-95): the child of the daemon's unmount call runs the loop of U-DMN-UM-01..05.
+ * U-DMN-UM-15 (T-M7-95): the child that unmounts a stray mount does it as the user, and only as the user.
  */
 #include <errno.h>
 #include <stdatomic.h>
@@ -66,7 +68,7 @@ static void f_sleep(void *ctx, unsigned ms)
 static ntfsmac_dmn_status run(fake *f, const char *path, bool force, unsigned retries, pid_t *busy)
 {
 	ntfsmac_unmount_hooks h = { f_unmount, f_busy, f_sleep, f };
-	ntfsmac_unmount_opts o = { force, retries };
+	ntfsmac_unmount_opts o = { force, retries, false };
 
 	return ntfsmac_unmount_run(path, &o, busy, &h);
 }
@@ -330,6 +332,183 @@ static void test_bounded_search(void)
 	ntfsmac_mw_set_unmount_hooks(NULL);
 }
 
+/* What the child of U-DMN-UM-14 did, in the same shared page as the count of the searches. */
+typedef struct cshared {
+	_Atomic unsigned searches, calls, forced, sleeps, slept_ms;
+	char path[64]; /* of the last call, with the rights that it was made with */
+	uid_t uid;
+	gid_t gid, group;
+} cshared;
+static unsigned g_ok_after; /* this many calls fail with g_um_errno, the next one works */
+
+/*
+ * The rights of this process, for U-DMN-UM-15: these functions take the place of the system's, also for the daemon's
+ * code that is linked here. A test that is not run as root could not change them. `bad` is the fault to show: that
+ * call fails, or answers 0 and changes only a part.
+ */
+enum bad { GOOD, GROUPS_FAIL, GID_FAIL, GID_ONLY_REAL, GID_ONLY_EFF, UID_FAIL, UID_ONLY_REAL, UID_ONLY_EFF, ROOT_AGAIN };
+static struct {
+	uid_t uid, euid;
+	gid_t gid, egid, group;
+	enum bad bad;
+} g_cred; /* zero: root */
+
+uid_t getuid(void) { return g_cred.uid; }
+uid_t geteuid(void) { return g_cred.euid; }
+gid_t getgid(void) { return g_cred.gid; }
+gid_t getegid(void) { return g_cred.egid; }
+
+int setgroups(int n, const gid_t *g)
+{
+	if (g_cred.euid != 0 || g_cred.bad == GROUPS_FAIL || n != 1) {
+		errno = EPERM;
+		return -1;
+	}
+	g_cred.group = g[0];
+	return 0;
+}
+
+int setgid(gid_t gid)
+{
+	if (g_cred.euid != 0 || g_cred.bad == GID_FAIL) {
+		errno = EPERM;
+		return -1;
+	}
+	if (g_cred.bad != GID_ONLY_EFF)
+		g_cred.gid = gid;
+	if (g_cred.bad != GID_ONLY_REAL)
+		g_cred.egid = gid;
+	return 0;
+}
+
+int setuid(uid_t uid)
+{
+	bool back = uid == 0 && g_cred.uid != 0;
+
+	if ((back && g_cred.bad != ROOT_AGAIN) || g_cred.bad == UID_FAIL) {
+		errno = EPERM;
+		return -1;
+	}
+	if (g_cred.bad != UID_ONLY_EFF)
+		g_cred.uid = uid;
+	if (g_cred.bad != UID_ONLY_REAL)
+		g_cred.euid = uid;
+	return 0;
+}
+
+static int c_unmount(void *ctx, const char *path, bool force)
+{
+	cshared *s = ctx;
+
+	snprintf(s->path, sizeof s->path, "%s", path);
+	s->uid = geteuid();
+	s->gid = getegid();
+	s->group = g_cred.group;
+	s->calls++;
+	s->forced += force;
+	errno = g_um_errno;
+	return s->calls > g_ok_after ? 0 : -1;
+}
+
+static void c_sleep(void *ctx, unsigned ms)
+{
+	cshared *s = ctx;
+
+	s->sleeps++;
+	s->slept_ms += ms;
+}
+
+/*
+ * U-DMN-UM-14 (T-M7-95): the child of the daemon's unmount call runs ntfsmac_unmount_run(), the loop of
+ * U-DMN-UM-01..05, with its pause and its limit of retries, and each result has the exit code that the log prints.
+ * The pause is the hook's, so nothing waits here. Before, the child had a loop of its own.
+ */
+static void test_child_runs_the_loop(void)
+{
+	static const struct {
+		int err;
+		unsigned ok_after, retries;
+		bool force;
+		ntfsmac_dmn_status want;
+		unsigned calls, sleeps;
+		int code, info_err;
+	} row[] = {
+		{ EBUSY, (unsigned)-1, 99, false, NTFSMAC_DMN_E_BUSY, 1 + NTFSMAC_UNMOUNT_RETRIES_MAX,
+		  NTFSMAC_UNMOUNT_RETRIES_MAX, 12, 0 },
+		{ EBUSY, 2, 4, false, NTFSMAC_DMN_OK, 3, 2, 0, 0 },
+		{ EBUSY, (unsigned)-1, 0, true, NTFSMAC_DMN_E_BUSY, 1, 0, 12, 0 },
+		{ EINTR, 1, 4, false, NTFSMAC_DMN_OK, 2, 0, 0, 0 },
+		{ EPERM, (unsigned)-1, 4, false, NTFSMAC_DMN_E_DENIED, 1, 0, 128 + EPERM, EPERM },
+		{ EINVAL, (unsigned)-1, 4, true, NTFSMAC_DMN_E_STATE, 1, 0, 128 + EINVAL, EINVAL },
+		{ ENXIO, (unsigned)-1, 4, false, NTFSMAC_DMN_E_IO, 1, 0, 128 + ENXIO, ENXIO },
+	};
+	cshared *s = (cshared *)(void *)g_searches;
+	ntfsmac_unmount_hooks h = { c_unmount, b_find, c_sleep, s };
+	ntfsmac_mw_um_info info;
+	size_t i;
+
+	ntfsmac_mw_set_unmount_hooks(&h);
+	for (i = 0; i < sizeof row / sizeof row[0]; i++) {
+		s->searches = s->calls = s->forced = s->sleeps = s->slept_ms = 0;
+		g_um_errno = row[i].err;
+		g_ok_after = row[i].ok_after;
+		CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("/Volumes/X", row[i].force, row[i].retries, 20000, NULL,
+							   &info), row[i].want);
+		CHECK_EQ_INT(s->calls, row[i].calls);
+		CHECK_EQ_INT(s->forced, row[i].force ? row[i].calls : 0);
+		CHECK_EQ_INT(s->sleeps, row[i].sleeps);
+		CHECK_EQ_INT(s->slept_ms, row[i].sleeps * NTFSMAC_UNMOUNT_RETRY_DELAY_MS);
+		CHECK_EQ_INT(s->searches, 0);
+		CHECK_EQ_INT(info.child_code, row[i].code);
+		CHECK_EQ_INT(info.err, row[i].info_err);
+	}
+	/* the forced unmount of the clean-up: the same call, with force and without a retry */
+	s->calls = s->forced = s->sleeps = 0;
+	g_um_errno = EBUSY;
+	g_ok_after = (unsigned)-1;
+	CHECK_EQ_INT(ntfsmac_mw_force_unmount("/Volumes/X", 20000), NTFSMAC_DMN_E_BUSY);
+	CHECK_EQ_INT(s->calls, 1);
+	CHECK_EQ_INT(s->forced, 1);
+	CHECK_EQ_INT(s->sleeps, 0);
+	ntfsmac_mw_set_unmount_hooks(NULL);
+}
+
+/*
+ * U-DMN-UM-15 (T-M7-95): the unmount of a stray mount. Its path is what the user wrote in the mount call, with `.`
+ * and `..` in it, and it must reach unmount(2) as it is. The child has the user's rights then, all of them. When one
+ * step of the change does not work, or does not do all of it, no unmount is made: a path of the user is never
+ * unmounted with a right of root.
+ */
+static void test_stray_unmount_as_user(void)
+{
+	static const char path[] = "/Users/u/./a/../trap";
+	cshared *s = (cshared *)(void *)g_searches;
+	ntfsmac_unmount_hooks h = { c_unmount, b_find, c_sleep, s };
+	enum bad b;
+
+	ntfsmac_mw_set_unmount_hooks(&h);
+	g_ok_after = 0;
+	for (b = GOOD; b <= ROOT_AGAIN; b++) {
+		memset(s, 0, sizeof *s);
+		memset(&g_cred, 0, sizeof g_cred);
+		g_cred.bad = b;
+		CHECK_EQ_INT(ntfsmac_mw_unmount_as_user(path, 501, 20, 20000),
+			     b == GOOD ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_DENIED);
+		CHECK_EQ_INT(s->calls, b == GOOD ? 1 : 0);
+		if (b != GOOD)
+			continue;
+		CHECK_EQ_INT(s->forced, 1);
+		CHECK(strcmp(s->path, path) == 0);
+		CHECK(s->uid == 501 && s->gid == 20 && s->group == 20);
+	}
+	/* never as root */
+	memset(s, 0, sizeof *s);
+	memset(&g_cred, 0, sizeof g_cred);
+	CHECK_EQ_INT(ntfsmac_mw_unmount_as_user(path, 0, 0, 20000), NTFSMAC_DMN_E_INVAL);
+	CHECK_EQ_INT(s->calls, 0);
+	ntfsmac_mw_set_unmount_hooks(NULL);
+}
+
 static size_t b_holders(void *c, pid_t *p, size_t cap, size_t *unknown)
 {
 	(*g_searches)++;
@@ -571,7 +750,7 @@ int main(void)
 	fake f;
 	pid_t busy = 99;
 	ntfsmac_unmount_hooks h = { f_unmount, f_busy, f_sleep, &f };
-	ntfsmac_unmount_opts o = { false, 3 };
+	ntfsmac_unmount_opts o = { false, 3, false };
 
 	/* U-DMN-UM-01: first call works: no retry, no sleep, no lookup. */
 	memset(&f, 0, sizeof f);
@@ -699,14 +878,14 @@ int main(void)
 		pid_t rep = 0;
 		size_t ind = 9;
 
-		CHECK_EQ_INT(ntfsmac_unmount_classify(pids, 3, fake_is_indexer, &rep, &ind), 3);
+		CHECK_EQ_INT(ntfsmac_unmount_classify(pids, 3, w_ind, NULL, &rep, &ind), 3);
 		CHECK_EQ_INT(ind, 2);
 		CHECK_EQ_INT(rep, 20);
 		pids[1] = 10;
-		CHECK_EQ_INT(ntfsmac_unmount_classify(pids, 3, fake_is_indexer, &rep, &ind), 3);
+		CHECK_EQ_INT(ntfsmac_unmount_classify(pids, 3, w_ind, NULL, &rep, &ind), 3);
 		CHECK_EQ_INT(ind, 3);
 		CHECK_EQ_INT(rep, 10); /* all indexers: the first holder */
-		CHECK_EQ_INT(ntfsmac_unmount_classify(pids, 0, fake_is_indexer, &rep, &ind), 0);
+		CHECK_EQ_INT(ntfsmac_unmount_classify(pids, 0, w_ind, NULL, &rep, &ind), 0);
 		CHECK_EQ_INT(rep, 0);
 	}
 
@@ -715,17 +894,19 @@ int main(void)
 	test_request_decide();
 	test_error_retries();
 
-	/* U-DMN-UM-09, -10: the daemon's bounded call and its search; one search in each step of the wait. */
+	/* U-DMN-UM-09, -10, -14: the daemon's bounded call, its search and its loop; one search in each step. */
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
-	g_searches = mmap(NULL, sizeof *g_searches, PROT_READ | PROT_WRITE, MAP_ANON | MAP_SHARED, -1, 0);
+	g_searches = mmap(NULL, sizeof(cshared), PROT_READ | PROT_WRITE, MAP_ANON | MAP_SHARED, -1, 0);
 	if (g_searches == MAP_FAILED) {
 		perror("mmap");
 		return 1;
 	}
 	test_bounded_search();
 	test_one_search_per_step();
+	test_child_runs_the_loop();
+	test_stray_unmount_as_user();
 #elif defined(__APPLE__)
-	fprintf(stderr, "U-DMN-UM-09, -10: NOTE: no test seams in this build; skipped\n");
+	fprintf(stderr, "U-DMN-UM-09, -10, -14: NOTE: no test seams in this build; skipped\n");
 #endif
 
 	/* U-DMN-UM-04: forced unmount passes the flag on every attempt, and only then. */
@@ -792,7 +973,15 @@ int main(void)
 	/* Names with dots and spaces that are not "." or ".." are fine. */
 	CHECK_EQ_INT(run(&f, "/Volumes/a..b/.c d", false, 0, NULL), NTFSMAC_DMN_OK);
 	CHECK(strcmp(f.last_path, "/Volumes/a..b/.c d") == 0);
-	CHECK_EQ_INT(ntfsmac_unmount_path("relative", &o, &busy), NTFSMAC_DMN_E_INVAL);
+	/* T-M7-95: the path of a stray mount is what the user wrote, and it must be unmounted all the same */
+	memset(&f, 0, sizeof f);
+	o.any_path = true;
+	CHECK_EQ_INT(ntfsmac_unmount_run("/Users/u/./a/../trap", &o, NULL, &h), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(f.calls, 1);
+	CHECK(strcmp(f.last_path, "/Users/u/./a/../trap") == 0);
+	CHECK_EQ_INT(ntfsmac_unmount_run("relative", &o, &busy, &h), NTFSMAC_DMN_E_INVAL);
+	CHECK_EQ_INT(f.calls, 1);
+	o.any_path = false;
 
 	/*
 	 * U-DMN-UM-xx: rule 3 of the clean-session proof. The mount must be gone AND the unmount must

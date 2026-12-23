@@ -11,6 +11,9 @@
  *
  * The path is only passed to unmount(2) and to the process lookup. This
  * module never stats, opens or reads a path inside the volume.
+ *
+ * ntfsmac_unmount_run() is the only loop around unmount(2). The daemon runs it in a child with a time
+ * bound (ntfsmac_mw_unmount_bounded_ex() in mountwatch.c), and searches for the holder itself.
  */
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE
@@ -354,13 +357,18 @@ const ntfsmac_unmount_hooks ntfsmac_unmount_system_hooks = {
 /* The retry logic                                                     */
 /* ------------------------------------------------------------------ */
 
-/* Absolute, no NUL (by construction of a C string), no `.` or `..` component. */
-static bool path_ok(const char *p)
+/*
+ * Absolute, no NUL (by construction of a C string), and no `.` or `..` component unless `any`: the path of a stray
+ * mount is what the user gave to the mount call, and refusing it would leave that mount in place.
+ */
+static bool path_ok(const char *p, bool any)
 {
 	const char *c;
 
 	if (p == NULL || p[0] != '/' || strlen(p) >= 1024)
 		return false;
+	if (any)
+		return true;
 	for (c = p + 1;; ) {
 		const char *e = strchr(c, '/');
 		size_t n = e != NULL ? (size_t)(e - c) : strlen(c);
@@ -417,19 +425,19 @@ ntfsmac_umw_action ntfsmac_unmount_wait_decide(const ntfsmac_umw_in *in)
 	return NTFSMAC_UMW_WAIT;
 }
 
-size_t ntfsmac_unmount_classify(const pid_t *pids, size_t n, bool (*is_indexer)(pid_t), pid_t *report,
-				size_t *nindexers)
+size_t ntfsmac_unmount_classify(const pid_t *pids, size_t n, bool (*is_indexer)(void *ctx, pid_t pid), void *ctx,
+				pid_t *report, size_t *nindexers)
 {
 	size_t i, ind = 0;
 
 	*report = n > 0 ? pids[0] : 0;
 	for (i = 0; i < n; i++) {
-		if (is_indexer(pids[i]))
+		if (is_indexer(ctx, pids[i]))
 			ind++;
 	}
 	/* The process to name: the first that is not an indexer, else the first holder. */
 	for (i = 0; i < n; i++) {
-		if (!is_indexer(pids[i])) {
+		if (!is_indexer(ctx, pids[i])) {
 			*report = pids[i];
 			break;
 		}
@@ -442,7 +450,7 @@ size_t ntfsmac_unmount_classify(const pid_t *pids, size_t n, bool (*is_indexer)(
 static bool umwait_look(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, bool starting, pid_t *report)
 {
 	pid_t pids[64];
-	size_t n, ind = 0, i, unknown = 0;
+	size_t n, ind = 0, unknown = 0;
 	ntfsmac_umw_in in;
 
 	n = o->holders(o->ctx, pids, sizeof pids / sizeof pids[0], &unknown);
@@ -451,17 +459,7 @@ static bool umwait_look(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, bool sta
 		unknown++;
 		NTFSMAC_LOGW("the search for the processes that hold the volume ended early, after %zu", n);
 	}
-	*report = n > 0 ? pids[0] : 0;
-	for (i = 0; i < n; i++) {
-		if (o->is_indexer(o->ctx, pids[i]))
-			ind++;
-	}
-	for (i = 0; i < n; i++) {
-		if (!o->is_indexer(o->ctx, pids[i])) {
-			*report = pids[i];
-			break;
-		}
-	}
+	(void)ntfsmac_unmount_classify(pids, n, o->is_indexer, o->ctx, report, &ind);
 	memset(&in, 0, sizeof in);
 	in.stopping = o->stopping(o->ctx);
 	in.running = !starting;
@@ -567,7 +565,7 @@ ntfsmac_dmn_status ntfsmac_unmount_run(const char *mount_point, const ntfsmac_un
 
 	if (busy_pid != NULL)
 		*busy_pid = 0;
-	if (!path_ok(mount_point) || opts == NULL || hooks == NULL || hooks->unmount == NULL)
+	if (opts == NULL || !path_ok(mount_point, opts->any_path) || hooks == NULL || hooks->unmount == NULL)
 		return NTFSMAC_DMN_E_INVAL;
 	retries = opts->retries > NTFSMAC_UNMOUNT_RETRIES_MAX ? NTFSMAC_UNMOUNT_RETRIES_MAX
 							       : opts->retries;
@@ -603,11 +601,4 @@ ntfsmac_dmn_status ntfsmac_unmount_run(const char *mount_point, const ntfsmac_un
 		*busy_pid = hooks->find_busy(hooks->ctx, mount_point);
 	errno = EBUSY;
 	return NTFSMAC_DMN_E_BUSY;
-}
-
-ntfsmac_dmn_status ntfsmac_unmount_path(const char *mount_point,
-					const ntfsmac_unmount_opts *opts,
-					pid_t *busy_pid)
-{
-	return ntfsmac_unmount_run(mount_point, opts, busy_pid, &ntfsmac_unmount_system_hooks);
 }

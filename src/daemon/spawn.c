@@ -825,8 +825,7 @@ typedef struct launch_spec {
 	bool user_session; /* with `drop`: start it in the session of `uid` (see ntfsmac_spawn_session_wrap) */
 } launch_spec;
 
-/* In the child: become `uid`, `gid` and prove that root cannot be regained. */
-static int drop_privileges(uid_t uid, gid_t gid)
+int ntfsmac_spawn_drop_privileges(uid_t uid, gid_t gid)
 {
 	gid_t groups[1];
 
@@ -1098,7 +1097,7 @@ static ntfsmac_dmn_status sandbox_wrap(const ntfsmac_spawn_config *cfg, const ch
  * process that sits in the user's session mounts (T-M4-01 ran that way). So the worker is started
  * through `launchctl asuser UID`, which adopts the bootstrap namespace of the user and leaves the
  * credentials alone, and a second step of this same program (`ntfsmacd --exec-as UID GID PROGRAM
- * ARGS`, ntfsmac_spawn_exec_as) drops from root to the console user the way drop_privileges does,
+ * ARGS`, ntfsmac_spawn_exec_as) drops from root to the console user the way ntfsmac_spawn_drop_privileges() does,
  * with the same descriptors, and starts the program. Nothing but launchctl and this program run
  * as root in the chain, before the sandbox is applied.
  */
@@ -1181,7 +1180,7 @@ int ntfsmac_spawn_exec_as(int argc, char **argv)
 		return 2;
 	if (geteuid() != 0)
 		return 126;
-	if (drop_privileges((uid_t)u, (gid_t)g) != 0)
+	if (ntfsmac_spawn_drop_privileges((uid_t)u, (gid_t)g) != 0)
 		return 126;
 	/* Defensive: launchctl asuser was not observed to reset the policy inherited from the daemon. */
 	if (ntfsmac_spawn_io_passive() != 0)
@@ -1318,7 +1317,7 @@ static ntfsmac_dmn_status launch(const launch_spec *s, const ntfsmac_spawn_confi
 			dummy = errno;
 			goto child_fail;
 		}
-		if (drop && drop_privileges(s->uid, s->gid) != 0) {
+		if (drop && ntfsmac_spawn_drop_privileges(s->uid, s->gid) != 0) {
 			dummy = EPERM;
 			goto child_fail;
 		}

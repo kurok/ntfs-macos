@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-MW-01..26: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
+ * U-DMN-MW-01..27: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
  * The decision is a pure function over lists; the bounded child runs real processes but touches
  * no mount. The real mount table and the force-unmount are covered by the VM driver.
  */
@@ -144,10 +144,10 @@ static void test_unmount_calls(void)
 	pid_t busy = 1;
 	ntfsmac_dmn_status st;
 
-	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded(NULL, false, 0, 1000, &busy), NTFSMAC_DMN_E_INVAL);
-	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded("relative", false, 0, 1000, &busy), NTFSMAC_DMN_E_INVAL);
+	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex(NULL, false, 0, 1000, &busy, NULL), NTFSMAC_DMN_E_INVAL);
+	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex("relative", false, 0, 1000, &busy, NULL), NTFSMAC_DMN_E_INVAL);
 	/* A path that does not exist: refused by the kernel, quickly, with a status. */
-	st = ntfsmac_mw_unmount_bounded("/nonexistent-ntfsmac-test", false, 0, 5000, &busy);
+	st = ntfsmac_mw_unmount_bounded_ex("/nonexistent-ntfsmac-test", false, 0, 5000, &busy, NULL);
 #if defined(__APPLE__)
 	CHECK_EQ_INT(st, NTFSMAC_DMN_E_STATE);
 #else
@@ -158,6 +158,29 @@ static void test_unmount_calls(void)
 	CHECK_EQ_INT(ntfsmac_mw_unmount_as_user("relative", 501, 20, 1000), NTFSMAC_DMN_E_INVAL);
 	if (geteuid() != 0) /* the drop to another user needs root: refused, nothing is unmounted */
 		CHECK_EQ_INT(ntfsmac_mw_unmount_as_user("/tmp", geteuid() + 1, 20, 5000), NTFSMAC_DMN_E_DENIED);
+}
+
+/*
+ * U-DMN-MW-27 (T-M7-95): the plain and the forced unmount are one call path. A directory that is not a mount point
+ * gives the same status for both (E_IO for the forced one before). The kernel refuses it before it does anything.
+ */
+static void test_unmount_same_status(void)
+{
+	char dir[] = "/tmp/ntfsmac-mw-XXXXXX";
+#if defined(__APPLE__)
+	const ntfsmac_dmn_status want = NTFSMAC_DMN_E_STATE;
+#else
+	const ntfsmac_dmn_status want = NTFSMAC_DMN_E_IO; /* no call is made there */
+#endif
+
+	if (mkdtemp(dir) == NULL) {
+		CHECK(!"mkdtemp");
+		return;
+	}
+	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex(dir, false, 0, 5000, NULL, NULL), want);
+	CHECK_EQ_INT(ntfsmac_mw_unmount_bounded_ex(dir, true, 0, 5000, NULL, NULL), want);
+	CHECK_EQ_INT(ntfsmac_mw_force_unmount(dir, 5000), want);
+	CHECK_EQ_INT(rmdir(dir), 0);
 }
 
 /* U-DMN-MW-05: the mount point of a volume being torn down (worker dead) is still expected. */
@@ -1556,6 +1579,7 @@ int main(void)
 	test_baseline();
 	test_order();
 	test_unmount_calls();
+	test_unmount_same_status();
 	test_dead_worker_path();
 	test_kill_scope();
 	test_path_exact();

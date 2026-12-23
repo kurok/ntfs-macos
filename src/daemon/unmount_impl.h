@@ -3,9 +3,9 @@
 #define NTFSMAC_DAEMON_UNMOUNT_IMPL_H
 
 /*
- * Private to src/daemon/unmount.c and its tests. The public entry point is
- * ntfsmac_unmount_path() in internal.h. The hooks let a test drive the retry
- * logic without a mount and without waiting.
+ * Private to src/daemon/unmount.c, its caller mountwatch.c (the calls of the
+ * daemon, in a child with a time bound) and the tests. The hooks let a test
+ * drive the retry logic without a mount and without waiting.
  */
 
 #include "internal.h"
@@ -27,6 +27,12 @@ typedef struct ntfsmac_unmount_hooks {
 /* The real system calls. */
 extern const ntfsmac_unmount_hooks ntfsmac_unmount_system_hooks;
 
+/*
+ * unmount(2) of `mount_point`, again after EINTR, and after EBUSY with a pause, at most `opts->retries` times. OK,
+ * E_STATE (not a mount point), E_DENIED, E_BUSY (`*busy_pid` is a process that holds the volume, 0 if unknown),
+ * E_IO, each with the errno of the last call kept; E_INVAL without a call. No allocation. With `busy_pid` NULL or
+ * no `find_busy` there is no search either, and then it is safe in a child after a fork.
+ */
 ntfsmac_dmn_status ntfsmac_unmount_run(const char *mount_point, const ntfsmac_unmount_opts *opts,
 				       pid_t *busy_pid, const ntfsmac_unmount_hooks *hooks);
 
@@ -35,8 +41,8 @@ ntfsmac_dmn_status ntfsmac_unmount_run(const char *mount_point, const ntfsmac_un
 
 #if defined(NTFSMAC_TEST_SEAMS)
 /*
- * Test seam (mountwatch.c): the hooks whose `unmount` the bounded child of ntfsmac_mw_unmount_bounded_ex()
- * calls, and whose `find_busy` the daemon's side calls after E_BUSY. NULL: the system's again.
+ * Test seam (mountwatch.c): the hooks that the bounded child of ntfsmac_mw_unmount_bounded_ex() gives to
+ * ntfsmac_unmount_run(), without `find_busy`, which the daemon's side calls after E_BUSY. NULL: the system's again.
  */
 void ntfsmac_mw_set_unmount_hooks(const ntfsmac_unmount_hooks *hooks);
 #endif

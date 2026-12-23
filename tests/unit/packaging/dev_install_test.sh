@@ -43,7 +43,7 @@ line() { grep -n -- "$1" "$dev" | head -n 1 | cut -d: -f1; }
 sed -n -e '/^min_[a-z]*=/p' -e '/^refuse() {/p' "$dev" >"$tmp/min.sh"
 awk '/^if \[ -L "\$macfuse" \]/ { on = 1 } on { print } on && /is too old/ { last = 1 } last && /^fi$/ { exit }' "$dev" >"$tmp/version.sh"
 sed -n '/^conflict() {$/,/^}$/p' "$dev" >"$tmp/conflict.sh"
-awk '/^for e in "\$fs_dir"\/\*; do$/ { on = 1 } on { print } on && /^done$/ { exit }' "$dev" >"$tmp/warn.sh"
+awk '/^for e in "\$(fs|ext)_dir"\/\*; do$/ { on = 1; n++ } on { print } on && /^done$/ { on = 0; if (n == 2) exit }' "$dev" >"$tmp/warn.sh"
 awk '/^\tlog "booting out the loaded job/ { on = 1 } on && /^fi$/ { exit } on { print }' "$dev" >"$tmp/stop.sh"
 
 # run PART: run the cut text with the script's own names; the status in rc, the output in $tmp/out
@@ -64,6 +64,7 @@ run() {
 		}
 		fs_dir=$tmp/Filesystems
 		macfuse=$fs_dir/macfuse.fs
+		ext_dir=$tmp/Extensions
 		job=org.ntfs-macos.ntfsmacd
 		plist=/Library/LaunchDaemons/$job.plist
 		. "$tmp/min.sh"
@@ -122,6 +123,11 @@ else
 	expect "another driver gives a warning with its name" 0 "LOG: WARNING: Paragon NTFS is installed ($tmp/Filesystems/ufsd_NTFS.fs)"
 	expect "a second one is named too, and the install goes on" 0 "LOG: WARNING: another NTFS driver is installed ($tmp/Filesystems/ntfs-3g.fs)"
 	grep -q '^went on$' "$tmp/out" || bad "the warning stopped the install"
+	! grep -q 'kernel extension' "$tmp/out" || bad "a kernel extension is named that is not there"
+	mkdir -p "$tmp/Extensions/Vendor_NTFS.kext" "$tmp/Extensions/other.kext"
+	run warn
+	expect "an NTFS kernel extension gives a warning, and the install goes on" 0 "LOG: WARNING: an NTFS kernel extension is installed ($tmp/Extensions/Vendor_NTFS.kext)"
+	if grep -q 'other\.kext' "$tmp/out" || ! grep -q '^went on$' "$tmp/out"; then bad "the look for kernel extensions: $(cat "$tmp/out")"; fi
 fi
 
 # ---- 3. the place of both checks ----

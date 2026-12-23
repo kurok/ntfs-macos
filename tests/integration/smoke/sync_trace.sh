@@ -304,7 +304,7 @@ fi
 echo "sync_trace: building NTFS-3G and the probe in the guest" >&2
 vmd_ntfs3g_inputs tests/integration/smoke/sync_probe.c tests/integration/smoke/sync_trace.sh | vmd_unpack tree
 "$tart_sh" exec "$vm" -- \
-	"$(vmd_ntfs3g_cmd) 2>&1 | tail -2 && cc -Wall -Wextra -Werror -o ~/ntfsmac/sync_probe tests/integration/smoke/sync_probe.c" >&2 ||
+	"$(vmd_ntfs3g_cmd) >~/ntfsmac/build.log 2>&1 || { tail -20 ~/ntfsmac/build.log; exit 1; }; cc -Wall -Wextra -Werror -o ~/ntfsmac/sync_probe tests/integration/smoke/sync_probe.c" >&2 ||
 	{ echo "sync_trace: guest build failed" >&2; exit 2; }
 
 mkdir -p "$out"

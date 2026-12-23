@@ -3,19 +3,10 @@
  * U-MM-GEOM-01 (T-M7-110): what the probe and volmark take from one place (mftmirr.c), beside the rule
  * itself: how many records the rule reads, and whether the volume fits the device.
  */
+#include "check.h"
 #include "mftmirr.h"
 
 #include <stdio.h>
-
-static int failures;
-
-#define CHECK(cond)                                                                      \
-	do {                                                                             \
-		if (!(cond)) {                                                           \
-			fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);  \
-			failures++;                                                      \
-		}                                                                        \
-	} while (0)
 
 static uint32_t records(uint32_t cluster, uint32_t record)
 {
@@ -49,7 +40,7 @@ int main(void)
 	CHECK(fits(4096, UINT64_MAX / 4096, UINT64_MAX));
 	CHECK(!fits(4096, UINT64_MAX / 4096 + 1, UINT64_MAX)); /* the product is 0 in 64 bits */
 	CHECK(!fits(512, UINT64_C(0x7fffffffffffffff), UINT64_MAX));
-	if (failures == 0)
+	if (g_failures == 0)
 		puts("mm_geometry: ok");
-	return failures ? 1 : 0;
+	return g_failures ? 1 : 0;
 }

@@ -44,7 +44,7 @@ guest_traps cleanup
 "$tart_sh" run "$name" >&2
 
 echo "xpc_vm: copying the sources" >&2
-(cd "$root" && tar -cf - include src/daemon src/cli tests/integration/daemon/xpc_vm.c) |
+(cd "$root" && tar -cf - include src/common src/daemon src/cli tests/integration/daemon/xpc_vm.c) |
 	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/xpc && mkdir -p ~/ntfsmac/xpc && tar -xf - -C ~/ntfsmac/xpc'
 
 # The guest script. Quoted so that nothing expands on the host.

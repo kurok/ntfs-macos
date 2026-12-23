@@ -7,6 +7,7 @@
  */
 #include <string.h>
 
+#include "../common/utf8_hex.h"
 #include "ctl_priv.h"
 
 /* ------------------------------------------------------------------ */
@@ -111,17 +112,6 @@ static void skip_ws(cursor *c)
 		c->p++;
 }
 
-static int hex_val(unsigned char ch)
-{
-	if (ch >= '0' && ch <= '9')
-		return ch - '0';
-	if (ch >= 'A' && ch <= 'F')
-		return ch - 'A' + 10;
-	if (ch >= 'a' && ch <= 'f')
-		return ch - 'a' + 10;
-	return -1;
-}
-
 static bool read_hex4(cursor *c, unsigned *out)
 {
 	unsigned v = 0;
@@ -130,7 +120,7 @@ static bool read_hex4(cursor *c, unsigned *out)
 	if ((size_t)(c->end - c->p) < 4)
 		return false;
 	for (i = 0; i < 4; i++) {
-		int h = hex_val(c->p[i]);
+		int h = ntfsmac_hex_digit(c->p[i]);
 
 		if (h < 0)
 			return false;
@@ -144,28 +134,9 @@ static bool read_hex4(cursor *c, unsigned *out)
 /* Append the UTF-8 form of `cp` (a scalar value, not NUL). */
 static lex put_utf8(unsigned cp, char *dst, size_t cap, size_t *n)
 {
-	unsigned char tmp[4];
-	size_t k;
+	char tmp[4];
+	size_t k = ntfsmac_utf8_encode(cp, tmp);
 
-	if (cp < 0x80) {
-		tmp[0] = (unsigned char)cp;
-		k = 1;
-	} else if (cp < 0x800) {
-		tmp[0] = (unsigned char)(0xC0 | (cp >> 6));
-		tmp[1] = (unsigned char)(0x80 | (cp & 0x3F));
-		k = 2;
-	} else if (cp < 0x10000) {
-		tmp[0] = (unsigned char)(0xE0 | (cp >> 12));
-		tmp[1] = (unsigned char)(0x80 | ((cp >> 6) & 0x3F));
-		tmp[2] = (unsigned char)(0x80 | (cp & 0x3F));
-		k = 3;
-	} else {
-		tmp[0] = (unsigned char)(0xF0 | (cp >> 18));
-		tmp[1] = (unsigned char)(0x80 | ((cp >> 12) & 0x3F));
-		tmp[2] = (unsigned char)(0x80 | ((cp >> 6) & 0x3F));
-		tmp[3] = (unsigned char)(0x80 | (cp & 0x3F));
-		k = 4;
-	}
 	if (*n + k > cap)
 		return LEX_LONG;
 	memcpy(dst + *n, tmp, k);
@@ -376,8 +347,8 @@ static bool decode_form(const char *s, uint8_t out[NTFSMAC_CTL_AUTH_FORM_BYTES])
 	if (strlen(s) != 2 * NTFSMAC_CTL_AUTH_FORM_BYTES)
 		return false;
 	for (i = 0; i < NTFSMAC_CTL_AUTH_FORM_BYTES; i++) {
-		int hi = hex_val((unsigned char)s[2 * i]);
-		int lo = hex_val((unsigned char)s[2 * i + 1]);
+		int hi = ntfsmac_hex_digit((unsigned char)s[2 * i]);
+		int lo = ntfsmac_hex_digit((unsigned char)s[2 * i + 1]);
 
 		if (hi < 0 || lo < 0)
 			return false;
@@ -394,7 +365,7 @@ static bool normalise_serial(char *s)
 	if (strlen(s) != NTFSMAC_CTL_SERIAL_DIGITS)
 		return false;
 	for (i = 0; i < NTFSMAC_CTL_SERIAL_DIGITS; i++) {
-		if (hex_val((unsigned char)s[i]) < 0)
+		if (ntfsmac_hex_digit((unsigned char)s[i]) < 0)
 			return false;
 		if (s[i] >= 'a' && s[i] <= 'f')
 			s[i] = (char)(s[i] - 'a' + 'A');

@@ -2,32 +2,9 @@
 #include "posix.h"
 #include "text.h"
 
-#include <string.h>
+#include "../common/utf8_hex.h"
 
-/* Encode one code point; returns the byte count (1 to 4). */
-static size_t encode(uint32_t c, char *o)
-{
-	if (c < 0x80) {
-		o[0] = (char)c;
-		return 1;
-	}
-	if (c < 0x800) {
-		o[0] = (char)(0xC0 | (c >> 6));
-		o[1] = (char)(0x80 | (c & 0x3F));
-		return 2;
-	}
-	if (c < 0x10000) {
-		o[0] = (char)(0xE0 | (c >> 12));
-		o[1] = (char)(0x80 | ((c >> 6) & 0x3F));
-		o[2] = (char)(0x80 | (c & 0x3F));
-		return 3;
-	}
-	o[0] = (char)(0xF0 | (c >> 18));
-	o[1] = (char)(0x80 | ((c >> 12) & 0x3F));
-	o[2] = (char)(0x80 | ((c >> 6) & 0x3F));
-	o[3] = (char)(0x80 | (c & 0x3F));
-	return 4;
-}
+#include <string.h>
 
 size_t probe_utf16_to_utf8(const uint16_t *u, size_t n, char *out, size_t cap)
 {
@@ -48,7 +25,7 @@ size_t probe_utf16_to_utf8(const uint16_t *u, size_t n, char *out, size_t cap)
 			if (c == 0 || (c >= 0xD800 && c <= 0xDFFF))
 				c = 0xFFFD;
 		}
-		k = encode(c, tmp);
+		k = ntfsmac_utf8_encode(c, tmp);
 		if (len + k > cap - 1)
 			break;
 		memcpy(out + len, tmp, k);

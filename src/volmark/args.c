@@ -6,6 +6,8 @@
  */
 #include "volmark.h"
 
+#include "../common/utf8_hex.h"
+
 #include <stddef.h>
 #include <string.h>
 
@@ -15,18 +17,11 @@ int volmark_parse_serial(const char *s, uint64_t *v)
 	int i;
 
 	for (i = 0; i < 16; i++) {
-		char c = s[i];
-		unsigned d;
+		int d = ntfsmac_hex_digit((unsigned char)s[i]);
 
-		if (c >= '0' && c <= '9')
-			d = (unsigned)(c - '0');
-		else if (c >= 'a' && c <= 'f')
-			d = (unsigned)(c - 'a' + 10);
-		else if (c >= 'A' && c <= 'F')
-			d = (unsigned)(c - 'A' + 10);
-		else
+		if (d < 0)
 			return -1; /* also the terminating NUL of a short string */
-		n = (n << 4) | d;
+		n = (n << 4) | (unsigned)d;
 	}
 	if (s[16] != '\0')
 		return -1;

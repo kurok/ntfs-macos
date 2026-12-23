@@ -57,8 +57,23 @@ const char *ntfsmac_priv_gate_name(ntfsmac_policy_gate g)
 		return "confirmation";
 	case NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT:
 		return "probe_not_mirror_split";
+	case NTFSMAC_GATE_EARLIER_FINDING:
+		return "earlier_finding";
 	}
 	return "invalid_input";
+}
+
+ntfsmac_dmn_status ntfsmac_priv_probe(const ntfsmac_priv *p, const char *bsd, ntfsmac_probe_verdict *v,
+				      ntfsmac_priv_bind *bind, uint32_t *known)
+{
+	ntfsmac_dmn_status st = p->sys->probe_fresh(p->sys->ctx, bsd, v, bind);
+	uint32_t codes = 0;
+
+	if (st == NTFSMAC_DMN_OK && p->sys->known_codes != NULL)
+		codes = p->sys->known_codes(p->sys->ctx, bsd, v->reason_codes);
+	if (known != NULL)
+		*known = codes;
+	return st;
 }
 
 void ntfsmac_priv_release_bind(const ntfsmac_priv *p, ntfsmac_priv_bind *bind)
@@ -197,7 +212,7 @@ ntfsmac_dmn_status ntfsmac_priv_journal_clear(void *ctx, const ntfsmac_ctl_peer 
 	}
 	memset(v, 0, sizeof *v);
 	bind.fd = -1;
-	if (p->sys->probe_fresh(p->sys->ctx, bsd, v, &bind) != NTFSMAC_DMN_OK) {
+	if (ntfsmac_priv_probe(p, bsd, v, &bind, NULL) != NTFSMAC_DMN_OK) {
 		ntfsmac_priv_release_bind(p, &bind);
 		st = ntfsmac_priv_refuse(reply, cap, "probe_failed");
 		goto out;
@@ -257,6 +272,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 	ntfsmac_policy_repair_input in;
 	ntfsmac_policy_gate gate;
 	ntfsmac_dmn_status st, ws;
+	uint32_t known;
 	bool present, removed = false;
 	int vexit = -3;
 	static ntfsmac_probe_verdict verdict;
@@ -291,7 +307,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 		goto out;
 	}
 	memset(v, 0, sizeof *v);
-	if (p->sys->probe_fresh(p->sys->ctx, bsd, v, &bind) != NTFSMAC_DMN_OK) {
+	if (ntfsmac_priv_probe(p, bsd, v, &bind, &known) != NTFSMAC_DMN_OK) {
 		ntfsmac_priv_release_bind(p, &bind);
 		st = ntfsmac_priv_refuse(reply, cap, "probe_failed");
 		goto out;
@@ -299,6 +315,7 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 
 	memset(&in, 0, sizeof in);
 	in.probe = v;
+	in.earlier_codes = known;
 	in.mounted = vol.mounted;
 	in.peer_authorised = true;
 	in.confirmation_ok = ntfsmac_priv_confirmation_ok(v, confirm_label, confirm_serial);
@@ -440,6 +457,13 @@ static ntfsmac_dmn_status real_sync_mirror(void *ctx, const char *bsd, const ntf
 	return real_bound_write(ctx, bsd, v, bind, NTFSMAC_VOLMARK_SYNC_MIRROR, exit_code);
 }
 
+static uint32_t real_known_codes(void *ctx, const char *bsd, uint32_t fresh)
+{
+	const ntfsmac_priv_sys_real *r = ctx;
+
+	return r->known_codes != NULL ? r->known_codes(r->registry_ctx, bsd, fresh) : 0;
+}
+
 static void real_volmark_held(void *ctx, const char *bsd)
 {
 	const ntfsmac_priv_sys_real *r = ctx;
@@ -473,4 +497,5 @@ void ntfsmac_priv_sys_real_init(ntfsmac_priv_sys_real *r, const ntfsmac_session_
 	r->sys.sync_mirror = real_sync_mirror;
 	r->sys.now = real_priv_now;
 	r->sys.volmark_held = real_volmark_held; /* forwards to r->volmark_held when the caller sets it */
+	r->sys.known_codes = real_known_codes;   /* the same */
 }

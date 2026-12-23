@@ -189,8 +189,8 @@ static void print_scan_facts(const ntfsmac_cli_ctx *ctx, const json_node *status
 		c = c->next;
 	if (c != NULL)
 		fputs("Warning: the last check of the file names on this volume did not finish in its "
-		      "time. It found no damage until then, but damage in the part that was not read "
-		      "cannot be excluded. Windows chkdsk is strongly preferred.\n",
+		      "time. It found no damage in the part that it read, but damage in the part that "
+		      "was not read cannot be excluded. Windows chkdsk is strongly preferred.\n",
 		      ctx->err);
 }
 
@@ -307,8 +307,9 @@ int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const 
 
 	if (cmd == NTFSMAC_CTL_CMD_REPAIR)
 		fputs("The volume is checked again before the write. If the check of the file names does "
-		      "not finish in its time, the repair is still made when no damage was found until "
-		      "then; damage in the part that was not read cannot be excluded.\n",
+		      "not finish in its time, the repair is still made when neither the part that was "
+		      "read nor an earlier check since the disk was attached shows other damage; "
+		      "damage in the part that was not read cannot be excluded.\n",
 		      ctx->err);
 	{
 		json_doc *status = ask_status(ctx, h, bsd);

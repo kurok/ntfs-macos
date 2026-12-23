@@ -5,6 +5,7 @@
  * the probe. `status` for the name must show nothing of A, a record without a verdict is never
  * reported clean, and B is a candidate that accepts a mount whatever A was.
  * U-DMN-REC-03 (T-M7-27): what the record keeps of its mount point after a teardown.
+ * U-DMN-REC-04 (T-M7-81): the reason codes known of the attached disk.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -148,8 +149,48 @@ static void test_keep_after_look(void)
 	CHECK(ntfsmac_volrec_keep_mount(ntfsmac_volrec_keep_after_look(-1, -1)));
 }
 
+/*
+ * U-DMN-REC-04 (T-M7-81): the codes that are known of an attached disk. A walk that ran out of time
+ * takes nothing back; every other verdict stands alone; the next disk starts without any.
+ */
+static void test_known_codes(void)
+{
+	const uint32_t late = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT);
+	const uint32_t dirty = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_FLAG_DIRTY);
+	const uint32_t failed = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_CHECK_FAILED);
+	static ntfsmac_probe_verdict pv;
+	ntfsmac_volrec r;
+
+	memset(&r, 0, sizeof r);
+	verdict_of_a(&pv);
+	CHECK_EQ_INT(ntfsmac_volrec_add_codes(NULL, dirty), 0);
+	CHECK_EQ_INT(ntfsmac_volrec_add_codes(&r, 0), 0);
+	pv.reason_codes = dirty | failed;
+	CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&r, &pv), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(ntfsmac_volrec_add_codes(&r, 0), dirty | failed);
+	/* `ntfsmac mount` probes again, slower: the stored verdict is the new one, the codes stay */
+	pv.reason_codes = dirty | late;
+	CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&r, &pv), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(ntfsmac_volrec_verdict(&r)->reason_codes, dirty | late);
+	CHECK_EQ_INT(ntfsmac_volrec_add_codes(&r, 0), dirty | late | failed);
+	/* a complete probe: only what it found */
+	pv.reason_codes = dirty;
+	CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&r, &pv), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(ntfsmac_volrec_add_codes(&r, 0), dirty);
+	/* the probe of a repair adds, and does not become the stored verdict */
+	CHECK_EQ_INT(ntfsmac_volrec_add_codes(&r, dirty | failed), dirty | failed);
+	CHECK_EQ_INT(ntfsmac_volrec_verdict(&r)->reason_codes, dirty);
+	CHECK_EQ_INT(ntfsmac_volrec_add_codes(&r, late), dirty | failed | late);
+	/* the disk goes; a refused argument changes nothing */
+	CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&r, NULL), NTFSMAC_DMN_E_INVAL);
+	CHECK_EQ_INT(ntfsmac_volrec_add_codes(&r, 0), dirty | failed | late);
+	ntfsmac_volrec_reset(&r);
+	CHECK_EQ_INT(ntfsmac_volrec_add_codes(&r, 0), 0);
+}
+
 int main(void)
 {
+	test_known_codes();
 	test_name_reuse();
 	test_helpers();
 	test_keep_mount();

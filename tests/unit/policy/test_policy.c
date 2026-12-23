@@ -845,6 +845,81 @@ static void test_gate_sync_mirror(void)
 }
 
 /*
+ * U-POL-EARLIER (T-M7-81): the walk of the fresh probe ran out of time, and an earlier probe of the
+ * same attached disk is known. Every pair of (fresh, earlier) codes for the pure function, against a
+ * rule written in another way here, and both gates.
+ */
+static void test_earlier_finding(void)
+{
+	const uint32_t late = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT);
+	const uint32_t harmless[] = {
+		late,
+		NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_FLAG_DIRTY),
+		NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_MFTMIRR_STALE),
+		NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_NOT_NFC),
+	};
+	const uint32_t all = (1u << NTFSMAC_PROBE_REASON_COUNT_) - 1u;
+	uint32_t e, good = 0;
+	ntfsmac_probe_verdict v;
+	ntfsmac_policy_repair_input in;
+	size_t i;
+	int c, m;
+
+	for (i = 0; i < sizeof harmless / sizeof harmless[0]; i++)
+		good |= harmless[i];
+	/* every set of earlier codes; the fresh ones only count through NAMES_TIMED_OUT */
+	for (e = 0; e <= all; e++) {
+		bool known_bad = false;
+
+		for (c = 0; c < (int)NTFSMAC_PROBE_REASON_COUNT_; c++)
+			if ((e >> c & 1u) != 0 && (good >> c & 1u) == 0)
+				known_bad = true;
+		if (ntfsmac_policy_earlier_finding(late, e) != known_bad ||
+		    ntfsmac_policy_earlier_finding(all, e) != known_bad ||
+		    ntfsmac_policy_earlier_finding(0, e) || ntfsmac_policy_earlier_finding(all & ~late, e)) {
+			CHECK_EQ_INT(e, 0); /* one report is enough */
+			break;
+		}
+	}
+
+	/* Both gates: refused with each such code, and with it beside the harmless ones. */
+	for (c = 0; c < (int)NTFSMAC_PROBE_REASON_COUNT_; c++) {
+		uint32_t bit = NTFSMAC_PROBE_REASON_BIT(c);
+		bool bad = (good & bit) == 0;
+
+		for (m = 0; m < 2; m++) {
+			make_repairable(&v);
+			v.reason_codes |= late;
+			in = rp_ok(&v);
+			in.earlier_codes = m ? bit | good : bit;
+			CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in),
+				     bad ? NTFSMAC_GATE_EARLIER_FINDING : NTFSMAC_GATE_ALLOWED);
+			v.reason_codes &= ~late; /* a complete probe decides alone */
+			CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_ALLOWED);
+			make_splittable(&v, m);
+			v.reason_codes |= late;
+			CHECK_EQ_INT(ntfsmac_policy_gate_sync_mirror(&in),
+				     bad ? NTFSMAC_GATE_EARLIER_FINDING : NTFSMAC_GATE_ALLOWED);
+			v.reason_codes &= ~late;
+			CHECK_EQ_INT(ntfsmac_policy_gate_sync_mirror(&in), NTFSMAC_GATE_ALLOWED);
+		}
+	}
+
+	/* It never opens a gate: what the fresh probe shows comes first, the rest is still looked at. */
+	make_repairable(&v);
+	v.reason_codes |= late | NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_CHECK_FAILED);
+	in = rp_ok(&v);
+	in.earlier_codes = all;
+	CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG);
+	CHECK_EQ_INT(ntfsmac_policy_gate_sync_mirror(&in), NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT);
+	make_repairable(&v);
+	v.reason_codes |= late;
+	in.earlier_codes = good;
+	in.mounted = true;
+	CHECK_EQ_INT(ntfsmac_policy_gate_repair(&in), NTFSMAC_GATE_MOUNTED);
+}
+
+/*
  * U-POL-TIMEOUT (T-M7-81, ADR-023 amendment of 2026-12-22): NAMES_TIMED_OUT, the name walk that only
  * the time limit ended. Both repairs accept it beside the codes that they accept without it; alone
  * it allows neither; beside CHECK_FAILED or any other code nothing is allowed. The mount decision is
@@ -1075,6 +1150,7 @@ int main(void)
 	test_names();
 	test_gate_sync_mirror();
 	test_names_timed_out();
+	test_earlier_finding();
 	test_warning();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d check(s) failed\n", g_failures);

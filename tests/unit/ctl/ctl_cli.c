@@ -1764,6 +1764,9 @@ static void test_privileged(void)
 			/* a refusal: nothing was repaired, so nothing is said about the repair */
 			{ "{\"ok\":true,\"probe\":{\"reason_codes\":[\"FLAG_DIRTY\",\"CHECK_FAILED\"]}}",
 			  "{\"ok\":false,\"error\":\"denied\",\"reason\":\"probe_not_dirty_flag\"}", false, false },
+			/* the check for the request ran out of time before the damage that is known */
+			{ "{\"ok\":true,\"probe\":{\"reason_codes\":[\"FLAG_DIRTY\",\"CHECK_FAILED\"]}}",
+			  "{\"ok\":false,\"error\":\"denied\",\"reason\":\"earlier_finding\"}", false, false },
 			{ "{\"ok\":true,\"probe\":[\"NAMES_TIMED_OUT\"]}",
 			  "{\"ok\":true,\"result\":\"repaired\",\"state\":\"clean\"}", false, false },
 			{ NULL, "{\"ok\":true,\"result\":\"repaired\",\"state\":\"clean\"}", false, false },
@@ -1796,6 +1799,9 @@ static void test_privileged(void)
 				p = strstr(c.err, after);
 				CHECK((p != NULL) == k[i].warn_after);
 				CHECK(p == NULL || (p > conf && strstr(p, "Run Windows chkdsk") != NULL));
+				p = strstr(c.err, "An earlier check of this volume, since the disk was attached, found");
+				CHECK((p != NULL) == (strstr(k[i].reply, "earlier_finding") != NULL));
+				CHECK(p == NULL || (p > conf && strstr(p, "Nothing was changed. Run Windows chkdsk.") != NULL));
 				cap_free(&c);
 				fclose(in);
 			}

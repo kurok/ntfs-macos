@@ -189,13 +189,23 @@ ntfsmac_policy_gate ntfsmac_policy_gate_journal_clear(const ntfsmac_policy_journ
  * The codes that both repair gates accept beside the ones of the damage they repair. Neither
  * allows a repair alone, because each gate asks for its own code first:
  *   NAMES_NOT_NFC    not a damage finding (ADR-023 item 5);
- *   NAMES_TIMED_OUT  the walk over the file names ran out of time and had found nothing bad until
- *                    then (ADR-023 amendment of 2026-12-22, decision of the owner, T-M7-81). A
- *                    read error or a damaged directory is CHECK_FAILED, and that stays refused.
+ *   NAMES_TIMED_OUT  the walk over the file names ran out of time, and all that was read until then
+ *                    was good (ADR-023 amendment of 2026-12-22, decision of the owner, T-M7-81). A
+ *                    read error or damage is CHECK_FAILED, and that stays refused, also when an
+ *                    earlier probe found it (ntfsmac_policy_earlier_finding()).
  */
 #define REPAIR_IGNORES                                               \
 	(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_NOT_NFC) | \
 	 NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT))
+
+bool ntfsmac_policy_earlier_finding(uint32_t fresh, uint32_t earlier)
+{
+	const uint32_t accepted = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_FLAG_DIRTY) |
+				  NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_MFTMIRR_STALE) | REPAIR_IGNORES;
+
+	return (fresh & NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT)) != 0 &&
+	       (earlier & ~accepted) != 0;
+}
 
 ntfsmac_policy_gate ntfsmac_policy_gate_repair(const ntfsmac_policy_repair_input *in)
 {
@@ -216,6 +226,8 @@ ntfsmac_policy_gate ntfsmac_policy_gate_repair(const ntfsmac_policy_repair_input
 	    (p->reason_codes & ~(NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_FLAG_DIRTY) |
 				 REPAIR_IGNORES)) != 0)
 		return NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG;
+	if (ntfsmac_policy_earlier_finding(p->reason_codes, in->earlier_codes))
+		return NTFSMAC_GATE_EARLIER_FINDING;
 	if (p->logfile != NTFSMAC_PROBE_LOGFILE_CLEAN)
 		return NTFSMAC_GATE_LOG_NOT_CLEAN;
 	if (p->hiberfile != NTFSMAC_PROBE_HIBERFILE_ABSENT &&
@@ -251,6 +263,8 @@ ntfsmac_policy_gate ntfsmac_policy_gate_sync_mirror(const ntfsmac_policy_repair_
 	    (p->reason_codes & ~(stale | NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_FLAG_DIRTY) |
 				 REPAIR_IGNORES)) != 0)
 		return NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT;
+	if (ntfsmac_policy_earlier_finding(p->reason_codes, in->earlier_codes))
+		return NTFSMAC_GATE_EARLIER_FINDING;
 	if (p->logfile != NTFSMAC_PROBE_LOGFILE_CLEAN)
 		return NTFSMAC_GATE_LOG_NOT_CLEAN;
 	if (p->hiberfile != NTFSMAC_PROBE_HIBERFILE_ABSENT &&

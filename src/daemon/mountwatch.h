@@ -344,6 +344,25 @@ ntfsmac_dmn_status ntfsmac_mw_run_bounded(int (*fn)(void *), void *arg, unsigned
 ntfsmac_dmn_status ntfsmac_mw_force_unmount(const char *path, unsigned timeout_ms);
 
 /*
+ * ntfsmac_mountpoint_remove() of `mp` in a child process with a time bound (T-M7-138). While macOS is
+ * still busy with an unmount, the mount is already out of the table, but every call that looks up
+ * its directory waits in the kernel until that unmount ends, also after the worker was killed. A
+ * thread of the daemon that waits there cannot be stopped, and the daemon cannot exit. Same statuses
+ * as ntfsmac_mountpoint_remove(), and E_TIMEOUT: no answer (none in time, or the child could not be
+ * started), so the directory may still be there. `mp` is only read; its descriptor is not used. With
+ * `stop` the call also ends, with E_TIMEOUT, as soon as that function says true (for a long bound).
+ */
+ntfsmac_dmn_status ntfsmac_mw_remove_mountpoint(const ntfsmac_mountpoint *mp, unsigned timeout_ms, bool (*stop)(void));
+
+/*
+ * The same for the names that ntfsmac_mountpoint_create() would try for this label, before it is called: OK
+ * or E_BUSY (all names are taken) mean that the names answer. E_TIMEOUT: no answer, so the create would
+ * wait too. Nothing is made. `parent` is NULL for /Volumes (tests give another directory).
+ */
+ntfsmac_dmn_status ntfsmac_mw_probe_mountpoint(const char *parent, const char *label, size_t label_len,
+					       uint64_t serial, unsigned timeout_ms, bool (*stop)(void));
+
+/*
  * unmount(2) of a mount point that the daemon made itself (/Volumes/<leaf>, a root-owned
  * parent), in a child with a time bound, retried on EBUSY `retries` times (at most
  * NTFSMAC_UNMOUNT_RETRIES_MAX). Same statuses as ntfsmac_unmount_path(): OK, E_STATE (not a

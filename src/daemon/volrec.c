@@ -87,3 +87,8 @@ bool ntfsmac_volrec_keep_after_look(int seen, int after)
 {
 	return ntfsmac_volrec_may_be_mounted(seen) && ntfsmac_volrec_may_be_mounted(after);
 }
+
+bool ntfsmac_volrec_own_mount(bool left_table, bool has_id, uint64_t own, uint64_t id, bool other_live)
+{
+	return !left_table || (!other_live && (!has_id || id == own));
+}

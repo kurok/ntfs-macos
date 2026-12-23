@@ -211,10 +211,20 @@ These are recorded in the repository and are not part of the table above.
   folder itself (before the mount covered it, or after the unmount) is never deleted: the folder
   stays, and the daemon logs "the mount point directory was left". The next attach of a volume with
   the same name then uses `<name> 2`, `<name> 3` and so on, up to 99 names; when all 99 are taken,
-  the attach ends `Failed` with the reason `mount_point`.
-- **What to do.** Look at the leftover folder, keep what you need, and remove it
-  (`sudo rm -r "/Volumes/<name>"`). The daemon holds no descriptor of the folder, so it needs no
-  restart.
+  the attach ends `Failed` with the reason `mount_point`. An empty folder can stay too: when the
+  daemon stops while macOS is still busy with an unmount, which was seen only with a worker process
+  that had been paused (T-M7-138). No later start of the daemon removes it. macOS can also end that
+  unmount without success. Then the mount is in the table again, but no program serves it, and every
+  access to it fails. The next start of the daemon removes the mount of a read/write session, if it is
+  back by then. Any other stays until you unmount it or restart the Mac.
+- **What to do.** First look at the output of `mount`: when a line names the folder, a volume is
+  mounted there, so do not delete anything in it. Restart the Mac to remove a mount that is left over.
+  Without a restart, use `sudo umount -f "/Volumes/<name>"`, but only when all of this is true: the
+  line says `(macfuse`, `ls "/Volumes/<name>"` answers "Device not configured", and `ntfsmac list`
+  shows no volume that is mounted there. On any other volume a forced unmount can lose data. When no
+  line names the folder, look into it, keep what you need, and remove it:
+  `sudo rmdir "/Volumes/<name>"` when it is empty. The daemon holds no descriptor of the folder, so
+  it needs no restart.
 - **Source.** `src/daemon/mountpoint.c` (`ntfsmac_mountpoint_remove()`, `ntfsmac_mountpoint_release()`),
   `docs/ARCHITECTURE.md` section 4.5, tests `U-DMN-MP-09` and `I-DMN-33`.
 

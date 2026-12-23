@@ -21,11 +21,17 @@
 #             removes the mount before the worker answers)
 #   I-DMN-37  (T-M7-80) `ntfsmac unmount` while a process has the volume as its working directory, has a
 #             file open or has a file mapped: the answer is "in use" with the pid, not "started"
-#   I-DMN-38  (T-M7-80) the worker stopped with SIGSTOP while a process holds the volume. a: does the
-#             search for the holders (the daemon's code, in dmn_holders.c with a time limit) still answer?
-#             The daemon is stopped too, because its poll ends a stopped worker. b: does the control socket
-#             of the daemon still answer after an `ntfsmac unmount`? Both say NOT SHOWN, with no PASS, when
-#             the worker was not really stopped with its mount in place
+#   I-DMN-38  (T-M7-80, T-M7-138) the worker stopped with SIGSTOP while a process holds the volume, with the
+#             daemon running, which must not take it for one that ended. a: does the search for the holders
+#             (the daemon's code, in dmn_holders.c with a time limit) still answer? b: does the control socket
+#             of the daemon still answer after an `ntfsmac unmount`, and is what was written before the stop on
+#             the volume afterwards? c: the daemon is stopped while the worker is: it kills the worker after its
+#             wait and ends within its limit, although macOS is still busy with the unmount and every look at
+#             the mount point directory waits for it. d: the same directory while the daemon goes on: the volume
+#             settles at once, and the disk, attached again meanwhile, is mounted once the name answers. e: the
+#             same for a second disk of the same name, which must stay mounted, and the old mount must go. f:
+#             `ntfsmac mount`, and the daemon is stopped while that attach waits. Each says NOT SHOWN, a FAIL, when
+#             the worker was not really stopped with its mount in place, or macOS was not busy
 #   I-DMN-39  (T-M7-80) a process that still maps a file of a mount that was removed by force, and then maps
 #             a file of the new mount: does the search find it?
 #   I-DMN-17  a dummy third-party NTFS bundle (/Library/Filesystems/ufsd_NTFS.fs, an empty
@@ -178,6 +184,8 @@ rm -f "$img"
 # macFUSE 5.5.0, so the step checks the daemon only when the mount is gone, and says so otherwise.
 # With the mount gone the tick must take the volume from Mounted to Unmounting (log "mount gone
 # while the worker runs") and refuse a `mount` with unmount_running; after SIGCONT it ends Appeared.
+stat_of() { ps -o stat= -p "$1" 2>/dev/null | tr -d ' '; }
+is_held() { case $(stat_of "$1") in T*) ;; *) return 1 ;; esac; }
 echo "== I-DMN-34 b (T-M7-60): a umount that the daemon did not make, with the worker held"
 img=$(fresh_image clean-64m-4k)
 bsd=$(attach_image "$img")
@@ -194,16 +202,16 @@ if [ -n "$wpid" ] && [ -n "$mp" ]; then
 	sudo -n kill -STOP "$wpid"
 	( tmo 60 umount "$mp" >"$work/umount34b.out" 2>&1; echo "umount rc $?" >>"$work/umount34b.out" ) &
 	upid=$!
-	# Evidence only, no check: two VM runs gave two outcomes. In one the mount left the table and the
-	# volume was Unmounting; in the other the mount stayed listed for 15 s. In both the held worker was
-	# gone before SIGCONT and the volume went Unmounting -> Appeared through the worker's exit, not
-	# through the tick's look (its log line never came). The look itself is covered by U-DMN-UMV-03.
+	# Evidence only, no check: whether the kernel removes the mount before the worker answers. The two VM
+	# runs of T-M7-60 could not show the tick's look: the daemon took the held worker for one that had
+	# ended and killed it (T-M7-138), so the volume went to Appeared through the worker's exit. The look
+	# itself is covered by U-DMN-UMV-03.
 	if wait_for 15 sh -c "! mount | grep -qF ' on $mp ('"; then
 		note "I-DMN-34 b: the mount left the table while the worker was held; state $(state_of "$bsd"), reason $(reason_of "$bsd")"
 	else
 		note "I-DMN-34 b: the mount stayed listed for 15 s while the worker was held"
 	fi
-	sudo -n kill -0 "$wpid" 2>/dev/null || note "I-DMN-34 b: the held worker was gone before SIGCONT"
+	check "I-DMN-34 b: the daemon has left the held worker alone (T-M7-138)" is_held "$wpid"
 	sudo -n kill -CONT "$wpid" 2>/dev/null || true
 	trap - EXIT INT TERM
 	# evidence: what the daemon did while the worker was held
@@ -239,7 +247,6 @@ now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
 worker_of() { ps -axww -o pid=,args= | awk -v m=" $1 -o " -v c="$INSTALL/ntfsmac-worker" 'index($0, c) && index($0, m) { print $1; exit }'; }
 # search_as_root: one search for the holders of $mp, with a limit of 10 s
 search_as_root() { sudo -n "$work/bin/dmn_holders" search "$mp" 10 2>&1; }
-stat_of() { ps -o stat= -p "$1" 2>/dev/null | tr -d ' '; }
 is_running() { case $(stat_of "$1") in "" | T*) return 1 ;; esac; }
 # The premise of I-DMN-38. Each part is false with the reason in $why.
 # worker_held: the worker is in state T and its mount is in the table
@@ -259,6 +266,10 @@ volume_silent() {
 	return 1
 }
 not_unmounting() { [ "$(state_of "$1")" != Unmounting ]; }
+# no_process PID: no process of any user has this id (kill -0 of a root process fails for another user)
+no_process() { [ -z "$(ps -o pid= -p "$1")" ]; }
+# no_dir PATH: /Volumes has no such name. Only the list is read: a look at the name itself can wait for an unmount
+no_dir() { ! /bin/ls -f /Volumes | grep -qxF -e "${1#/Volumes/}"; }
 # finds TEXT PID: the answer of a search names PID
 finds() { case "$1 " in "SEARCH n="*" pids=$2 "* | "SEARCH n="*" pids="*" $2 "*) return 0 ;; esac; return 1; }
 
@@ -338,10 +349,8 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 	# ask the file system for them. Does that wait for a worker that does not answer? SIGSTOP stands for
 	# such a worker (one that waits for a failing disk looks the same from the kernel's side).
 	#
-	# The daemon is stopped first, and goes on last. Its poll looks at the worker every 250 ms, takes a
-	# stopped one for one that ended, and kills it: waitid() with WEXITED reports a stopped child too, and
-	# reap_after_group_kill() (src/daemon/spawn.c) does not look at si_code. In the first run of this case
-	# (2026-12-22) the worker and the mount were gone for that reason, and nothing was shown.
+	# The daemon runs, and its poll looks at the worker every 250 ms. Before T-M7-138 it took a stopped one
+	# for one that had ended, and killed it (waitid() with WEXITED reports a stopped child too on macOS).
 	#
 	# For each way to hold the volume: a search with everything running, then at 1 s and at about 21 s after
 	# SIGSTOP (attributes that the kernel keeps for a time can hide a wait). The premise is looked at before
@@ -353,13 +362,9 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 	# The worker is stopped for less than 60 s (the default daemon_timeout of macFUSE).
 	echo "== I-DMN-38 a (T-M7-80): the search for the holders with the worker stopped"
 	wpid=$(worker_of "$mp")
-	dpid=$(daemon_pid)
-	go_on() {
-		sudo -n kill -CONT "$wpid" 2>/dev/null
-		sudo -n kill -CONT "$dpid" 2>/dev/null
-	}
-	if [ -n "$wpid" ] && [ -n "$dpid" ] && has_state "$bsd" Mounted; then
-		# neither may stay stopped if the script ends between STOP and CONT
+	go_on() { sudo -n kill -CONT "$wpid" 2>/dev/null; }
+	if [ -n "$wpid" ] && has_state "$bsd" Mounted; then
+		# it must not stay stopped if the script ends between STOP and CONT
 		trap 'go_on; stop_holder' EXIT
 		trap 'go_on; stop_holder; exit 130' INT TERM
 		for how in cwd open map; do
@@ -370,7 +375,6 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 			r0=$(search_as_root)
 			echo "EVIDENCE I-DMN-38 a $how: all running: $r0 (holder $hpid)"
 			shown=no why='' r1='' r2=''
-			sudo -n kill -STOP "$dpid"
 			sudo -n kill -STOP "$wpid"
 			sleep 1
 			if ! finds "$r0" "$hpid"; then
@@ -388,8 +392,6 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 				fi
 			fi
 			sudo -n kill -CONT "$wpid" 2>/dev/null
-			wait_for 5 is_running "$wpid" || true # before the daemon looks at it again
-			sudo -n kill -CONT "$dpid" 2>/dev/null
 			if [ "$shown" = yes ]; then
 				check "I-DMN-38 a $how: the search answers with the worker stopped" lacks "$r1 $r2" blocked
 				check "I-DMN-38 a $how: and it finds the process" sh -c '[ "$1$2" = 00 ]' _ \
@@ -408,13 +410,14 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 
 		# I-DMN-38 b: the request, and then the daemon itself, must answer whatever unmount(2) and the search
 		# do. What the volume's queue does meanwhile is recorded, not checked: unmount(2) may run into its
-		# bound of 6 s (then there is no search) or answer EBUSY (then there is one). The daemon runs here, so
-		# while its poll ends a stopped worker (see a) this part says NOT SHOWN, and that is no failure of
-		# this suite; with that corrected it checks. Nothing is said before the worker was looked at again.
+		# bound of 6 s (then there is no search) or answer EBUSY (then there is one). Nothing is said before the
+		# worker was looked at again. A file written right before the stop is compared after the next mount.
 		echo "== I-DMN-38 b (T-M7-80): ntfsmac unmount of a held volume with the worker stopped"
 		if is_running "$wpid" && has_state "$bsd" Mounted && start_holder open "$mp/held.txt"; then
 			l38=$(logcat | wc -l | tr -d ' ')
 			why=
+			dd if=/dev/urandom of="$work/data-b.bin" bs=1m count=4 2>/dev/null
+			cp "$work/data-b.bin" "$mp/data-b.bin" || failf "I-DMN-38 b: the file was not written"
 			sudo -n kill -STOP "$wpid"
 			sleep 2
 			if worker_held && volume_silent "$mp/new-b"; then
@@ -443,8 +446,6 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 					;;
 				*) failf "I-DMN-38 b: NOT SHOWN: the worker did not stay stopped (state '$(stat_of "$wpid")')" ;;
 				esac
-			elif [ -z "$(stat_of "$wpid")" ]; then
-				note "I-DMN-38 b: NOT SHOWN: $why, 2 s after SIGSTOP and with the daemon running: its poll ends a stopped worker (reap_after_group_kill(), src/daemon/spawn.c)"
 			else
 				failf "I-DMN-38 b: NOT SHOWN: $why"
 			fi
@@ -457,7 +458,7 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 		stop_holder
 		trap - EXIT INT TERM
 	else
-		failf "I-DMN-38: NOT SHOWN: worker '$wpid', daemon '$dpid', state $(state_of "$bsd")"
+		failf "I-DMN-38: NOT SHOWN: worker '$wpid', state $(state_of "$bsd")"
 	fi
 	# The volume is free again: it is unmounted, or it was already (an unmount call that came through late)
 	wait_for 40 not_unmounting "$bsd" || true
@@ -465,9 +466,208 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 	[ "$(state_of "$bsd")" != Mounted ] || "$CLI" unmount "$bsd" 2>&1
 	check "clean-up after I-DMN-38: the volume returns to Appeared once nobody holds it" wait_for 90 has_state "$bsd" Appeared
 	check "clean-up after I-DMN-38: no worker is left" [ "$(workers)" = 0 ]
+	note "I-DMN-38 b: journal entries after the session: $(journal_count)"
+
+	# I-DMN-38 c (T-M7-138): the end of the daemon with the worker stopped. The worker answers no unmount, so
+	# the daemon runs through both limits (6 s plain, 10 s forced) and then kills it at once. macOS can be busy
+	# with the unmount for much longer, and every look at the mount point directory waits for that: the daemon
+	# must end all the same. The directory can be left; it is removed here.
+	echo "== I-DMN-38 c (T-M7-138): the daemon is stopped while the worker is"
+	"$CLI" mount "$bsd" 2>&1
+	wait_for 120 settled_row "$bsd" || true
+	mp=$(mpoint_of "$bsd")
+	mount_diag "$bsd"
+	eq "I-DMN-38 b: the volume mounts rw again: the session with the stopped worker ended clean" \
+		"$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
+	check "I-DMN-38 b: the file written before the stop is on the volume" cmp "$work/data-b.bin" "$mp/data-b.bin"
+	wpid=$(worker_of "$mp")
+	dpid=$(daemon_pid)
+	if [ -n "$wpid" ] && [ -n "$dpid" ] && has_state "$bsd" Mounted; then
+		trap go_on EXIT
+		trap 'go_on; exit 130' INT TERM
+		l38=$(logcat | wc -l | tr -d ' ')
+		why=
+		sudo -n kill -STOP "$wpid"
+		sleep 2
+		if worker_held; then
+			t0=$(now_ms)
+			stop_daemon
+			check "I-DMN-38 c: the daemon ends" wait_for 70 no_process "$dpid"
+			ms=$(($(now_ms) - t0))
+			log38=$(logcat | tail -n +"$((l38 + 1))")
+			printf '%s\n' "$log38" | head -n 30 | sed 's/^/EVIDENCE I-DMN-38 c log: /'
+			echo "EVIDENCE I-DMN-38 c: the daemon ended after $ms ms"
+			check "I-DMN-38 c: within its limit of 50 s ($ms ms)" [ "$ms" -lt 50000 ]
+			check "I-DMN-38 c: it killed the worker only after its wait or a failed forced unmount" \
+				contains "$log38" "$bsd: shutdown: the worker is still running after"
+			check "I-DMN-38 c: it ended by itself, after the last step of its stop" contains "$log38" "ntfsmacd: stopped"
+			check "I-DMN-38 c: every volume was settled" lacks "$log38" "not every volume was settled"
+			check "I-DMN-38 c: no worker is left" wait_for 10 no_workers
+			check "I-DMN-38 c: no mount is left" wait_for 30 no_fuse_mounts
+			check "I-DMN-38 c: the journal entry stays: a session whose worker was killed is not clean" [ "$(journal_count)" = 1 ]
+			echo "EVIDENCE I-DMN-38 c: the mount point directory is $(no_dir "$mp" && echo gone || echo left)"
+			st=$("$work/bin/dmn_holders" stat "$mp" 120)
+			echo "EVIDENCE I-DMN-38 c: lstat of it: $st, $((($(now_ms) - t0) / 1000)) s after the stop began"
+			echo "EVIDENCE I-DMN-38 c: FUSE mounts after that: $(mount | grep -cF macfuse)"
+		else
+			failf "I-DMN-38 c: NOT SHOWN: $why"
+		fi
+		go_on
+		trap - EXIT INT TERM
+	else
+		failf "I-DMN-38 c: NOT SHOWN: worker '$wpid', daemon '$dpid', state $(state_of "$bsd")"
+	fi
+	stop_daemon
+
+	# I-DMN-38 d (T-M7-138): the same directory while the daemon goes on: the worker is stopped, the mount leaves
+	# the table with the unmount, and the worker is then killed. The volume must not wait for the directory.
+	echo "== I-DMN-38 d (T-M7-138): a worker that is killed while macOS is busy with the unmount"
+	case ${st:-} in "STAT rc="*) sudo -n rmdir "$mp" 2>/dev/null ;; esac # only when the name answers: rmdir has no limit
+	reset_journal
+	start_daemon
+	# hang_unmount PART: the volume is mounted, its worker is stopped, `ntfsmac unmount` runs into its limit, the
+	# worker is killed, and the daemon settles the volume while macOS is still busy with the unmount
+	hang_unmount() {
+		wait_for 120 settled_row "$bsd" || true
+		has_state "$bsd" Mounted || "$CLI" mount "$bsd" 2>&1
+		wait_for 120 has_state "$bsd" Mounted || true
+		mp=$(mpoint_of "$bsd")
+		wpid=$(worker_of "$mp")
+		l38=$(logcat | wc -l | tr -d ' ')
+		if [ -z "$wpid" ] || ! has_state "$bsd" Mounted; then
+			failf "I-DMN-38 $1: NOT SHOWN: worker '$wpid', state $(state_of "$bsd")"
+			return 1
+		fi
+		sudo -n kill -STOP "$wpid"
+		sleep 2
+		"$CLI" unmount "$bsd" 2>&1
+		sleep 6 # the plain unmount has reached its limit (6 s, and 1 s for its child)
+		# Spotlight can hold a new volume: the plain unmount is then refused and the daemon waits. A forced one is not
+		if mount | grep -qF " on $mp ("; then
+			echo "EVIDENCE I-DMN-38 $1: the mount is still there after the plain unmount, state $(state_of "$bsd")"
+			new38 | grep -F "$bsd: unmount" | tail -n 4 | sed "s/^/EVIDENCE I-DMN-38 $1 log: /"
+			"$CLI" unmount "$bsd" --force 2>&1
+			sleep 10
+		fi
+		why=
+		[ "$(state_of "$bsd")" = Unmounting ] || why="the state is $(state_of "$bsd"), not Unmounting"
+		! mount | grep -qF " on $mp (" || why="the mount is still in the table"
+		t0=$(now_ms)
+		sudo -n kill -KILL "$wpid"
+		[ -n "$why" ] || check "I-DMN-38 $1: the volume returns to Appeared within 15 s" wait_for 15 has_state "$bsd" Appeared
+		echo "EVIDENCE I-DMN-38 $1: $(state_of "$bsd") $(($(now_ms) - t0)) ms after the kill"
+		[ -n "$why" ] || contains "$(new38)" "no answer about the directory $mp," || why="macOS was not busy with the unmount"
+		[ -n "$why" ] || return 0
+		failf "I-DMN-38 $1: NOT SHOWN: $why"
+		new38 | grep -F "$bsd" | tail -n 30 | sed "s/^/EVIDENCE I-DMN-38 $1 log: /"
+		return 1
+	}
+	new38() { logcat | tail -n +"$((l38 + 1))"; }
+	has_line() { new38 | grep -qF -e "$1"; }
+	# waited_and_mounted PART BSD: the attach waited for the name, went on, and the volume is mounted
+	waited_and_mounted() {
+		check "I-DMN-38 $1: the attach waits for the name" wait_for 30 has_line "$2: macOS is still busy with an unmount"
+		check "I-DMN-38 $1: the daemon answers meanwhile" sh -c '"$1" list >/dev/null' _ "$CLI"
+		check "I-DMN-38 $1: the volume is mounted once the name answers" wait_for 120 has_state "$2" Mounted
+		echo "EVIDENCE I-DMN-38 $1: $(state_of "$2") $(mount_of "$2") at $(mpoint_of "$2"), $((($(now_ms) - t0) / 1000)) s after the kill"
+		check "I-DMN-38 $1: the log says that the attach went on" has_line "$2: the name of this volume answers again"
+	}
+	trap go_on EXIT
+	trap 'go_on; exit 130' INT TERM
+	if hang_unmount d; then
+		old=$bsd
+		tmo 60 hdiutil detach "/dev/$bsd" 2>&1 || tmo 60 hdiutil detach "/dev/$bsd" -force 2>&1
+		bsd=$(attach_image "$img")
+		echo "EVIDENCE I-DMN-38 d: $old is attached again as $bsd, $((($(now_ms) - t0) / 1000)) s after the kill"
+		waited_and_mounted d "$bsd"
+		new38 | grep -F disk | head -n 60 | sed 's/^/EVIDENCE I-DMN-38 d log: /'
+	fi
+	# A new copy of the image: the last one is dirty now, so its mount would be ro.
+	echo "== I-DMN-38 e (T-M7-138): a second disk of the same name while macOS is busy with the unmount"
+	go_on
 	detach_image "$bsd"
 	rm -f "$img"
+	reset_journal
+	img=$(fresh_image clean-256m-4k)
+	bsd=$(attach_image "$img")
+	# The second disk is attached before macOS is busy: a new attach can itself wait for the unmount.
+	wait_for 120 has_state "$bsd" Mounted || true
+	cp "$d/fixtures/clean-256m-4k.img" "$work/second.img"
+	second=$(attach_image "$work/second.img")
+	wait_for 120 has_state "$second" Mounted || true
+	"$CLI" unmount "$second" 2>&1
+	check "I-DMN-38 e: the second disk ($second) is attached and not mounted" wait_for 90 has_state "$second" Appeared
+	if hang_unmount e; then
+		# How the busy unmount ends is not ours to choose. With success: this rmdir takes the directory without the
+		# record of the first disk, the second disk can be mounted at the same path, and the retries of the first
+		# record must not touch it. Without success: the old mount is listed again, and a retry must remove it.
+		# rmdir runs in the background and is never waited for: it has no limit.
+		sudo -n rmdir "$mp" 2>/dev/null &
+		"$CLI" mount "$second" 2>&1
+		waited_and_mounted e "$second" # another record: it asks for the name before it makes a mount point
+		mp2=$(mpoint_of "$second")
+		wpid2=$(worker_of "$mp2")
+		echo "EVIDENCE I-DMN-38 e: first disk at $mp, second at $mp2; FUSE mounts now:"
+		mount | grep -F macfuse | sed 's/^/EVIDENCE I-DMN-38 e:   /'
+		sleep 15 # longer than the time between two retries
+		check "I-DMN-38 e: the second disk is still mounted after a retry for the first" has_state "$second" Mounted
+		check "I-DMN-38 e: with the same worker ($wpid2)" [ "$(worker_of "$mp2")" = "${wpid2:-none}" ]
+		check "I-DMN-38 e: only the mount of the second disk is left" [ "$(mount | grep -cF macfuse)" = 1 ]
+		check "I-DMN-38 e: and it is that of the second disk" sh -c 'mount | grep -qF " on $1 ("' _ "$mp2"
+		# "left: denied" is right when the second disk has the path: the directory is not that of the record
+		[ "$mp2" = "$mp" ] || check "I-DMN-38 e: no directory was left" lacks "$(new38)" "$bsd: the mount point directory was left"
+		check "I-DMN-38 e: the retry has settled the record of the first disk" has_line "$bsd: the mount left after the teardown is gone (retry)"
+		"$CLI" mount "$bsd" 2>&1
+		check "I-DMN-38 e: the first disk is mounted again" wait_for 60 has_state "$bsd" Mounted
+		new38 | head -n 90 | sed 's/^/EVIDENCE I-DMN-38 e log: /'
+	fi
+	detach_image "$second"
+	rm -f "$work/second.img"
+	echo "== I-DMN-38 f (T-M7-138): the daemon is stopped while an attach waits for the name"
+	go_on
+	detach_image "$bsd"
+	rm -f "$img"
+	reset_journal
+	img=$(fresh_image clean-256m-4k)
+	bsd=$(attach_image "$img")
+	if hang_unmount f; then
+		"$CLI" mount "$bsd" 2>&1
+		check "I-DMN-38 f: the attach waits for the name" wait_for 30 has_line "$bsd: macOS is still busy with an unmount"
+		dpid=$(daemon_pid)
+		t0=$(now_ms)
+		stop_daemon
+		check "I-DMN-38 f: the daemon ends" wait_for 60 no_process "$dpid"
+		ms=$(($(now_ms) - t0))
+		check "I-DMN-38 f: within 10 s ($ms ms)" [ "$ms" -le 10000 ]
+		check "I-DMN-38 f: after the last step of its stop" has_line "ntfsmacd: stopped"
+		check "I-DMN-38 f: every volume was settled" lacks "$(new38)" "not every volume was settled"
+		check "I-DMN-38 f: the wait had not ended by itself" lacks "$(new38)" "$bsd: the name of this volume answers again"
+		new38 | tail -n 12 | sed 's/^/EVIDENCE I-DMN-38 f log: /'
+		echo "EVIDENCE I-DMN-38 f: lstat of the directory: $("$work/bin/dmn_holders" stat "$mp" 120)"
+		back=$(mount | grep -cF " on $mp (macfuse")
+		echo "EVIDENCE I-DMN-38 f: FUSE mounts after that: $(mount | grep -cF macfuse), of this volume: $back"
+		# An unmount that ends without success leaves the mount in the table, without a worker, and here no daemon
+		# is there to remove it. The journal entry of the session names it, so the next start does.
+		l38=0 # a new log
+		start_daemon
+		if [ "$back" != 0 ]; then
+			check "I-DMN-38 f: the next start removes the mount that came back" \
+				wait_for 30 has_line "restart: forced unmount of a mount of the earlier daemon: ok"
+		else
+			echo "EVIDENCE I-DMN-38 f: NOT SHOWN: the mount did not come back, so the next start had none to remove"
+		fi
+		wait_for 120 settled_row "$bsd" || true
+		has_state "$bsd" Mounted || "$CLI" mount "$bsd" 2>&1
+		check "I-DMN-38 f: the volume is mounted again" wait_for 120 has_state "$bsd" Mounted
+		eq "I-DMN-38 f: and it is the only FUSE mount" "$(mount | grep -cF macfuse)" 1
+		"$CLI" unmount "$bsd" >/dev/null 2>&1
+		check "I-DMN-38 f: no mount is left at the end" wait_for 90 no_fuse_mounts # Spotlight can hold it for 60 s
+	fi
+	go_on
+	trap - EXIT INT TERM
 	stop_daemon
+	detach_image "$bsd"
+	rm -f "$img"
 	reset_journal # a session whose worker was stopped may have ended not clean
 else
 	failf "I-DMN-37: dmn_holders did not build"

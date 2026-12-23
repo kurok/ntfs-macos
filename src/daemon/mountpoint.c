@@ -127,6 +127,24 @@ ntfsmac_dmn_status ntfsmac_mountpoint_create_in(const char *parent, uid_t parent
 	return NTFSMAC_DMN_OK;
 }
 
+ntfsmac_dmn_status ntfsmac_mountpoint_probe_in(const char *parent, const char *label, size_t label_len,
+					       uint64_t serial)
+{
+	char base[NTFSMAC_LABEL_PART_SIZE];
+	int pfd, e = 0;
+
+	if (parent == NULL || parent[0] != '/' || (label == NULL && label_len != 0) ||
+	    ntfsmac_label_sanitize(label, label_len, serial, base, sizeof base) == 0)
+		return NTFSMAC_DMN_E_INVAL;
+	pfd = open(parent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (pfd < 0)
+		return NTFSMAC_DMN_E_IO;
+	if (ntfsmac_leaf_probe(pfd, base) != 0)
+		e = errno;
+	close(pfd);
+	return e == 0 ? NTFSMAC_DMN_OK : e == EEXIST ? NTFSMAC_DMN_E_BUSY : NTFSMAC_DMN_E_IO;
+}
+
 ntfsmac_dmn_status ntfsmac_mountpoint_create(const char *label, size_t label_len,
 					     uint64_t serial, uid_t console_uid,
 					     gid_t console_gid, ntfsmac_mountpoint *mp)
@@ -146,7 +164,9 @@ void ntfsmac_mountpoint_release(ntfsmac_mountpoint *mp)
 
 /*
  * Called after the volume is unmounted and the worker is gone, so the name
- * no longer leads into a file system served by the worker. Even so, the
+ * no longer leads into a file system served by the worker. While macOS is
+ * still busy with the unmount this call can wait in the kernel: after a
+ * mount, use ntfsmac_mw_remove_mountpoint() (mountwatch.h). Even so, the
  * parent is opened with O_NOFOLLOW and the leaf is examined with
  * AT_SYMLINK_NOFOLLOW.
  *

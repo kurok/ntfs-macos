@@ -350,6 +350,10 @@ static void u_label_08(void)
 	dfd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
 	CHECK(dfd >= 0);
 
+	/* The look before the create: a free name, and nothing is made. */
+	CHECK(ntfsmac_leaf_probe(dfd, "DATA") == 0);
+	CHECK(fstatat(dfd, "DATA", &st, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT);
+
 	/* Free name: used as is, device and inode of the created directory returned. */
 	CHECK(ntfsmac_leaf_create(dfd, "DATA", 0755, leaf, sizeof(leaf), &dev, &ino) == 0);
 	CHECK(strcmp(leaf, "DATA") == 0);
@@ -360,6 +364,8 @@ static void u_label_08(void)
 	/* DATA exists: DATA 2, then DATA 3 ... DATA 99. */
 	for (i = 2; i <= 99; i++) {
 		snprintf(want, sizeof(want), "DATA %d", i);
+		CHECK(ntfsmac_leaf_probe(dfd, "DATA") == 0);
+		CHECK(fstatat(dfd, want, &st, AT_SYMLINK_NOFOLLOW) != 0);
 		CHECK(ntfsmac_leaf_create(dfd, "DATA", 0755, leaf, sizeof(leaf), NULL, NULL) == 0);
 		if (strcmp(leaf, want) != 0) {
 			fprintf(stderr, "FAIL: collision %d gave '%s', want '%s'\n", i, leaf, want);
@@ -368,7 +374,15 @@ static void u_label_08(void)
 		CHECK(strlen(leaf) <= NTFSMAC_LEAF_MAX_BYTES);
 		snprintf(names[nn++], NTFSMAC_LEAF_SIZE, "%s", leaf);
 	}
-	/* After 99: refusal, nothing created. */
+	/* After 99: refusal, nothing created. The look says the same, and refuses what is no label part. */
+	errno = 0;
+	CHECK(ntfsmac_leaf_probe(dfd, "DATA") == -1 && errno == EEXIST);
+	errno = 0;
+	CHECK(ntfsmac_leaf_probe(dfd, "a/b") == -1 && errno == EINVAL);
+	errno = 0;
+	CHECK(ntfsmac_leaf_probe(dfd, NULL) == -1 && errno == EINVAL);
+	errno = 0;
+	CHECK(ntfsmac_leaf_probe(-1, "DATA") == -1 && errno == EBADF);
 	errno = 0;
 	CHECK(ntfsmac_leaf_create(dfd, "DATA", 0755, leaf, sizeof(leaf), NULL, NULL) == -1);
 	CHECK(errno == EEXIST);
@@ -380,6 +394,7 @@ static void u_label_08(void)
 		char target[600];
 
 		CHECK(symlinkat("nowhere", dfd, "LINK") == 0);
+		CHECK(ntfsmac_leaf_probe(dfd, "LINK") == 0); /* "LINK 2" is free */
 		CHECK(ntfsmac_leaf_create(dfd, "LINK", 0755, leaf, sizeof(leaf), NULL, NULL) == 0);
 		CHECK(strcmp(leaf, "LINK 2") == 0);
 		CHECK(fstatat(dfd, "nowhere", &st, AT_SYMLINK_NOFOLLOW) != 0); /* target not created */

@@ -353,6 +353,16 @@ bool ntfsmac_volrec_may_be_mounted(int seen);
  */
 bool ntfsmac_volrec_keep_after_look(int seen, int after);
 
+/*
+ * T-M7-138: is a FUSE mount that is listed at a kept mount point (its f_fsid is `id`) this volume's own?
+ * While its mount never left the table (`left_table` false), any one at the path is, as T-M7-27 has it. macOS
+ * does not list a mount while its unmount runs, and lists it again when that unmount ends without success, so
+ * a mount that left the table can come back. By then another volume of the same name can be mounted at the
+ * path. So the mount must have the recorded f_fsid (`own`, when `has_id`), and, as those values are used
+ * again, `other_live` must be false: no other volume is mounted, or being mounted, at the path.
+ */
+bool ntfsmac_volrec_own_mount(bool left_table, bool has_id, uint64_t own, uint64_t id, bool other_live);
+
 /* ------------------------------------------------------------------ */
 /* Another driver's mount at attach time (claim.c, T-M7-11)            */
 /* ------------------------------------------------------------------ */
@@ -905,7 +915,10 @@ typedef struct ntfsmac_mountpoint {
 	char path[128];           /* "/Volumes/<leaf>", built from the sanitised leaf */
 } ntfsmac_mountpoint;
 
-/* `label` is the raw label from the verdict; it goes through the sanitiser first. */
+/*
+ * `label` is the raw label from the verdict; it goes through the sanitiser first. While macOS is still busy
+ * with an unmount of the same name this call waits in the kernel: ask ntfsmac_mw_probe_mountpoint() first.
+ */
 ntfsmac_dmn_status ntfsmac_mountpoint_create(const char *label, size_t label_len,
 					     uint64_t serial, uid_t console_uid,
 					     gid_t console_gid, ntfsmac_mountpoint *mp);

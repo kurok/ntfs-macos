@@ -147,7 +147,7 @@ static void reap_trace(pid_t pid, char step)
 
 		memset(&si, 0, sizeof si);
 		g_zombie_at_kill = waitid(P_PID, (id_t)pid, &si, WEXITED | WNOHANG | WNOWAIT) == 0 &&
-				   si.si_pid == pid;
+				   si.si_pid == pid && si.si_code != CLD_STOPPED; /* macOS: also a stopped child */
 	}
 }
 
@@ -2028,6 +2028,152 @@ static void test_volmark_foreign_exit(void)
 	close(run.device_fd);
 }
 
+/* Is the child `pid` stopped by a signal now? Asked for up to 2 s when `want` is true. */
+static bool paused(pid_t pid, bool want)
+{
+	int i;
+
+	for (i = 0; i < (want ? 200 : 1); i++) {
+		siginfo_t si;
+
+		memset(&si, 0, sizeof si);
+		if (waitid(P_PID, (id_t)pid, &si, WSTOPPED | WNOHANG | WNOWAIT) == 0 && si.si_pid == pid &&
+		    si.si_code == CLD_STOPPED)
+			return true;
+		if (want)
+			usleep(10000);
+	}
+	return false;
+}
+
+/* Does the stand-in `worker-beat` write to its stderr file? Looks for up to `ms`. */
+static bool beats(unsigned ms)
+{
+	uint64_t end = now_ms() + ms;
+	struct stat a, b;
+
+	if (fstat(g_err_fd, &a) != 0)
+		return false;
+	do {
+		usleep(10000);
+		if (fstat(g_err_fd, &b) == 0 && b.st_size > a.st_size)
+			return true;
+	} while (now_ms() < end);
+	return false;
+}
+
+/*
+ * U-SPN-57 (T-M7-138): a worker paused with SIGSTOP has not ended. On macOS waitid(WEXITED) reports a
+ * stopped child too. The poll says "not exited", sends no signal and keeps the handle; after SIGCONT the
+ * worker runs on. Killed while it is paused, it is reported as any other end.
+ */
+static void test_paused_worker(void)
+{
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_child child;
+	pid_t p1 = 0, p2 = 0;
+	int dev = open_device(O_RDWR), status = 0, i;
+	bool ro = true, exited = true;
+
+	link_as("worker-beat");
+	new_err_file();
+	c.child_stderr_fd = g_err_fd;
+	c.worker_path = path_of("worker-beat");
+	c.reap_trace = reap_trace;
+	ntfsmac_spawn_config_set(&c);
+	g_polls = 0;
+	g_polls_until_mount = 0;
+	run = worker_run(dev, -1, false, 5);
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_OK);
+	CHECK(beats(5000)); /* it has reported its process ids before the first beat */
+	CHECK(child.pid > 1 && read_pids(g_err_path, &p1, &p2));
+	if (child.pid <= 1 || p2 <= 1) {
+		(void)ntfsmac_child_kill_group(&child);
+		close(dev);
+		return; /* reported above */
+	}
+	CHECK_EQ_INT(p1, child.pid);
+	trace_reset();
+	CHECK_EQ_INT(test_kill(p1, SIGSTOP), 0);
+	CHECK(paused(p1, true));
+	for (i = 0; i < 20; i++) {
+		exited = true;
+		CHECK_EQ_INT(ntfsmac_child_poll(&child, &exited, &status), NTFSMAC_DMN_OK);
+		CHECK(!exited);
+		if (exited)
+			break;
+		usleep(5000);
+	}
+	CHECK(strcmp(g_trace, "") == 0); /* no step of the end of a child: no kill, no reap */
+	CHECK_EQ_INT(child.pid, p1);
+	CHECK(paused(p1, false));
+	CHECK(!beats(100));
+	CHECK_EQ_INT(test_kill(p2, 0), 0); /* the rest of its group is alive too */
+	if (child.pid == p1) {
+		CHECK_EQ_INT(test_kill(p1, SIGCONT), 0);
+		CHECK(beats(2000));
+		CHECK_EQ_INT(ntfsmac_child_poll(&child, &exited, &status), NTFSMAC_DMN_OK);
+		CHECK(!exited);
+		/* Paused again, then killed by somebody: this is an end. */
+		CHECK_EQ_INT(test_kill(p1, SIGSTOP), 0);
+		CHECK(paused(p1, true));
+		CHECK_EQ_INT(test_kill(p1, SIGKILL), 0);
+		for (i = 0; i < 500 && !exited; i++) {
+			CHECK_EQ_INT(ntfsmac_child_poll(&child, &exited, &status), NTFSMAC_DMN_OK);
+			usleep(10000);
+		}
+		CHECK(exited);
+		CHECK_EQ_INT(status, 128 + SIGKILL);
+		CHECK_EQ_INT(child.pid, -1);
+		CHECK(strcmp(g_trace, "pkr") == 0);
+		CHECK_EQ_INT(g_zombie_at_kill, 1);
+	}
+	CHECK(gone(p2));
+	close(dev);
+}
+
+/*
+ * U-SPN-58 (T-M7-138): a probe or a volmark that is paused after the end of its output and before its
+ * exit gets the time that is left, no more: it is killed at the deadline.
+ */
+static void test_paused_tools(void)
+{
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_probe_run pr;
+	ntfsmac_volmark_run vr;
+	ntfsmac_probe_verdict v;
+	uint64_t t0;
+	int code = 99, dev = open_device(O_RDWR);
+
+	link_as("probe-pauseatend");
+	link_as("volmark-pauseatend");
+	c.probe_path = path_of("probe-pauseatend");
+	c.volmark_path = path_of("volmark-pauseatend");
+	ntfsmac_spawn_config_set(&c);
+
+	memset(&pr, 0, sizeof pr);
+	pr.device_fd = dev;
+	pr.timeout_s = 1;
+	memset(&v, 0, sizeof v);
+	t0 = now_ms();
+	CHECK_EQ_INT(ntfsmac_spawn_probe(&pr, &v), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK(now_ms() - t0 >= 900 && now_ms() - t0 < 6000);
+	CHECK_EQ_INT(v.state, NTFSMAC_PROBE_STATE_UNKNOWN);
+
+	memset(&vr, 0, sizeof vr);
+	vr.device_fd = dev;
+	vr.serial = 0x12AB;
+	vr.total_sectors = 2048;
+	vr.timeout_s = 5;
+	t0 = now_ms();
+	/* volmark_write_wait_s of base_config(), 1 s, counts from the go byte */
+	CHECK_EQ_INT(ntfsmac_spawn_volmark(&vr, true, &code), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(code, -2);
+	CHECK(now_ms() - t0 >= 900 && now_ms() - t0 < 6000);
+	close(dev);
+}
+
 int main(void)
 {
 	const char *tmp = getenv("TMPDIR");
@@ -2059,6 +2205,8 @@ int main(void)
 	test_go_handshake();
 	test_volmark_signal();
 	test_volmark_foreign_exit();
+	test_paused_worker();
+	test_paused_tools();
 
 	snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_dir);
 	if (system(cmd) != 0)

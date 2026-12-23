@@ -250,17 +250,18 @@ static void trace_step(const ntfsmac_spawn_config *cfg, pid_t pid, char step)
 }
 
 /*
- * Has `pid` exited or been killed? Looks without reaping, so that the leader
- * stays a zombie and the group id stays reserved while the caller kills the
- * group. A stopped child is not an exit.
+ * Has `pid` exited or been killed? The one rule for this in the file. Looks without reaping, so
+ * that the leader stays a zombie and the group id stays reserved while the caller kills the group.
+ * 1 when it has ended, 0 when not, -1 when the look failed (errno). A stopped child has not ended:
+ * macOS reports it here too (CLD_STOPPED), although WSTOPPED is not asked for (T-M7-138).
  */
-static bool child_has_exited(pid_t pid)
+static int child_ended(pid_t pid)
 {
 	siginfo_t si;
 
 	memset(&si, 0, sizeof(si));
 	if (waitid(P_PID, (id_t)pid, &si, WEXITED | WNOHANG | WNOWAIT) != 0)
-		return false;
+		return -1;
 	return si.si_pid == pid
 	       && (si.si_code == CLD_EXITED || si.si_code == CLD_KILLED || si.si_code == CLD_DUMPED);
 }
@@ -271,19 +272,19 @@ static bool child_has_exited(pid_t pid)
  * process could take them. So: look without reaping (the leader stays a zombie and keeps the
  * group id reserved), kill the group while it is reserved, then reap. Returns 1 when the child had
  * exited (the group was killed and the child reaped; `*status` is its wait status), 0 while it
- * still runs, and -1 when `pid` is not a child of this process.
+ * still runs or is stopped, and -1 when `pid` is not a child of this process.
  */
 static int reap_after_group_kill(const ntfsmac_spawn_config *cfg, pid_t pid, int *status)
 {
-	siginfo_t si;
 	pid_t r;
+	int e;
 
 	if (pid <= 1)
 		return -1;
-	memset(&si, 0, sizeof(si));
-	if (waitid(P_PID, (id_t)pid, &si, WEXITED | WNOHANG | WNOWAIT) != 0)
+	e = child_ended(pid);
+	if (e < 0)
 		return errno == EINTR ? 0 : -1;
-	if (si.si_pid != pid)
+	if (e == 0)
 		return 0;
 	trace_step(cfg, pid, 'p');
 	(void)kill(-pid, SIGKILL);
@@ -2390,7 +2391,7 @@ rebuild:
 		}
 		/* Has the worker exited? Peek without reaping, so that the group is
 		 * still named by a live (zombie) leader when the kill goes out. */
-		if (child_has_exited(pid)) {
+		if (child_ended(pid) == 1) {
 			int wst = 0;
 			bool reaped;
 

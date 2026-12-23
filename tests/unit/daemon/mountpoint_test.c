@@ -21,10 +21,12 @@
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "check.h"
 #include "mountpoint_impl.h"
+#include "mountwatch.h"
 
 static char g_root[128];
 
@@ -160,6 +162,102 @@ static void test_label_bytes(void)
 	CHECK(strlen(mp.path) == strlen(g_root) + 1 + 64);
 	ntfsmac_mountpoint_remove(&mp);
 	CHECK_EQ_INT(count_entries(g_root), 0);
+}
+
+/*
+ * U-DMN-MP-11 (T-M7-138): the removal in a child with a time limit gives the same answers as the call itself:
+ * removed, already gone, not empty, not the directory that was made. The record is only read.
+ */
+static void test_remove_bounded(void)
+{
+	ntfsmac_mountpoint mp, saved;
+	char file[256];
+
+	CHECK_EQ_INT(ntfsmac_mw_remove_mountpoint(NULL, 5000, NULL), NTFSMAC_DMN_E_INVAL);
+	CHECK_EQ_INT(create("Bounded", 7, &mp), NTFSMAC_DMN_OK);
+	snprintf(file, sizeof file, "%s/f", mp.path);
+	CHECK_EQ_INT(close(open(file, O_CREAT | O_WRONLY, 0600)), 0);
+	saved = mp;
+	CHECK_EQ_INT(ntfsmac_mw_remove_mountpoint(&mp, 5000, NULL), NTFSMAC_DMN_E_BUSY);
+	CHECK(exists(file));
+	unlink(file);
+	mp.ino++;
+	CHECK_EQ_INT(ntfsmac_mw_remove_mountpoint(&mp, 5000, NULL), NTFSMAC_DMN_E_DENIED);
+	CHECK(exists(mp.path));
+	mp.ino--;
+	CHECK_EQ_INT(ntfsmac_mw_remove_mountpoint(&mp, 5000, NULL), NTFSMAC_DMN_OK);
+	CHECK(!exists(mp.path));
+	CHECK_EQ_INT(ntfsmac_mw_remove_mountpoint(&mp, 5000, NULL), NTFSMAC_DMN_OK);
+	CHECK(mp.dirfd == saved.dirfd && fcntl(mp.dirfd, F_GETFD) >= 0 && strcmp(mp.path, saved.path) == 0);
+	ntfsmac_mountpoint_release(&mp);
+}
+
+/*
+ * U-DMN-MP-12 (T-M7-138): the look at the names before the create, in the same kind of child: a free name, all
+ * names taken, no such parent, no label. It makes nothing. Without a child there is no answer (E_TIMEOUT),
+ * for this look and for the removal, so that the daemon tries again and does not forget the directory.
+ */
+static void test_probe_bounded(void)
+{
+	ntfsmac_mountpoint mp;
+	char p[256];
+	pid_t pid;
+	int i, st = 0, n = count_entries(g_root);
+
+	CHECK_EQ_INT(ntfsmac_mw_probe_mountpoint(g_root, "Look", 4, 7, 5000, NULL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(count_entries(g_root), n);
+	for (i = 1; i <= 99; i++) {
+		if (i == 1)
+			snprintf(p, sizeof p, "%s/Look", g_root);
+		else
+			snprintf(p, sizeof p, "%s/Look %d", g_root, i);
+		CHECK_EQ_INT(mkdir(p, 0700), 0);
+		if (i > 2 && i < 98)
+			continue;
+		CHECK_EQ_INT(ntfsmac_mw_probe_mountpoint(g_root, "Look", 4, 7, 5000, NULL),
+			     i < 99 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_BUSY);
+	}
+	for (i = 1; i <= 99; i++) {
+		if (i == 1)
+			snprintf(p, sizeof p, "%s/Look", g_root);
+		else
+			snprintf(p, sizeof p, "%s/Look %d", g_root, i);
+		CHECK_EQ_INT(rmdir(p), 0);
+	}
+	snprintf(p, sizeof p, "%s/no-such-parent", g_root);
+	CHECK_EQ_INT(ntfsmac_mw_probe_mountpoint(p, "Look", 4, 7, 5000, NULL), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(ntfsmac_mw_probe_mountpoint(g_root, NULL, 4, 7, 5000, NULL), NTFSMAC_DMN_E_INVAL);
+
+	/* No process can be started: in a child, because macOS does not let a user raise the limit again. */
+	CHECK_EQ_INT(create("Look", 7, &mp), NTFSMAC_DMN_OK);
+	pid = fork();
+	if (pid == 0) {
+		struct rlimit low;
+
+		if (getrlimit(RLIMIT_NPROC, &low) != 0)
+			_exit(4);
+		low.rlim_cur = 1;
+		if (setrlimit(RLIMIT_NPROC, &low) != 0)
+			_exit(4);
+		pid = fork();
+		if (pid == 0)
+			_exit(0);
+		if (pid > 0) {
+			(void)waitpid(pid, NULL, 0);
+			_exit(3); /* the limit does not hold for this user */
+		}
+		if (ntfsmac_mw_probe_mountpoint(g_root, "Look", 4, 7, 5000, NULL) != NTFSMAC_DMN_E_TIMEOUT)
+			_exit(1);
+		_exit(ntfsmac_mw_remove_mountpoint(&mp, 5000, NULL) == NTFSMAC_DMN_E_TIMEOUT ? 0 : 2);
+	}
+	CHECK(pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st));
+	if (WIFEXITED(st) && WEXITSTATUS(st) == 3)
+		fprintf(stderr, "U-DMN-MP-12: NOTE: the limit of processes does not hold for this user (root?); "
+			"the part without a child is skipped\n");
+	else
+		CHECK_EQ_INT(WIFEXITED(st) ? WEXITSTATUS(st) : -1, 0); /* 1: the look, 2: the removal, 4: the limit */
+	CHECK(exists(mp.path));
+	CHECK_EQ_INT(ntfsmac_mountpoint_remove(&mp), NTFSMAC_DMN_OK);
 }
 
 /* U-DMN-MP-03: the base name and " 2" to " 99" (99 names), then Busy; nothing existing is reused. */
@@ -470,6 +568,8 @@ int main(void)
 	test_sanitised();
 	test_label_bytes();
 	test_collisions();
+	test_remove_bounded();
+	test_probe_bounded();
 	test_existing_dir_untouched();
 	test_remove_nonempty();
 	test_remove_identity();

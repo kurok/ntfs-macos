@@ -84,6 +84,8 @@
 #define UNMOUNT_VERIFY_POLLS 10u   /* after an OK or "not a mount" answer: wait up to 10 x 100 ms for the mount to go */
 #define UNMOUNT_VERIFY_STEP_MS 100u
 #define KEEP_RETRY_S 10u   /* a mount left after a teardown: another forced unmount this often (T-M7-27) */
+#define MP_REMOVE_MS 2000u /* the removal of a mount point directory, or a look at its name, in a child (T-M7-138) */
+#define MP_BUSY_WAIT_MS 60000u /* an attach waits this long for such a name while macOS is busy with an unmount */
 #define KEEP_RETRY_MAX 6u  /* and at most this many times; then at the next attach or disk-gone */
 #define UNMOUNTING_STUCK_MS 30000u /* a volume Unmounting for longer, with its mount present, goes back to Mounted */
 #define DA_SEEN_WAIT_MS 5000u  /* after a worker exit: wait for Disk Arbitration's unmount report */
@@ -167,6 +169,8 @@ struct vol {
 	bool mnt_has_id;                      /* (m) the worker's mount appeared: `mnt_id` is its f_fsid */
 	uint64_t mnt_id;                      /* (m) T-M7-31: the volume's own mount, for the watcher */
 	bool mp_kept;                         /* (m) T-M7-27: the mount point outlived the teardown */
+	bool mp_left_table;                   /* (m) T-M7-138: the mount of the kept `mp` was seen gone, but macOS can
+					       * still be busy with its unmount: it can come back (own_mount_seen()) */
 	uint64_t session_id;                  /* (m) 0 without an entry */
 	ntfsmac_vol_mode session_mode;        /* (m) the mode of the begun session, NONE without one; set with
 					       * `session_id` in jq_begin(), cleared with it when the
@@ -913,7 +917,37 @@ static bool mount_present(const char *path)
 static bool seam_names_vol(const char *path, const vol *v);
 #endif
 
-/* mount_seen() of the volume's mount point; the test seam --fail-mount-look-file makes it -1. */
+/*
+ * mount_seen() of the volume's mount point, but only for a mount that is its own (T-M7-138,
+ * ntfsmac_volrec_own_mount()). The other volumes are looked at after the table was read: a volume names its
+ * mount point before its mount is there.
+ */
+static int own_mount_seen(const vol *v)
+{
+	ntfsmac_mw_mount *m = NULL;
+	size_t n = 0, i;
+	bool left, has_id, other = false;
+	uint64_t own;
+	const vol *o;
+	int found = 0;
+
+	if (ntfsmac_mw_list(&m, &n) != NTFSMAC_DMN_OK)
+		return -1;
+	pthread_mutex_lock(&g_mu);
+	left = v->mp_left_table;
+	has_id = v->mnt_has_id;
+	own = v->mnt_id;
+	for (o = g_vols; o != NULL && !other; o = o->next)
+		other = o != v && !o->mp_kept && strcmp(o->mountpoint, v->mp.path) == 0;
+	pthread_mutex_unlock(&g_mu);
+	for (i = 0; i < n && !found; i++)
+		found = m[i].fuse && strcmp(m[i].path, v->mp.path) == 0 &&
+			ntfsmac_volrec_own_mount(left, has_id, own, m[i].id, other);
+	free(m);
+	return found;
+}
+
+/* own_mount_seen(); the test seam --fail-mount-look-file makes it -1. */
 static int vol_mount_seen(const vol *v)
 {
 #if defined(NTFSMAC_TEST_SEAMS)
@@ -922,7 +956,7 @@ static int vol_mount_seen(const vol *v)
 		return -1;
 	}
 #endif
-	return mount_seen(v->mp.path);
+	return own_mount_seen(v);
 }
 
 /*
@@ -1092,13 +1126,14 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 			     kill_w, &so);
 	kept = so.kept <= nm ? so.kept : nm; /* the step keeps rows of this listing only */
 	/*
-	 * A mount kept after its teardown (T-M7-27) that is no longer in the table: the record forgets
-	 * its f_fsid and stops naming the path to the watcher (f_fsid values are reused, so a later
-	 * mount there is judged like any other); the directory goes at the next clean-up.
+	 * A mount kept after its teardown (T-M7-27) that is no longer in the table: macOS can still be busy
+	 * with its unmount, and then the mount can come back (T-M7-138). So the record keeps its f_fsid and
+	 * the path until the next clean-up, or a mount that comes back would be stray and stop the user's
+	 * workers; but from now on only a mount with that f_fsid is its own (own_mount_seen()).
 	 */
 	for (i = 0; so.judged && so.overflow_uids == 0 && i < nw; i++) {
 		size_t k;
-		bool there = false, forgot = false;
+		bool there = false, left = false;
 
 		if (w[i].live || !w[i].has_id)
 			continue;
@@ -1108,15 +1143,14 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 		if (there)
 			continue;
 		pthread_mutex_lock(&g_mu);
-		if (wv[i]->mp_kept && !wv[i]->wk_live && wv[i]->mnt_has_id && wv[i]->mnt_id == w[i].id) {
-			wv[i]->mnt_has_id = false;
-			wv[i]->mountpoint[0] = '\0';
-			forgot = true;
+		if (wv[i]->mp_kept && !wv[i]->mp_left_table && !wv[i]->wk_live && wv[i]->mnt_has_id &&
+		    wv[i]->mnt_id == w[i].id) {
+			wv[i]->mp_left_table = true;
+			left = true;
 		}
 		pthread_mutex_unlock(&g_mu);
-		if (forgot)
-			NTFSMAC_LOGI("%s: the mount kept after the teardown is gone from the table: its identity is "
-				     "forgotten", wv[i]->bsd);
+		if (left)
+			NTFSMAC_LOGI("%s: the mount kept after the teardown is gone from the table", wv[i]->bsd);
 	}
 	if (so.too_big)
 		NTFSMAC_LOGE("the mount table has more than %u rows: failing closed, every live worker is "
@@ -1537,6 +1571,7 @@ static void mp_clear(vol *v)
 	v->mountpoint[0] = '\0';
 	v->mnt_has_id = false;
 	v->mp_kept = false;
+	v->mp_left_table = false;
 	pthread_mutex_unlock(&g_mu);
 	v->keep_tries = 0;
 	v->keep_gen++; /* a retry still queued finds nothing to do */
@@ -1544,49 +1579,116 @@ static void mp_clear(vol *v)
 
 static void keep_schedule(vol *v);
 
+/* The record keeps the mount point, and a bounded retry cleans it up later. */
+static void mp_keep(vol *v)
+{
+	pthread_mutex_lock(&g_mu);
+	v->mp_kept = true;
+	pthread_mutex_unlock(&g_mu);
+	v->keep_tries = 0;
+	keep_schedule(v);
+}
+
+/* What is left of a mount point. */
+typedef enum kept_left {
+	KEPT_NOTHING,   /* the record has no mount point any more */
+	KEPT_MOUNT,     /* the mount may still be there */
+	KEPT_DIRECTORY  /* the mount is gone, but its directory gives no answer yet (T-M7-138) */
+} kept_left;
+
+/*
+ * Remove the directory of a mount that is gone; the record then forgets the mount point. With no answer in time
+ * macOS is still busy with the unmount (T-M7-138): the record keeps the mount point, and from now on takes a
+ * mount at the path as its own only by its identity (own_mount_seen()). With an answer the unmount has ended,
+ * and when that was without success, the mount is listed again.
+ */
+static kept_left mp_remove(vol *v, unsigned timeout_ms)
+{
+	ntfsmac_dmn_status st = ntfsmac_mw_remove_mountpoint(&v->mp, timeout_ms,
+							     timeout_ms > MP_REMOVE_MS ? stopping : NULL);
+
+	if (st == NTFSMAC_DMN_E_TIMEOUT) {
+		NTFSMAC_LOGW("%s: no answer about the directory %s, macOS is still busy with its unmount: it is left "
+			     "for now", v->bsd, v->mp.path);
+		pthread_mutex_lock(&g_mu);
+		v->mp_left_table = true;
+		pthread_mutex_unlock(&g_mu);
+		return KEPT_DIRECTORY;
+	}
+	if (st != NTFSMAC_DMN_OK) {
+		if (ntfsmac_volrec_may_be_mounted(mount_look(v))) {
+			NTFSMAC_LOGW("%s: the unmount of %s ended and the mount is still there", v->bsd, v->mp.path);
+			return KEPT_MOUNT;
+		}
+		NTFSMAC_LOGW("%s: the mount point directory was left: %s", v->bsd, ntfsmac_dmn_status_name(st));
+	}
+	mp_clear(v);
+	return KEPT_NOTHING;
+}
+
 /*
  * Section 4.5 step 7 and the end of a failed start: what the record keeps of the mount point
  * (T-M7-27, ntfsmac_volrec_keep_mount()). The descriptor goes in every case (T-M7-32). While the
  * mount is still there the record keeps the path, the directory's identity and the mount's f_fsid:
  * the watcher then takes that mount as this volume's own (not live) and does not stop the user's
  * other workers for it, and a bounded retry unmounts it later. Otherwise the directory is removed
- * (only by device and inode, only when empty) and the record forgets the mount point.
+ * (only by device and inode, only when empty) and the record forgets the mount point. A directory that
+ * cannot be looked at yet is kept too, for the same retry; a daemon that stops leaves it (T-M7-138).
  */
 static void mp_finish(vol *v, bool still_mounted)
 {
-	ntfsmac_dmn_status st;
-
 	if (!v->mp_valid)
 		return;
 	ntfsmac_mountpoint_release(&v->mp);
-	if (ntfsmac_volrec_keep_mount(still_mounted)) {
+	if (ntfsmac_volrec_keep_mount(still_mounted))
 		NTFSMAC_LOGW("%s: %s is still mounted: the record keeps it, and the forced unmount is tried "
 			     "again every %u s, at most %u times", v->bsd, v->mp.path, KEEP_RETRY_S, KEEP_RETRY_MAX);
-		pthread_mutex_lock(&g_mu);
-		v->mp_kept = true;
-		pthread_mutex_unlock(&g_mu);
-		v->keep_tries = 0;
-		keep_schedule(v);
+	else if (mp_remove(v, MP_REMOVE_MS) == KEPT_NOTHING)
 		return;
-	}
-	st = ntfsmac_mountpoint_remove(&v->mp);
-	if (st != NTFSMAC_DMN_OK)
-		NTFSMAC_LOGW("%s: the mount point directory was left: %s", v->bsd, ntfsmac_dmn_status_name(st));
-	mp_clear(v);
+	mp_keep(v);
+}
+
+static uint64_t ext_now_ms(void);
+
+/* T-M7-27: the clean-up of a kept mount point: a forced unmount while the mount is there, then the directory. */
+static kept_left kept_cleanup(vol *v, const char *why)
+{
+	kept_left left;
+	int again = 0;
+
+	if (!v->mp_valid)
+		return KEPT_NOTHING;
+	do {
+		if (mount_left_after_force(v, why)) /* T-M7-67: an unreadable table keeps the record */
+			return KEPT_MOUNT;
+		left = mp_remove(v, MP_REMOVE_MS);
+	} while (left == KEPT_MOUNT && !again++); /* T-M7-138: it came back after the look: once more */
+	if (left == KEPT_NOTHING)
+		NTFSMAC_LOGI("%s: the mount left after the teardown is gone (%s)", v->bsd, why);
+	return left;
 }
 
 /*
- * T-M7-27: the clean-up of a kept mount point: a forced unmount while the mount is there, then the
- * directory. True when the record no longer has a mount point.
+ * T-M7-138, in an attach: macOS can be busy with the unmount of an earlier session for about a minute, and
+ * until then no call that names its mount point returns. Such a name is waited for here, where the daemon
+ * can still stop, and not in the kernel: with `pv` the names that the mount point of this volume can get
+ * (another disk of the same name, or this disk attached again), without it the directory that the record
+ * kept, which kept_cleanup() has just tried; it is removed as soon as it answers, but the mount can be there
+ * again, so the caller cleans up once more. One child waits, however long it takes. False: no answer in
+ * MP_BUSY_WAIT_MS, or the daemon stops.
  */
-static bool kept_cleanup(vol *v, const char *why)
+static bool mp_name_wait(vol *v, const ntfsmac_probe_verdict *pv)
 {
-	if (!v->mp_valid)
+	if (pv != NULL && ntfsmac_mw_probe_mountpoint(NULL, pv->label, pv->label_len, pv->serial, MP_REMOVE_MS, NULL) !=
+				  NTFSMAC_DMN_E_TIMEOUT)
 		return true;
-	if (mount_left_after_force(v, why)) /* T-M7-67: an unreadable table keeps the record */
+	NTFSMAC_LOGW("%s: macOS is still busy with an unmount under the name of this volume: the attach waits for it, "
+		     "up to %u s", v->bsd, MP_BUSY_WAIT_MS / 1000u);
+	if (pv != NULL ? ntfsmac_mw_probe_mountpoint(NULL, pv->label, pv->label_len, pv->serial, MP_BUSY_WAIT_MS,
+						     stopping) == NTFSMAC_DMN_E_TIMEOUT
+		       : mp_remove(v, MP_BUSY_WAIT_MS) == KEPT_DIRECTORY)
 		return false;
-	NTFSMAC_LOGI("%s: the mount left after the teardown is gone (%s)", v->bsd, why);
-	mp_finish(v, false);
+	NTFSMAC_LOGI("%s: the name of this volume answers again: the attach goes on", v->bsd);
 	return true;
 }
 
@@ -1608,7 +1710,7 @@ static void keep_retry(void *arg)
 	if (stale)
 		return;
 	v->keep_tries++;
-	if (kept_cleanup(v, "retry")) {
+	if (kept_cleanup(v, "retry") == KEPT_NOTHING) {
 		/* M7-D02: the mount may have been all that kept the device busy */
 		devbusy_revise(v, "the kept mount is gone");
 		kept_claim_release(v);
@@ -1617,8 +1719,8 @@ static void keep_retry(void *arg)
 	if (v->keep_tries < KEEP_RETRY_MAX)
 		keep_schedule(v);
 	else
-		NTFSMAC_LOGE("%s: %s is still mounted, or the mount table cannot be read, after %u forced "
-			     "unmounts; the next attach of the volume or "
+		NTFSMAC_LOGE("%s: %s is still mounted, its unmount has not ended, or the mount table cannot be "
+			     "read, after %u tries; the next attach of the volume or "
 			     "its removal tries again", v->bsd, v->mp.path, v->keep_tries);
 }
 
@@ -1691,7 +1793,6 @@ static void note_unmount_failed(vol *v)
 	pthread_mutex_unlock(&g_mu);
 }
 
-static uint64_t ext_now_ms(void);
 
 /*
  * One bounded unmount with the verify-after rule: an OK or "not a mount" answer counts only when
@@ -1881,7 +1982,10 @@ static bool worker_abandon(vol *v, ntfsmac_child *child)
 	return unreaped_holds(v);
 }
 
-/* Is `path` the mount point of another volume of the daemon than `v` (being mounted, mounted or kept)? */
+/*
+ * Is `path` the mount point of another volume of the daemon than `v` (being mounted, mounted or kept)? Not
+ * that of a kept record whose mount has left the table: it unmounts only its own mount there (T-M7-138).
+ */
 static bool other_volume_mount_point(const vol *v, const char *path)
 {
 	bool found = false;
@@ -1889,7 +1993,8 @@ static bool other_volume_mount_point(const vol *v, const char *path)
 
 	pthread_mutex_lock(&g_mu);
 	for (o = g_vols; o != NULL && !found; o = o->next)
-		found = o != v && o->mountpoint[0] != '\0' && strcmp(o->mountpoint, path) == 0;
+		found = o != v && !(o->mp_kept && o->mp_left_table) && o->mountpoint[0] != '\0' &&
+			strcmp(o->mountpoint, path) == 0;
 	pthread_mutex_unlock(&g_mu);
 	return found;
 }
@@ -2889,6 +2994,31 @@ static void refuse_begin(vol *v, ntfsmac_mountpoint *mp, int rd, int wr, ntfsmac
 	(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
 }
 
+/*
+ * An attach ends because nobody (or, `ev` REFUSED, somebody else than at its start) is at the console.
+ * T-M7-23, in one critical section with the reason: what was asked, kept for the attach at login; and, only
+ * when this is that attach, its queued mark (console_retry) goes, so that the watch counts the volume as
+ * waiting again. An attach of an appearance or a request leaves the mark of a retry queued meanwhile alone.
+ * Both before the kick: the watch's check runs on its own queue.
+ */
+static void no_console_end(vol *v, const attach_req *rq, ntfsmac_vol_event ev)
+{
+	ntfsmac_vol_result r;
+	ntfsmac_vol_state before;
+
+	pthread_mutex_lock(&g_mu);
+	r = sm_apply_locked(v, ev, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NO_CONSOLE_USER, NULL, &before);
+	if (r == NTFSMAC_VRES_OK) {
+		v->console_ask.manual = !rq->automatic;
+		v->console_ask.request_ro = rq->request_ro;
+		if (rq->console_retry)
+			v->console_retry = false;
+	}
+	pthread_mutex_unlock(&g_mu);
+	(void)sm_applied(v, ev, before, r);
+	console_kick();
+}
+
 static void attach_run(void *arg)
 {
 	attach_req *rq = arg;
@@ -2903,8 +3033,8 @@ static void attach_run(void *arg)
 	ntfsmac_worker_run wrun;
 	ntfsmac_child child;
 	ntfsmac_mountpoint mp;
-	uid_t cuid = 0;
-	gid_t cgid = 0;
+	uid_t cuid = 0, uid_now = 0;
+	gid_t cgid = 0, gid_now = 0;
 	int fd = -1, rd = -1, wr = -1;
 	bool mounted_ro = false, ro_final;
 	ntfsmac_vol_mode mode;
@@ -2913,6 +3043,7 @@ static void attach_run(void *arg)
 	ntfsmac_vol_result vr;
 	ntfsmac_vol_reason why;
 	bool accepted, device_free = true, vm_held, kept, stray = false;
+	kept_left left;
 	char label[NTFSMAC_LABEL_PART_SIZE];
 
 	memset(&ba, 0, sizeof ba);
@@ -2944,16 +3075,22 @@ static void attach_run(void *arg)
 	claim_again(v);
 	/*
 	 * T-M7-27: a mount of this volume that outlived its last teardown goes first. While it is still
-	 * there, no worker is started (reason `unmount`): the record keeps it and its retry goes on.
+	 * there, no worker is started (reason `unmount`): the record keeps it and its retry goes on. When only
+	 * its directory is left, the attach waits for it (T-M7-138).
 	 */
 	kept = v->mp_valid;
-	if (kept && !kept_cleanup(v, "attach")) {
-		NTFSMAC_LOGW("%s: the mount of the last session is still at %s: no new session", v->bsd, v->mp.path);
+	left = kept ? kept_cleanup(v, "attach") : KEPT_NOTHING;
+	if (left == KEPT_DIRECTORY && mp_name_wait(v, NULL))
+		left = kept_cleanup(v, "attach");
+	if (left != KEPT_NOTHING) {
+		NTFSMAC_LOGW("%s: the %s of the last session is still at %s: no new session", v->bsd,
+			     left == KEPT_MOUNT ? "mount" : "unmount", v->mp.path);
 		if (v->keep_tries >= KEEP_RETRY_MAX) {
 			v->keep_tries = 0;
 			keep_schedule(v);
 		}
-		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_UNMOUNT, NULL);
+		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE,
+			       stopping() ? NTFSMAC_VREASON_STOPPING : NTFSMAC_VREASON_UNMOUNT, NULL);
 		device_free = false;
 		goto out;
 	}
@@ -2980,30 +3117,9 @@ static void attach_run(void *arg)
 		goto out;
 	}
 	if (!console_ids(&cuid, &cgid)) {
-		ntfsmac_vol_result r;
-		ntfsmac_vol_state before;
-
 		NTFSMAC_LOGW("%s: no user at the console: the worker cannot run, leaving the disk to the "
 			     "system until a user logs in", v->bsd);
-		/*
-		 * T-M7-23, in one critical section with the reason: what was asked, kept for the attach
-		 * at login; and, only when this is that attach, its queued mark (console_retry) goes, so
-		 * that the watch counts the volume as waiting again. An attach of an appearance or a
-		 * request leaves the mark of a retry queued meanwhile alone. Both before the kick: the
-		 * watch's check runs on its own queue.
-		 */
-		pthread_mutex_lock(&g_mu);
-		r = sm_apply_locked(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE,
-				    NTFSMAC_VREASON_NO_CONSOLE_USER, NULL, &before);
-		if (r == NTFSMAC_VRES_OK) {
-			v->console_ask.manual = !rq->automatic;
-			v->console_ask.request_ro = rq->request_ro;
-			if (rq->console_retry)
-				v->console_retry = false;
-		}
-		pthread_mutex_unlock(&g_mu);
-		(void)sm_applied(v, NTFSMAC_VEV_PROBE_FAILED, before, r);
-		console_kick();
+		no_console_end(v, rq, NTFSMAC_VEV_PROBE_FAILED);
 		goto out;
 	}
 
@@ -3107,6 +3223,26 @@ static void attach_run(void *arg)
 				       NTFSMAC_VREASON_POLICY_REFUSED,
 				       ntfsmac_report_policy_note_token(da.out.policy.note));
 		notify_refused(v, pv, da.out.policy.note, da.have_entry, &da.entry);
+		goto out;
+	}
+
+	/* T-M7-138: this can take a minute, so the checks that must not be old when the worker starts come after it. */
+	if (!mp_name_wait(v, pv)) {
+		bool stop = stopping();
+
+		NTFSMAC_LOGW("%s: no mount point: %s", v->bsd,
+			     stop ? "the daemon is stopping" : "macOS is still busy with an unmount of the same name");
+		g_real.sys.close_fd(g_real.sys.ctx, fd);
+		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE,
+			       stop ? NTFSMAC_VREASON_STOPPING : NTFSMAC_VREASON_MOUNT_POINT, NULL);
+		if (!stop)
+			notify(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_reason_text("mount_point"));
+		goto out;
+	}
+	if (!console_ids(&uid_now, &gid_now) || uid_now != cuid) {
+		NTFSMAC_LOGW("%s: the user at the console has changed since the attach began: it ends", v->bsd);
+		g_real.sys.close_fd(g_real.sys.ctx, fd);
+		no_console_end(v, rq, NTFSMAC_VEV_REFUSED);
 		goto out;
 	}
 
@@ -3534,7 +3670,8 @@ static void disk_gone_run(void *arg)
 		vol_teardown(v, &a);
 	}
 	/* T-M7-27: a mount of the disk that outlived a teardown: one more clean-up now */
-	if (v->mp_valid && !stopping() && !kept_cleanup(v, "disk gone") && v->keep_tries >= KEEP_RETRY_MAX) {
+	if (v->mp_valid && !stopping() && kept_cleanup(v, "disk gone") != KEPT_NOTHING &&
+	    v->keep_tries >= KEEP_RETRY_MAX) {
 		v->keep_tries = 0;
 		keep_schedule(v);
 	}
@@ -5217,13 +5354,16 @@ settle:
  * reap after a kill (REAP_WAIT_MS): 29 s before the settlement, under SHUTDOWN_WAIT_MS. No search for
  * the process that holds the volume adds to this: both unmounts are made without one (T-M7-80). An
  * unmount call that runs into its bound can add 1 s, the wait for its killed child, and the device
- * check up to NTFSMAC_DEVICE_CHECK_WAIT_MS (2 s).
+ * check up to NTFSMAC_DEVICE_CHECK_WAIT_MS (2 s). The removal of the mount point directory after the
+ * session has a bound too (MP_REMOVE_MS, 2 s, and 1 s for its child): with a worker that is stopped, macOS
+ * can be busy with the unmount for longer than the whole stop, also after the worker was killed (T-M7-138).
  *
  * T-M7-62 (M7-F02): shutdown_vol runs on the volume's serial queue, so it starts only after an
  * attach in progress there. An attach reads the stop before its session, on the journal queue at
  * the start of the session, and again right before every spawn of its worker (spawn_gate), so no
  * worker is started after the stop began. What the attach still runs first: the probe (at most
- * PROBE_TIMEOUT_S, 20 s; then no session); or `volmark set` (20 s, NTFSMAC_VOLMARK_WRITE_WAIT_S
+ * PROBE_TIMEOUT_S, 20 s; then no session); or the wait for a busy mount point name, which looks at the
+ * stop itself (mp_name_wait(), about 3 s; then no session); or `volmark set` (20 s, NTFSMAC_VOLMARK_WRITE_WAIT_S
  * after its `w`) followed by the clean end of the session without a worker (settle_unstarted:
  * device sync, `volmark clear` with the same bounds, entry removal), after which shutdown_vol finds
  * no worker; or, when the worker was spawned before the stop, its mount wait (MOUNT_WAIT_S, 30 s;

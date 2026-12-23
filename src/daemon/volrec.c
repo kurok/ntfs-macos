@@ -92,3 +92,56 @@ bool ntfsmac_volrec_own_mount(bool left_table, bool has_id, uint64_t own, uint64
 {
 	return !left_table || (!other_live && (!has_id || id == own));
 }
+
+ntfsmac_teardown_note ntfsmac_teardown_notice(const ntfsmac_teardown_facts *f)
+{
+	ntfsmac_teardown_note n = {true, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL};
+
+	if (f->stray) {
+		n.kind = NTFSMAC_NOTIFY_STRAY_MOUNT;
+		return n;
+	}
+	if (!f->settled) {
+		n.post = false;
+		return n;
+	}
+	if (f->clear_interrupted) {
+		n.kind = NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED;
+		n.reason = "The dirty marker could not be cleared. If the volume does not mount, run ntfsmac repair "
+			   "--sync-mirror or Windows chkdsk.";
+		return n;
+	}
+	switch (f->report) {
+	case NTFSMAC_SREPORT_CLEAN:
+		n.kind = NTFSMAC_NOTIFY_EJECTED_CLEAN;
+		break;
+	case NTFSMAC_SREPORT_CLEAN_NO_FLUSH:
+		n.kind = NTFSMAC_NOTIFY_EJECTED_NO_FLUSH_CONFIRM;
+		break;
+	case NTFSMAC_SREPORT_UNCLEAN:
+	case NTFSMAC_SREPORT_CLEAR_FAILED:
+		if (f->device_held)
+			n.reason = "A program still had the drive open; see the log.";
+		else if (f->write_error_told)
+			n.post = false;
+		else if (f->report == NTFSMAC_SREPORT_CLEAR_FAILED)
+			n.reason = "The dirty marker could not be cleared.";
+		break;
+	case NTFSMAC_SREPORT_RO_CLOSED:
+	default:
+		n.post = false;
+		break;
+	}
+	return n;
+}
+
+ntfsmac_teardown_end ntfsmac_teardown_event(bool stray, bool still_mounted)
+{
+	ntfsmac_teardown_end e = {NTFSMAC_VEV_UNMOUNTED, NTFSMAC_VREASON_NONE};
+
+	if (stray || still_mounted) {
+		e.ev = NTFSMAC_VEV_UNMOUNT_FAILED;
+		e.reason = stray ? NTFSMAC_VREASON_STRAY_MOUNT : NTFSMAC_VREASON_UNMOUNT;
+	}
+	return e;
+}

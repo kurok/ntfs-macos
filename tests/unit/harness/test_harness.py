@@ -3,6 +3,7 @@
 
 import copy
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -12,13 +13,14 @@ import tempfile
 import textwrap
 import time
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, TESTS)
 
-from harness import core, report, runner, transport  # noqa: E402
+from harness import core, report, run, runner, transport  # noqa: E402
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
@@ -136,11 +138,14 @@ class TimeLimitTests(unittest.TestCase):
         roots = os.path.join(d, "cases")
         os.makedirs(roots)
         write_case_module(roots, "m.py", body)
+        self.tmp = os.path.join(d, "tmp")
+        os.makedirs(self.tmp)
         t0 = time.monotonic()
         r = subprocess.run(self.base(roots, os.path.join(d, "out")) + list(args), stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=60)
+                           stderr=subprocess.PIPE, timeout=60, env=dict(os.environ, TMPDIR=self.tmp))
         self.took = time.monotonic() - t0
         self.assertEqual(r.returncode, 1, r.stderr.decode())
+        self.left = os.listdir(self.tmp)
         with open(r.stdout.decode().strip()) as f:
             doc = json.load(f)
         self.assertEqual(report.validate(doc), [])
@@ -176,6 +181,7 @@ class TimeLimitTests(unittest.TestCase):
             self.assertIn("a line before the hang", log)
             self.assertIn("time limit of 3 s", log)
             self.assertIn("a line before the hang", err)  # forwarded while the cases run
+            self.assertEqual(self.left, [])
 
     def test_a_test_process_that_dies_is_an_error_of_the_running_case(self):
         with tempfile.TemporaryDirectory() as d:
@@ -188,6 +194,107 @@ class TimeLimitTests(unittest.TestCase):
                 """, "--time-limit", "30")
             self.assertEqual([c["status"] for c in doc["cases"]], ["pass", "error"])
             self.assertIn("ended with status 9", doc["cases"][1]["note"])
+            self.assertEqual(self.left, [])
+
+    HANGS_WITH_A_FILE = """
+        import os, time
+        @case("X-LIM-01", envs=("host",))
+        def hangs(ctx):
+            with open(os.path.join(ctx.work, "f"), "w") as f:
+                f.write("x")
+            ctx.log("work " + ctx.work)
+            time.sleep(50)
+        """
+
+    def test_the_files_of_a_stopped_case_are_removed_but_not_the_directory_of_the_caller(self):
+        with tempfile.TemporaryDirectory() as d:
+            mine = os.path.join(d, "mine")
+            os.mkdir(mine)
+            with open(os.path.join(mine, "keep"), "w"):
+                pass
+            doc, err = self.run_cases(d, self.HANGS_WITH_A_FILE, "--time-limit", "2", "--tmp", mine)
+            self.assertEqual(doc["cases"][0]["status"], "error")
+            self.assertIn("work " + mine, err)
+            self.assertEqual((os.listdir(mine), self.left), (["keep"], []))
+            self.assertTrue(os.path.isfile(os.path.join(d, "out", doc["cases"][0]["evidence"][0])))
+
+    def test_a_directory_with_a_mount_in_it_stays_and_is_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            # a mount table that names the volume of the case
+            fake = os.path.join(d, "bin")
+            os.mkdir(fake)
+            with open(os.path.join(fake, "mount"), "w") as f:
+                f.write('#!/bin/sh\nfor w in %s/tmp/*/*; do echo "/dev/disk9 on $w/mnt (macfuse, local, fskit)"; done\n'
+                        % os.path.realpath(d))
+            os.chmod(os.path.join(fake, "mount"), 0o755)
+            with mock.patch.dict(os.environ, PATH=fake + os.pathsep + os.environ["PATH"]):
+                _doc, err = self.run_cases(d, self.HANGS_WITH_A_FILE, "--time-limit", "2")
+            self.assertEqual(len(self.left), 1)
+            work = os.path.join(self.tmp, self.left[0])
+            self.assertIn("left %s: " % work, err)
+            self.assertIn("mounted", err)
+            self.assertEqual([fns for _dp, _dn, fns in os.walk(work) if "f" in fns], [["f"]])
+
+    def test_the_directory_of_a_process_that_hangs_in_the_kernel_stays_and_is_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            roots, mine = os.path.join(d, "cases"), os.path.join(d, "mine")
+            os.mkdir(roots)
+            os.mkdir(mine)
+            write_case_module(roots, "m.py", self.HANGS_WITH_A_FILE)
+            with mock.patch.object(run, "ended", return_value=False), mock.patch.object(sys, "stdout", io.StringIO()), \
+                    mock.patch.object(sys, "stderr", io.StringIO()) as err:
+                rc = run.main(self.base(roots, os.path.join(d, "out"))[3:] + ["--time-limit", "2", "--tmp", mine])
+            self.assertEqual((rc, len(os.listdir(mine))), (1, 1))
+            self.assertIn("does not end (it hangs in the kernel)", err.getvalue())
+            self.assertIn("left %s: " % os.path.join(mine, os.listdir(mine)[0]), err.getvalue())
+
+    def test_a_mount_that_appears_after_a_failed_removal_is_not_removed_through(self):
+        with tempfile.TemporaryDirectory() as d:
+            table = [b"", os.fsencode("/dev/disk9 on %s/case/mnt (macfuse)\n" % os.path.realpath(d))]
+            with mock.patch.object(transport.LocalTransport, "run", side_effect=lambda *a, **k: transport.Result(0, table.pop(0), b"")), \
+                    mock.patch.object(run.shutil, "rmtree") as removal, mock.patch.object(run.time, "sleep"), \
+                    mock.patch.object(sys, "stderr", io.StringIO()) as err:
+                run.remove_work(d, True)
+            self.assertEqual((table, removal.call_count), ([], 1))
+            self.assertIn("left %s: something is mounted in it" % d, err.getvalue())
+
+    def test_sigterm_ends_the_case_and_removes_its_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            roots, tmp, pid = os.path.join(d, "cases"), os.path.join(d, "tmp"), os.path.join(d, "pid")
+            os.mkdir(roots)
+            os.mkdir(tmp)
+            write_case_module(roots, "m.py", """
+                import os, time
+                @case("X-LIM-01", envs=("host",))
+                def hangs(ctx):
+                    with open(%r, "w") as f:
+                        f.write(str(os.getpid()))
+                    ctx.log("ready")
+                    time.sleep(50)
+                """ % pid)
+            p = subprocess.Popen(self.base(roots, os.path.join(d, "out")) + ["--time-limit", "40"], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.PIPE, env=dict(os.environ, TMPDIR=tmp))
+            for line in p.stderr:
+                if b"ready" in line:
+                    break
+            p.terminate()
+            p.communicate(timeout=30)
+            self.assertEqual((p.returncode, os.listdir(tmp)), (143, []))
+            with open(pid) as f, self.assertRaises(ProcessLookupError):
+                os.kill(int(f.read()), 0)
+
+    def test_when_the_directory_of_a_run_stays(self):
+        for ended, table, stays in ((True, b"/dev/disk1 on / (apfs)\n", False), (True, None, True), (False, b"", True)):
+            with tempfile.TemporaryDirectory() as d:
+                work = os.path.join(d, "ntfsmac-run-x")
+                os.makedirs(os.path.join(work, "case"))
+                r = transport.Result(0 if table is not None else 124, table or b"", b"")
+                with mock.patch.object(transport.LocalTransport, "run", return_value=r) as table_read, \
+                        mock.patch.object(sys, "stderr", io.StringIO()) as err:
+                    run.remove_work(work, ended)
+                self.assertEqual(os.path.exists(work), stays)
+                self.assertEqual("left %s: " % work in err.getvalue(), stays)
+                self.assertEqual(table_read.called, ended)
 
     def test_a_run_in_its_limit_is_the_same_as_without(self):
         with tempfile.TemporaryDirectory() as d:
@@ -254,6 +361,8 @@ class TimeLimitTests(unittest.TestCase):
 
     def orchestrate(self, d, script, limit, **patch):
         repo, env = self.guest(d, script)
+        env["TMPDIR"] = os.path.join(d, "tmp")
+        os.mkdir(env["TMPDIR"])
         code = ("import sys; sys.path.insert(0, %r); import run\n" % os.path.join(repo, "tests", "harness")
                 + "".join("run.%s = %r\n" % kv for kv in patch.items())
                 + "sys.exit(run.main(sys.argv[1:]))")
@@ -263,6 +372,7 @@ class TimeLimitTests(unittest.TestCase):
                             "--dirty", "true", "--time-limit", str(limit)], env=env, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, timeout=100)
         self.took = time.monotonic() - t0
+        self.left = os.listdir(env["TMPDIR"])
         return r
 
     def test_a_guest_run_sends_the_finished_cases_back(self):
@@ -274,6 +384,7 @@ class TimeLimitTests(unittest.TestCase):
                 doc = json.load(f)
             self.assertEqual([(c["id"], c["status"]) for c in doc["cases"]], [("X-LIM-01", "pass"), ("X-LIM-02", "error")])
             self.assertTrue(os.path.isfile(os.path.join(d, "out", doc["cases"][0]["evidence"][0])))
+            self.assertEqual(self.left, [])
 
     def test_a_guest_that_does_not_answer_ends_at_the_limit_of_the_host(self):
         with tempfile.TemporaryDirectory() as d:
@@ -367,7 +478,6 @@ class TransportTests(unittest.TestCase):
                 self.assertEqual(f.read(), b"\x00\x01")
 
     def test_extract_refuses_escape(self):
-        import io
         import tarfile
 
         buf = io.BytesIO()

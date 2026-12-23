@@ -1043,9 +1043,7 @@ CLEAN
 	}
 
 	container_ready() { # NAME
-		docker info >/dev/null 2>&1 || { echo "$1: docker is not reachable (Environment A needs it)"; return 1; }
-		docker image inspect ntfs-macos-linux:release >/dev/null 2>&1 ||
-			{ echo "$1: image ntfs-macos-linux:release is missing: run 'vm/linux/run.sh build' yourself"; return 1; }
+		_why=$(image_ready ci-local) || { echo "$1: $_why"; return 1; }
 	}
 
 	# project build and unit tests in the container; the repo is mounted read-only, so build under /tmp.

@@ -109,9 +109,8 @@ static ntfsmac_dmn_status run_op(const ntfsmac_ctl_ops *ops, void *ctx,
 			       : NTFSMAC_DMN_E_NOTIMPL;
 	case NTFSMAC_CTL_CMD_REPAIR:
 		return ops->repair
-			       ? ops->repair(ctx, peer, req->bsd,
-					     ntfsmac_ctl_repair_action_name(req->action),
-					     req->confirm_label, req->confirm_serial, reply, cap)
+			       ? ops->repair(ctx, peer, req->bsd, req->action, req->confirm_label,
+					     req->confirm_serial, reply, cap)
 			       : NTFSMAC_DMN_E_NOTIMPL;
 	default:
 		return NTFSMAC_DMN_E_INVAL;

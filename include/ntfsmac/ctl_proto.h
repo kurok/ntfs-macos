@@ -110,7 +110,7 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
  * The other words of a failed reply that the operations of the daemon write themselves
  * (src/daemon/main.c, volume.c, ctl_journal.c, ctl_repair_mirror.c; T-M7-38, T-M7-105). Each is
  * fixed text, and the daemon and the CLI use these macros, never a copy of the word. The words of
- * the gates and of the warnings are further down. The reasons of a volume in `list` and `status`,
+ * the gates, of the warnings and of a reply that was done are further down. The reasons of a volume in `list` and `status`,
  * which a failed mount gives too, are in the table of src/daemon/reason_text.c.
  *   no_volume     status, mount, unmount; journal_clear and repair (with "error":"denied"): the
  *                 daemon does not know the BSD name
@@ -238,7 +238,36 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
 /* The member `name_check` of a repair that was done: the check of the names ran out of time (T-M7-81). */
 #define NTFSMAC_CTL_NAME_CHECK_TIMED_OUT "timed_out"
 
-/* The `action` of a repair request: X(IDENTIFIER, "wire name"). */
+/*
+ * The other words of a journal_clear or a repair that was done: `result`, and `journal_entry` of a
+ * repair, what became of the journal entry of the volume (sync_mirror never touches it). The `state`
+ * of a sync_mirror is the name of a probe state.
+ */
+#define NTFSMAC_CTL_RESULT_CLEARED "cleared"
+#define NTFSMAC_CTL_RESULT_REPAIRED "repaired"
+#define NTFSMAC_CTL_ENTRY_NONE "none"
+#define NTFSMAC_CTL_ENTRY_REMOVED "removed"
+#define NTFSMAC_CTL_ENTRY_KEPT "kept"
+#define NTFSMAC_CTL_ENTRY_UNTOUCHED "untouched"
+
+/*
+ * The members `marker`, `state` and `left_open` of the `journal` object in `status` (section 3.5).
+ * X(ID, word), ID the suffix of NTFSMAC_JOURNAL_MARKER_* in journal.h; a marker that is missing here
+ * does not compile in ctl_journal.c. `left_open` is a time, or this word when it cannot be written.
+ */
+#define NTFSMAC_CTL_JOURNAL_MARKER_LIST(X) \
+	X(PENDING, "pending")              \
+	X(SET, "set")                      \
+	X(FAILED, "failed")                \
+	X(NONE, "none")
+#define NTFSMAC_CTL_JOURNAL_STATE_OPEN "open"
+#define NTFSMAC_CTL_JOURNAL_STATE_WRITE_ERROR "write_error"
+#define NTFSMAC_CTL_JOURNAL_LEFT_OPEN_UNKNOWN "unknown"
+
+/*
+ * The `action` of a repair request: X(IDENTIFIER, "wire name"). Only the request builder of the CLI and
+ * the parser of the daemon use the word; everything else passes ntfsmac_ctl_repair_action.
+ */
 #define NTFSMAC_CTL_REPAIR_ACTION_LIST(X)  \
 	X(CLEAR_DIRTY, "clear_dirty")      \
 	X(SYNC_MIRROR, "sync_mirror")

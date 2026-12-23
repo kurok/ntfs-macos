@@ -321,7 +321,7 @@ static ntfsmac_dmn_status jc(rig *r, const char *label, const char *serial)
 					  sizeof r->reply);
 }
 
-static ntfsmac_dmn_status rp(rig *r, const char *action, const char *label, const char *serial)
+static ntfsmac_dmn_status rp(rig *r, ntfsmac_ctl_repair_action action, const char *label, const char *serial)
 {
 	ntfsmac_ctl_peer p = peer();
 
@@ -330,6 +330,8 @@ static ntfsmac_dmn_status rp(rig *r, const char *action, const char *label, cons
 				   sizeof r->reply);
 }
 
+#define CLEAR_DIRTY NTFSMAC_CTL_REPAIR_CLEAR_DIRTY
+#define SYNC_MIRROR NTFSMAC_CTL_REPAIR_SYNC_MIRROR
 #define GOOD_LABEL "My Disk"
 #define GOOD_SERIAL "55667788"
 
@@ -542,7 +544,7 @@ static void test_entry_race(void)
 	r.f.verdict = dirty_verdict();
 	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
 	r.f.swap_in_clear = true;
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK(has(&r, "\"journal_entry\":\"kept\""));
 	CHECK(ntfsmac_journal_get(r.j, SERIAL, 131072, &e) == NTFSMAC_JOURNAL_OK && e.session_id == 99);
 	rig_done(&r);
@@ -575,7 +577,7 @@ static void test_repair(void)
 	/* accepted: dirty_flag, nothing else, not mounted */
 	rig_init(&r);
 	r.f.verdict = dirty_verdict();
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK(has(&r, "\"result\":\"repaired\"") && has(&r, "\"journal_entry\":\"none\"") &&
 	      has(&r, "\"warning\":\"none\""));
 	CHECK_EQ_INT(r.f.clears, 1);
@@ -586,14 +588,14 @@ static void test_repair(void)
 	rig_init(&r);
 	r.f.verdict = dirty_verdict();
 	r.f.verdict.volume_flags |= NTFSMAC_PROBE_VOLFLAG_BIT(NTFSMAC_PROBE_VOLFLAG_MODIFIED_BY_CHKDSK);
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	rig_done(&r);
 
 	/* with a journal entry: removed (path 4), and the extra warning */
 	rig_init(&r);
 	r.f.verdict = dirty_verdict();
 	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK(has(&r, "\"journal_entry\":\"removed\"") && has(&r, "\"warning\":\"journal_entry\""));
 	CHECK(!entry_exists(&r) && tombstones(&r) == 1);
 	rig_done(&r);
@@ -603,7 +605,7 @@ static void test_repair(void)
 	r.f.verdict = dirty_verdict();
 	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 77);
 	r.f.live_id = 77;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "live_session");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "live_session");
 	CHECK_EQ_INT(r.f.clears, 0);
 	CHECK(entry_exists(&r));
 	rig_done(&r);
@@ -612,31 +614,31 @@ static void test_repair(void)
 	rig_init(&r);
 	r.f.verdict = dirty_verdict();
 	r.f.verdict.state = NTFSMAC_PROBE_STATE_CLEAN;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
 	r.f.verdict = dirty_verdict();
 	r.f.verdict.state = NTFSMAC_PROBE_STATE_UNCLEAN_LOG;
 	r.f.verdict.logfile = NTFSMAC_PROBE_LOGFILE_UNCLEAN;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
 	r.f.verdict = dirty_verdict();
 	r.f.verdict.logfile = NTFSMAC_PROBE_LOGFILE_UNCLEAN;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "log_not_clean");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "log_not_clean");
 	r.f.verdict = dirty_verdict();
 	r.f.verdict.hiberfile = NTFSMAC_PROBE_HIBERFILE_HIBERNATED;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "hiberfile");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "hiberfile");
 	r.f.verdict = dirty_verdict();
 	r.f.verdict.volume_flags |= NTFSMAC_PROBE_VOLFLAG_BIT(NTFSMAC_PROBE_VOLFLAG_REPAIR_OBJECT_ID);
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "flags");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "flags");
 	r.f.verdict = dirty_verdict();
 	r.f.vol.mounted = true; /* mounted in any mode */
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "mounted");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "mounted");
 	r.f.vol.mounted = false;
-	refused(&r, rp(&r, "clear_dirty", "wrong", GOOD_SERIAL), "confirmation");
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, "00000000"), "confirmation");
+	refused(&r, rp(&r, CLEAR_DIRTY, "wrong", GOOD_SERIAL), "confirmation");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, "00000000"), "confirmation");
 	r.f.known = false;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "no_volume");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "no_volume");
 	r.f.known = true;
 	r.f.probe_fails = true;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "probe_failed");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "probe_failed");
 	CHECK_EQ_INT(r.f.clears, 0);
 	rig_done(&r);
 
@@ -646,17 +648,17 @@ static void test_repair(void)
 	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
 	r.f.clear_status = NTFSMAC_DMN_E_DENIED;
 	r.f.clear_exit = 15;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "binding");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "binding");
 	CHECK(entry_exists(&r));
 	/* volmark refused (exit 13): nothing was written, so it is a denial; the entry is kept */
 	r.f.clear_status = NTFSMAC_DMN_E_IO;
 	r.f.clear_exit = 13;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "volmark_refused");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "volmark_refused");
 	CHECK(entry_exists(&r));
 	/* a time-out after the go byte: failed, the entry is kept (every other code: test_volmark_table) */
 	r.f.clear_status = NTFSMAC_DMN_E_TIMEOUT;
 	r.f.clear_exit = -2;
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_TIMEOUT);
 	CHECK(has(&r, "\"error\":\"failed\"") && has(&r, "\"reason\":\"volmark_failed\""));
 	CHECK(entry_exists(&r));
 	rig_done(&r);
@@ -733,7 +735,7 @@ static void test_earlier_finding(void)
 {
 	const uint32_t late = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT);
 	const uint32_t failed = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_CHECK_FAILED);
-	const char *const act[2] = {"clear_dirty", "sync_mirror"};
+	const ntfsmac_ctl_repair_action act[2] = {CLEAR_DIRTY, SYNC_MIRROR};
 	rig r;
 	int i;
 
@@ -809,8 +811,8 @@ static void test_earlier_finding(void)
 	r.f.after_set = true;
 	r.f.after_verdict = dirty_verdict();
 	r.f.after_verdict.reason_codes |= late;
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(r.f.clears, 1);
 	rig_done(&r);
 	/* ... but damage that the probe after the first repair met is */
@@ -819,14 +821,14 @@ static void test_earlier_finding(void)
 	r.f.after_set = true;
 	r.f.after_verdict = dirty_verdict();
 	r.f.after_verdict.reason_codes |= failed;
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	r.f.after_verdict = dirty_verdict();
 	r.f.after_verdict.reason_codes |= late;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "earlier_finding");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "earlier_finding");
 	/* a probe that gave no verdict adds nothing */
 	r.f.known_calls = 0;
 	r.f.probe_fails = true;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "probe_failed");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "probe_failed");
 	CHECK_EQ_INT(r.f.known_calls, 0);
 	rig_done(&r);
 }
@@ -841,7 +843,7 @@ static void test_attach_is_probing(void)
 {
 	const uint32_t late = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT);
 	const uint32_t failed = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_CHECK_FAILED);
-	const char *const act[2] = {"clear_dirty", "sync_mirror"};
+	const ntfsmac_ctl_repair_action act[2] = {CLEAR_DIRTY, SYNC_MIRROR};
 	rig r;
 	int i, slow;
 
@@ -896,13 +898,13 @@ static void test_name_check_timed_out(void)
 	rig_init(&r);
 	r.f.verdict = dirty_verdict();
 	r.f.verdict.reason_codes |= late;
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK(has(&r, "\"result\":\"repaired\"") && has(&r, said));
 	CHECK_EQ_INT(r.f.clears, 1);
 	rig_done(&r);
 	rig_init(&r); /* a walk that finished: not said */
 	r.f.verdict = dirty_verdict();
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK(!has(&r, "name_check"));
 	rig_done(&r);
 
@@ -912,7 +914,7 @@ static void test_name_check_timed_out(void)
 	r.f.verdict.reason_codes |= late;
 	r.f.after_set = true;
 	r.f.after_verdict = clean_verdict();
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK(has(&r, "\"state\":\"clean\"") && has(&r, said));
 	CHECK_EQ_INT(r.f.syncs, 1);
 	/* ... and for the one after it, whose state is then `unknown` */
@@ -921,11 +923,11 @@ static void test_name_check_timed_out(void)
 	r.f.after_verdict = clean_verdict();
 	r.f.after_verdict.state = NTFSMAC_PROBE_STATE_UNKNOWN;
 	r.f.after_verdict.reason_codes = late;
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK(has(&r, "\"state\":\"unknown\"") && has(&r, said));
 	r.f.probes = r.f.syncs = 0;
 	r.f.after_verdict = clean_verdict();
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK(!has(&r, "name_check"));
 	rig_done(&r);
 
@@ -933,20 +935,20 @@ static void test_name_check_timed_out(void)
 	rig_init(&r);
 	r.f.verdict = dirty_verdict();
 	r.f.verdict.reason_codes |= bad;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
 	r.f.verdict.reason_codes |= late;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
 	r.f.verdict = split_verdict();
 	r.f.verdict.reason_codes |= bad;
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
 	r.f.verdict.reason_codes |= late;
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
 	/* the code alone: an otherwise clean volume, nothing to repair */
 	r.f.verdict = clean_verdict();
 	r.f.verdict.state = NTFSMAC_PROBE_STATE_UNKNOWN;
 	r.f.verdict.reason_codes = late;
-	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
+	refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "probe_not_dirty_flag");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
 	CHECK_EQ_INT(r.f.clears + r.f.syncs, 0);
 	rig_done(&r);
 }
@@ -961,7 +963,7 @@ static void test_sync_mirror(void)
 	r.f.verdict = split_verdict();
 	r.f.after_set = true;
 	r.f.after_verdict = clean_verdict();
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK(has(&r, "\"ok\":true") && has(&r, "\"result\":\"repaired\"") && has(&r, "\"state\":\"clean\"") &&
 	      has(&r, "\"journal_entry\":\"untouched\""));
 	CHECK_EQ_INT(r.f.syncs, 1);
@@ -978,7 +980,7 @@ static void test_sync_mirror(void)
 	r.f.verdict.volume_flags = NTFSMAC_PROBE_VOLFLAG_BIT(NTFSMAC_PROBE_VOLFLAG_DIRTY);
 	r.f.after_set = true;
 	r.f.after_verdict = dirty_verdict();
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK(has(&r, "\"state\":\"dirty_flag\""));
 	rig_done(&r);
 
@@ -987,7 +989,7 @@ static void test_sync_mirror(void)
 	r.f.verdict = split_verdict();
 	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_WRITE_ERROR, 0x1000, 77);
 	r.f.live_id = 77;
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK(entry_exists(&r) && tombstones(&r) == 0);
 	CHECK(has(&r, "\"journal_entry\":\"untouched\""));
 	rig_done(&r);
@@ -996,30 +998,30 @@ static void test_sync_mirror(void)
 	rig_init(&r);
 	r.f.verdict = split_verdict();
 	r.f.after_probe_fails = true;
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK(has(&r, "\"state\":\"unknown\""));
 	rig_done(&r);
 
 	/* refusals: the write is never called, and only one probe ran */
 	rig_init(&r);
 	r.f.known = false;
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "no_volume");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "no_volume");
 	CHECK_EQ_INT(r.f.probes, 0);
 	r.f.known = true;
 	r.f.probe_fails = true;
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "probe_failed");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "probe_failed");
 	r.f.probe_fails = false;
 	r.f.verdict = split_verdict();
 	r.f.vol.mounted = true;
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "mounted");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "mounted");
 	r.f.vol.mounted = false;
-	refused(&r, rp(&r, "sync_mirror", "Other", GOOD_SERIAL), "confirmation");
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, "00000000"), "confirmation");
+	refused(&r, rp(&r, SYNC_MIRROR, "Other", GOOD_SERIAL), "confirmation");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, "00000000"), "confirmation");
 	r.f.verdict.logfile = NTFSMAC_PROBE_LOGFILE_UNCLEAN;
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "log_not_clean");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "log_not_clean");
 	r.f.verdict = split_verdict();
 	r.f.verdict.hiberfile = NTFSMAC_PROBE_HIBERFILE_HIBERNATED;
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "hiberfile");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "hiberfile");
 	/* other states and other codes beside MFTMIRR_STALE */
 	{
 		static const ntfsmac_probe_state states[] = {
@@ -1030,12 +1032,12 @@ static void test_sync_mirror(void)
 		for (i = 0; i < sizeof states / sizeof states[0]; i++) {
 			r.f.verdict = split_verdict();
 			r.f.verdict.state = states[i];
-			refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
+			refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
 		}
 	}
 	r.f.verdict = split_verdict();
 	r.f.verdict.reason_codes |= NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_LOG_UNCLEAN);
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "probe_not_mirror_split");
 	CHECK_EQ_INT(r.f.syncs, 0);
 	rig_done(&r);
 
@@ -1052,7 +1054,7 @@ static void test_sync_mirror(void)
 			r.f.verdict = split_verdict();
 			r.f.sync_status = before_go[i].st;
 			r.f.sync_exit = before_go[i].exit;
-			CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
+			CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
 			CHECK(has(&r, "\"reason\":\"volmark_refused\"") && has(&r, "\"state\":\"mirror_split\""));
 			CHECK_EQ_INT(r.f.syncs, 1);
 			CHECK_EQ_INT(r.f.probes, 2); /* the gate probe and the fresh one */
@@ -1064,15 +1066,15 @@ static void test_sync_mirror(void)
 	r.f.verdict = split_verdict();
 	r.f.sync_status = NTFSMAC_DMN_E_IO;
 	r.f.sync_exit = 15;
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "binding");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "binding");
 	CHECK(has(&r, "\"state\":"));
 	r.f.syncs = 0;
 	r.f.sync_status = NTFSMAC_DMN_E_DENIED;
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "binding");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "binding");
 	/* E_DENIED without that code: volmark could not be started, which says nothing about the device */
 	r.f.syncs = 0;
 	r.f.sync_exit = -3;
-	refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "volmark_refused");
+	refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "volmark_refused");
 	rig_done(&r);
 
 	/* interrupted or failed after the go byte (timeout -2, exits 12 and 14, signal 143, sector 0 changed, busy): failed, may be torn */
@@ -1092,7 +1094,7 @@ static void test_sync_mirror(void)
 			r.f.after_set = true;
 			r.f.after_verdict = split_verdict();
 			r.f.after_verdict.state = NTFSMAC_PROBE_STATE_CORRUPT;
-			CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), after_w[i].st);
+			CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), after_w[i].st);
 			/* busy (-4): the volmark may still write, so no fresh probe; the state is unknown */
 			bool held = after_w[i].st == NTFSMAC_DMN_E_BUSY;
 
@@ -1108,7 +1110,7 @@ static void test_sync_mirror(void)
 	rig_init(&r);
 	r.f.verdict = split_verdict();
 	r.sys.sync_mirror = NULL;
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_NOTIMPL);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_NOTIMPL);
 	CHECK_EQ_INT(r.f.probes, 0);
 	rig_done(&r);
 }
@@ -1120,7 +1122,7 @@ static void test_sync_mirror(void)
  */
 static void test_volmark_table(void)
 {
-	static const char *const actions[] = {"clear_dirty", "sync_mirror"};
+	static const ntfsmac_ctl_repair_action actions[] = {CLEAR_DIRTY, SYNC_MIRROR};
 	size_t i, k;
 
 	for (i = 0; i < VMK_NROWS; i++)
@@ -1163,7 +1165,7 @@ static void test_volmark_table(void)
 			CHECK((strstr(text, "partly written") != NULL) == (row->effect == VMK_MAYBE));
 			if (row->effect == VMK_MAYBE)
 				CHECK(strstr(text, "`ntfsmac status`") != NULL && strstr(text, "Windows chkdsk") != NULL);
-			VMK_NAME_ROW(before, row, actions[k]);
+			VMK_NAME_ROW(before, row, ntfsmac_ctl_repair_action_name(actions[k]));
 		}
 }
 
@@ -1188,7 +1190,10 @@ static void test_names_and_args(void)
 	/* an action this daemon does not know: nothing is probed, nothing is written */
 	rig_init(&r);
 	r.f.verdict = dirty_verdict();
-	CHECK_EQ_INT(rp(&r, "weird", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_NOTIMPL);
+	CHECK_EQ_INT(rp(&r, NTFSMAC_CTL_REPAIR_NONE, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_NOTIMPL);
+	CHECK(r.reply[0] == '\0');
+	CHECK_EQ_INT(rp(&r, NTFSMAC_CTL_REPAIR_COUNT_, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_NOTIMPL);
+	CHECK(r.reply[0] == '\0');
 	CHECK_EQ_INT(r.f.probes + r.f.clears + r.f.syncs, 0);
 	rig_done(&r);
 
@@ -1204,9 +1209,9 @@ static void test_names_and_args(void)
 		     NTFSMAC_DMN_E_INVAL);
 	CHECK_EQ_INT(ntfsmac_priv_journal_clear(&r.priv, &p, "disk4s1", "L", "00000001", NULL, 0),
 		     NTFSMAC_DMN_E_INVAL);
-	CHECK_EQ_INT(ntfsmac_priv_repair(&r.priv, &p, "disk4s1", NULL, "L", "00000001", r.reply, sizeof r.reply),
+	CHECK_EQ_INT(ntfsmac_priv_repair(&r.priv, &p, "disk4s1", CLEAR_DIRTY, NULL, "00000001", r.reply, sizeof r.reply),
 		     NTFSMAC_DMN_E_INVAL);
-	CHECK_EQ_INT(ntfsmac_priv_repair(NULL, &p, "disk4s1", "clear_dirty", "L", "00000001", r.reply, sizeof r.reply),
+	CHECK_EQ_INT(ntfsmac_priv_repair(NULL, &p, "disk4s1", CLEAR_DIRTY, "L", "00000001", r.reply, sizeof r.reply),
 		     NTFSMAC_DMN_E_INVAL);
 	r.priv.journal = NULL;
 	CHECK_EQ_INT(ntfsmac_priv_journal_clear(&r.priv, &p, "disk4s1", "L", "00000001", r.reply, sizeof r.reply),
@@ -1267,7 +1272,7 @@ static void test_identity(void)
  */
 static void test_held(void)
 {
-	static const char *const actions[] = {"clear_dirty", "sync_mirror"};
+	static const ntfsmac_ctl_repair_action actions[] = {CLEAR_DIRTY, SYNC_MIRROR};
 	rig r;
 	size_t i;
 
@@ -1289,7 +1294,7 @@ static void test_held(void)
 	r.f.verdict = dirty_verdict();
 	r.f.clear_status = NTFSMAC_DMN_E_BUSY;
 	r.f.clear_exit = -4;
-	CHECK(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
+	CHECK(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
 	CHECK(has(&r, "\"ok\":false"));
 	CHECK_EQ_INT(r.f.clears, 1);
 	CHECK_EQ_INT(r.f.held_calls, 1);
@@ -1300,7 +1305,7 @@ static void test_held(void)
 	r.f.verdict = split_verdict();
 	r.f.sync_status = NTFSMAC_DMN_E_BUSY;
 	r.f.sync_exit = -4;
-	CHECK(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
+	CHECK(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
 	CHECK(has(&r, "\"reason\":\"volmark_failed\""));
 	CHECK(has(&r, "\"state\":\"unknown\""));
 	CHECK_EQ_INT(r.f.probes, 1); /* no fresh probe after the write: it may still be writing */
@@ -1314,7 +1319,7 @@ static void test_held(void)
 	r.f.verdict = dirty_verdict();
 	r.f.clear_status = NTFSMAC_DMN_E_TIMEOUT;
 	r.f.clear_exit = -2;
-	CHECK(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
+	CHECK(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(r.f.held_calls, 0);
 	rig_done(&r);
 
@@ -1322,7 +1327,7 @@ static void test_held(void)
 	r.f.verdict = split_verdict();
 	r.f.sync_status = NTFSMAC_DMN_E_BUSY;
 	r.f.sync_exit = 12;
-	CHECK(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
+	CHECK(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(r.f.held_calls, 0);
 	rig_done(&r);
 
@@ -1332,7 +1337,7 @@ static void test_held(void)
 	r.f.verdict = dirty_verdict();
 	r.f.clear_status = NTFSMAC_DMN_E_BUSY;
 	r.f.clear_exit = -4;
-	CHECK(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
+	CHECK(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL) != NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(r.f.held_calls, 0);
 	rig_done(&r);
 }
@@ -1364,10 +1369,10 @@ static void test_begun_session(void)
 			make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
 			if (op == 0) {
 				r.f.verdict = dirty_verdict();
-				refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "mounted");
+				refused(&r, rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), "mounted");
 			} else if (op == 1) {
 				r.f.verdict = split_verdict();
-				refused(&r, rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), "mounted");
+				refused(&r, rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), "mounted");
 			} else {
 				refused(&r, jc(&r, GOOD_LABEL, GOOD_SERIAL), "mounted_rw");
 			}
@@ -1401,7 +1406,7 @@ static void test_begun_session(void)
 	ntfsmac_volume_in_use(&sm, NTFSMAC_VMODE_NONE, &r.f.vol.mounted, &r.f.vol.mounted_rw);
 	r.f.verdict = dirty_verdict();
 	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(r.f.clears, 1);
 	CHECK(!entry_exists(&r));
 	rig_done(&r);
@@ -1445,30 +1450,30 @@ static void test_wire(void)
 	/* repair --clear-dirty */
 	rig_init(&r);
 	r.f.verdict = dirty_verdict();
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"none\",\"warning\":\"none\"}");
 	r.f.verdict.reason_codes |= late;
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"none\",\"warning\":\"none\","
 			   "\"name_check\":\"timed_out\"}");
 	r.f.verdict = dirty_verdict();
 	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
 	r.f.clear_status = NTFSMAC_DMN_E_IO;
 	r.f.clear_exit = 10;
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
 	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"volmark_refused\"}");
 	r.f.clear_exit = 12;
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_IO);
 	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"failed\",\"status\":\"I/O error\",\"reason\":\"volmark_failed\"}");
 	r.f.clear_status = NTFSMAC_DMN_OK;
 	r.f.clear_exit = 0;
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"removed\","
 			   "\"warning\":\"journal_entry\"}");
 	r.f.later = 1;
 	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
 	r.f.swap_in_clear = true;
-	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"kept\","
 			   "\"warning\":\"journal_entry\"}");
 	rig_done(&r);
@@ -1478,14 +1483,14 @@ static void test_wire(void)
 	r.f.verdict = split_verdict();
 	r.f.sync_status = NTFSMAC_DMN_E_IO;
 	r.f.sync_exit = 10;
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
 	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"volmark_refused\",\"state\":\"mirror_split\"}");
 	r.f.sync_exit = 15;
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
 	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"binding\",\"state\":\"mirror_split\"}");
 	r.f.sync_status = NTFSMAC_DMN_E_BUSY;
 	r.f.sync_exit = -4;
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_BUSY);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_BUSY);
 	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"reason\":\"volmark_failed\","
 			   "\"state\":\"unknown\"}");
 	r.f.sync_status = NTFSMAC_DMN_OK;
@@ -1493,12 +1498,12 @@ static void test_wire(void)
 	r.f.syncs = 0;
 	r.f.after_set = true;
 	r.f.after_verdict = clean_verdict();
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"repaired\",\"state\":\"clean\",\"journal_entry\":\"untouched\"}");
 	r.f.syncs = 0;
 	r.f.after_probe_fails = true;
 	r.f.verdict.reason_codes |= late;
-	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, SYNC_MIRROR, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"repaired\",\"state\":\"unknown\",\"journal_entry\":\"untouched\","
 			   "\"name_check\":\"timed_out\"}");
 	rig_done(&r);

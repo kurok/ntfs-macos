@@ -41,7 +41,7 @@ typedef struct fake_ops_state {
 	char bsd[64];
 	char label[300];
 	char serial[16];
-	char action[16];
+	ntfsmac_ctl_repair_action action;
 	bool read_only, force;
 	ntfsmac_ctl_peer peer;
 	/* what the next operation does */
@@ -144,14 +144,14 @@ static inline ntfsmac_dmn_status f_journal_clear(void *ctx, const ntfsmac_ctl_pe
 }
 
 static inline ntfsmac_dmn_status f_repair(void *ctx, const ntfsmac_ctl_peer *peer, const char *bsd,
-					  const char *action, const char *label,
+					  ntfsmac_ctl_repair_action action, const char *label,
 					  const char *serial, char *reply, size_t cap)
 {
 	fake_ops_state *s = ctx;
 
 	s->peer = *peer;
 	snprintf(s->bsd, sizeof s->bsd, "%s", bsd);
-	snprintf(s->action, sizeof s->action, "%s", action);
+	s->action = action;
 	snprintf(s->label, sizeof s->label, "%s", label);
 	snprintf(s->serial, sizeof s->serial, "%s", serial);
 	return fake_finish(s, NTFSMAC_CTL_CMD_REPAIR, reply, cap);

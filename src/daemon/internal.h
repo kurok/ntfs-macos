@@ -28,6 +28,7 @@
 #include <stdint.h>
 #include <sys/types.h>
 
+#include "ntfsmac/ctl_proto.h"
 #include "ntfsmac/journal.h"
 #include "ntfsmac/policy.h"
 #include "ntfsmac/probe.h"
@@ -2115,9 +2116,9 @@ typedef struct ntfsmac_ctl_ops {
 	ntfsmac_dmn_status (*journal_clear)(void *ctx, const ntfsmac_ctl_peer *peer,
 					    const char *bsd, const char *confirm_label,
 					    const char *confirm_serial, char *reply, size_t cap);
-	/* `action` is exactly "clear_dirty" or "sync_mirror". Same rules as above. */
+	/* `action` is one of NTFSMAC_CTL_REPAIR_ACTION_LIST, never NONE. Same rules as above. */
 	ntfsmac_dmn_status (*repair)(void *ctx, const ntfsmac_ctl_peer *peer, const char *bsd,
-				     const char *action, const char *confirm_label,
+				     ntfsmac_ctl_repair_action action, const char *confirm_label,
 				     const char *confirm_serial, char *reply, size_t cap);
 	/*
 	 * Check 2 of ADR-019: true if `pid` is a live probe, volmark or worker of
@@ -2254,7 +2255,7 @@ ntfsmac_dmn_status ntfsmac_priv_journal_clear(void *priv, const ntfsmac_ctl_peer
 					      const char *bsd, const char *confirm_label,
 					      const char *confirm_serial, char *reply, size_t cap);
 ntfsmac_dmn_status ntfsmac_priv_repair(void *priv, const ntfsmac_ctl_peer *peer, const char *bsd,
-				       const char *action, const char *confirm_label,
+				       ntfsmac_ctl_repair_action action, const char *confirm_label,
 				       const char *confirm_serial, char *reply, size_t cap);
 
 /*

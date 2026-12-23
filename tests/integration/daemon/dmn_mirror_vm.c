@@ -279,7 +279,8 @@ static ntfsmac_dmn_status priv_mirror(const char *label, const char *serial, cha
 	memset(&p, 0, sizeof(p));
 	p.uid = g_uid;
 	p.admin = true;
-	return ntfsmac_priv_repair(&g_priv, &p, "disk99s1", "sync_mirror", label, serial, reply, cap);
+	return ntfsmac_priv_repair(&g_priv, &p, "disk99s1", NTFSMAC_CTL_REPAIR_SYNC_MIRROR, label, serial, reply,
+				   cap);
 }
 
 static void serial8(const ntfsmac_probe_verdict *v, char out[16])

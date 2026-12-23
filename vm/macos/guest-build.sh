@@ -35,7 +35,7 @@ out_dir=
 while [ $# -gt 0 ]; do
 	case $1 in
 	--out-dir) [ $# -ge 2 ] || die "--out-dir needs a directory"; out_dir=$2; shift ;;
-	-h | --help) sed -n '4,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 4 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) die "unknown option: $1" ;;
 	esac
 	shift

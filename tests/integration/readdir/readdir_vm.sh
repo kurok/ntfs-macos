@@ -32,7 +32,7 @@ while [ $# -gt 0 ]; do
 	--keep) keep=1; shift ;;
 	--strict) strict=-s; shift ;;
 	--timeout) [ $# -ge 2 ] || die2 "--timeout needs seconds"; tmo=$2; shift 2 ;;
-	-h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 2 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "readdir_vm: unknown option $1" >&2; exit 2 ;;
 	esac
 done

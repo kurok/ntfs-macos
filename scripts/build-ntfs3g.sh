@@ -109,7 +109,7 @@ while [ $# -gt 0 ]; do
 		*) usage_err "--configure-arg accepts only --enable-faultio, got: $2" ;;
 		esac
 		shift 2 ;;
-	-h | --help) sed -n '2,62p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 2 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) usage_err "unknown option: $1" ;;
 	esac
 done

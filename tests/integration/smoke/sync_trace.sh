@@ -269,7 +269,7 @@ while [ $# -gt 0 ]; do
 	--out) [ $# -ge 2 ] || { echo "sync_trace: --out needs a directory" >&2; exit 2; }; out=$2; shift 2 ;;
 	--runs) [ $# -ge 2 ] || { echo "sync_trace: --runs needs a number" >&2; exit 2; }; runs=$2; shift 2 ;;
 	--vm) [ $# -ge 2 ] || { echo "sync_trace: --vm needs a name" >&2; exit 2; }; vm=$2; shift 2 ;;
-	-h | --help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 2 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "sync_trace: unknown option: $1" >&2; exit 2 ;;
 	esac
 done

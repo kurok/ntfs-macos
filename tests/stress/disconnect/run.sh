@@ -72,7 +72,7 @@ while [ $# -gt 0 ]; do
 	--fault) [ $# -ge 2 ] || { echo "disconnect: --fault needs hash or dirty" >&2; exit 2; }; fault=$2; shift 2 ;;
 	--kill-daemon) kill_daemon=1; shift ;;
 	--keep) keep=1; shift ;;
-	-h | --help) sed -n '4,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) awk 'NR < 4 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "disconnect: unknown option $1" >&2; exit 2 ;;
 	esac
 done

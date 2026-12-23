@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-CTL-HANDLE-01..06: ntfsmac_ctl_handle_line_env() end to end with fake
+ * U-CTL-HANDLE-01..07: ntfsmac_ctl_handle_line_env() end to end with fake
  * operations and fake system facts.
  *   01 every command reaches its operation with the right arguments
  *   02 gate: a peer that is neither console user nor admin gets nothing
@@ -9,6 +9,7 @@
  *   04 all four pass: the operation is called once; a repeat is refused
  *   05 replies: always one NUL-terminated line of JSON, no newline
  *   06 operations that fail, are missing, or write a newline
+ *   07 the XPC door: the grammar of the socket, and the peer check before it
  */
 #include <stdlib.h>
 
@@ -459,6 +460,72 @@ static void test_channels_and_fallback(void)
 	CHECK(reply_has(&g, "spawned_process"));
 }
 
+/*
+ * U-CTL-HANDLE-07 (T-M7-108): the XPC door hands every line to the dispatcher, which parses it once, by
+ * the rules of the socket, and refuses what it cannot take before any check and any operation.
+ */
+static void test_xpc_grammar(void)
+{
+#define JC "{\"cmd\":\"journal_clear\",\"bsd\":\"disk3s2\",\"confirm_label\":\"My Disk\",\"confirm_serial\":\"0A1B2C3D\""
+#define RP "{\"cmd\":\"repair\",\"bsd\":\"disk3\",\"confirm_label\":\"L\",\"confirm_serial\":\"0A1B2C3D\""
+#define JC_OF(bsd, label, serial) "{\"cmd\":\"journal_clear\",\"bsd\":\"" bsd "\",\"confirm_label\":\"" label \
+				  "\",\"confirm_serial\":\"" serial "\"}"
+	static const struct {
+		const char *line, *error;
+	} bad[] = {
+		{"", "bad_json"},
+		{"{", "bad_json"},
+		{JC "} x", "bad_json"},                 /* nothing after the object */
+		{"{\"cmd\":\"nothing\"}", "unknown_command"}, /* does not exist: not "the wrong door" */
+		{"{}", "unknown_command"},
+		{JC ",\"x\":\"y\"}", "bad_field"},      /* unknown, misplaced, twice */
+		{JC ",\"force\":true}", "bad_field"},
+		{JC ",\"bsd\":\"disk4\"}", "bad_field"},
+		{JC ",\"auth\":\"abcd\"}", "bad_field"}, /* a form is 64 hex digits */
+		{JC_OF("/dev/disk3", "L", "0A1B2C3D"), "bad_field"},
+		{JC_OF("disk3", "L", "0a1b2c3"), "bad_field"}, /* 8 digits */
+		{JC_OF("disk3", "L\\u001b", "0A1B2C3D"), "bad_field"}, /* control code point */
+		{RP ",\"action\":\"fix_it\"}", "bad_field"},
+		{RP "}", "bad_field"},                  /* no action */
+	};
+	rig g;
+	size_t i;
+	char want[64];
+
+	rig_init(&g);
+	for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+		snprintf(want, sizeof want, "{\"ok\":false,\"error\":\"%s\"}", bad[i].error);
+		CHECK_EQ_INT(ntfsmac_ctl_handle_line_env(&g.env_xpc, &g.ops, &g.o, &g.peer, bad[i].line,
+							 strlen(bad[i].line), g.reply, sizeof g.reply),
+			     NTFSMAC_DMN_E_INVAL);
+		if (strcmp(g.reply, want) != 0)
+			fprintf(stderr, "%s: %s\n", bad[i].line, g.reply);
+		CHECK(strcmp(g.reply, want) == 0);
+	}
+	CHECK_EQ_INT(g.s.proc_calls + g.s.signed_calls + g.s.authz_calls + g.s.right_calls, 0);
+	CHECK_EQ_INT(fake_total_calls(&g.o), 0);
+
+	/* a peer that may not talk to the daemon learns only that, whatever it sends */
+	g.peer.console_user = g.peer.admin = false;
+	for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+		CHECK_EQ_INT(ntfsmac_ctl_handle_line_env(&g.env_xpc, &g.ops, &g.o, &g.peer, bad[i].line,
+							 strlen(bad[i].line), g.reply, sizeof g.reply),
+			     NTFSMAC_DMN_E_DENIED);
+		CHECK(reply_has(&g, "\"reason\":\"peer_not_allowed\""));
+	}
+	CHECK_EQ_INT(fake_total_calls(&g.o), 0);
+
+	/* the serial may be typed in lower case; the operation gets upper case */
+	rig_init(&g);
+	g.env_xpc.authz = NTFSMAC_CTL_AUTHZ_ROOT_PEER;
+	g.peer.uid = 0;
+	CHECK_EQ_INT(run(&g, JC_OF("disk3", "L", "0a1b2c3d")), NTFSMAC_DMN_OK);
+	CHECK(strcmp(g.o.serial, "0A1B2C3D") == 0);
+#undef JC
+#undef RP
+#undef JC_OF
+}
+
 int main(void)
 {
 	test_commands();
@@ -466,6 +533,7 @@ int main(void)
 	test_privileged_each_check();
 	test_reply_and_errors();
 	test_channels_and_fallback();
+	test_xpc_grammar();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

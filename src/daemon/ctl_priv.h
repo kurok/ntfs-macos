@@ -313,6 +313,13 @@ ntfsmac_ctl_refusal ntfsmac_ctl_authorise_privileged(const ntfsmac_ctl_env *env,
 #define NTFSMAC_CTL_CONN_HOLD_MAX_MS \
 	(NTFSMAC_CTL_CONN_DEADLINE_MS + NTFSMAC_CTL_OP_MAX_MS + NTFSMAC_CTL_REPLY_SEND_MS)
 
+/*
+ * The replies that the doors write themselves: {"ok":false,"error":"<code>"} or, for a refusal, with
+ * ,"reason":"<id>" (`refusal` is -1 for none); and the error of a request that does not parse.
+ */
+void ntfsmac_ctl_put_error(char *reply, size_t cap, ntfsmac_ctl_error e, int refusal);
+void ntfsmac_ctl_put_parse_error(char *reply, size_t cap, ntfsmac_ctl_parse_result pr);
+
 /* ntfsmac_ctl_handle_line() with an explicit environment. */
 ntfsmac_dmn_status ntfsmac_ctl_handle_line_env(const ntfsmac_ctl_env *env,
 					       const ntfsmac_ctl_ops *ops, void *ctx,
@@ -357,16 +364,14 @@ ntfsmac_dmn_status ntfsmac_ctl_start_env(const char *socket_path, const ntfsmac_
 /* ------------------------------------------------------------------ */
 
 /*
- * Pure part, testable on every host: one XPC request message is a dictionary that holds the
- * request line. `line` is the string value taken from the dictionary (NULL when the key is
- * missing or not a string); `len` its length. Accepts a request line only when it is within
- * the size limit, contains no newline and no NUL (a message is one request), and parses
- * (ntfsmac_ctl_parse_request) to journal_clear or repair. Anything else is refused:
- * NTFSMAC_CTL_PARSE_OK or the parser's result; a request that parses to another command is
- * reported through `*wrong_channel`. `out` is meaningful only when the result is OK.
+ * Pure part, testable on every host: what one XPC message adds to the rules of a request line.
+ * `line` is the string of the dictionary (NULL when the key is missing or not a string:
+ * PARSE_BAD_FIELD), `len` its length: at most NTFSMAC_CTL_LINE_MAX (PARSE_TOO_LONG), no line end and
+ * no NUL (PARSE_BAD_JSON; a message is one request, and the parser takes a line end as white space).
+ * PARSE_OK says nothing about the content: ntfsmac_ctl_handle_line_env() parses the line, after it
+ * has looked at the peer, and refuses a command of the other door.
  */
-ntfsmac_ctl_parse_result ntfsmac_xpc_check_request(const char *line, size_t len,
-						   ntfsmac_ctl_request *out, bool *wrong_channel);
+ntfsmac_ctl_parse_result ntfsmac_xpc_check_request(const char *line, size_t len);
 
 typedef struct ntfsmac_xpc ntfsmac_xpc; /* opaque */
 

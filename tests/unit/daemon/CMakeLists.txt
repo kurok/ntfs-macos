@@ -19,6 +19,9 @@ foreach(t mountpoint unmount holders unmount_ev unmount_verify errwatch session 
   target_link_libraries(${t}_test PRIVATE ntfsmac_daemon ntfsmac_options)
   add_test(NAME daemon.${t} COMMAND ${t}_test)
 endforeach()
+# U-DMN-SES-20 (T-M7-117) makes a sync of the journal fail: the variant of the library with the test
+# hooks. It comes before the plain one, which only ntfsmac_daemon brings, so the linker takes it.
+target_link_libraries(session_test PRIVATE ntfsmac_journal_testhooks)
 # proc_hook.c takes the place of the system's functions that list processes (U-DMN-HOLD-05, -06).
 target_sources(holders_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn/proc_hook.c)
 target_include_directories(holders_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn)

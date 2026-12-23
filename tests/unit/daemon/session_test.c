@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-SES-01..19: session lifecycle (src/daemon/session.c; ARCHITECTURE.md sections 3.5, 3.6,
+ * U-DMN-SES-01..20: session lifecycle (src/daemon/session.c; ARCHITECTURE.md sections 3.5, 3.6,
  * 4.1 step 6, 4.5 step 3; ADR-017, ADR-020). Host test: the system comes through
  * ntfsmac_session_sys, here a fake that records every call in order and can fail at any point;
  * the journal is the real library on a temporary directory. The real calls are covered by
@@ -13,6 +13,7 @@
  *   05 ro sessions                              11 write error record
  *   06 binding failures (I-DMN-25 a, b)        12-18 end of a session
  *                                               19 end of a session whose worker never started
+ *                                               20 the journal gives an error (begin and end)
  * and U-DMN-VMK-01 (T-M7-76): the result table of volmark_table.h for `set` and `clear`.
  */
 #include <errno.h>
@@ -48,6 +49,7 @@ typedef struct fake {
 	ntfsmac_dmn_status vm_status[4];   /* volmark answers in call order */
 	int vm_exit[4];
 	bool vm_changes_block0;
+	bool vm_blocks_journal;            /* volmark: from here on no journal entry can be written */
 	ntfsmac_dmn_status sync_status;
 	bool flush_ok;
 	uint64_t next_session_id;
@@ -213,6 +215,8 @@ static ntfsmac_dmn_status f_describe(void *ctx, const char *bsd, ntfsmac_disk_in
 	return f->describe_status;
 }
 
+static void journal_block(bool on);
+
 static ntfsmac_dmn_status f_volmark(void *ctx, const ntfsmac_volmark_run *run, ntfsmac_volmark_op op,
 				    int *exit_code)
 {
@@ -231,6 +235,8 @@ static ntfsmac_dmn_status f_volmark(void *ctx, const ntfsmac_volmark_run *run, n
 	ev(f, op == NTFSMAC_VOLMARK_SET ? "volmark_set" : op == NTFSMAC_VOLMARK_CLEAR ? "volmark_clear"
 										    : "volmark_repair");
 	f->vm_calls++;
+	if (f->vm_blocks_journal)
+		journal_block(true);
 	*exit_code = f->vm_exit[k];
 	return f->vm_status[k];
 }
@@ -304,6 +310,27 @@ static void fake_init(fake *f)
 	f->next_session_id = 1000;
 	f->now = NOW0;
 	g_sys.ctx = f;
+}
+
+/*
+ * Make every write of the volume's entry fail, or let it work again: a directory that is not empty has
+ * the temporary name of the entry (serial and total_sectors, T-M7-13), so the journal can neither make
+ * the file nor remove what is in the way. No permission is involved: this works for root too (M5-F09).
+ */
+static void journal_block(bool on)
+{
+	char tmpdir[320], inner[340];
+
+	snprintf(tmpdir, sizeof tmpdir, "%s/.%016llX-%016llX.tmp", g_jdir, (unsigned long long)SERIAL,
+		 131072ull);
+	snprintf(inner, sizeof inner, "%s/x", tmpdir);
+	if (on) {
+		CHECK_EQ_INT(mkdir(tmpdir, 0700), 0);
+		CHECK_EQ_INT(mkdir(inner, 0700), 0);
+	} else {
+		CHECK_EQ_INT(rmdir(inner), 0);
+		CHECK_EQ_INT(rmdir(tmpdir), 0);
+	}
 }
 
 static void fake_done(fake *f)
@@ -1567,31 +1594,19 @@ static void test_end_failures(void)
 
 	/* force_unclean and the journal update itself fails: the state stays `open`, which alone
 	 * would let the proof pass, but the report is still UNCLEAN and the entry and the marker
-	 * stay. The failure comes from a seam that also works as root (the Linux container): a
-	 * non-empty directory sits on the temporary name the journal writes to, so the open and
-	 * the retry after unlinkat both fail. No permission is involved (M5-F09). */
-	{
-		char tmpdir[320], inner[340];
-
-		fake_init(&f);
-		b = rw_session(&f, &c);
-		/* the temporary name of the entry's key: serial and total_sectors (T-M7-13) */
-		snprintf(tmpdir, sizeof tmpdir, "%s/.%016llX-%016llX.tmp", g_jdir, (unsigned long long)SERIAL,
-			 131072ull);
-		snprintf(inner, sizeof inner, "%s/x", tmpdir);
-		CHECK_EQ_INT(mkdir(tmpdir, 0700), 0);
-		CHECK_EQ_INT(mkdir(inner, 0700), 0);
-		CHECK_EQ_INT(ntfsmac_session_note_write_error(b.s), NTFSMAC_DMN_E_IO); /* the premise */
-		CHECK_EQ_INT(ntfsmac_session_end(b.s, &w, true, 0, true, &r), NTFSMAC_DMN_OK);
-		CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_UNCLEAN);
-		CHECK(!r.entry_removed);
-		CHECK_EQ_INT(f.vm_calls, 1);
-		CHECK_EQ_INT(rmdir(inner), 0);
-		CHECK_EQ_INT(rmdir(tmpdir), 0);
-		CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN));
-		ntfsmac_session_free(b.s);
-		fake_done(&f);
-	}
+	 * stay. */
+	fake_init(&f);
+	b = rw_session(&f, &c);
+	journal_block(true);
+	CHECK_EQ_INT(ntfsmac_session_note_write_error(b.s), NTFSMAC_DMN_E_IO); /* the premise */
+	CHECK_EQ_INT(ntfsmac_session_end(b.s, &w, true, 0, true, &r), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_UNCLEAN);
+	CHECK(!r.entry_removed);
+	CHECK_EQ_INT(f.vm_calls, 1);
+	journal_block(false);
+	CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN));
+	ntfsmac_session_free(b.s);
+	fake_done(&f);
 
 	/* the daemon's fsync failed: not clean, no clear */
 	fake_init(&f);
@@ -1790,6 +1805,118 @@ static void test_abort_unstarted(void)
 	CHECK_EQ_INT(ntfsmac_session_abort_unstarted(NULL, &r), NTFSMAC_DMN_E_INVAL);
 
 	check_clear_interrupted(true);
+}
+
+/* ---------------- 20 ---------------- */
+
+/* The hook of the journal's test build (src/journal/journal_internal.h): the n-th sync at a point fails. */
+extern int (*ntfsmac_journal_synchook)(const char *point);
+static const char *g_sync_point;
+static int g_sync_nth, g_sync_seen;
+
+static int fail_sync(const char *point)
+{
+	return strcmp(point, g_sync_point) == 0 && ++g_sync_seen == g_sync_nth ? EIO : 0;
+}
+
+static void sync_fails(const char *point, int nth)
+{
+	g_sync_point = point;
+	g_sync_nth = nth;
+	g_sync_seen = 0;
+	ntfsmac_journal_synchook = fail_sync;
+}
+
+/* The decision of the next attach of the volume, which is clean on the disk. */
+static ntfsmac_policy_decision next_attach(fake *f, const ntfsmac_session_config *c)
+{
+	ntfsmac_probe_verdict v = clean_verdict();
+	ntfsmac_session_decision d;
+
+	CHECK_EQ_INT(ntfsmac_session_decide(c, f->j, &v, true, false, NOW0, NULL, NULL, &d), NTFSMAC_DMN_OK);
+	return d.policy.decision;
+}
+
+/*
+ * T-M7-117: the journal gives an error. While a session begins: read-only, and the worker gets no
+ * writable descriptor. When the last step of the end fails: "not clean", whatever became of the entry.
+ */
+static void test_journal_errors(void)
+{
+	static const char *const rm_points[] = {"remove.cleared_synced", "remove.dir_synced"};
+	fake f;
+	ntfsmac_session_config c = cfg0();
+	begun b;
+	ntfsmac_session_end_result r;
+	ntfsmac_errwatch w = channel("S rw\nU 0\n", true);
+	int i;
+
+	/* volmark set the flag, then marker=set cannot be stored: nothing at all is written (0), or it
+	 * is stored and only the directory sync fails (1: the second write of the session) */
+	for (i = 0; i < 2; i++) {
+		fake_init(&f);
+		f.vm_blocks_journal = i == 0;
+		if (i == 1)
+			sync_fails("write.dir_synced", 2);
+		b = do_begin(&f, &c, NTFSMAC_POLICY_RW);
+		ntfsmac_journal_synchook = NULL;
+		if (i == 0)
+			journal_block(false);
+		else
+			CHECK_EQ_INT(g_sync_seen, 2); /* set to failed is no transition: no third write */
+		CHECK_EQ_INT(b.st, NTFSMAC_DMN_OK);
+		CHECK_EQ_INT(f.vm_calls, 1);
+		CHECK_EQ_INT(b.res.mode, NTFSMAC_VMODE_RO);
+		CHECK_EQ_INT(b.res.reason, NTFSMAC_SREASON_MARKER_FAILED);
+		/* the writable descriptor is closed; the one for the worker is a new read-only one */
+		CHECK(saw(&f, "close_rw"));
+		CHECK_EQ_INT(count_open(&f), 1);
+		CHECK(!f.fd_rw[ntfsmac_session_device_fd(b.s)]);
+		CHECK(entry_is(&f, i == 0 ? NTFSMAC_JOURNAL_MARKER_PENDING : NTFSMAC_JOURNAL_MARKER_SET,
+			       NTFSMAC_JOURNAL_STATE_OPEN));
+		/* its end settles nothing, and the next attach is read-only */
+		CHECK_EQ_INT(ntfsmac_session_end(b.s, &w, true, 0, false, &r), NTFSMAC_DMN_OK);
+		CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_RO_CLOSED);
+		CHECK_EQ_INT(f.vm_calls, 1);
+		CHECK_EQ_INT(next_attach(&f, &c), NTFSMAC_POLICY_RO);
+		ntfsmac_session_free(b.s);
+		fake_done(&f);
+	}
+
+	/* the entry is made and only its last sync fails: the session does not own it, nothing was
+	 * written, and the volume stays read-only until journal-clear (journal.h, ERR_IO) */
+	fake_init(&f);
+	sync_fails("write.dir_synced", 1);
+	b = do_begin(&f, &c, NTFSMAC_POLICY_RW);
+	ntfsmac_journal_synchook = NULL;
+	CHECK_EQ_INT(b.st, NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(b.res.mode, NTFSMAC_VMODE_RO);
+	CHECK_EQ_INT(b.res.reason, NTFSMAC_SREASON_JOURNAL);
+	CHECK(f.open_rw_calls == 0 && f.vm_calls == 0);
+	CHECK(!ntfsmac_session_owns_entry(b.s));
+	CHECK(entry_is(&f, NTFSMAC_JOURNAL_MARKER_PENDING, NTFSMAC_JOURNAL_STATE_OPEN));
+	CHECK_EQ_INT(next_attach(&f, &c), NTFSMAC_POLICY_RO);
+	ntfsmac_session_free(b.s);
+	fake_done(&f);
+
+	/* the end: the flag is cleared and the entry moved, then a sync fails. The report stays "not
+	 * clean", although the next attach is read/write */
+	for (i = 0; i < 2; i++) {
+		fake_init(&f);
+		b = rw_session(&f, &c);
+		sync_fails(rm_points[i], 1);
+		CHECK_EQ_INT(ntfsmac_session_end(b.s, &w, true, 0, false, &r), NTFSMAC_DMN_OK);
+		ntfsmac_journal_synchook = NULL;
+		CHECK_EQ_INT(g_sync_seen, 1);
+		CHECK_EQ_INT(f.vm_calls, 2);
+		CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_UNCLEAN);
+		CHECK(!r.entry_removed);
+		CHECK(!entry_exists(&f));
+		CHECK_EQ_INT(count_open(&f), 0);
+		CHECK_EQ_INT(next_attach(&f, &c), NTFSMAC_POLICY_RW);
+		ntfsmac_session_free(b.s);
+		fake_done(&f);
+	}
 }
 
 /* the sys facts of the real implementation that need no device: identity and block 0 of a file */
@@ -2085,6 +2212,7 @@ int main(void)
 	test_end_unmount_evidence();
 	test_end_failures();
 	test_abort_unstarted();
+	test_journal_errors();
 	test_real_sys();
 	rm_tree(g_dir);
 	if (g_failures != 0) {

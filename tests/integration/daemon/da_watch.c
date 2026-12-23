@@ -206,7 +206,7 @@ int main(int argc, char **argv)
 			if (g_handback >= 0 && last_target[0] != '\0' && !handed &&
 			    now() >= first_appeared + g_handback) {
 				handed = true;
-				st = ntfsmac_da_withdraw(g_da, last_target);
+				st = ntfsmac_da_release(g_da, last_target, false);
 				say("withdraw %s -> %s", last_target, ntfsmac_dmn_status_name(st));
 			}
 			usleep(50000);

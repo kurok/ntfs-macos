@@ -37,7 +37,7 @@
  * so a product build cannot start a child without the sandbox or with another
  * tool or profile directory.
  *
- *   ntfsmac_spawn_volmark
+ *   ntfsmac_spawn_volmark_op
  *     OK         exit code 0.
  *     INVAL      bad argument.
  *     DENIED     as for the probe.

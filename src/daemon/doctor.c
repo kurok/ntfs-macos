@@ -593,8 +593,3 @@ ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env, ntfsmac
 		return NTFSMAC_DMN_OK; /* the callback stopped the run */
 	return NTFSMAC_DMN_OK;
 }
-
-ntfsmac_dmn_status ntfsmac_doctor_run(ntfsmac_doctor_cb cb, void *ctx)
-{
-	return ntfsmac_doctor_run_env(NULL, cb, ctx);
-}

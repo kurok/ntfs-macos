@@ -144,7 +144,7 @@ static void test_api_args(void)
 	CHECK(ntfsmac_da_start(NULL, NULL, &da) != NTFSMAC_DMN_OK);
 	ntfsmac_da_stop(NULL);
 	CHECK(ntfsmac_da_dissent(NULL, "disk4") != NTFSMAC_DMN_OK);
-	CHECK(ntfsmac_da_withdraw(NULL, "disk4") != NTFSMAC_DMN_OK);
+	CHECK(ntfsmac_da_release(NULL, "disk4", false) != NTFSMAC_DMN_OK);
 	CHECK(ntfsmac_da_describe(NULL, "disk4", &info) != NTFSMAC_DMN_OK);
 	CHECK(ntfsmac_da_unmount(NULL, "disk4") != NTFSMAC_DMN_OK);
 	CHECK(ntfsmac_da_eject(NULL, "disk4") != NTFSMAC_DMN_OK);
@@ -159,11 +159,10 @@ static void test_api_args(void)
 static void test_note_table(void)
 {
 	/* U-DMN-DA-06 (T-M7-29 review): a DAMediaPath problem is logged once per disk and change */
-	static ntfsmac_da_note_table t;
+	static ntfsmac_da_note_table t; /* starts empty: all zero, as in da.c */
 	char name[32];
 	unsigned i;
 
-	ntfsmac_da_note_init(&t);
 	CHECK(!ntfsmac_da_note_changed(&t, "disk7s1", 0)); /* a kept path is no news */
 	CHECK(ntfsmac_da_note_changed(&t, "disk7s1", 1));
 	CHECK(!ntfsmac_da_note_changed(&t, "disk7s1", 1)); /* the same again: not logged */
@@ -182,7 +181,7 @@ static void test_note_table(void)
 	CHECK(t.count == 1);
 	CHECK(ntfsmac_da_note_changed(&t, "disk8s1", 2));
 	/* full table: the entry recorded first gives way, not the last one or a random one */
-	ntfsmac_da_note_init(&t);
+	memset(&t, 0, sizeof t);
 	for (i = 0; i < NTFSMAC_DA_TABLE_MAX; i++) {
 		snprintf(name, sizeof name, "disk%us1", 100u + i);
 		CHECK(ntfsmac_da_note_changed(&t, name, 1));

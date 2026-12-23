@@ -16,11 +16,10 @@
  * Dissent: while a BSD name is in the dissent table, the mount-approval
  * callback refuses every mount of it, so Apple's read-only NTFS driver does
  * not mount it. The entry is dropped when the disk disappears.
- * ntfsmac_da_withdraw drops it earlier. If a mount was really refused, the
- * withdrawal also asks Disk Arbitration to mount the disk, so the system
- * handles it as if the daemon had never been there (section 4.1 step 5).
- * ntfsmac_da_release does the same and also asks for the mount when the
- * daemon itself removed another driver's mount of the disk (T-M7-11).
+ * ntfsmac_da_release drops it earlier. If a mount was really refused, it
+ * also asks Disk Arbitration to mount the disk, so the system handles it as
+ * if the daemon had never been there (section 4.1 step 5). It asks too when
+ * the daemon itself removed another driver's mount of the disk (T-M7-11).
  * A volume the daemon mounts itself keeps its dissent until the disk is gone.
  */
 #include "internal.h"
@@ -438,11 +437,6 @@ static void mount_done(DADiskRef disk, DADissenterRef dissenter, void *context)
 	(void)context;
 }
 
-ntfsmac_dmn_status ntfsmac_da_withdraw(ntfsmac_da *da, const char *bsd_name)
-{
-	return ntfsmac_da_release(da, bsd_name, false);
-}
-
 ntfsmac_dmn_status ntfsmac_da_release(ntfsmac_da *da, const char *bsd_name, bool mount_again)
 {
 	bool refused = false;
@@ -691,13 +685,6 @@ void ntfsmac_da_stop(ntfsmac_da *da)
 }
 
 ntfsmac_dmn_status ntfsmac_da_dissent(ntfsmac_da *da, const char *bsd_name)
-{
-	(void)da;
-	(void)bsd_name;
-	return NTFSMAC_DMN_E_NOTIMPL;
-}
-
-ntfsmac_dmn_status ntfsmac_da_withdraw(ntfsmac_da *da, const char *bsd_name)
 {
 	(void)da;
 	(void)bsd_name;

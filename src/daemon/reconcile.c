@@ -33,7 +33,7 @@
  * read-only on the next mount.
  *
  * The decision code is pure. Only ntfsmac_reconcile_list_mounts() calls the
- * system, and only on macOS; ntfsmac_reconcile_run_with() logs.
+ * system, and only on macOS; ntfsmac_reconcile_run_opts() logs.
  */
 #include <pthread.h>
 #include <stdlib.h>
@@ -351,34 +351,6 @@ static int collect_entry(const ntfsmac_journal_entry *e, void *ctx)
 	return 0;
 }
 
-ntfsmac_dmn_status ntfsmac_reconcile_run_with(ntfsmac_journal *j,
-					      const ntfsmac_live_mount *mounts,
-					      size_t n_mounts, ntfsmac_reconcile_cb cb,
-					      void *ctx)
-{
-	return ntfsmac_reconcile_run_limit(j, mounts, n_mounts, 0, cb, ctx, NULL, NULL);
-}
-
-ntfsmac_dmn_status ntfsmac_reconcile_run_limit(ntfsmac_journal *j,
-					       const ntfsmac_live_mount *mounts,
-					       size_t n_mounts, size_t max_items,
-					       ntfsmac_reconcile_cb cb, void *ctx,
-					       size_t *unlisted, size_t *skipped)
-{
-	ntfsmac_reconcile_opts o;
-	ntfsmac_reconcile_out out;
-	ntfsmac_dmn_status st;
-
-	memset(&o, 0, sizeof o);
-	o.max_items = max_items;
-	st = ntfsmac_reconcile_run_opts(j, mounts, n_mounts, &o, cb, ctx, &out);
-	if (unlisted != NULL)
-		*unlisted = out.unlisted;
-	if (skipped != NULL)
-		*skipped = out.skipped;
-	return st;
-}
-
 /* The decision over entries and mounts that the caller may change (the later looks filter them). */
 static ntfsmac_dmn_status run_core(ntfsmac_journal *j, ntfsmac_live_mount *mounts, size_t n_mounts,
 				   const ntfsmac_reconcile_opts *o, ntfsmac_reconcile_cb cb, void *ctx,
@@ -557,12 +529,6 @@ ntfsmac_dmn_status ntfsmac_reconcile_run_live(ntfsmac_journal *j, const ntfsmac_
 	st = ntfsmac_reconcile_run_opts(j, mounts, n, opts, cb, ctx, out);
 	free(mounts);
 	return st;
-}
-
-ntfsmac_dmn_status ntfsmac_reconcile_run(ntfsmac_journal *j, ntfsmac_reconcile_cb cb,
-					 void *ctx)
-{
-	return ntfsmac_reconcile_run_live(j, NULL, cb, ctx, NULL);
 }
 
 /* ------------------------------------------------------------------ */

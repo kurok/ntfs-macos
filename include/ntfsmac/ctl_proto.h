@@ -56,7 +56,7 @@ extern "C" {
 #define NTFSMAC_CTL_BSD_DIGITS_MAX 6u
 bool ntfsmac_ctl_bsd_valid(const char *s);
 
-/* Smallest reply buffer ntfsmac_ctl_handle_line() accepts. */
+/* Smallest reply buffer ntfsmac_ctl_handle_line_env() accepts. */
 #define NTFSMAC_CTL_REPLY_MIN 256u
 
 /* Authorization Services right of ADR-019, check 4. */

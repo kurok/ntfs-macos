@@ -416,7 +416,7 @@ static void case_probe_or_volmark(bool volmark)
 			vr.serial = 0x12AB;
 			vr.total_sectors = 2048;
 			vr.timeout_s = 30;
-			st = ntfsmac_spawn_volmark(&vr, true, &code);
+			st = ntfsmac_spawn_volmark_op(&vr, NTFSMAC_VOLMARK_SET, &code);
 		} else {
 			pr.device_fd = fd;
 			pr.timeout_s = 30;
@@ -1807,7 +1807,7 @@ static int real_volmark(const char *path, bool set, const ntfsmac_probe_verdict 
 	vr.serial = v->serial;
 	vr.total_sectors = v->total_sectors;
 	vr.timeout_s = 60;
-	st = ntfsmac_spawn_volmark(&vr, set, &code);
+	st = ntfsmac_spawn_volmark_op(&vr, set ? NTFSMAC_VOLMARK_SET : NTFSMAC_VOLMARK_CLEAR, &code);
 	close(fd);
 	close(logfd);
 	if (st != NTFSMAC_DMN_OK)

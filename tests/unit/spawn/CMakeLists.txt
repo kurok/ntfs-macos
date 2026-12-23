@@ -77,16 +77,10 @@ add_test(NAME sandbox.profiles COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/sandbox_li
 add_test(NAME sandbox.lint_mutants COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/sandbox_lint_test.sh
          ${CMAKE_CURRENT_SOURCE_DIR}/sandbox_lint.sh ${PROJECT_SOURCE_DIR}/integration/sandbox)
 
-# U-SBX-12: the test seams are not in spawn_config.h unless NTFSMAC_TEST_SEAMS is defined, so a build
-# without it (preset `product`) cannot turn the sandbox off, point it at another tool or directory,
-# or change the worker's vector. The first test must fail to compile; the second shows why.
-add_test(NAME sandbox.seams_hidden
-         COMMAND ${CMAKE_C_COMPILER} -fsyntax-only -I${PROJECT_SOURCE_DIR}/include
-                 -I${PROJECT_SOURCE_DIR}/src/daemon ${CMAKE_CURRENT_SOURCE_DIR}/seam_leak.c)
-set_tests_properties(sandbox.seams_hidden PROPERTIES WILL_FAIL TRUE)
-add_test(NAME sandbox.seams_visible
-         COMMAND ${CMAKE_C_COMPILER} -fsyntax-only -DNTFSMAC_TEST_SEAMS -I${PROJECT_SOURCE_DIR}/include
-                 -I${PROJECT_SOURCE_DIR}/src/daemon ${CMAKE_CURRENT_SOURCE_DIR}/seam_leak.c)
-# the compiler runs with options of its own here, so the build type cannot change the result
-set_tests_properties(sandbox.profiles sandbox.lint_mutants sandbox.seams_hidden sandbox.seams_visible
-                     PROPERTIES LABELS scripts)
+# U-SBX-12: the test seams are not in the headers of the daemon unless NTFSMAC_TEST_SEAMS is defined, so a
+# build without it (preset `product`) cannot turn the sandbox off, point it at another tool or directory,
+# change the worker's vector or replace the banner. The compiler runs with options of its own here, so the
+# build type cannot change the result.
+add_test(NAME sandbox.seams COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/seam_leak.sh
+         ${CMAKE_C_COMPILER} ${PROJECT_SOURCE_DIR})
+set_tests_properties(sandbox.profiles sandbox.lint_mutants sandbox.seams PROPERTIES LABELS scripts)

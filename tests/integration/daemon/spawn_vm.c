@@ -327,7 +327,7 @@ static void case_priv(void)
 	vr.serial = 0x12AB;
 	vr.total_sectors = 2048;
 	vr.timeout_s = 10;
-	st = ntfsmac_spawn_volmark(&vr, true, &code);
+	st = ntfsmac_spawn_volmark_op(&vr, NTFSMAC_VOLMARK_SET, &code);
 	CHECK(st == NTFSMAC_DMN_OK, "priv: volmark stand-in ran (status %s, code %d)", ntfsmac_dmn_status_name(st), code);
 
 	snprintf(path, sizeof(path), "%s/priv.log", g_dir);

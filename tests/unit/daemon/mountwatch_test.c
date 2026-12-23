@@ -256,6 +256,15 @@ static int fn_hang(void *a)
 	return 0;
 }
 
+/* The bounded child of the daemon with the time that its callers give a killed child; exit code 0 is OK. */
+static ntfsmac_dmn_status run_bounded(int (*fn)(void *), unsigned timeout_ms)
+{
+	int code;
+	ntfsmac_dmn_status st = ntfsmac_mw_run_child(fn, NULL, timeout_ms, 1000, NULL, &code);
+
+	return st == NTFSMAC_DMN_OK && code != 0 ? NTFSMAC_DMN_E_IO : st;
+}
+
 static int g_probe_fd = -1;
 
 /* In the child: 0 if the descriptor that the parent had open is closed here. */
@@ -285,10 +294,10 @@ static void test_child_fds_and_reap(void)
 	fd = open("/dev/null", O_RDWR);
 	CHECK(fd >= 3);
 	g_probe_fd = fd;
-	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_fd_closed, NULL, 2000), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(run_bounded(fn_fd_closed, 2000), NTFSMAC_DMN_OK);
 	g_probe_fd = p[1];
-	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_fd_closed, NULL, 2000), NTFSMAC_DMN_OK);
-	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_std_open, NULL, 2000), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(run_bounded(fn_fd_closed, 2000), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(run_bounded(fn_std_open, 2000), NTFSMAC_DMN_OK);
 	/* The parent keeps its own descriptors. */
 	CHECK(fcntl(p[1], F_GETFD) != -1 && fcntl(fd, F_GETFD) != -1);
 	close(fd);
@@ -296,7 +305,7 @@ static void test_child_fds_and_reap(void)
 	close(p[1]);
 
 	/* A hung child is killed and reaped at once: nothing left to wait for. */
-	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_hang, NULL, 200), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(run_bounded(fn_hang, 200), NTFSMAC_DMN_E_TIMEOUT);
 	CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 0);
 	CHECK(waitpid(-1, &st, WNOHANG) == -1 && errno == ECHILD);
 
@@ -324,15 +333,15 @@ static void test_child_fds_and_reap(void)
 	 */
 	(void)ntfsmac_mw_take_handed_over();
 	signal(SIGCHLD, SIG_IGN);
-	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_fail, NULL, 5000), NTFSMAC_DMN_E_IO);
-	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_ok, NULL, 5000), NTFSMAC_DMN_E_IO);
-	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_hang, NULL, 200), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(run_bounded(fn_fail, 5000), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(run_bounded(fn_ok, 5000), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(run_bounded(fn_hang, 200), NTFSMAC_DMN_E_TIMEOUT);
 	signal(SIGCHLD, SIG_DFL);
 	CHECK_EQ_INT(ntfsmac_mw_take_handed_over(), 0);
 
 	/* U-SPN-62: a debugger has the child, so no wait knows it. It is not gone: its limit, then the list. */
 	g_wait_away = -1;
-	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_hang, NULL, 200), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(run_bounded(fn_hang, 200), NTFSMAC_DMN_E_TIMEOUT);
 	c = ntfsmac_mw_take_handed_over();
 	CHECK(c > 1);
 	CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 1);
@@ -367,11 +376,11 @@ static void test_misc(void)
 	CHECK(!ntfsmac_mw_fstype_is_fuse("ntfs"));
 	CHECK(!ntfsmac_mw_fstype_is_fuse(NULL));
 
-	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_ok, NULL, 2000), NTFSMAC_DMN_OK);
-	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_fail, NULL, 2000), NTFSMAC_DMN_E_IO);
-	CHECK_EQ_INT(ntfsmac_mw_run_bounded(NULL, NULL, 2000), NTFSMAC_DMN_E_INVAL);
+	CHECK_EQ_INT(run_bounded(fn_ok, 2000), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(run_bounded(fn_fail, 2000), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(run_bounded(NULL, 2000), NTFSMAC_DMN_E_INVAL);
 	t0 = time(NULL);
-	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_hang, NULL, 300), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(run_bounded(fn_hang, 300), NTFSMAC_DMN_E_TIMEOUT);
 	CHECK(time(NULL) - t0 <= 3);
 	CHECK_EQ_INT(ntfsmac_mw_force_unmount("relative", 100), NTFSMAC_DMN_E_INVAL);
 	CHECK_EQ_INT(ntfsmac_mw_force_unmount(NULL, 100), NTFSMAC_DMN_E_INVAL);

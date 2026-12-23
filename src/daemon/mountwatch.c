@@ -657,16 +657,6 @@ static uint64_t mw_now_ms(void)
 
 #define CHILD_END_MS 1000u /* for the end of a child that was killed */
 
-ntfsmac_dmn_status ntfsmac_mw_run_bounded(int (*fn)(void *), void *arg, unsigned timeout_ms)
-{
-	int code;
-	ntfsmac_dmn_status st = ntfsmac_mw_run_child(fn, arg, timeout_ms, CHILD_END_MS, NULL, &code);
-
-	if (st != NTFSMAC_DMN_OK)
-		return st;
-	return code == 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
-}
-
 /* In the child: only open, fstatat, unlinkat and close. The status is the exit code. */
 static int do_remove_mountpoint(void *arg)
 {

@@ -704,18 +704,6 @@ typedef struct ntfsmac_volmark_run {
 } ntfsmac_volmark_run;
 
 /*
- * `set` or `clear` of the on-disk marker; the result is volmark's exit code mapped.
- * `*exit_code` is volmark's exit code, or 128 + n (died by signal n after the go byte), -1
- * (stopped, died by a signal, or ended with a code that is not volmark's own, before the go byte was
- * sent: nothing was written), -2 (stopped after it: a write may have been cut, ARCHITECTURE.md
- * section 3.6, M7-F08), -3 (not run) or -4 (status E_BUSY: SIGKILL was sent and the child could not
- * be reaped, so it may still hold the device: the caller must not go on with this descriptor).
- * ntfsmac_volmark_classify() says what a code means for the disk; no caller judges the number itself.
- */
-ntfsmac_dmn_status ntfsmac_spawn_volmark(const ntfsmac_volmark_run *run,
-					 bool set, int *exit_code);
-
-/*
  * The `*exit_code` for a volmark that ended by itself: `code` is its exit code, or 128 + n for a death
  * by signal n, and `go_sent` says whether it had the go byte (M7-F08), without which it writes
  * nothing. Volmark's own codes are passed on. A code that is not its own (a signal; 65 and 71 of
@@ -759,6 +747,15 @@ typedef enum ntfsmac_volmark_op {
 	NTFSMAC_VOLMARK_CLEAR_REPAIR,
 	NTFSMAC_VOLMARK_SYNC_MIRROR
 } ntfsmac_volmark_op;
+/*
+ * Run one volmark command; the result is volmark's exit code mapped.
+ * `*exit_code` is volmark's exit code, or 128 + n (died by signal n after the go byte), -1
+ * (stopped, died by a signal, or ended with a code that is not volmark's own, before the go byte was
+ * sent: nothing was written), -2 (stopped after it: a write may have been cut, ARCHITECTURE.md
+ * section 3.6, M7-F08), -3 (not run) or -4 (status E_BUSY: SIGKILL was sent and the child could not
+ * be reaped, so it may still hold the device: the caller must not go on with this descriptor).
+ * ntfsmac_volmark_classify() says what a code means for the disk; no caller judges the number itself.
+ */
 ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 					    ntfsmac_volmark_op op, int *exit_code);
 
@@ -954,13 +951,13 @@ ntfsmac_dmn_status ntfsmac_da_start(const ntfsmac_da_callbacks *cb, void *ctx,
 void ntfsmac_da_quiesce(ntfsmac_da *da);
 /* ntfsmac_da_quiesce(), then free the object: no thread may use `da` after this. */
 void ntfsmac_da_stop(ntfsmac_da *da);
-/* Mount-approval dissenter for one disk (section 4.1 step 3) and its withdrawal. */
+/* Mount-approval dissenter for one disk (section 4.1 step 3). */
 ntfsmac_dmn_status ntfsmac_da_dissent(ntfsmac_da *da, const char *bsd_name);
-ntfsmac_dmn_status ntfsmac_da_withdraw(ntfsmac_da *da, const char *bsd_name);
 /*
- * ntfsmac_da_withdraw(), and when `mount_again` is true also ask Disk Arbitration to mount the
- * disk with default options even if no mount was refused: the daemon removed another driver's
- * mount and did not mount the volume itself (T-M7-11). The answer of the mount is not awaited.
+ * Its withdrawal. When a mount was refused meanwhile, Disk Arbitration is asked to mount the disk with
+ * default options. When `mount_again` is true it is asked even if no mount was refused: the daemon removed
+ * another driver's mount and did not mount the volume itself (T-M7-11). The answer of the mount is not
+ * awaited.
  */
 ntfsmac_dmn_status ntfsmac_da_release(ntfsmac_da *da, const char *bsd_name, bool mount_again);
 /*
@@ -1497,7 +1494,6 @@ ntfsmac_bind_result ntfsmac_bind_check_disk(const char *probed_bsd, const char *
 					    const ntfsmac_disk_info *now,
 					    ntfsmac_dmn_status describe_status);
 bool ntfsmac_bind_same_device(const ntfsmac_dev_id *a, const ntfsmac_dev_id *b);
-const char *ntfsmac_bind_result_name(ntfsmac_bind_result r);
 
 /* Clear O_NONBLOCK, O_APPEND and O_ASYNC on `fd`; F_SETFL only when one is set (device nodes refuse it). */
 int ntfsmac_fd_reset_flags(int fd);
@@ -1563,6 +1559,7 @@ ntfsmac_dmn_status ntfsmac_session_begin(const ntfsmac_session_sys *sys,
 					 ntfsmac_session **out, ntfsmac_session_start *res);
 
 int ntfsmac_session_device_fd(const ntfsmac_session *s); /* the descriptor for the worker */
+/* For the tests and the VM driver journal_vm.c; the daemon takes `res->mode` of ntfsmac_session_begin(). */
 ntfsmac_vol_mode ntfsmac_session_mode(const ntfsmac_session *s);
 uint64_t ntfsmac_session_id(const ntfsmac_session *s);   /* 0 without an entry (ro) */
 /* True while the session holds a journal entry (a rw session): for the live-session gate. */
@@ -1788,7 +1785,8 @@ size_t ntfsmac_reconcile_drop_live(ntfsmac_journal_entry *entries, size_t *n_ent
 
 /* How a run is made (zero: the first look, with the default bound of the listing). */
 typedef struct ntfsmac_reconcile_opts {
-	size_t max_items;                   /* bound of the journal listing; 0: NTFSMAC_JOURNAL_LIST_MAX */
+	size_t max_items;                   /* bound of the journal listing; 0: NTFSMAC_JOURNAL_LIST_MAX
+					     * (tests use a small one) */
 	const ntfsmac_reconcile_live *live; /* sessions of this daemon, left out of the run (second look) */
 	size_t n_live;
 	bool second;                        /* the second look: the counts of the first are kept (the larger
@@ -1814,30 +1812,14 @@ typedef struct ntfsmac_reconcile_out {
 /* Copy f_mntfromname (`src`, `srcsize` bytes) when it fits `cap` and is printable ASCII; else "". */
 void ntfsmac_mount_from_copy(char *dst, size_t cap, const char *src, size_t srcsize);
 
-/* Same as ntfsmac_reconcile_run with the live mounts given by the caller (tests). */
-ntfsmac_dmn_status ntfsmac_reconcile_run_with(ntfsmac_journal *j,
-					      const ntfsmac_live_mount *mounts,
-					      size_t n_mounts, ntfsmac_reconcile_cb cb,
-					      void *ctx);
-
 /*
- * As ntfsmac_reconcile_run_with, with the bound of the journal listing (`max_items`, 0: the
- * default NTFSMAC_JOURNAL_LIST_MAX; tests use a small one). A journal with more entries than the
- * bound is reconciled on the entries that were listed; the run logs how many were left out and
- * sets `*unlisted` (may be NULL) to that number. Entries left out stay as they are: a mount of
- * such a volume still finds its entry by serial and is decided from it (T-M7-15).
- */
-ntfsmac_dmn_status ntfsmac_reconcile_run_limit(ntfsmac_journal *j,
-					       const ntfsmac_live_mount *mounts,
-					       size_t n_mounts, size_t max_items,
-					       ntfsmac_reconcile_cb cb, void *ctx,
-					       size_t *unlisted, size_t *skipped);
-
-/*
- * The general run over the given live mounts (`opts` NULL: the first look). Every run sets the
- * counts of `doctor` and `status` (ntfsmac_reconcile_left_mounted(), ntfsmac_reconcile_incomplete();
- * see `second`); `*skipped` of ntfsmac_reconcile_run_limit() and `out->skipped` give the entries that
- * could not be read (T-M7-43). `out` may be NULL.
+ * Read the journal, decide over the given live mounts, and call `cb` once per item (`opts` NULL: the
+ * first look). A journal with more entries than the bound of the listing (`max_items`) is reconciled
+ * on the entries that were listed; the run logs how many were left out and gives the number in
+ * `out->unlisted`. Entries left out stay as they are: a mount of such a volume still finds its entry
+ * by serial and is decided from it (T-M7-15). Every run sets the counts of `doctor` and `status`
+ * (ntfsmac_reconcile_left_mounted(), ntfsmac_reconcile_incomplete(); see `second`); `out->skipped`
+ * gives the entries that could not be read (T-M7-43). `out` may be NULL.
  */
 ntfsmac_dmn_status ntfsmac_reconcile_run_opts(ntfsmac_journal *j, const ntfsmac_live_mount *mounts,
 					      size_t n_mounts, const ntfsmac_reconcile_opts *opts,
@@ -1856,10 +1838,6 @@ ntfsmac_dmn_status ntfsmac_reconcile_run_live(ntfsmac_journal *j, const ntfsmac_
  */
 ntfsmac_dmn_status ntfsmac_reconcile_list_mounts(ntfsmac_live_mount **out, size_t *n);
 
-/* Read the journal and the live mounts, decide, call `cb` once per item (the first look). */
-ntfsmac_dmn_status ntfsmac_reconcile_run(ntfsmac_journal *j, ntfsmac_reconcile_cb cb,
-					 void *ctx);
-
 /* ------------------------------------------------------------------ */
 /* Conflict detection and doctor (conflict.c, doctor.c, T-M4-07)       */
 /* ------------------------------------------------------------------ */
@@ -1867,13 +1845,12 @@ ntfsmac_dmn_status ntfsmac_reconcile_run(ntfsmac_journal *j, ntfsmac_reconcile_c
 /* Fixed bundle directory of third-party file systems on macOS. */
 #define NTFSMAC_FS_DIR_DEFAULT "/Library/Filesystems"
 
-/* Kinds of other NTFS drivers. The names shown to users are fixed strings. */
+/* Kinds of other NTFS drivers. The CLI has the text for each (reasons.c). */
 typedef enum ntfsmac_conflict_kind {
 	NTFSMAC_CONFLICT_NONE = 0,
 	NTFSMAC_CONFLICT_PARAGON,  /* ufsd_NTFS.fs */
 	NTFSMAC_CONFLICT_TUXERA,   /* tuxera_ntfs.fs */
-	NTFSMAC_CONFLICT_OTHER,    /* any other non-Apple "*ntfs*.fs" bundle */
-	NTFSMAC_CONFLICT_KIND_COUNT_
+	NTFSMAC_CONFLICT_OTHER     /* any other non-Apple "*ntfs*.fs" bundle */
 } ntfsmac_conflict_kind;
 
 typedef struct ntfsmac_conflict_report {
@@ -1888,7 +1865,6 @@ typedef struct ntfsmac_conflict_report {
  * `ntfs.fs` are not conflicts. NTFSMAC_CONFLICT_NONE for anything else.
  */
 ntfsmac_conflict_kind ntfsmac_conflict_classify(const char *name);
-const char *ntfsmac_conflict_kind_name(ntfsmac_conflict_kind k);
 
 /*
  * Scan `fs_dir` (a directory of bundles). Counts each entry that is a
@@ -2014,7 +1990,6 @@ typedef struct ntfsmac_doctor_env {
  */
 ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env,
 					  ntfsmac_doctor_cb cb, void *ctx);
-ntfsmac_dmn_status ntfsmac_doctor_run(ntfsmac_doctor_cb cb, void *ctx);
 
 /*
  * T-M7-50: only root can replace the library every worker loads. `path` is walked from `/` with
@@ -2092,7 +2067,9 @@ const char *ntfsmac_preflight_result_name(ntfsmac_preflight_result r);
 #define NTFSMAC_PREFLIGHT_EXT_CACHE_MS 30000u
 ntfsmac_doctor_ext_state ntfsmac_preflight_ext_state(ntfsmac_doctor_ext_fn fn, void *ctx,
 						     long uid, uint64_t now_ms);
-void ntfsmac_preflight_ext_forget(void); /* drop the kept answer */
+#if defined(NTFSMAC_TEST_SEAMS)
+void ntfsmac_preflight_ext_forget(void); /* test seam: drop the kept answer */
+#endif
 
 /*
  * The macFUSE part of the pre-flight: the facts of `doctor` (bundle, version under `fs_dir`, NULL
@@ -2202,8 +2179,7 @@ typedef struct ntfsmac_ctl_ops {
 
 typedef struct ntfsmac_ctl ntfsmac_ctl; /* opaque */
 
-ntfsmac_dmn_status ntfsmac_ctl_start(const char *socket_path, const ntfsmac_ctl_ops *ops,
-				     void *ctx, ntfsmac_ctl **out);
+/* Started by ntfsmac_ctl_start_env() (ctl_priv.h). */
 void ntfsmac_ctl_stop(ntfsmac_ctl *c);
 
 /*
@@ -2222,14 +2198,6 @@ bool ntfsmac_instance_lock_path(const char *journal_dir, char *out, size_t cap);
  * flock failed (errno says why). `*fd_out` is -1 on every failure.
  */
 ntfsmac_dmn_status ntfsmac_instance_lock(const char *path, int *fd_out);
-/*
- * Handle one request line (no trailing newline). Split from the socket code
- * so that tests and the fuzz loop can call it without a socket. Never
- * crashes on malformed input; a bad request gives an error reply.
- */
-ntfsmac_dmn_status ntfsmac_ctl_handle_line(const ntfsmac_ctl_ops *ops, void *ctx,
-					   const ntfsmac_ctl_peer *peer, const char *line,
-					   size_t len, char *reply, size_t cap);
 
 /* ------------------------------------------------------------------ */
 /* Privileged requests (ctl_journal.c, T-M4-14)                        */
@@ -2494,13 +2462,14 @@ typedef struct ntfsmac_teardown_end {
 } ntfsmac_teardown_end;
 ntfsmac_teardown_end ntfsmac_teardown_event(bool stray, bool unchecked, bool still_mounted);
 
+#if defined(NTFSMAC_TEST_SEAMS)
 /*
- * Where the text goes. The default shows a banner to the console user (macOS) and logs it; a
- * sink replaces the banner (tests, and the VM driver that records the notifications). Pass NULL
- * to restore the default. ntfsmac_notify_post() returns OK when a sink took the text.
+ * Test seam: `fn` gets the text in place of the banner to the console user, and
+ * ntfsmac_notify_post() then returns OK. NULL restores the banner.
  */
 typedef void (*ntfsmac_notify_sink_fn)(ntfsmac_notify_kind kind, const char *text, void *ctx);
 void ntfsmac_notify_set_sink(ntfsmac_notify_sink_fn fn, void *ctx);
+#endif
 
 /*
  * Outcome of the last banner (T-M7-06, audit M4 F-05). The banner needs root's sudoers to allow
@@ -2554,11 +2523,10 @@ ntfsmac_doctor_finding ntfsmac_banner_finding(const ntfsmac_banner_outcome *o);
 /* Pure: the `value` of that finding: state * 1000 + exit_code. */
 long ntfsmac_banner_value(const ntfsmac_banner_outcome *o);
 
-/* Thread-safe store of the last outcome. Recording NEVER forgets the last one. */
-void ntfsmac_banner_record(const ntfsmac_banner_outcome *o);
 /*
- * A banner takes a sequence number when it starts; its result is stored only if no newer banner
- * has stored one, so a slow older helper never overwrites a newer outcome. Returns whether stored.
+ * Thread-safe store of the last outcome. Recording NEVER forgets the last one. A banner takes a sequence
+ * number when it starts; its result is stored only if no newer banner has stored one, so a slow older
+ * helper never overwrites a newer outcome. Returns whether stored.
  */
 uint64_t ntfsmac_banner_begin(void);
 bool ntfsmac_banner_record_seq(uint64_t seq, const ntfsmac_banner_outcome *o);

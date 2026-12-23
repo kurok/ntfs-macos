@@ -186,7 +186,7 @@ static void test_start_stop(void)
 	memset(longpath, 'a', sizeof longpath);
 	longpath[sizeof longpath - 1] = '\0';
 	CHECK_EQ_INT(ntfsmac_ctl_start_env(longpath, &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_E_INVAL);
-	CHECK_EQ_INT(ntfsmac_ctl_start("/nonexistent-dir/x/s", &v.ops, &v.o, &c), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(ntfsmac_ctl_start_env("/nonexistent-dir/x/s", &v.ops, &v.o, &v.env, &c), NTFSMAC_DMN_E_IO);
 	CHECK(c == NULL);
 	ntfsmac_ctl_stop(NULL);
 

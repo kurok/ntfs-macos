@@ -38,7 +38,7 @@ static size_t status_of(const ntfsmac_volume *sm, const ntfsmac_volrec *r, char 
 {
 	ntfsmac_report_vol rv = {"disk4s1", "", ntfsmac_vol_state_name(sm->state), "none", "", ""};
 
-	return ntfsmac_report_status(&rv, ntfsmac_volrec_verdict(r), NULL, buf, cap);
+	return ntfsmac_report_status_ex(&rv, ntfsmac_volrec_verdict(r), NULL, false, 0, false, buf, cap);
 }
 
 /* U-DMN-REC-01: A probed and gone, B under the same name before its probe: nothing of A. */

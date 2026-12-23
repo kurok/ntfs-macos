@@ -428,11 +428,11 @@ static void test_volmark(void)
 	c.volmark_path = path_of("volmark-set");
 	ntfsmac_spawn_config_set(&c);
 	code = 99;
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(code, 0);
 	c.volmark_path = path_of("volmark-clear");
 	ntfsmac_spawn_config_set(&c);
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, false, &code), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_CLEAR, &code), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(code, 0);
 
 	/* U-SPN-40: a volmark run that exits normally ends as "peek, group kill, reap". */
@@ -440,7 +440,7 @@ static void test_volmark(void)
 	ntfsmac_spawn_config_set(&c);
 	trace_reset();
 	code = 99;
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, false, &code), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_CLEAR, &code), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(code, 0);
 	CHECK(strcmp(g_trace, "pkr") == 0);
 	CHECK_EQ_INT(g_zombie_at_kill, 1);
@@ -461,7 +461,7 @@ static void test_volmark(void)
 	/* U-SPN-11: an exit code is passed on. */
 	c.volmark_path = path_of("volmark-exit11");
 	ntfsmac_spawn_config_set(&c);
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_IO);
 	CHECK_EQ_INT(code, 11);
 
 	/* U-SPN-12: silence until the deadline is a kill with no write begun (-1). */
@@ -469,7 +469,7 @@ static void test_volmark(void)
 	ntfsmac_spawn_config_set(&c);
 	run.timeout_s = 1;
 	t0 = now_ms();
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_TIMEOUT);
 	CHECK_EQ_INT(code, -1);
 	CHECK(now_ms() - t0 >= 900 && now_ms() - t0 < 4000);
 
@@ -480,7 +480,7 @@ static void test_volmark(void)
 	c.volmark_path = path_of("volmark-slowwrite");
 	c.volmark_write_wait_s = 10;
 	ntfsmac_spawn_config_set(&c);
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(code, 0);
 
 	/* U-SPN-14: after `w` the further limit applies and the result says a write may be cut (-2). */
@@ -488,20 +488,20 @@ static void test_volmark(void)
 	c.volmark_write_wait_s = 1;
 	ntfsmac_spawn_config_set(&c);
 	t0 = now_ms();
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_TIMEOUT);
 	CHECK_EQ_INT(code, -2);
 	CHECK(now_ms() - t0 >= 900 && now_ms() - t0 < 4000);
 
 	/* U-SPN-15: bad arguments; a failed start leaves the code at -3. */
 	c.volmark_path = path_of("no-such-program");
 	ntfsmac_spawn_config_set(&c);
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_IO);
 	CHECK_EQ_INT(code, -3);
 	run.total_sectors = 0;
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_E_INVAL);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_INVAL);
 	run.total_sectors = 2048;
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(NULL, true, &code), NTFSMAC_DMN_E_INVAL);
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, NULL), NTFSMAC_DMN_E_INVAL);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(NULL, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_INVAL);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, NULL), NTFSMAC_DMN_E_INVAL);
 
 	CHECK_EQ_INT(count_open_fds(), before);
 	close(fd);
@@ -2037,7 +2037,7 @@ static void test_unreaped(void)
 	vrun.total_sectors = 2048;
 	vrun.timeout_s = 1;
 	g_unreaped_pid = -1;
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&vrun, true, &code), NTFSMAC_DMN_E_BUSY);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&vrun, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_BUSY);
 	CHECK_EQ_INT(code, -4);
 	pid = g_unreaped_pid;
 	CHECK(pid > 1 && ntfsmac_mw_pending_has(pid));
@@ -2095,7 +2095,7 @@ static void test_lost_status(void)
 	vrun.serial = 0x12AB;
 	vrun.total_sectors = 2048;
 	vrun.timeout_s = 1;
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&vrun, true, &code), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&vrun, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_TIMEOUT);
 	CHECK_EQ_INT(code, -1);
 
 	g_polls = 0;
@@ -2251,7 +2251,7 @@ static void test_start_timeout(void)
 	c.exec_hold_ms = 1500;
 	ntfsmac_spawn_config_set(&c);
 	code = 0;
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&vrun, true, &code), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&vrun, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_TIMEOUT);
 	CHECK_EQ_INT(code, -1);
 	errno = 0;
 	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
@@ -2261,7 +2261,7 @@ static void test_start_timeout(void)
 	ntfsmac_spawn_config_set(&c);
 	g_unreaped_pid = -1;
 	code = 0;
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&vrun, true, &code), NTFSMAC_DMN_E_BUSY);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&vrun, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_BUSY);
 	CHECK_EQ_INT(code, -4);
 	pid = g_unreaped_pid;
 	CHECK(pid > 1 && ntfsmac_mw_pending_has(pid));
@@ -2441,7 +2441,7 @@ static void test_go_handshake(void)
 	ntfsmac_spawn_config_set(&c);
 	run.timeout_s = 1;
 	code = 0;
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_TIMEOUT);
 	CHECK_EQ_INT(code, -1);
 	(void)poll(NULL, 0, 300); /* longer than the stand-in's 50 ms */
 	CHECK(stat(wrote, &sb) != 0 && errno == ENOENT);
@@ -2462,7 +2462,7 @@ static void test_go_handshake(void)
 	ntfsmac_spawn_config_set(&c);
 	run.timeout_s = 5;
 	code = 99;
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(code, 0);
 	CHECK(stat(wrote, &sb) == 0);
 	(void)unlink(wrote);
@@ -2477,12 +2477,12 @@ static void test_go_handshake(void)
 		c.volmark_path = path_of("volmark-wexit");
 		ntfsmac_spawn_config_set(&c);
 		code = 99;
-		CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_E_IO);
+		CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_IO);
 		CHECK_EQ_INT(code, 3);
 		c.volmark_path = path_of("volmark-wdie");
 		ntfsmac_spawn_config_set(&c);
 		code = 99;
-		CHECK_EQ_INT(ntfsmac_spawn_volmark(&run, true, &code), NTFSMAC_DMN_E_IO);
+		CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&run, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_IO);
 		CHECK_EQ_INT(code, -1); /* 143 would say that the byte was sent */
 		CHECK(now_ms() - t0 < 4000);
 		c.volmark_read_hold_ms = 0;
@@ -2705,7 +2705,7 @@ static void test_paused_tools(void)
 	vr.timeout_s = 5;
 	t0 = now_ms();
 	/* volmark_write_wait_s of base_config(), 1 s, counts from the go byte */
-	CHECK_EQ_INT(ntfsmac_spawn_volmark(&vr, true, &code), NTFSMAC_DMN_E_TIMEOUT);
+	CHECK_EQ_INT(ntfsmac_spawn_volmark_op(&vr, NTFSMAC_VOLMARK_SET, &code), NTFSMAC_DMN_E_TIMEOUT);
 	CHECK_EQ_INT(code, -2);
 	CHECK(now_ms() - t0 >= 900 && now_ms() - t0 < 6000);
 	close(dev);

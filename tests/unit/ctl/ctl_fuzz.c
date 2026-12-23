@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-CTL-FUZZ-01: a small deterministic fuzz loop over ntfsmac_ctl_handle_line_env()
- * (the function behind ntfsmac_ctl_handle_line(), with the fake system). It runs
- * in the normal ctest run and under the asan preset. Mutations of valid
+ * U-CTL-FUZZ-01: a small deterministic fuzz loop over ntfsmac_ctl_handle_line_env(),
+ * with the fake system. It runs in the normal ctest run and under the asan preset. Mutations of valid
  * requests plus random bytes; each input is copied to a heap block of exactly
  * its length, so a read past the end is a sanitizer report.
  *

@@ -70,18 +70,6 @@ ntfsmac_conflict_kind ntfsmac_conflict_classify(const char *name)
 	return NTFSMAC_CONFLICT_NONE;
 }
 
-const char *ntfsmac_conflict_kind_name(ntfsmac_conflict_kind k)
-{
-	switch (k) {
-	case NTFSMAC_CONFLICT_NONE: return "none";
-	case NTFSMAC_CONFLICT_PARAGON: return "Paragon NTFS (ufsd_NTFS.fs)";
-	case NTFSMAC_CONFLICT_TUXERA: return "Tuxera NTFS (tuxera_ntfs.fs)";
-	case NTFSMAC_CONFLICT_OTHER: return "another NTFS driver";
-	case NTFSMAC_CONFLICT_KIND_COUNT_: break;
-	}
-	return "?";
-}
-
 ntfsmac_dmn_status ntfsmac_conflict_scan(const char *fs_dir, ntfsmac_conflict_report *out)
 {
 	DIR *d;

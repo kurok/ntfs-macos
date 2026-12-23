@@ -5,12 +5,12 @@
  *
  * The text of every notification is built here from a fixed template, the sanitised label
  * (ADR-016) and a fixed reason text of the daemon, never from a string of the disk or of a
- * request (ntfsmac_notify_text(), pure, tested on every host). Delivery goes through a sink:
- * the default shows a banner to the console user with osascript, which the daemon starts in
- * the user's login session with `launchctl asuser`, as that user, and gives the text as an
- * argument vector (never as script source), so no text can act as a script. The call returns at
- * once; a detached thread waits for the helper for at most 10 s and then kills it. When no one
- * is at the console, or off macOS, the text is only logged.
+ * request (ntfsmac_notify_text(), pure, tested on every host). Delivery shows a banner to the
+ * console user with osascript, which the daemon starts in the user's login session with
+ * `launchctl asuser`, as that user, and gives the text as an argument vector (never as script
+ * source), so no text can act as a script. The call returns at once; a detached thread waits for
+ * the helper for at most 10 s and then kills it. When no one is at the console, or off macOS, the
+ * text is only logged.
  */
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE
@@ -197,6 +197,7 @@ size_t ntfsmac_notify_text(ntfsmac_notify_kind kind, const char *label, const ch
 /* Delivery                                                            */
 /* ------------------------------------------------------------------ */
 
+#if defined(NTFSMAC_TEST_SEAMS)
 static pthread_mutex_t g_sink_mu = PTHREAD_MUTEX_INITIALIZER;
 static ntfsmac_notify_sink_fn g_sink;
 static void *g_sink_ctx;
@@ -208,6 +209,7 @@ void ntfsmac_notify_set_sink(ntfsmac_notify_sink_fn fn, void *ctx)
 	g_sink_ctx = ctx;
 	pthread_mutex_unlock(&g_sink_mu);
 }
+#endif
 
 /* ---- outcome of the last banner (T-M7-06) ---- */
 
@@ -307,11 +309,6 @@ bool ntfsmac_banner_record_seq(uint64_t seq, const ntfsmac_banner_outcome *o)
 	}
 	pthread_mutex_unlock(&g_banner_mu);
 	return took;
-}
-
-void ntfsmac_banner_record(const ntfsmac_banner_outcome *o)
-{
-	(void)ntfsmac_banner_record_seq(ntfsmac_banner_begin(), o);
 }
 
 ntfsmac_banner_outcome ntfsmac_banner_last(void)
@@ -432,12 +429,15 @@ ntfsmac_dmn_status ntfsmac_notify_post(ntfsmac_notify_kind kind, const char *lab
 				       const char *reason)
 {
 	char text[NOTIFY_TEXT_MAX];
+#if defined(NTFSMAC_TEST_SEAMS)
 	ntfsmac_notify_sink_fn sink;
 	void *sctx;
+#endif
 
 	if (ntfsmac_notify_text(kind, label, reason, text, sizeof text) == 0)
 		return NTFSMAC_DMN_E_INVAL;
 	NTFSMAC_LOGI("notification: %s", text);
+#if defined(NTFSMAC_TEST_SEAMS)
 	pthread_mutex_lock(&g_sink_mu);
 	sink = g_sink;
 	sctx = g_sink_ctx;
@@ -446,5 +446,6 @@ ntfsmac_dmn_status ntfsmac_notify_post(ntfsmac_notify_kind kind, const char *lab
 		sink(kind, text, sctx);
 		return NTFSMAC_DMN_OK;
 	}
+#endif
 	return deliver_banner(text);
 }

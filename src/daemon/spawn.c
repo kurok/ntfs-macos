@@ -1887,13 +1887,6 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	return rc == 2 ? NTFSMAC_DMN_E_TIMEOUT : NTFSMAC_DMN_E_IO;
 }
 
-ntfsmac_dmn_status ntfsmac_spawn_volmark(const ntfsmac_volmark_run *run, bool set,
-					 int *exit_code)
-{
-	return ntfsmac_spawn_volmark_op(run, set ? NTFSMAC_VOLMARK_SET : NTFSMAC_VOLMARK_CLEAR,
-					exit_code);
-}
-
 /* ------------------------------------------------------------------ */
 /* Mount table                                                         */
 /* ------------------------------------------------------------------ */

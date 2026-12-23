@@ -3,7 +3,7 @@
  * Control socket of `ntfsmacd` (T-M4-04, docs/ARCHITECTURE.md section 3.4).
  *
  * Two layers:
- *   - ntfsmac_ctl_handle_line(): one request line in, one reply line out.
+ *   - ntfsmac_ctl_handle_line_env(): one request line in, one reply line out.
  *     No socket, no system call of its own; the gate, the parser and the
  *     peer checks of ADR-019 run here, then the operation is called.
  *   - the server: a Unix stream socket, an acceptor thread that only accepts
@@ -221,15 +221,6 @@ ntfsmac_ctl_env ntfsmac_ctl_default_env_xpc(void)
 ntfsmac_ctl_env ntfsmac_ctl_default_env_socket(void)
 {
 	return default_env();
-}
-
-ntfsmac_dmn_status ntfsmac_ctl_handle_line(const ntfsmac_ctl_ops *ops, void *ctx,
-					   const ntfsmac_ctl_peer *peer, const char *line,
-					   size_t len, char *reply, size_t cap)
-{
-	ntfsmac_ctl_env env = default_env();
-
-	return ntfsmac_ctl_handle_line_env(&env, ops, ctx, peer, line, len, reply, cap);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1042,14 +1033,6 @@ fail:
 		close(c->dir_fd);
 	free(c);
 	return st;
-}
-
-ntfsmac_dmn_status ntfsmac_ctl_start(const char *socket_path, const ntfsmac_ctl_ops *ops,
-				     void *ctx, ntfsmac_ctl **out)
-{
-	ntfsmac_ctl_env env = default_env();
-
-	return ntfsmac_ctl_start_env(socket_path, ops, ctx, &env, out);
 }
 
 /*

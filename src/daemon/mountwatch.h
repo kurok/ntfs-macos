@@ -52,7 +52,7 @@
 
 #include "internal.h"
 #include "mounts.h"   /* the reader of the table and the macFUSE type names */
-#include "unreaped.h" /* the list of unreaped children that ntfsmac_mw_run_bounded() fills */
+#include "unreaped.h" /* the bounded child, and the list of unreaped children that it fills */
 
 #ifdef __cplusplus
 extern "C" {
@@ -387,17 +387,6 @@ bool ntfsmac_mw_timer_needed(const ntfsmac_mw_timer_in *in);
  * whose path is longer than the field are skipped.
  */
 ntfsmac_dmn_status ntfsmac_mw_list(ntfsmac_mw_mount **out, size_t *n);
-
-/*
- * Run `fn(arg)` in a child process and wait at most `timeout_ms`. OK: the child exited 0.
- * IO: it exited otherwise or could not be started. TIMEOUT: it did not finish; it got SIGKILL
- * and is reaped if the kernel lets go within one second (a process stuck inside a file system
- * can ignore the signal for a while; it is then kept in a list and reaped later, see
- * ntfsmac_mw_reap_pending()). The child has every descriptor of the daemon closed except 0..2,
- * so it cannot keep a device busy. `fn` must call only async-signal-safe functions and use
- * nothing but its argument.
- */
-ntfsmac_dmn_status ntfsmac_mw_run_bounded(int (*fn)(void *), void *arg, unsigned timeout_ms);
 
 /*
  * ntfsmac_mountpoint_remove() of `mp` in a child process with a time bound (T-M7-138). While macOS is

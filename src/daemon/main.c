@@ -30,15 +30,7 @@
  * The registry mutex g_mu is never held across a slow call, a queue hop or a system call that can
  * block.
  */
-#ifndef _DEFAULT_SOURCE
-#define _DEFAULT_SOURCE
-#endif
-#ifndef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L
-#endif
-#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
-#define _DARWIN_C_SOURCE 1
-#endif
+#include "../common/posix.h"
 
 #include <dispatch/dispatch.h>
 #include <errno.h>
@@ -60,7 +52,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../common/mono.h"
 #include "attach_rules.h"
+#include "console.h"
 #include "ctl_priv.h"
 #include "helper.h"
 #include "mountwatch.h"
@@ -269,16 +263,6 @@ static bool stopping(void)
 /* Small helpers                                                       */
 /* ------------------------------------------------------------------ */
 
-static void sleep_ms(unsigned ms)
-{
-	struct timespec ts;
-
-	ts.tv_sec = (time_t)(ms / 1000u);
-	ts.tv_nsec = (long)(ms % 1000u) * 1000000L;
-	while (nanosleep(&ts, &ts) != 0 && errno == EINTR)
-		;
-}
-
 static int64_t now_s(void)
 {
 	return (int64_t)time(NULL);
@@ -396,13 +380,13 @@ static uid_t console_uid_from_file(const char *path)
 /*
  * The user at the console and their group. false when no one is logged in (root owns the node).
  * Asked again at every attach and by the console watch (T-M7-23), so it is never cached.
+ * The only place that follows the test options for the console user (console.h).
  */
 static bool console_ids(uid_t *uid, gid_t *gid)
 {
-	struct stat sb;
 	struct passwd pw, *res = NULL;
 	char buf[1024];
-	uid_t u;
+	uid_t u = 0;
 
 #if defined(NTFSMAC_TEST_SEAMS)
 	if (g_opt.console_uid_file != NULL)
@@ -412,9 +396,8 @@ static bool console_ids(uid_t *uid, gid_t *gid)
 	else
 #endif
 	{
-		if (stat("/dev/console", &sb) != 0)
+		if (!ntfsmac_console_uid(&u))
 			return false;
-		u = sb.st_uid;
 	}
 	if (u == 0)
 		return false;
@@ -992,7 +975,7 @@ static int mount_look(const vol *v)
 	unsigned i;
 
 	for (i = 1; seen < 0 && i < MOUNT_LOOK_TRIES; i++) {
-		sleep_ms(UNMOUNT_VERIFY_STEP_MS);
+		ntfsmac_sleep_ms(UNMOUNT_VERIFY_STEP_MS);
 		seen = vol_mount_seen(v);
 	}
 	return seen;
@@ -1101,7 +1084,6 @@ typedef struct recheck_job {
 
 static void devbusy_recheck_run(void *p);
 static void devbusy_revise(vol *v, const char *why, bool again);
-static uint64_t ext_now_ms(void);
 static void kept_claim_release(vol *v);
 
 /*
@@ -1135,7 +1117,7 @@ static void devbusy_recheck_queue(void)
 		/* outside g_mu: the list has a mutex of its own */
 		const bool reaped = ntfsmac_devbusy_recheck_due(pids[i], ntfsmac_mw_pending_has(pids[i]));
 		const bool again = ntfsmac_relook_due(&looks[i], ntfsmac_mw_pending_has(looks[i].pid),
-						      ext_now_ms());
+						      ntfsmac_mono_ms());
 
 		if (!reaped && !again)
 			continue;
@@ -1235,7 +1217,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 		size_t all = nm;
 
 		nm = ntfsmac_mw_drop_returned(m, nm, w, nw, g_back.e, &g_back.n,
-					      ntfsmac_mw_back_prune(&g_back.life, ntfsmac_mw_now_ms()));
+					      ntfsmac_mw_back_prune(&g_back.life, ntfsmac_mono_ms()));
 		if (nm != all && !g_back.said) {
 			g_back.said = true;
 			NTFSMAC_LOGW("%zu mount(s) of the earlier daemon in the mount table, %s; no worker is stopped "
@@ -1244,7 +1226,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 						      : "left to the later look of the restart reconciliation");
 		}
 	}
-	ok = ntfsmac_mw_step(&g_mw, rd, m, nm, w, nw, uid_to_baseline, ntfsmac_mw_now_ms(), stray,
+	ok = ntfsmac_mw_step(&g_mw, rd, m, nm, w, nw, uid_to_baseline, ntfsmac_mono_ms(), stray,
 			     kill_w, &so);
 	kept = so.kept <= nm ? so.kept : nm; /* the step keeps rows of this listing only */
 	/*
@@ -1638,7 +1620,7 @@ static bool reap_within(vol *v, unsigned ms, int *exit_status)
 			return true;
 		if (waited >= ms)
 			return false;
-		sleep_ms(20);
+		ntfsmac_sleep_ms(20);
 		waited += 20;
 	}
 }
@@ -1695,7 +1677,7 @@ static int force_unmount_look(vol *v, const char *why)
 	unsigned i;
 
 	for (i = 0; ntfsmac_volrec_may_be_mounted(after) && i < UNMOUNT_VERIFY_POLLS; i++) {
-		sleep_ms(UNMOUNT_VERIFY_STEP_MS);
+		ntfsmac_sleep_ms(UNMOUNT_VERIFY_STEP_MS);
 		after = vol_mount_seen(v);
 	}
 	NTFSMAC_LOGW("%s: forced unmount of the volume (%s): %s%s", v->bsd, why, ntfsmac_dmn_status_name(st),
@@ -1954,7 +1936,7 @@ static ntfsmac_dmn_status unmount_checked(vol *v, const char *src, bool force, u
 	(void)ntfsmac_mw_take_handed_over(); /* forget an older one of this thread */
 	st = ntfsmac_mw_unmount_bounded_ex(v->mp.path, force, retries, timeout_ms, busy, &info);
 	v->um_child = ntfsmac_mw_take_handed_over();
-	v->um_end = ext_now_ms();
+	v->um_end = ntfsmac_mono_ms();
 #if defined(NTFSMAC_TEST_SEAMS)
 	if (!force && st == NTFSMAC_DMN_OK && seam_names_vol(g_opt.stall_pu_file, v)) {
 		NTFSMAC_LOGW("%s: test seam: the plain unmount worked and is reported as a time-out", v->bsd);
@@ -1965,7 +1947,7 @@ static ntfsmac_dmn_status unmount_checked(vol *v, const char *src, bool force, u
 	v->um_raw = answer;
 	still = mount_present(v->mp.path);
 	for (i = 0; still && (st == NTFSMAC_DMN_OK || st == NTFSMAC_DMN_E_STATE) && i < UNMOUNT_VERIFY_POLLS; i++) {
-		sleep_ms(UNMOUNT_VERIFY_STEP_MS);
+		ntfsmac_sleep_ms(UNMOUNT_VERIFY_STEP_MS);
 		still = mount_present(v->mp.path);
 	}
 	st = ntfsmac_unmount_verify(st, still);
@@ -2040,7 +2022,7 @@ static void wait_unmount_evidence(vol *v)
 		pthread_mutex_unlock(&g_mu);
 		if (!ntfsmac_uev_wait_more(&e, waited, DA_SEEN_WAIT_MS, stopping()))
 			break;
-		sleep_ms(50);
+		ntfsmac_sleep_ms(50);
 		waited += 50;
 	}
 }
@@ -2258,7 +2240,7 @@ static ntfsmac_dmn_status device_settle(vol *v, ntfsmac_child *child, bool mount
 	dc = ntfsmac_devbusy_after_start(worker_abandon(v, child), *check);
 	pthread_mutex_lock(&g_mu);
 	ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
-	ntfsmac_relook_note(&v->relook, *check, child->look_pid, false, ext_now_ms()); /* T-M7-149 */
+	ntfsmac_relook_note(&v->relook, *check, child->look_pid, false, ntfsmac_mono_ms()); /* T-M7-149 */
 	if (v->relook.wanted)
 		mw_timer_set(true); /* T-M7-92: the watcher queues the next look */
 	pthread_mutex_unlock(&g_mu);
@@ -2472,7 +2454,7 @@ static void unmount_after_error(vol *v)
 	in.tries = v->unmount_tries;
 	in.mount_seen = v->unmount_tries > NTFSMAC_UME_PLAIN_TRIES ? mount_seen(v->mp.path) : 1;
 	in.child_left = v->um_child == -1 || (v->um_child > 1 && ntfsmac_mw_pending_has(v->um_child));
-	in.since_ms = ext_now_ms() - v->um_end;
+	in.since_ms = ntfsmac_mono_ms() - v->um_end;
 	switch (ntfsmac_unmount_error_decide(&in)) {
 	case NTFSMAC_UME_WAIT:
 		return;
@@ -2589,14 +2571,14 @@ static void vol_tick(void *p)
 	/* Safety net: Unmounting only ends when the worker does. A mount that stays after an answer we
 	 * trusted must not hold the volume there for ever. */
 	if (s == NTFSMAC_VOL_UNMOUNTING && v->unmounting_since == 0u) {
-		v->unmounting_since = ext_now_ms();
+		v->unmounting_since = ntfsmac_mono_ms();
 	} else if (s != NTFSMAC_VOL_UNMOUNTING) {
 		v->unmounting_since = 0u;
 	} else if (v->um.waiting) {
 		/* An indexer wait is running (ADR-028, up to INDEXER_WAIT_MS, longer than the 30 s bound): it ends
 		 * itself with UNMOUNT_BUSY, so the stuck net is suspended meanwhile and starts over after it. */
-		v->unmounting_since = ext_now_ms();
-	} else if (ntfsmac_unmount_stuck(v->unmounting_since, ext_now_ms(), UNMOUNTING_STUCK_MS)) {
+		v->unmounting_since = ntfsmac_mono_ms();
+	} else if (ntfsmac_unmount_stuck(v->unmounting_since, ntfsmac_mono_ms(), UNMOUNTING_STUCK_MS)) {
 		/* T-M7-67: an unreadable table is no proof that the mount is gone */
 		bool present = v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v));
 
@@ -2604,7 +2586,7 @@ static void vol_tick(void *p)
 			     UNMOUNTING_STUCK_MS / 1000u,
 			     present ? "present: back to Mounted"
 				     : "gone: the unmount is still running, waiting for the worker to end");
-		v->unmounting_since = ext_now_ms(); /* the next look is one bound later */
+		v->unmounting_since = ntfsmac_mono_ms(); /* the next look is one bound later */
 		if (present) {
 			note_unmount_failed(v);
 			(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT_BUSY, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
@@ -3036,7 +3018,7 @@ static void devbusy_revise(vol *v, const char *why, bool again)
 	mount_left = v->mp_valid && ntfsmac_volrec_may_be_mounted(mount_look(v)); /* T-M7-67 */
 	pthread_mutex_lock(&g_mu);
 	ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
-	ntfsmac_relook_note(&v->relook, dc, v->worker.look_pid, again, ext_now_ms());
+	ntfsmac_relook_note(&v->relook, dc, v->worker.look_pid, again, ntfsmac_mono_ms());
 	if (v->relook.wanted)
 		mw_timer_set(true);
 	last = dc == NTFSMAC_DMN_E_TIMEOUT && !v->relook.wanted;
@@ -3183,7 +3165,6 @@ static void claim_again(vol *v)
 }
 
 static ntfsmac_doctor_ext_state ext_state_cb(void *ctx);
-static uint64_t ext_now_ms(void);
 
 /*
  * The pre-flight of the attach (T-M7-21, section 7 macFUSE row): what is known to stop every
@@ -3197,7 +3178,7 @@ static ntfsmac_vol_reason attach_preflight(const vol *v, uid_t cuid)
 	ntfsmac_preflight_result r;
 
 	/* the helper asks for `cuid`, the user the worker would run as, and the answer is kept for it */
-	r = ntfsmac_preflight_macfuse(NULL, ext_state_cb, &cuid, (long)cuid, ext_now_ms());
+	r = ntfsmac_preflight_macfuse(NULL, ext_state_cb, &cuid, (long)cuid, ntfsmac_mono_ms());
 	if (r != NTFSMAC_PREFLIGHT_GO) {
 		NTFSMAC_LOGW("%s: %s: no session, the disk is left to the system", v->bsd,
 			     ntfsmac_preflight_result_name(r));
@@ -3615,7 +3596,7 @@ static void attach_run(void *arg)
 	if (g_opt.decided_delay_s != 0) {
 		/* M7-D03 test seam: the window between the session's begin and DECIDED */
 		NTFSMAC_LOGI("%s: test seam: DECIDED waits %u s", v->bsd, g_opt.decided_delay_s);
-		sleep_ms(g_opt.decided_delay_s * 1000u);
+		ntfsmac_sleep_ms(g_opt.decided_delay_s * 1000u);
 	}
 #endif
 	pthread_mutex_lock(&g_mu); /* `session_id` is there since jq_begin() (M7-D03) */
@@ -3644,7 +3625,7 @@ static void attach_run(void *arg)
 	if (g_opt.prespawn_delay_s != 0) {
 		/* T-M7-62 test seam: a slow `volmark set`, so that a stop can come before the spawn */
 		NTFSMAC_LOGI("%s: test seam: the worker's start waits %u s", v->bsd, g_opt.prespawn_delay_s);
-		sleep_ms(g_opt.prespawn_delay_s * 1000u);
+		ntfsmac_sleep_ms(g_opt.prespawn_delay_s * 1000u);
 	}
 #endif
 	why = spawn_gate(v, true);
@@ -3682,7 +3663,7 @@ static void attach_run(void *arg)
 			     NTFSMAC_WORKER_EXIT_FUSE_REFUSED);
 		close(wr);
 		close(rd);
-		sleep_ms(WORKER_RETRY_DELAY_MS);
+		ntfsmac_sleep_ms(WORKER_RETRY_DELAY_MS);
 		why = spawn_gate(v, false);
 		if (why != NTFSMAC_VREASON_NONE) {
 			/* T-M7-31: a mount found before the second start ends as stray_mount or mount_point */
@@ -3916,7 +3897,7 @@ static bool um_is_indexer(void *ctx, pid_t pid)
 static uint64_t um_now(void *ctx)
 {
 	(void)ctx;
-	return ext_now_ms();
+	return ntfsmac_mono_ms();
 }
 
 static bool um_stopping(void *ctx)
@@ -4989,14 +4970,6 @@ static int doctor_cb(const ntfsmac_doctor_finding *f, void *ctx)
 
 #define EXT_QUERY_WAIT_MS 3000u /* under the 5 s of the control socket */
 
-static uint64_t ext_now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
-
 /*
  * The macFUSE extension state (doctor.c asks for a hook; ARCHITECTURE.md section 8.4). The election
  * of an FSKit module is per user, so the query runs as the user at the console, in their session
@@ -5267,7 +5240,7 @@ static ntfsmac_mw_old_um old_mount_look(const ntfsmac_live_mount *lm)
 static void back_open(void)
 {
 	pthread_mutex_lock(&g_mw_mu);
-	ntfsmac_mw_back_open(&g_back.life, ntfsmac_mw_now_ms());
+	ntfsmac_mw_back_open(&g_back.life, ntfsmac_mono_ms());
 	pthread_mutex_unlock(&g_mw_mu);
 }
 
@@ -5413,7 +5386,7 @@ static void reconcile_again(void *arg) /* NULL: the second look; &g_back: the lo
 		if (st != NTFSMAC_DMN_OK)
 			back_open(); /* nobody knows whether one is there */
 		pthread_mutex_lock(&g_mw_mu);
-		again = ntfsmac_mw_back_look_done(&g_back.life, ntfsmac_mw_now_ms());
+		again = ntfsmac_mw_back_look_done(&g_back.life, ntfsmac_mono_ms());
 		if (!again)
 			g_back.said = false;
 		pthread_mutex_unlock(&g_mw_mu);
@@ -5502,7 +5475,7 @@ settle:
 			forced_tried = true;
 			continue;
 		}
-		sleep_ms(50);
+		ntfsmac_sleep_ms(50);
 		waited += 50;
 	}
 	vol_teardown(v, &a);

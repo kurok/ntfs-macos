@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "posix.h"
+#include "../common/posix.h"
 #include "volmark.h"
 
 int main(int argc, char **argv)

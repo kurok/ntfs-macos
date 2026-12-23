@@ -15,7 +15,7 @@
  * The test build (volmark_test) also takes --stop-before-write and --no-alarm and, when built with
  * NTFSMAC_TEST_SEAMS (not the preset `product`), --read-error-at N: a read that holds byte N fails with EIO.
  */
-#include "posix.h"
+#include "../common/posix.h"
 #include "volmark.h"
 
 #include <signal.h>

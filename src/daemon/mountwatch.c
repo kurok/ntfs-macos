@@ -4,16 +4,9 @@
  * (T-M4-08, T-M4-06 review H1). See mountwatch.h for the rule. Plain POSIX plus the mount
  * table (mounts.c) on macOS; no Disk Arbitration, no CoreFoundation.
  */
-#ifndef _DEFAULT_SOURCE
-#define _DEFAULT_SOURCE
-#endif
-#ifndef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L
-#endif
-#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
-#define _DARWIN_C_SOURCE 1
-#endif
+#include "../common/posix.h"
 
+#include "../common/mono.h"
 #include "mountpoint_impl.h"
 #include "mountwatch.h"
 #include "unmount_impl.h"
@@ -25,7 +18,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 #if defined(__APPLE__)
@@ -352,14 +344,6 @@ ntfsmac_mw_identity ntfsmac_mw_identity_at(const ntfsmac_mw_mount *m, size_t n, 
 	return found == 1 && mine == 1 ? NTFSMAC_MW_ID_OK : NTFSMAC_MW_ID_STRAY;
 }
 
-uint64_t ntfsmac_mw_now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
-
 bool ntfsmac_mw_timer_needed(const ntfsmac_mw_timer_in *in)
 {
 	return in == NULL || in->live || in->kept || in->unreaped || in->recheck;
@@ -647,14 +631,6 @@ ntfsmac_dmn_status ntfsmac_mw_list(ntfsmac_mw_mount **out, size_t *n)
 /* Bounded child                                                       */
 /* ------------------------------------------------------------------ */
 
-static uint64_t mw_now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
-
 #define CHILD_END_MS 1000u /* for the end of a child that was killed */
 
 /* In the child: only open, fstatat, unlinkat and close. The status is the exit code. */
@@ -793,7 +769,7 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_bounded_ex(const char *path, bool force, u
 	um_arg a;
 	int code = -1;
 	ntfsmac_dmn_status st, rs;
-	uint64_t t0 = mw_now_ms();
+	uint64_t t0 = ntfsmac_mono_ms();
 
 	if (busy_pid != NULL)
 		*busy_pid = 0;
@@ -810,7 +786,7 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_bounded_ex(const char *path, bool force, u
 	if (info != NULL) {
 		info->child_code = rs == NTFSMAC_DMN_OK ? code : -1;
 		info->err = rs == NTFSMAC_DMN_OK && code >= UM_ERRNO ? code - UM_ERRNO : 0;
-		info->ms = (unsigned)(mw_now_ms() - t0); /* before the search: the unmount call alone */
+		info->ms = (unsigned)(ntfsmac_mono_ms() - t0); /* before the search: the unmount call alone */
 	}
 	if (st == NTFSMAC_DMN_E_BUSY && busy_pid != NULL && g_um_hooks->find_busy != NULL)
 		*busy_pid = g_um_hooks->find_busy(g_um_hooks->ctx, path);

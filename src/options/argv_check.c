@@ -10,6 +10,7 @@
  */
 #include "ntfsmac/options.h"
 #include "ntfsmac/label_cp.h"
+#include "bounded_len.h"
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -51,14 +52,6 @@ static const char *const banned_keys[] = {
 };
 
 #define BIT(k) (1u << (k))
-
-/* strnlen is POSIX, not C17: bounded length without it. Returns at most max. */
-static size_t bounded_len(const char *s, size_t max)
-{
-	const char *p = memchr(s, '\0', max);
-
-	return p != NULL ? (size_t)(p - s) : max;
-}
 
 static int is_banned(const char *key, size_t klen)
 {

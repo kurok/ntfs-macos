@@ -28,9 +28,9 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
+#include "../common/mono.h"
 #include "ctl_priv.h"
 
 #ifndef MSG_NOSIGNAL
@@ -233,13 +233,13 @@ ntfsmac_ctl_env ntfsmac_ctl_default_env_socket(void)
 /* An accepted connection waiting for the serving thread. */
 struct ctl_conn {
 	int fd;
-	long long accepted_ms;
+	uint64_t accepted_ms;
 };
 
 /* A uid the full lookup refused, until `until_ms` (T-M7-34). */
 struct ctl_refused_uid {
 	uid_t uid;
-	long long until_ms; /* 0: free slot */
+	uint64_t until_ms; /* 0: free slot */
 };
 
 struct ntfsmac_ctl {
@@ -281,32 +281,7 @@ struct ntfsmac_ctl {
 	char reply[NTFSMAC_CTL_REPLY_MAX];
 };
 
-static long long now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
-static bool wait_fd(int fd, short events, long long deadline)
-{
-	long long left = deadline - now_ms();
-	struct pollfd p;
-	int r;
-
-	if (left <= 0)
-		return false;
-	p.fd = fd;
-	p.events = events;
-	p.revents = 0;
-	do
-		r = poll(&p, 1, (int)left);
-	while (r < 0 && errno == EINTR);
-	return r > 0;
-}
-
-static bool send_all(int fd, const char *buf, size_t len, long long deadline)
+static bool send_all(int fd, const char *buf, size_t len, uint64_t deadline)
 {
 	while (len > 0) {
 		ssize_t n = send(fd, buf, len, MSG_NOSIGNAL);
@@ -319,7 +294,7 @@ static bool send_all(int fd, const char *buf, size_t len, long long deadline)
 		if (n < 0 && errno == EINTR)
 			continue;
 		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-			if (!wait_fd(fd, POLLOUT, deadline))
+			if (!ntfsmac_wait_fd(fd, POLLOUT, deadline))
 				return false;
 			continue;
 		}
@@ -334,12 +309,12 @@ static bool send_reply(struct ntfsmac_ctl *c, int fd)
 	size_t n = strlen(c->reply);
 
 	c->reply[n] = '\n'; /* room: handle_line leaves at least one byte after the text */
-	return send_all(fd, c->reply, n + 1, now_ms() + NTFSMAC_CTL_REPLY_SEND_MS);
+	return send_all(fd, c->reply, n + 1, ntfsmac_mono_ms() + NTFSMAC_CTL_REPLY_SEND_MS);
 }
 
 /* ---- the refused-uid cache (T-M7-34); the caller holds c->mu ---- */
 
-static bool uid_refused_locked(struct ntfsmac_ctl *c, uid_t uid, long long now)
+static bool uid_refused_locked(struct ntfsmac_ctl *c, uid_t uid, uint64_t now)
 {
 	unsigned i;
 
@@ -352,7 +327,7 @@ static bool uid_refused_locked(struct ntfsmac_ctl *c, uid_t uid, long long now)
 /* Record the answer of the full lookup: a refusal for a short time; an allowed uid is forgotten. */
 static void uid_note(struct ntfsmac_ctl *c, uid_t uid, bool allowed)
 {
-	long long now = now_ms();
+	uint64_t now = ntfsmac_mono_ms();
 	unsigned i, slot = 0;
 
 	pthread_mutex_lock(&c->mu);
@@ -377,16 +352,16 @@ static void uid_note(struct ntfsmac_ctl *c, uid_t uid, bool allowed)
 	pthread_mutex_unlock(&c->mu);
 }
 
-static void serve_connection(struct ntfsmac_ctl *c, int fd, long long accepted_ms)
+static void serve_connection(struct ntfsmac_ctl *c, int fd, uint64_t accepted_ms)
 {
 	ntfsmac_ctl_peer peer;
 	char buf[NTFSMAC_CTL_LINE_MAX + 1];
 	size_t have = 0;
 	/* The 5 s bound counts from the accept, not from the time spent in the FIFO (T-M7-34). */
-	long long deadline = accepted_ms + (c->env.conn_deadline_ms != 0 ? c->env.conn_deadline_ms
+	uint64_t deadline = accepted_ms + (c->env.conn_deadline_ms != 0 ? c->env.conn_deadline_ms
 									  : NTFSMAC_CTL_CONN_DEADLINE_MS);
-	long long first_deadline = now_ms() + NTFSMAC_CTL_FIRST_BYTE_MS;
-	long long t0;
+	uint64_t first_deadline = ntfsmac_mono_ms() + NTFSMAC_CTL_FIRST_BYTE_MS;
+	uint64_t t0;
 	int requests = 0;
 	bool eof = false;
 	bool got_byte = false;
@@ -394,7 +369,7 @@ static void serve_connection(struct ntfsmac_ctl *c, int fd, long long accepted_m
 
 	if (first_deadline > deadline)
 		first_deadline = deadline; /* waited in the FIFO: no more than the rest of the 5 s */
-	if (now_ms() >= deadline)
+	if (ntfsmac_mono_ms() >= deadline)
 		return; /* waited in the FIFO past the deadline: no request may start now */
 	if (c->env.sys->peer_from_fd(c->env.sys->ctx, fd, &peer) != 0)
 		return; /* cannot identify the peer: close without a word */
@@ -427,7 +402,7 @@ static void serve_connection(struct ntfsmac_ctl *c, int fd, long long accepted_m
 			ssize_t n;
 
 			/* Before the first byte only a short wait is allowed. */
-			if (!wait_fd(fd, POLLIN, got_byte ? deadline : first_deadline))
+			if (!ntfsmac_wait_fd(fd, POLLIN, got_byte ? deadline : first_deadline))
 				return; /* idle or slow client */
 			n = recv(fd, buf + have, sizeof buf - have, 0);
 			if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
@@ -451,7 +426,7 @@ static void serve_connection(struct ntfsmac_ctl *c, int fd, long long accepted_m
 		}
 
 		/* A request read after the deadline (pipelined behind slow ones) is not run. */
-		t0 = now_ms();
+		t0 = ntfsmac_mono_ms();
 		if (t0 >= deadline)
 			return;
 		(void)ntfsmac_ctl_handle_line_env(&c->env, c->ops, c->ctx, &peer, buf, linelen,
@@ -460,7 +435,7 @@ static void serve_connection(struct ntfsmac_ctl *c, int fd, long long accepted_m
 			return;
 		requests++;
 		/* One slow operation per connection: waits do not stack (T-M7-14). */
-		if (now_ms() - t0 >= (long long)NTFSMAC_CTL_SLOW_REQUEST_MS)
+		if (ntfsmac_mono_ms() - t0 >= NTFSMAC_CTL_SLOW_REQUEST_MS)
 			return;
 
 		if (nl == NULL)
@@ -508,7 +483,7 @@ static void *accept_main(void *arg)
 
 	for (;;) {
 		struct pollfd p[2];
-		long long t;
+		uint64_t t;
 		uid_t uid = 0;
 		bool queued = false;
 		int fd, r;
@@ -537,7 +512,7 @@ static void *accept_main(void *arg)
 				(void)poll(&p[1], 1, 100); /* out of descriptors: back off, still wakeable */
 			continue;
 		}
-		t = now_ms();
+		t = ntfsmac_mono_ms();
 		(void)fcntl(fd, F_SETFD, FD_CLOEXEC);
 		(void)fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
 #if defined(SO_NOSIGPIPE)

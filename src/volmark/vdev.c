@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Read/write device layer of ntfsmac-volmark; see vdev.h. */
-#include "posix.h"
+#include "../common/posix.h"
 #include "vdev.h"
 
 #include <errno.h>

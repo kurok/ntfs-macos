@@ -142,7 +142,7 @@ bool ntfsmac_mw_foreign_stops(const ntfsmac_mw_mount *row, const ntfsmac_journal
  * mount can leave the table now and come back in the next minute. Then another look follows, NTFSMAC_MW_BACK_S
  * later, at most NTFSMAC_MW_BACK_LOOKS in all. After the last look an entry leaves the list when its mount is not
  * in the table, but not before NTFSMAC_MW_BACK_S have passed since the last unmount that stayed open. Zero is the
- * initial state. Pure; the times are those of ntfsmac_mw_now_ms().
+ * initial state. Pure; the times are those of ntfsmac_mono_ms().
  */
 #define NTFSMAC_MW_BACK_S 90u
 #define NTFSMAC_MW_BACK_LOOKS 3u
@@ -361,9 +361,6 @@ typedef enum ntfsmac_mw_identity {
 } ntfsmac_mw_identity;
 ntfsmac_mw_identity ntfsmac_mw_identity_at(const ntfsmac_mw_mount *m, size_t n, const char *path, uid_t uid,
 					   uint64_t id, size_t *hit);
-
-/* Monotonic milliseconds, the clock of ntfsmac_mw_step(). */
-uint64_t ntfsmac_mw_now_ms(void);
 
 /*
  * T-M7-92: what gives the watcher's timer (the safety net behind the mount events) something to do. Without any

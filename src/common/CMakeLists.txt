@@ -45,3 +45,9 @@ add_executable(test_utf8_hex test_utf8_hex.c)
 target_include_directories(test_utf8_hex PRIVATE ${PROJECT_SOURCE_DIR}/tests/common)
 target_link_libraries(test_utf8_hex PRIVATE ntfsmac_label_cp ntfsmac_options)
 add_test(NAME common.utf8_hex COMMAND test_utf8_hex)
+
+# T-M7-102: mono.h, the clock, the pause and the wait for a descriptor of the daemon and the CLI (a header only).
+add_executable(test_mono test_mono.c)
+target_include_directories(test_mono PRIVATE ${PROJECT_SOURCE_DIR}/tests/common)
+target_link_libraries(test_mono PRIVATE ntfsmac_options)
+add_test(NAME common.mono COMMAND test_mono)

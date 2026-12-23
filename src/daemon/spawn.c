@@ -25,16 +25,9 @@
  * other threads, so the descriptor creation and the fork are one critical
  * section.
  */
-#ifndef _DEFAULT_SOURCE
-#define _DEFAULT_SOURCE
-#endif
-#ifndef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L
-#endif
-#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
-#define _DARWIN_C_SOURCE 1
-#endif
+#include "../common/posix.h"
 
+#include "../common/mono.h"
 #include "mounts.h"
 #include "spawn_config.h"
 #include "spawn_holder.h"
@@ -68,7 +61,6 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 #include "ntfsmac/ctl_proto.h"
@@ -153,23 +145,6 @@ static void config_get(ntfsmac_spawn_config *out)
 /* Small helpers                                                       */
 /* ------------------------------------------------------------------ */
 
-static uint64_t now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
-
-static void sleep_ms(unsigned ms)
-{
-	struct timespec ts;
-
-	ts.tv_sec = (time_t)(ms / 1000u);
-	ts.tv_nsec = (long)(ms % 1000u) * 1000000L;
-	nanosleep(&ts, NULL);
-}
-
 static void close_fd(int *fd)
 {
 	if (*fd >= 0) {
@@ -241,12 +216,12 @@ static int wait_readable(int fd, uint64_t ms)
 }
 
 /*
- * Wait until `deadline` (now_ms()) for the exit of a child that ends by itself; a deadline that has passed is one
- * look. Its group is killed before the reap (ntfsmac_reap_exited()), so nothing of it is left.
+ * Wait until `deadline` (ntfsmac_mono_ms()) for the exit of a child that ends by itself; a deadline that has
+ * passed is one look. Its group is killed before the reap (ntfsmac_reap_exited()), so nothing of it is left.
  */
 static ntfsmac_reap reap_exit(const ntfsmac_spawn_config *cfg, pid_t pid, uint64_t deadline, int *status)
 {
-	uint64_t now = now_ms();
+	uint64_t now = ntfsmac_mono_ms();
 	ntfsmac_reap_step_fn step = NULL;
 
 #if defined(NTFSMAC_TEST_SEAMS)
@@ -804,7 +779,7 @@ static void holder_judge(ntfsmac_child *child, found_holder *f, pid_t worker_pid
  */
 static ntfsmac_dmn_status device_free(ntfsmac_child *child, pid_t worker_pid, bool wait, unsigned *killed)
 {
-	const uint64_t start = now_ms(), before = wait ? child->looked_ms : 0u;
+	const uint64_t start = ntfsmac_mono_ms(), before = wait ? child->looked_ms : 0u;
 	unsigned looks = 0, nknown = 0;
 	ntfsmac_dmn_status st;
 	ntfsmac_exe_id known[2];
@@ -828,7 +803,7 @@ static ntfsmac_dmn_status device_free(ntfsmac_child *child, pid_t worker_pid, bo
 	exe_id_add(known, &nknown, cfg.worker_path);
 	exe_id_add(known, &nknown, NTFSMAC_PATH_MACFUSE_HELPER);
 	for (;;) {
-		unsigned ms = ntfsmac_holder_look_ms(wait, looks, before + now_ms() - start);
+		unsigned ms = ntfsmac_holder_look_ms(wait, looks, before + ntfsmac_mono_ms() - start);
 		int n;
 		pid_t *pids = proc_pids_of_uid(child->owner, &n);
 		bool answered;
@@ -866,14 +841,14 @@ static ntfsmac_dmn_status device_free(ntfsmac_child *child, pid_t worker_pid, bo
 			break;
 		}
 		looks++;
-		if (!wait || !ntfsmac_holder_look_again(looks, before + now_ms() - start)) {
+		if (!wait || !ntfsmac_holder_look_again(looks, before + ntfsmac_mono_ms() - start)) {
 			st = NTFSMAC_DMN_E_BUSY;
 			break;
 		}
-		sleep_ms(NTFSMAC_HOLDER_GAP_MS);
+		ntfsmac_sleep_ms(NTFSMAC_HOLDER_GAP_MS);
 	}
 	(void)munmap(l, sizeof(*l));
-	child->looked_ms = wait ? 0u : (unsigned)(now_ms() - start);
+	child->looked_ms = wait ? 0u : (unsigned)(ntfsmac_mono_ms() - start);
 	return st;
 }
 
@@ -1436,10 +1411,10 @@ child_fail:
 		if (cfg->exec_wait_ms != 0)
 			wait_ms = cfg->exec_wait_ms;
 #endif
-		end = now_ms() + wait_ms;
+		end = ntfsmac_mono_ms() + wait_ms;
 	}
 	for (;;) {
-		uint64_t now = now_ms();
+		uint64_t now = ntfsmac_mono_ms();
 
 		if (now >= end) {
 			/*
@@ -1506,7 +1481,7 @@ static int read_output(int fd, char *buf, size_t cap, size_t *len, uint64_t *dea
 {
 	*len = 0;
 	for (;;) {
-		uint64_t now = now_ms();
+		uint64_t now = ntfsmac_mono_ms();
 		int r;
 
 		if (now >= *deadline)
@@ -1602,7 +1577,7 @@ ntfsmac_dmn_status ntfsmac_spawn_probe(const ntfsmac_probe_run *run,
 		close(rfd);
 		return NTFSMAC_DMN_E_IO;
 	}
-	deadline = now_ms() + (uint64_t)run->timeout_s * 1000u;
+	deadline = ntfsmac_mono_ms() + (uint64_t)run->timeout_s * 1000u;
 	rc = read_output(rfd, buf, NTFSMAC_PROBE_MAX_JSON_BYTES, &len, &deadline, NULL, NULL);
 	close(rfd);
 	if (rc == 2) {
@@ -1660,7 +1635,7 @@ static void volmark_progress(char c, uint64_t *deadline, void *arg)
 	volmark_watch *w = arg;
 
 	if (c == 'w' && !w->saw_w) {
-		uint64_t now = now_ms();
+		uint64_t now = ntfsmac_mono_ms();
 		ssize_t n;
 
 		w->saw_w = true;
@@ -1817,10 +1792,10 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	memset(&w, 0, sizeof(w));
 	w.write_wait_s = cfg.volmark_write_wait_s;
 	w.go_fd = gop[1];
-	deadline = now_ms() + (uint64_t)run->timeout_s * 1000u;
+	deadline = ntfsmac_mono_ms() + (uint64_t)run->timeout_s * 1000u;
 #if defined(NTFSMAC_TEST_SEAMS)
 	if (cfg.volmark_read_hold_ms != 0)
-		sleep_ms(cfg.volmark_read_hold_ms); /* U-SPN-45: `w` waits unread in the pipe */
+		ntfsmac_sleep_ms(cfg.volmark_read_hold_ms); /* U-SPN-45: `w` waits unread in the pipe */
 #endif
 	/* Until the go byte, the time limit is `timeout_s` and a kill cannot cut a write. */
 	rc = read_output(rfd, NULL, 0, &len, &deadline, volmark_progress, &w);
@@ -2396,7 +2371,7 @@ rebuild:
 	 * worker's state with a deadline of its own, and never blocks on a call
 	 * into the worker-served file system.
 	 */
-	deadline = now_ms() + (uint64_t)run->mount_wait_s * 1000u;
+	deadline = ntfsmac_mono_ms() + (uint64_t)run->mount_wait_s * 1000u;
 	for (;;) {
 		bool confirmed = worker_confirmed(run);
 
@@ -2433,7 +2408,7 @@ rebuild:
 				child_note_exit(child, wst);
 			return NTFSMAC_DMN_E_IO;
 		}
-		if (now_ms() >= deadline) {
+		if (ntfsmac_mono_ms() >= deadline) {
 			(void)kill_group_of(pid, child->born);
 			if (ntfsmac_reap_within(pid, REAP_WAIT_MS, &wst, NULL) == NTFSMAC_REAP_RUNNING)
 				child->pid = pid; /* stuck: the caller hands it to the unreaped list (T-M7-33) */
@@ -2441,7 +2416,7 @@ rebuild:
 				worker_gone(child, -1); /* its pid may be reused */
 			return NTFSMAC_DMN_E_TIMEOUT;
 		}
-		sleep_ms(cfg.mount_poll_ms);
+		ntfsmac_sleep_ms(cfg.mount_poll_ms);
 	}
 }
 

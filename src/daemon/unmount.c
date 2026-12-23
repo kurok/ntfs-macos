@@ -15,16 +15,9 @@
  * ntfsmac_unmount_run() is the only loop around unmount(2). The daemon runs it in a child with a time
  * bound (ntfsmac_mw_unmount_bounded_ex() in mountwatch.c), and searches for the holder itself.
  */
-#ifndef _DEFAULT_SOURCE
-#define _DEFAULT_SOURCE
-#endif
-#ifndef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L
-#endif
-#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
-#define _DARWIN_C_SOURCE 1
-#endif
+#include "../common/posix.h"
 
+#include "../common/mono.h"
 #include "unmount_impl.h"
 #include "unreaped.h"
 #include "ntfsmac/log.h"
@@ -32,7 +25,6 @@
 #include <errno.h>
 #include <string.h>
 #include <sys/mount.h>
-#include <time.h>
 #include <unistd.h>
 
 #if defined(__APPLE__)
@@ -59,13 +51,8 @@ static int sys_unmount(void *ctx, const char *path, bool force)
 
 static void sys_sleep_ms(void *ctx, unsigned ms)
 {
-	struct timespec ts;
-
 	(void)ctx;
-	ts.tv_sec = (time_t)(ms / 1000u);
-	ts.tv_nsec = (long)(ms % 1000u) * 1000000L;
-	while (nanosleep(&ts, &ts) != 0 && errno == EINTR)
-		;
+	ntfsmac_sleep_ms(ms);
 }
 
 #if defined(__APPLE__)
@@ -237,14 +224,6 @@ static look pid_holds(pid_t pid, const char *path, size_t mplen, int value)
 	return l == LOOK_NO && unknown ? LOOK_UNKNOWN : l;
 }
 
-static uint64_t search_now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
-
 /* The ids of all processes in a malloc'd array, or NULL when the system does not give the whole list. */
 static pid_t *all_pids(int *count)
 {
@@ -341,7 +320,7 @@ size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap, size_t
 	pid_t first = 0, asking = 0;
 	char name[64] = "unknown";
 	size_t n = 0, nunknown = 0;
-	uint64_t t0 = search_now_ms(), took;
+	uint64_t t0 = ntfsmac_mono_ms(), took;
 	int count, code;
 	search *s;
 
@@ -388,7 +367,7 @@ size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap, size_t
 	if (unknown != NULL)
 		*unknown = nunknown;
 	/* not part of the duration that the caller logs for its unmount call */
-	took = search_now_ms() - t0;
+	took = ntfsmac_mono_ms() - t0;
 	if (took > NTFSMAC_UNMOUNT_SEARCH_LOG_MS)
 		NTFSMAC_LOGI("the search for the processes that hold %s took %llu ms (%d processes)", path,
 			     (unsigned long long)took, count);

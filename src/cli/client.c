@@ -11,12 +11,12 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
-#include <time.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <sys/ucred.h>
 #endif
 
+#include "../common/mono.h"
 #include "cli.h"
 
 #if defined(__APPLE__) && !defined(SOL_LOCAL)
@@ -35,39 +35,14 @@
  */
 #define CONNECT_RETRY_STEP_MS 100
 
-static long long now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
 static int fail(char *err_text, size_t err_cap, const char *msg)
 {
 	snprintf(err_text, err_cap, "%s", msg);
 	return -1;
 }
 
-static bool wait_fd(int fd, short events, long long deadline)
-{
-	long long left = deadline - now_ms();
-	struct pollfd p;
-	int r;
-
-	if (left <= 0)
-		return false;
-	p.fd = fd;
-	p.events = events;
-	p.revents = 0;
-	do
-		r = poll(&p, 1, (int)left);
-	while (r < 0 && errno == EINTR);
-	return r > 0;
-}
-
 /* One non-blocking connect. 0 with `*fd_out` connected; -1: no socket; else the errno. */
-static int connect_once(const struct sockaddr_un *sa, long long deadline, int *fd_out)
+static int connect_once(const struct sockaddr_un *sa, uint64_t deadline, int *fd_out)
 {
 	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
 	int e;
@@ -93,7 +68,7 @@ static int connect_once(const struct sockaddr_un *sa, long long deadline, int *f
 	if (e == EINPROGRESS || e == EINTR) {
 		socklen_t elen = sizeof e;
 
-		if (!wait_fd(fd, POLLOUT, deadline))
+		if (!ntfsmac_wait_fd(fd, POLLOUT, deadline))
 			e = ETIMEDOUT;
 		else if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &elen) != 0)
 			e = errno;
@@ -153,8 +128,8 @@ int ntfsmac_cli_exchange_uid(const char *socket_path, long server_uid, const cha
 			     int timeout_ms, char *reply, size_t cap, char *err_text, size_t err_cap)
 {
 	struct sockaddr_un sa;
-	long long deadline = now_ms() + timeout_ms;
-	long long retry_end = now_ms() + NTFSMAC_CLI_CONNECT_RETRY_MS;
+	uint64_t deadline = ntfsmac_mono_ms() + (timeout_ms > 0 ? (unsigned)timeout_ms : 0u);
+	uint64_t retry_end = ntfsmac_mono_ms() + NTFSMAC_CLI_CONNECT_RETRY_MS;
 	size_t len = strlen(line), sent = 0, have = 0;
 	int fd, e;
 
@@ -177,7 +152,7 @@ int ntfsmac_cli_exchange_uid(const char *socket_path, long server_uid, const cha
 			return fail(err_text, err_cap, "cannot create a socket");
 		/* a socket file that refuses: a full queue of a live daemon, or a crashed daemon's file */
 		busy = (e == ECONNREFUSED || e == EAGAIN) && is_socket_file(socket_path);
-		if (busy && now_ms() + CONNECT_RETRY_STEP_MS < retry_end) {
+		if (busy && ntfsmac_mono_ms() + CONNECT_RETRY_STEP_MS < retry_end) {
 			(void)poll(NULL, 0, CONNECT_RETRY_STEP_MS);
 			continue;
 		}
@@ -222,7 +197,7 @@ int ntfsmac_cli_exchange_uid(const char *socket_path, long server_uid, const cha
 		if (w < 0 && errno == EINTR)
 			continue;
 		if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) &&
-		    wait_fd(fd, POLLOUT, deadline))
+		    ntfsmac_wait_fd(fd, POLLOUT, deadline))
 			continue;
 		close(fd);
 		return fail(err_text, err_cap, "cannot send the request to the daemon");
@@ -241,7 +216,7 @@ int ntfsmac_cli_exchange_uid(const char *socket_path, long server_uid, const cha
 			close(fd);
 			return fail(err_text, err_cap, "the daemon's reply is too long");
 		}
-		if (!wait_fd(fd, POLLIN, deadline)) {
+		if (!ntfsmac_wait_fd(fd, POLLIN, deadline)) {
 			close(fd);
 			return fail(err_text, err_cap, "the daemon did not answer in time");
 		}

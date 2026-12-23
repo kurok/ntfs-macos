@@ -8,17 +8,10 @@
  * `fsname` or any other banned key.
  */
 #include "ntfsmac/options.h"
+#include "bounded_len.h"
 
 #include <stdio.h>
 #include <string.h>
-
-/* strnlen is POSIX, not C17: bounded length without it. Returns at most max. */
-static size_t bounded_len(const char *s, size_t max)
-{
-	const char *p = memchr(s, '\0', max);
-
-	return p != NULL ? (size_t)(p - s) : max;
-}
 
 static ntfsmac_options_status fail(ntfsmac_worker_argv *out, ntfsmac_options_status s)
 {

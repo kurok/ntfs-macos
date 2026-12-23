@@ -180,7 +180,7 @@ class DmnAllTest(unittest.TestCase):
         for f in ("guest.sh", "proctree.sh", "vm-slot.sh"):
             shutil.copy(os.path.join(REPO, "scripts", "lib", f), os.path.join(self.fake, "scripts", "lib"))
         self.sd = os.path.join(d, "stub")
-        os.makedirs(self.sd)
+        os.makedirs(os.path.join(self.sd, "guests"))  # also when a run is stopped before it makes its first guest
         for name, text in GUEST_BIN.items():
             put(os.path.join(self.sd, name), text)
         self.out = os.path.join(d, "out")

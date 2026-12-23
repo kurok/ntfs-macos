@@ -10,22 +10,26 @@
 
 #if defined(__APPLE__)
 #include <dispatch/dispatch.h>
-#include <stdbool.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+typedef enum ntfsmac_qcall {
+	NTFSMAC_QCALL_DONE,      /* `fn` ran, and its copy was written back to `arg` */
+	NTFSMAC_QCALL_LATE,      /* not finished in time: it runs, or it will run, on the copy */
+	NTFSMAC_QCALL_NOT_QUEUED /* no memory or a bad argument: `fn` never runs */
+} ntfsmac_qcall;
+
 /*
  * Run `fn` on `q` on a private copy of the `size` bytes at `arg`, and wait at most `ms` for it.
- * True: `fn` ran and its copy was written back to `arg`. False: it did not finish in time (or no
- * memory); `arg` is unchanged, and when the queue gets to the job later `fn` runs on the copy,
- * which is then freed. So `fn` must not use pointers into the caller's stack: everything it reads
- * or writes is in the `size` bytes.
+ * Only DONE changes `arg`. After LATE the queue frees the copy when `fn` has run on it. So `fn`
+ * must not use pointers into the caller's stack: everything it reads or writes is in the `size`
+ * bytes. A caller must not take NOT_QUEUED for LATE: it would report work that is never done.
  */
-bool ntfsmac_queue_call_bounded(dispatch_queue_t q, void *arg, size_t size, void (*fn)(void *),
-				unsigned ms);
+ntfsmac_qcall ntfsmac_queue_call_bounded(dispatch_queue_t q, void *arg, size_t size, void (*fn)(void *),
+					 unsigned ms);
 
 #ifdef __cplusplus
 }

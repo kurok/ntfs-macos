@@ -1,18 +1,20 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-QB-01..03 (T-M7-14): the bounded call onto a serial queue that `status` uses for the
- * journal queue (src/daemon/qbounded.c).
+ * U-DMN-QB-01..04 (T-M7-14, T-M7-90): the bounded call onto a serial queue that `status` uses for the
+ * journal queue and `unmount` for the queue of a volume (src/daemon/qbounded.c).
  *   01 a free queue: the job runs and its result comes back
- *   02 a queue held by another job: the call returns within its bound with false, the caller's
+ *   02 a queue held by another job: the call returns within its bound with LATE, the caller's
  *      copy is unchanged, and the job still runs later on its own copy (ASan sees no use after
  *      free of the caller's stack or of the shared block)
- *   03 bad arguments
+ *   03 bad arguments: NOT_QUEUED
+ *   04 a job for which there is no memory: NOT_QUEUED too, not LATE, and it never runs
  * macOS only (libdispatch); elsewhere the test passes with nothing to do.
  */
 #include "check.h"
 
 #if defined(__APPLE__)
 #include <stdatomic.h>
+#include <stdint.h>
 #include <time.h>
 
 #include "qbounded.h"
@@ -63,7 +65,7 @@ int main(void)
 	/* 01 */
 	a.in = 21;
 	a.out = 0;
-	CHECK(ntfsmac_queue_call_bounded(q, &a, sizeof a, job, 1000));
+	CHECK_EQ_INT(ntfsmac_queue_call_bounded(q, &a, sizeof a, job, 1000), NTFSMAC_QCALL_DONE);
 	CHECK_EQ_INT((int)a.out, 42);
 
 	/* 02 */
@@ -72,7 +74,7 @@ int main(void)
 	a.in = 5;
 	a.out = 7;
 	t0 = mono_ms();
-	CHECK(!ntfsmac_queue_call_bounded(q, &a, sizeof a, job, 300));
+	CHECK_EQ_INT(ntfsmac_queue_call_bounded(q, &a, sizeof a, job, 300), NTFSMAC_QCALL_LATE);
 	dt = mono_ms() - t0;
 	CHECK(dt >= 250 && dt < 1300);
 	CHECK_EQ_INT((int)a.out, 7);
@@ -86,15 +88,20 @@ int main(void)
 	CHECK_EQ_INT(atomic_load(&g_ran), 1);
 	CHECK_EQ_INT((int)a.out, 7);
 	/* the queue is usable again */
-	CHECK(ntfsmac_queue_call_bounded(q, &a, sizeof a, job, 1000));
+	CHECK_EQ_INT(ntfsmac_queue_call_bounded(q, &a, sizeof a, job, 1000), NTFSMAC_QCALL_DONE);
 	CHECK_EQ_INT((int)a.out, 10);
 
 	/* 03 */
-	CHECK(!ntfsmac_queue_call_bounded(NULL, &a, sizeof a, job, 100));
-	CHECK(!ntfsmac_queue_call_bounded(q, &a, sizeof a, NULL, 100));
-	CHECK(!ntfsmac_queue_call_bounded(q, NULL, sizeof a, job, 100));
+	atomic_store(&g_ran, 0);
+	CHECK_EQ_INT(ntfsmac_queue_call_bounded(NULL, &a, sizeof a, job, 100), NTFSMAC_QCALL_NOT_QUEUED);
+	CHECK_EQ_INT(ntfsmac_queue_call_bounded(q, &a, sizeof a, NULL, 100), NTFSMAC_QCALL_NOT_QUEUED);
+	CHECK_EQ_INT(ntfsmac_queue_call_bounded(q, NULL, sizeof a, job, 100), NTFSMAC_QCALL_NOT_QUEUED);
+
+	/* 04: no block can hold the copy and the header of the call */
+	CHECK_EQ_INT(ntfsmac_queue_call_bounded(q, &a, SIZE_MAX, job, 100), NTFSMAC_QCALL_NOT_QUEUED);
 
 	dispatch_sync_f(q, NULL, drain); /* every job has run before the queue goes */
+	CHECK_EQ_INT(atomic_load(&g_ran), 0);
 	dispatch_release(gate);
 	dispatch_release(q);
 	if (g_failures != 0) {

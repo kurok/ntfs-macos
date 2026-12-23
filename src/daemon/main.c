@@ -3740,7 +3740,6 @@ typedef struct unmount_req {
 	pid_t busy;
 	bool waiting; /* the volume waits for Spotlight / Quick Look: answer "started" */
 	bool running; /* E_STATE because the volume is already Unmounting: answer "unmount_running" */
-	dispatch_semaphore_t done;
 } unmount_req;
 
 /* The real operations of the indexer wait (ADR-028). */
@@ -3852,6 +3851,7 @@ static void um_retry(void *arg)
 		um_wait_end(v, how, st, report);
 }
 
+/* A request of the control socket, on the volume's queue. `arg` is the queue's own copy (qbounded.h). */
 static void unmount_run(void *arg)
 {
 	unmount_req *u = arg;
@@ -3871,7 +3871,7 @@ static void unmount_run(void *arg)
 			u->st = NTFSMAC_DMN_OK;
 			u->waiting = true;
 		}
-		goto out;
+		return;
 	}
 	if (s == NTFSMAC_VOL_UNMOUNTING) {
 		/* An unmount is already running: its own end decides (T-M7-60). Plain or forced, a second
@@ -3879,11 +3879,11 @@ static void unmount_run(void *arg)
 		 * still be writing the volume's data is never killed for it. */
 		u->st = NTFSMAC_DMN_E_STATE;
 		u->running = true;
-		goto out;
+		return;
 	}
 	if (s != NTFSMAC_VOL_MOUNTED || !v->mp_valid) {
 		u->st = NTFSMAC_DMN_E_STATE;
-		goto out;
+		return;
 	}
 	(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
 	/* 4 retries: the transient EBUSY of T-M2-04 (section 4.5 step 1); a bound on the whole call. After a
@@ -3895,7 +3895,7 @@ static void unmount_run(void *arg)
 	 * either: there is no mount left to ask again. */
 	if (u->st != NTFSMAC_DMN_OK && unmount_still_running(v, u->st, "cli")) {
 		u->st = NTFSMAC_DMN_OK;
-		goto out;
+		return;
 	}
 	/* Spotlight / Quick Look are allowed on the volume (ADR-028): when every holder is one of them, the
 	 * unmount is asked again by short jobs on this queue (um_retry), so the queue is free in between.
@@ -3908,7 +3908,7 @@ static void unmount_run(void *arg)
 				     v->bsd, INDEXER_WAIT_MS / 1000u);
 			u->waiting = true;
 			u->st = NTFSMAC_DMN_OK; /* the volume stays Unmounting; the request answers "started" */
-			goto out;
+			return;
 		}
 	}
 	/* OK also covers "not a mount any more" with the mount really gone: the worker is ending. A mount
@@ -3916,15 +3916,6 @@ static void unmount_run(void *arg)
 	if (u->st != NTFSMAC_DMN_OK && !unmount_settle(v, u->st, "cli"))
 		u->st = NTFSMAC_DMN_OK;
 	/* On success the worker ends and the tick runs the teardown. */
-out:
-	/* `u` belongs to the requester: it frees it after it has seen the semaphore, and leaves it
-	 * (a few bytes) if it gave up waiting. Nothing here touches `u` after the signal. */
-	{
-		dispatch_semaphore_t done = u->done;
-
-		dispatch_semaphore_signal(done);
-		dispatch_release(done);
-	}
 }
 
 /* ------------------------------------------------------------------ */
@@ -4635,8 +4626,12 @@ static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, siz
 	if (have_pv && serial != 0) {
 		pk.serial = serial;
 		pk.total_sectors = pv.total_sectors;
-		/* Bounded: a repair or a mount can hold the journal queue (control socket bound, 3.4). */
-		if (!ntfsmac_queue_call_bounded(g_journal_q, &pk, sizeof pk, jq_peek, STATUS_JOURNAL_WAIT_MS)) {
+		/*
+		 * Bounded: a repair or a mount can hold the journal queue (control socket bound, 3.4). A look that
+		 * was not queued, for want of memory, gets the same answer: nothing was read, try again.
+		 */
+		if (ntfsmac_queue_call_bounded(g_journal_q, &pk, sizeof pk, jq_peek, STATUS_JOURNAL_WAIT_MS) !=
+		    NTFSMAC_QCALL_DONE) {
 			pthread_mutex_unlock(&mu);
 			snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"%s\"}",
 				 NTFSMAC_CTL_REASON_JOURNAL_BUSY);
@@ -4789,41 +4784,33 @@ static ntfsmac_dmn_status op_unmount(void *ctx, const char *bsd, bool force, cha
 
 static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_t cap)
 {
-	unmount_req *u;
-	bool seen;
+	unmount_req u;
 	ntfsmac_dmn_status st;
 
-	u = calloc(1, sizeof *u);
-	if (u == NULL)
-		return NTFSMAC_DMN_E_IO;
-	u->v = v;
-	u->force = force;
-	u->done = dispatch_semaphore_create(0);
-	if (u->done == NULL) {
-		free(u);
-		return NTFSMAC_DMN_E_IO;
-	}
-	dispatch_retain(u->done); /* one for unmount_run, one for this function */
-	dispatch_async_f(v->q, u, unmount_run);
+	memset(&u, 0, sizeof u);
+	u.v = v;
+	u.force = force;
 	/* The control socket answers within 5 s: wait less than that, the rest shows in `list`. */
-	seen = wait_sem(u->done, REQUEST_WAIT_MS + 1000u);
-	if (!seen) {
+	switch (ntfsmac_queue_call_bounded(v->q, &u, sizeof u, unmount_run, REQUEST_WAIT_MS + 1000u)) {
+	case NTFSMAC_QCALL_DONE:
+		break;
+	case NTFSMAC_QCALL_LATE:
 		/* The queue is busy; the request still runs. The result is looked up in `list`. */
-		dispatch_release(u->done);
 		snprintf(reply, cap, "{\"ok\":true,\"result\":\"started\"}");
-		return NTFSMAC_DMN_OK; /* `u` is leaked on purpose: unmount_run may still write to it */
+		return NTFSMAC_DMN_OK;
+	case NTFSMAC_QCALL_NOT_QUEUED:
+		return NTFSMAC_DMN_E_IO;
 	}
-	dispatch_release(u->done);
-	st = u->st;
+	st = u.st;
 	if (st == NTFSMAC_DMN_OK) {
-		snprintf(reply, cap, u->waiting ? "{\"ok\":true,\"result\":\"started\"}"
-						 : "{\"ok\":true,\"result\":\"unmounting\"}");
+		snprintf(reply, cap, u.waiting ? "{\"ok\":true,\"result\":\"started\"}"
+					       : "{\"ok\":true,\"result\":\"unmounting\"}");
 	} else if (st == NTFSMAC_DMN_E_BUSY) {
 		snprintf(reply, cap,
 			 "{\"ok\":false,\"error\":\"failed\",\"status\":\"" NTFSMAC_CTL_STATUS_BUSY
 			 "\",\"busy_pid\":%d}",
-			 (int)u->busy);
-	} else if (st == NTFSMAC_DMN_E_STATE && u->running) {
+			 (int)u.busy);
+	} else if (st == NTFSMAC_DMN_E_STATE && u.running) {
 		snprintf(reply, cap,
 			 "{\"ok\":false,\"error\":\"failed\",\"reason\":\"" NTFSMAC_CTL_REASON_UNMOUNT_RUNNING "\"}");
 	} else if (st == NTFSMAC_DMN_E_STATE) {
@@ -4831,7 +4818,6 @@ static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_
 	} else {
 		reply[0] = '\0';
 	}
-	free(u);
 	return st;
 }
 
@@ -5108,10 +5094,19 @@ static ntfsmac_dmn_status op_repair(void *ctx, const ntfsmac_ctl_peer *peer, con
 		v->repairs++;
 		recheck = ntfsmac_repair_recheck_wanted(v->device_busy, v->volmark_held);
 		pthread_mutex_unlock(&g_mu);
-		if (recheck &&
-		    !ntfsmac_queue_call_bounded(v->q, &v, sizeof v, repair_recheck_run, REPAIR_RECHECK_MS))
+		/* without a new look the device stays busy, and the repair is refused for it (device_busy) */
+		switch (recheck ? ntfsmac_queue_call_bounded(v->q, &v, sizeof v, repair_recheck_run, REPAIR_RECHECK_MS)
+				: NTFSMAC_QCALL_DONE) {
+		case NTFSMAC_QCALL_DONE:
+			break;
+		case NTFSMAC_QCALL_LATE:
 			NTFSMAC_LOGW("%s: the device was not checked again within %u ms", bsd,
 				     REPAIR_RECHECK_MS);
+			break;
+		case NTFSMAC_QCALL_NOT_QUEUED:
+			NTFSMAC_LOGW("%s: no memory to check the device again", bsd);
+			break;
+		}
 	}
 	dispatch_sync_f(g_journal_q, &c, jq_priv);
 	if (v != NULL)

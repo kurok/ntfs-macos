@@ -38,6 +38,9 @@
 #             meanwhile: the search finds it, or it says that a look failed. b: a process with the name of an
 #             indexer (a copy of dmn_holders) holds the volume: no look fails in this guest, so the daemon
 #             waits ("started"), and it unmounts the volume when the process has ended
+#   I-DMN-41  (T-M7-90) `ntfsmac unmount` while an attach holds the queue of the volume (the seam
+#             --prespawn-delay): the answer is "started" within the limit of the control socket, and the
+#             request is still carried out when the attach has ended
 #   I-DMN-17  a dummy third-party NTFS bundle (/Library/Filesystems/ufsd_NTFS.fs, an empty
 #             directory in the disposable guest) is present: no dissent, no automount, and
 #             `ntfsmac doctor` names the bundle
@@ -727,6 +730,36 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 else
 	failf "I-DMN-37: dmn_holders did not build"
 fi
+
+echo "== I-DMN-41 (T-M7-90): ntfsmac unmount while an attach holds the queue of the volume"
+start_daemon --prespawn-delay 15 # a new log
+# log41 TEXT: the log of this case has TEXT
+log41() { logcat | grep -qF -e "$1"; }
+img=$(fresh_image clean-64m-4k)
+bsd=$(attach_image "$img")
+if wait_for 60 log41 "$bsd: test seam: the worker's start waits 15 s"; then
+	t0=$(now_ms)
+	out=$("$CLI" unmount "$bsd" 2>&1)
+	rc=$?
+	ms=$(($(now_ms) - t0))
+	echo "$out"
+	check "I-DMN-41: the attach still ran when the request was answered" lacks "$(logcat)" "$bsd: unmount requested by cli"
+	check "I-DMN-41: the request exits 0 and answers started" sh -c '[ "$1" = 0 ] && case $2 in *started*) true ;; *) false ;; esac' _ "$rc" "$out"
+	check "I-DMN-41: after its wait of 4 s ($ms ms)" [ "$ms" -ge 3500 ]
+	check "I-DMN-41: and within 6 s ($ms ms)" [ "$ms" -lt 6000 ]
+	check "I-DMN-41: the request runs once the attach has ended" wait_for 90 log41 "$bsd: unmount requested by cli (plain)"
+	check "I-DMN-41: the volume returns to Appeared" wait_for 90 has_state "$bsd" Appeared
+	check "I-DMN-41: the session ended clean" log41 "ejected, all data written."
+	eq "I-DMN-41: no journal entry is left" "$(journal_count)" 0
+	check "I-DMN-41: no worker is left" [ "$(workers)" = 0 ]
+	logcat | grep -F "$bsd" | tail -n 15 | sed 's/^/EVIDENCE I-DMN-41 log: /'
+else
+	failf "I-DMN-41: NOT SHOWN: the attach did not reach the seam, state $(state_of "$bsd")"
+fi
+stop_daemon
+detach_image "$bsd"
+rm -f "$img"
+reset_journal
 
 echo "== I-DMN-17: passive mode with a dummy third-party NTFS bundle"
 sudo -n mkdir -p /Library/Filesystems/ufsd_NTFS.fs

@@ -8,6 +8,8 @@
 #if defined(__APPLE__)
 
 #include <pthread.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -43,23 +45,23 @@ static void qcall_run(void *p)
 	qcall_unref(c);
 }
 
-bool ntfsmac_queue_call_bounded(dispatch_queue_t q, void *arg, size_t size, void (*fn)(void *),
-				unsigned ms)
+ntfsmac_qcall ntfsmac_queue_call_bounded(dispatch_queue_t q, void *arg, size_t size, void (*fn)(void *),
+					 unsigned ms)
 {
 	qcall *c;
 	bool ok;
 
-	if (q == NULL || fn == NULL || (size > 0 && arg == NULL))
-		return false;
+	if (q == NULL || fn == NULL || (size > 0 && arg == NULL) || size > SIZE_MAX - sizeof *c)
+		return NTFSMAC_QCALL_NOT_QUEUED;
 	c = calloc(1, sizeof *c + size);
 	if (c == NULL)
-		return false;
+		return NTFSMAC_QCALL_NOT_QUEUED;
 	c->done = dispatch_semaphore_create(0);
 	if (c->done == NULL || pthread_mutex_init(&c->mu, NULL) != 0) {
 		if (c->done != NULL)
 			dispatch_release(c->done);
 		free(c);
-		return false;
+		return NTFSMAC_QCALL_NOT_QUEUED;
 	}
 	c->refs = 2;
 	c->fn = fn;
@@ -73,7 +75,7 @@ bool ntfsmac_queue_call_bounded(dispatch_queue_t q, void *arg, size_t size, void
 		memcpy(arg, c->data, size);
 	}
 	qcall_unref(c);
-	return ok;
+	return ok ? NTFSMAC_QCALL_DONE : NTFSMAC_QCALL_LATE;
 }
 
 #else

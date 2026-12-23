@@ -32,7 +32,8 @@ target_include_directories(holders_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit
 target_link_libraries(holders_test PRIVATE ${CMAKE_DL_LIBS})
 
 # kill_guard.c takes the place of kill() in the tests that start and end a child with the daemon's code (U-SPN-59).
-foreach(t mountpoint mountwatch notify unmount holders)
+# volreuse starts none; the registry brings that code with it.
+foreach(t mountpoint mountwatch notify unmount holders volreuse)
   target_sources(${t}_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn/kill_guard.c)
   target_include_directories(${t}_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn)
   target_link_libraries(${t}_test PRIVATE ${CMAKE_DL_LIBS})

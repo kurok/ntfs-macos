@@ -27,7 +27,7 @@
  *     Arbitration (da_close) and closes the journal. The Disk Arbitration object is used only
  *     through da_hold(), so no queue uses it once it is freed.
  *
- * The registry mutex g_mu is never held across a slow call, a queue hop or a system call that can
+ * The registry mutex g_mu (registry.h) is never held across a slow call, a queue hop or a system call that can
  * block.
  */
 #include "../common/posix.h"
@@ -63,6 +63,7 @@
 #include "ntfsmac/ctl_proto.h"
 #include "ntfsmac/log.h"
 #include "ntfsmac/time_limits.h"
+#include "registry.h"
 #include "report.h"
 #include "sanitize.h"
 #include "spawn_config.h"
@@ -70,7 +71,6 @@
 #include "eject.h"
 #include "stop_order.h"
 
-#define MAX_VOLS 64u
 #define MOUNT_WAIT_S 30u
 #define TICK_MS 250u
 #define REAP_WAIT_MS 5000u
@@ -114,94 +114,6 @@ static ntfsmac_options g_opt; /* options.h */
 /* Globals                                                             */
 /* ------------------------------------------------------------------ */
 
-typedef struct vol vol;
-
-struct vol {
-	vol *next;
-	char bsd[32];
-	dispatch_queue_t q;
-
-	/* Fields marked (m) are protected by g_mu; the rest belongs to the volume's queue. */
-	ntfsmac_volume sm;                    /* (m) */
-	char label[NTFSMAC_LABEL_PART_SIZE];  /* (m) sanitised */
-	char mountpoint[128];                 /* (m) while a mount point exists */
-	bool mnt_has_id;                      /* (m) the worker's mount appeared: `mnt_id` is its f_fsid */
-	uint64_t mnt_id;                      /* (m) T-M7-31: the volume's own mount, for the watcher */
-	bool mp_kept;                         /* (m) T-M7-27: the mount point outlived the teardown */
-	bool mp_left_table;                   /* (m) T-M7-138: the mount of the kept `mp` was seen gone, but macOS can
-					       * still be busy with its unmount: it can come back (own_mount_seen()) */
-	uint64_t session_id;                  /* (m) 0 without an entry */
-	ntfsmac_vol_mode session_mode;        /* (m) the mode of the begun session, NONE without one; set with
-					       * `session_id` in jq_begin(), cleared with it when the
-					       * session has ended (M7-D03) */
-	char reason_token[32];                /* (m) why ro, or why Failed */
-	ntfsmac_volrec rec;                   /* (m) this disk's last verdict (T-M7-16) */
-	bool apple_mounted;                   /* (m) some driver has the disk mounted */
-	bool dissent;                         /* (m) we hold the dissent for this disk */
-	bool device_busy;                     /* (m) not proven free since a clean-up (T-M7-11) */
-	bool volmark_held;                    /* (m) a volmark killed and not reaped may hold the device;
-					       * cleared only when the disk goes (T-M7-30) */
-	ntfsmac_claim_keep keep;              /* (m) the last attach end kept the dissent only because the
-					       * device was not proven free, and whether it had removed
-					       * another driver's mount (T-M7-33) */
-	ntfsmac_unreaped_rec unreaped;        /* (m) the worker, or the worker start, handed to the list of
-					       * unreaped children; the device is checked again once it
-					       * is reaped (T-M7-33, M7-D02) */
-	ntfsmac_relook relook;                /* (m) the last check of the device gave no answer: it is
-					       * made again (T-M7-149) */
-	unsigned claim_req_gen;               /* (m) +1 when a `mount` request takes the dissent outside
-					       * the volume's queue: a `keep` read before is stale */
-	unsigned repairs;                     /* (m) repair requests that run: no kept claim is released
-					       * meanwhile, the system could mount the disk (M7-D02) */
-	bool recheck_queued;                  /* (m) that re-check is queued or runs on the volume's queue */
-	unsigned mount_rq_next;               /* (m) the id of the last `mount` request (never 0) */
-	unsigned mount_rq_started;            /* (m) the id of the last request whose attach started;
-					       * an attach no request asked for leaves it (T-M7-37) */
-	unsigned mount_rq_skipped;            /* (m) the id of the last request whose attach ended
-					       * without starting (the state refused it) */
-	bool wk_live;                         /* (m) a worker process is running */
-	uid_t wk_uid;                         /* (m) the user it runs as */
-	gid_t wk_gid;                         /* (m) and its group */
-	bool stray_pending;                   /* (m) a stray-mount action is queued */
-	unsigned holds;                       /* (m) appearances queued, requests holding it (T-M7-15) */
-	uint64_t gone_seq;                    /* (m) when it last went Gone (a counter) */
-	bool gone_not_ntfs;                   /* (m) the disk that last went was not NTFS (T-M7-15) */
-	bool recycled;                        /* (m) taken over by `next_bsd`; appeared_run renames it */
-	char next_bsd[32];                    /* (m) the new name while `recycled` */
-	bool console_retry;                   /* (m) an attach for a new console user is queued or runs (T-M7-23) */
-	ntfsmac_console_ask console_ask;      /* (m) what the attach that ended NO_CONSOLE_USER was asked */
-	ntfsmac_unmount_ev uev;               /* (m) this session's evidence of its unmount (rule 3) */
-	ntfsmac_eject_ask eject;              /* (m) did the user ask for an eject of this session's volume (T-M7-98) */
-
-	ntfsmac_mountpoint mp;
-	bool mp_valid;
-	ntfsmac_session *session;
-	ntfsmac_child worker;
-	int errrd;
-	ntfsmac_errwatch ew;
-	bool write_error_noted;
-	time_t started;
-	dispatch_source_t timer;
-	bool want_unmount;     /* a device error asked for an unmount: retry (ntfsmac_unmount_error_decide()) */
-	unsigned unmount_tries;
-	pid_t um_child;        /* queue only: the last unmount call left this child killed, not reaped; -1: one that
-				* the full list did not take; 0: none (T-M7-147) */
-	uint64_t um_end;       /* queue only: monotonic ms when that call ended */
-	unsigned tick_count;
-	uint64_t unmounting_since; /* monotonic ms when the tick first saw Unmounting; 0 otherwise */
-	ntfsmac_dmn_status um_raw; /* the raw answer of the last unmount_checked() call (for its log) */
-	unsigned gone_reads;       /* queue only: looks in a row of the tick that found the mount gone (T-M7-60) */
-	ntfsmac_umwait um;         /* an `ntfsmac unmount` waits for Spotlight / Quick Look (ADR-028); queue only */
-	unsigned life;             /* queue only: +1 at each takeover by a new name; deferred jobs check it */
-	unsigned keep_tries;       /* queue only: forced unmounts of a kept mount so far (T-M7-27) */
-	unsigned keep_gen;         /* queue only: +1 when the kept mount's retry is scheduled or ends */
-};
-
-static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
-static vol *g_vols;
-static size_t g_nvols;
-static uint64_t g_gone_seq; /* (m) */
-
 static ntfsmac_journal *g_journal;
 static dispatch_semaphore_t g_da_ready;
 static dispatch_queue_t g_journal_q;
@@ -231,11 +143,6 @@ static bool stopping(void)
 static int64_t now_s(void)
 {
 	return (int64_t)time(NULL);
-}
-
-static void copy_str(char *dst, size_t cap, const char *src)
-{
-	snprintf(dst, cap, "%s", src != NULL ? src : "");
 }
 
 /* ------------------------------------------------------------------ */
@@ -371,306 +278,6 @@ static bool console_ids(uid_t *uid, gid_t *gid)
 	*uid = u;
 	*gid = pw.pw_gid;
 	return true;
-}
-
-/* ------------------------------------------------------------------ */
-/* Registry                                                            */
-/* ------------------------------------------------------------------ */
-
-/* Caller holds g_mu. */
-static vol *vol_find_locked(const char *bsd)
-{
-	vol *v;
-
-	for (v = g_vols; v != NULL; v = v->next)
-		if (v->recycled ? strcmp(v->next_bsd, bsd) == 0 : strcmp(v->bsd, bsd) == 0)
-			return v;
-	return NULL;
-}
-
-static vol *vol_find(const char *bsd)
-{
-	vol *v;
-
-	pthread_mutex_lock(&g_mu);
-	v = vol_find_locked(bsd);
-	pthread_mutex_unlock(&g_mu);
-	return v;
-}
-
-/* The record has no session any more: the gates of repair and journal_clear are open. Caller holds g_mu. */
-static void session_forget(vol *v)
-{
-	v->session_id = 0;
-	v->session_mode = NTFSMAC_VMODE_NONE;
-}
-
-/*
- * The worker handle describes one disk's device: a new disk must not be checked against it. The
- * record no longer describes that worker, so its re-check is dropped (T-M7-33). A pid still in
- * the handle cannot be above 1 here (the teardown and the failed start let go of it first); if it
- * were, it goes to the list of unreaped children, not away. Caller holds g_mu.
- */
-static void worker_forget(vol *v)
-{
-	(void)ntfsmac_child_abandon(&v->worker);
-	ntfsmac_unreaped_reset(&v->unreaped);
-	memset(&v->worker, 0, sizeof v->worker);
-	v->worker.pid = -1;
-	v->worker.dev_known = false;
-}
-
-/*
- * Forget what the record knows of its disk. This is the one list of these fields: a new field that says something
- * about the disk, and not about the name or a session, goes here. It is called when a disk appears, when it goes,
- * and when the record is taken over for another name; what one of these does besides has its reason there.
- * Caller holds g_mu.
- */
-static void disk_facts_forget_locked(vol *v)
-{
-	v->label[0] = '\0';
-	v->reason_token[0] = '\0';
-	v->apple_mounted = false;
-	v->dissent = false;
-	memset(&v->keep, 0, sizeof v->keep);
-	ntfsmac_volrec_reset(&v->rec);          /* the last probe was of another disk (T-M7-16) */
-	ntfsmac_devbusy_reset(&v->device_busy);
-	memset(&v->relook, 0, sizeof v->relook);
-	v->volmark_held = false;                /* T-M7-30: the hold of a volmark ends with its disk */
-	memset(&v->console_ask, 0, sizeof v->console_ask); /* the next disk gets the automatic attach */
-}
-
-/*
- * Take over a Gone record for `bsd` when the table is full (T-M7-15; ntfsmac_vol_reuse_pick()).
- * The memory is reused in place and never freed, so a pointer that a block or a request still
- * holds stays valid. A record is taken only when nothing can act on it any more (no live worker,
- * no appearance or stray action queued, no request holding it); a block queued for the old name
- * before this point runs before the new appearance (same serial queue) and sees state Gone, in which
- * no block does anything with the volume. (stray_run() still unmounts the stray mounts it was given,
- * T-M7-78; it takes them from its own argument.) The record is found by the new name at once; the name
- * itself (`bsd`, read by the queue's blocks without the lock) and the fields the queue owns are
- * changed by appeared_run(), on that queue (vol_recycled_reset). The queue keeps its first label.
- * Caller holds g_mu.
- */
-static vol *vol_reuse_locked(const char *bsd)
-{
-	ntfsmac_vol_slot slots[MAX_VOLS];
-	vol *recs[MAX_VOLS];
-	size_t n = 0;
-	long k;
-	vol *v;
-
-	for (v = g_vols; v != NULL && n < MAX_VOLS; v = v->next) {
-		memset(&slots[n], 0, sizeof slots[n]);
-		slots[n].state = v->sm.state;
-		slots[n].worker_live = v->wk_live;
-		/* T-M7-27: a record that still has a mount point (a mount left after its teardown) is
-		 * pending: the watcher knows that mount as this record's own */
-		slots[n].pending = v->holds != 0 || v->stray_pending || v->recycled || v->mountpoint[0] != '\0' ||
-				   v->mp_kept || v->recheck_queued; /* T-M7-33: the re-check reads the worker handle */
-		slots[n].not_ntfs = v->gone_not_ntfs;
-		slots[n].gone_seq = v->gone_seq;
-		recs[n++] = v;
-	}
-	k = ntfsmac_vol_reuse_pick(slots, n);
-	if (k < 0)
-		return NULL;
-	v = recs[k];
-	NTFSMAC_LOGI("%s: the volume table is full; the record of %s (gone) is reused", bsd, v->bsd);
-	disk_facts_forget_locked(v);
-	/* the new name; appeared_run() makes it the record's own */
-	copy_str(v->next_bsd, sizeof v->next_bsd, bsd);
-	v->recycled = true;
-	/* Gone until the first appearance under that name */
-	ntfsmac_volume_init(&v->sm);
-	v->sm.state = NTFSMAC_VOL_GONE;
-	v->gone_not_ntfs = false; /* what the disk that went was: the choice above used it */
-	/* the last session of the old name and its worker; a record with a mount point is not taken (above) */
-	session_forget(v);
-	ntfsmac_uev_reset(&v->uev);
-	worker_forget(v);
-	v->mountpoint[0] = '\0';
-	return v;
-}
-
-/* On the volume's queue: the fields the queue owns, after a takeover by a new name. */
-static void vol_recycled_reset(vol *v)
-{
-	bool recycled;
-
-	pthread_mutex_lock(&g_mu);
-	recycled = v->recycled;
-	if (recycled)
-		copy_str(v->bsd, sizeof v->bsd, v->next_bsd);
-	v->recycled = false;
-	pthread_mutex_unlock(&g_mu);
-	if (!recycled)
-		return;
-	v->life++; /* a deferred job of the old name (um_retry) sees it and does nothing */
-	ntfsmac_umwait_cancel(&v->um);
-	v->write_error_noted = false;
-	v->want_unmount = false;
-	v->unmount_tries = 0;
-	v->um_child = 0;
-	v->um_end = 0;
-	v->tick_count = 0;
-	v->unmounting_since = 0;
-	v->gone_reads = 0;
-}
-
-/*
- * The record of a BSD name lives as long as the daemon: a name that comes back (names are reused)
- * gets the same record, so a queued block never points at freed memory. With the table full, a
- * Gone record that nothing holds is taken over (vol_reuse_locked). The record is returned held
- * (`holds`): the caller queues the appearance and appeared_run() lets go of it.
- */
-static vol *vol_get_or_create(const char *bsd)
-{
-	vol *v;
-	char qname[64];
-
-	pthread_mutex_lock(&g_mu);
-	v = vol_find_locked(bsd);
-	if (v == NULL && g_nvols < MAX_VOLS) {
-		v = calloc(1, sizeof *v);
-		if (v != NULL) {
-			copy_str(v->bsd, sizeof v->bsd, bsd);
-			snprintf(qname, sizeof qname, "org.ntfs-macos.vol.%s", bsd);
-			v->q = dispatch_queue_create(qname, DISPATCH_QUEUE_SERIAL);
-			if (v->q == NULL) {
-				free(v);
-				v = NULL;
-			} else {
-				ntfsmac_volume_init(&v->sm);
-				v->sm.state = NTFSMAC_VOL_GONE; /* until the first appearance */
-				v->errrd = -1;
-				v->worker.pid = -1;
-				v->next = g_vols;
-				g_vols = v;
-				g_nvols++;
-			}
-		}
-	} else if (v == NULL) {
-		v = vol_reuse_locked(bsd);
-	}
-	if (v != NULL)
-		v->holds++;
-	pthread_mutex_unlock(&g_mu);
-	return v;
-}
-
-/* A control request's hold on a record, so that it is not taken over while the request runs. */
-static vol *vol_hold(const char *bsd)
-{
-	vol *v;
-
-	pthread_mutex_lock(&g_mu);
-	v = vol_find_locked(bsd);
-	if (v != NULL)
-		v->holds++;
-	pthread_mutex_unlock(&g_mu);
-	return v;
-}
-
-static void vol_release(vol *v)
-{
-	pthread_mutex_lock(&g_mu);
-	if (v->holds > 0)
-		v->holds--;
-	pthread_mutex_unlock(&g_mu);
-}
-
-/* The record part of sm_apply(). Caller holds g_mu; `*before` is the state the event found. */
-static ntfsmac_vol_result sm_apply_locked(vol *v, ntfsmac_vol_event ev, ntfsmac_vol_mode mode,
-					  ntfsmac_vol_reason reason, const char *token,
-					  ntfsmac_vol_state *before_out)
-{
-	ntfsmac_vol_event_arg arg;
-	ntfsmac_vol_result r;
-	ntfsmac_vol_state before;
-	ntfsmac_vol_reason before_reason;
-
-	arg.mode = mode;
-	arg.reason = reason;
-	before = v->sm.state;
-	before_reason = v->sm.reason;
-	r = ntfsmac_volume_apply(&v->sm, ev, &arg);
-	if (r == NTFSMAC_VRES_OK && v->sm.state == NTFSMAC_VOL_GONE && before != NTFSMAC_VOL_GONE) {
-		v->gone_seq = ++g_gone_seq; /* the order of reuse (T-M7-15) */
-		/* taken now: the record forgets the verdict of a disk that went (T-M7-16); "not NTFS"
-		 * is the reason NOT_NTFS, from the volume kind or from the probe (T-M7-11) */
-		v->gone_not_ntfs = before_reason == NTFSMAC_VREASON_NOT_NTFS ||
-				   (ntfsmac_volrec_verdict(&v->rec) != NULL &&
-				    !ntfsmac_volrec_verdict(&v->rec)->is_ntfs);
-	}
-	if (r == NTFSMAC_VRES_OK) {
-		if (token != NULL)
-			copy_str(v->reason_token, sizeof v->reason_token, token);
-		else if (v->sm.reason != NTFSMAC_VREASON_NONE)
-			copy_str(v->reason_token, sizeof v->reason_token,
-				 ntfsmac_report_vreason_token(v->sm.reason));
-		else if (ev == NTFSMAC_VEV_START || v->sm.state == NTFSMAC_VOL_APPEARED ||
-			 v->sm.state == NTFSMAC_VOL_GONE)
-			v->reason_token[0] = '\0';
-	}
-	*before_out = before;
-	return r;
-}
-
-/* The log part of sm_apply(), after g_mu is released. */
-static ntfsmac_dmn_status sm_applied(vol *v, ntfsmac_vol_event ev, ntfsmac_vol_state before,
-				     ntfsmac_vol_result r)
-{
-	if (r != NTFSMAC_VRES_OK) {
-		NTFSMAC_LOGW("%s: event %s refused in state %s: %s", v->bsd, ntfsmac_vol_event_name(ev),
-			     ntfsmac_vol_state_name(before), ntfsmac_vol_result_name(r));
-		return r == NTFSMAC_VRES_MODE_MISMATCH ? NTFSMAC_DMN_E_DENIED : NTFSMAC_DMN_E_STATE;
-	}
-	NTFSMAC_LOGI("%s: %s -> %s", v->bsd, ntfsmac_vol_event_name(ev),
-		     ntfsmac_vol_state_name(v->sm.state));
-	return NTFSMAC_DMN_OK;
-}
-
-static ntfsmac_dmn_status sm_apply(vol *v, ntfsmac_vol_event ev, ntfsmac_vol_mode mode,
-				   ntfsmac_vol_reason reason, const char *token)
-{
-	ntfsmac_vol_result r;
-	ntfsmac_vol_state before;
-
-	pthread_mutex_lock(&g_mu);
-	r = sm_apply_locked(v, ev, mode, reason, token, &before);
-	pthread_mutex_unlock(&g_mu);
-	return sm_applied(v, ev, before, r);
-}
-
-/*
- * Failed to Failed with another reason in one critical section (ntfsmac_volume_refail), so
- * `list`, `status` and a `mount` request never see the Probing in between; one log line.
- */
-static void sm_refail(vol *v, ntfsmac_vol_reason reason, const char *why)
-{
-	ntfsmac_vol_result r;
-
-	pthread_mutex_lock(&g_mu);
-	r = ntfsmac_volume_refail(&v->sm, reason);
-	if (r == NTFSMAC_VRES_OK)
-		copy_str(v->reason_token, sizeof v->reason_token, ntfsmac_report_vreason_token(reason));
-	pthread_mutex_unlock(&g_mu);
-	if (r == NTFSMAC_VRES_OK)
-		NTFSMAC_LOGI("%s: -> Failed %s (%s)", v->bsd, ntfsmac_report_vreason_token(reason), why);
-	else
-		NTFSMAC_LOGW("%s: Failed %s refused: %s", v->bsd, ntfsmac_report_vreason_token(reason),
-			     ntfsmac_vol_result_name(r));
-}
-
-static ntfsmac_vol_state vol_state(vol *v)
-{
-	ntfsmac_vol_state s;
-
-	pthread_mutex_lock(&g_mu);
-	s = v->sm.state;
-	pthread_mutex_unlock(&g_mu);
-	return s;
 }
 
 /* ------------------------------------------------------------------ */
@@ -3911,16 +3518,7 @@ static void disk_gone_run(void *arg)
 		v->keep_tries = 0;
 		keep_schedule(v);
 	}
-	pthread_mutex_lock(&g_mu);
-	if (v->sm.state == NTFSMAC_VOL_GONE) {
-		disk_facts_forget_locked(v);
-		/*
-		 * Its device is never checked again (T-M7-33). The worker handle itself stays until the next disk: no
-		 * check reads it in state Gone. A session that ran was ended, and forgotten, by the teardown above.
-		 */
-		ntfsmac_unreaped_reset(&v->unreaped);
-	}
-	pthread_mutex_unlock(&g_mu);
+	vol_gone_forget(v);
 	if (vol_state(v) == NTFSMAC_VOL_GONE)
 		ntfsmac_umwait_cancel(&v->um); /* no unmount wait outlives the disk (on this queue) */
 }
@@ -4409,35 +4007,6 @@ static void console_watch_start(void)
 	console_kick();
 }
 
-typedef struct appeared_arg {
-	vol *v;
-	char volume_kind[NTFSMAC_DISK_KIND_SIZE]; /* DAVolumeKind (T-M7-11), as ntfsmac_disk_info */
-	bool has_volume_path;
-	bool dissent;
-	uint64_t size_bytes;
-} appeared_arg;
-
-/*
- * A disk appeared under the name of this record: it is a new disk, whatever the name had before
- * (T-M7-16), so everything that describes a disk is forgotten first. Caller holds g_mu.
- */
-static void vol_reset_for_appearance(vol *v, const appeared_arg *ap)
-{
-	disk_facts_forget_locked(v);
-	/* what Disk Arbitration says of the new disk */
-	v->apple_mounted = ap->has_volume_path;
-	v->dissent = ap->dissent;
-	ntfsmac_volrec_set_kind(&v->rec, ap->volume_kind);
-	ntfsmac_volume_init(&v->sm); /* Appeared */
-	/* T-M7-27: a mount point kept because its mount outlived the teardown stays, with its identity */
-	if (!v->mp_valid) {
-		v->mountpoint[0] = '\0';
-		v->mnt_has_id = false;
-	}
-	session_forget(v); /* none runs on a new disk: the gates of repair and journal_clear are open */
-	worker_forget(v);  /* its device was that of the old disk */
-}
-
 /* On the volume's queue, so that it runs after the handling of an earlier disappearance. */
 static void appeared_run(void *p)
 {
@@ -4445,16 +4014,11 @@ static void appeared_run(void *p)
 	vol *v = ap->v;
 	attach_req *rq;
 
-	vol_recycled_reset(v);
-	pthread_mutex_lock(&g_mu);
-	if (v->sm.state != NTFSMAC_VOL_GONE) {
-		pthread_mutex_unlock(&g_mu);
+	if (!vol_appeared(v, ap)) {
 		free(ap);
 		vol_release(v); /* the hold of cb_disk_appeared() */
 		return; /* already known: nothing to restart */
 	}
-	vol_reset_for_appearance(v, ap);
-	pthread_mutex_unlock(&g_mu);
 	NTFSMAC_LOGI("%s: appeared (%llu bytes%s%s)", v->bsd, (unsigned long long)ap->size_bytes,
 		     ap->has_volume_path ? ", mounted by another driver" : "",
 		     ap->dissent ? "" : ", not handled");
@@ -4761,43 +4325,6 @@ static void priv_volmark_held_cb(void *ctx, const char *bsd)
 /* Control operations                                                  */
 /* ------------------------------------------------------------------ */
 
-typedef struct vol_view {
-	char bsd[32];
-	char label[NTFSMAC_LABEL_PART_SIZE];
-	char mountpoint[128];
-	char reason[32];
-	const char *state;
-	const char *mount;
-} vol_view;
-
-/* Caller holds g_mu. */
-static void view_locked(const vol *v, vol_view *o)
-{
-	copy_str(o->bsd, sizeof o->bsd, v->bsd);
-	copy_str(o->label, sizeof o->label, v->label);
-	copy_str(o->mountpoint, sizeof o->mountpoint, v->mountpoint);
-	copy_str(o->reason, sizeof o->reason, v->reason_token);
-	o->state = ntfsmac_vol_state_name(v->sm.state);
-	o->mount = "none";
-	if (v->sm.state == NTFSMAC_VOL_MOUNTED || v->sm.state == NTFSMAC_VOL_UNMOUNTING)
-		o->mount = v->sm.mode == NTFSMAC_VMODE_RW ? "rw" : "ro";
-	if (v->sm.state == NTFSMAC_VOL_FAILED && o->reason[0] == '\0')
-		copy_str(o->reason, sizeof o->reason, ntfsmac_report_vreason_token(v->sm.reason));
-	/* Unmounting: the unmount is still running, do not unplug the disk (T-M7-60) */
-	if (ntfsmac_volume_shown_reason(&v->sm) != NULL)
-		copy_str(o->reason, sizeof o->reason, ntfsmac_volume_shown_reason(&v->sm));
-}
-
-static void rv_of(const vol_view *o, ntfsmac_report_vol *r)
-{
-	r->bsd = o->bsd;
-	r->label = o->label;
-	r->state = o->state;
-	r->mount = o->mount;
-	r->mountpoint = o->mountpoint;
-	r->reason = o->reason;
-}
-
 static ntfsmac_dmn_status op_list(void *ctx, char *reply, size_t cap)
 {
 	static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; /* the views are static: one at a time */
@@ -4820,12 +4347,12 @@ static ntfsmac_dmn_status op_list(void *ctx, char *reply, size_t cap)
 		 */
 		if (!ntfsmac_volume_listed(&v->sm))
 			continue;
-		view_locked(v, &views[n]);
+		vol_view_locked(v, &views[n]);
 		n++;
 	}
 	pthread_mutex_unlock(&g_mu);
 	for (i = 0; i < n; i++)
-		rv_of(&views[i], &rv[i]);
+		vol_view_report(&views[i], &rv[i]);
 	i = ntfsmac_report_list(rv, n, reply, cap);
 	pthread_mutex_unlock(&mu);
 	return i > 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
@@ -4857,7 +4384,7 @@ static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, siz
 		pthread_mutex_unlock(&mu);
 		return no_volume(reply, cap);
 	}
-	view_locked(v, &view);
+	vol_view_locked(v, &view);
 	if (ntfsmac_volrec_verdict(&v->rec) != NULL) { /* none: the disk has no verdict yet (T-M7-16) */
 		memcpy(&pv, ntfsmac_volrec_verdict(&v->rec), sizeof pv);
 		have_pv = true;
@@ -4890,7 +4417,7 @@ static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, siz
 		else if (have_entry && session_live_cb(NULL, pk.e.session_id))
 			have_entry = false;
 	}
-	rv_of(&view, &rv);
+	vol_view_report(&view, &rv);
 	n = ntfsmac_report_status_ex(&rv, have_pv ? &pv : NULL, have_entry ? &pk.e : NULL,
 				     pk.found == NTFSMAC_ENTRY_UNREADABLE, ntfsmac_reconcile_left_mounted(),
 				     ntfsmac_reconcile_incomplete(NULL), reply, cap);
@@ -4976,7 +4503,7 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 		ntfsmac_mount_rq_state rs = NTFSMAC_MOUNT_RQ_WAITING;
 
 		pthread_mutex_lock(&g_mu);
-		view_locked(v, &view);
+		vol_view_locked(v, &view);
 		s = v->sm.state; /* the state and the record of the reply are read together */
 		refusal = ntfsmac_volume_mount_refusal(&v->sm); /* a fixed string or NULL */
 		/*
@@ -4992,7 +4519,7 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 		else if (v->mount_rq_skipped == rq_id)
 			rs = NTFSMAC_MOUNT_RQ_NOT_STARTED;
 		pthread_mutex_unlock(&g_mu);
-		rv_of(&view, &rv);
+		vol_view_report(&view, &rv);
 		/* T-M7-37: an attach that ended Failed is a failed request (exit status 1 of the CLI) */
 		return ntfsmac_report_mount_reply(s, rs, refusal, &rv, reply, cap);
 	}

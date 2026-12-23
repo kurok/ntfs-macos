@@ -11,14 +11,17 @@
  * incomplete, which the caller reports as `unknown`, never as `clean`.
  *
  * The caller reports a walk that only the time budget ended with a code of its own,
- * NAMES_TIMED_OUT, and both repairs accept that one (T-M7-81). THE RULE for it: everything
- * that was read until then was judged, and was good. Damage that was met, or something that
- * was read and that nobody has looked at yet, is CHECK_FAILED, whether the time ran out or
- * not. Three things keep the rule:
+ * NAMES_TIMED_OUT, and both repairs accept that one (T-M7-81). THE RULE for it: no check that
+ * was made failed. Directories that were not listed yet were checked in their record only.
+ * Damage in the rest cannot be ruled out (ADR-023 lists what is not checked). A check that
+ * failed is CHECK_FAILED, whether the time ran out or not. Four things keep the rule:
  *   - every step says how it ended (`step`), and STEP_LATE is given only at the place that
  *     read the clock; whatever is not known to be the time is STEP_FAILED;
- *   - an entry is judged before the clock is looked at (fill()), and check 5 judges what
- *     ntfs_readdir() could not open (the root is read long before it is walked);
+ *   - the clock is looked at between index blocks only: an index root or a block that was read
+ *     is judged to its end (fill()), and check 5 judges what ntfs_readdir() could not open
+ *     (the root is read long before it is walked);
+ *   - the $MFT pass makes the walk's own checks on every directory record that it has in memory
+ *     (dir_damaged()), because the walk may never come to that directory;
  *   - what no step could judge yet is judged when the time has run out (only_the_time()).
  *
  * The root is listed before the walk, for check 5: that needs no other directory and
@@ -53,9 +56,12 @@
 #include <ntfs-3g/inode.h>
 #include <ntfs-3g/attrib.h>
 #include <ntfs-3g/layout.h>
+#include <ntfs-3g/logging.h>
+#include <ntfs-3g/mft.h>
 #include <ntfs-3g/mst.h>
 #include <ntfs-3g/unistr.h>
 
+#include "devio.h"
 #include "nfc.h"
 #include "probe_core.h"
 #include "state.h"
@@ -67,6 +73,7 @@
 #define HIBER_HEADER 4096
 #define MAX_MFT_RECORDS (UINT64_C(1) << 28) /* 256 Mi records: a map of 32 MiB */
 #define MFT_CHUNK (1u << 20)                /* bytes of $MFT per read */
+#define MFT_NOTES (MFT_CHUNK / 512)         /* the runs of $MFT in it: at most one per sector */
 
 typedef struct dir_ent {
 	uint64_t rec;      /* MFT record number */
@@ -102,9 +109,9 @@ typedef struct scan {
 	names_result *r;
 	int64_t budget_ms;
 	struct timespec t0;
-	unsigned ticks;
 	step stop;       /* why fill() stopped the listing; STEP_DONE: it did not */
-	bool bad_record; /* the $MFT pass read a record in use that is damaged */
+	ntfs_inode *dir; /* the directory that read_dir() is listing */
+	bool bad_record; /* the $MFT pass read a record in use that is damaged: see mft_dirs() */
 
 	dir_ent *dirs;
 	size_t ndirs, cap_dirs;
@@ -329,6 +336,63 @@ static void build_path(const scan *s, size_t dir, const uint16_t *name, size_t l
 
 /* ---- directory records ---------------------------------------------------- */
 
+/* Open directory `rec` and list it through `f`: 0 done, 1 the listing ended early, -1 it cannot be
+ * opened (or closed). */
+static int read_dir(scan *s, uint64_t rec, ntfs_filldir_t f)
+{
+	ntfs_inode *ni = ntfs_inode_open(s->vol, MK_MREF(rec, 0));
+	s64 pos = 0;
+	int rc;
+
+	if (!ni)
+		return -1;
+	s->dir = ni;
+	rc = ntfs_readdir(ni, &pos, s, f) != 0;
+	s->dir = NULL;
+	return ntfs_inode_close(ni) != 0 ? -1 : rc;
+}
+
+/* The device layer below the volume (probe.c mounts through devio_ops). */
+static devio *device_of(const scan *s)
+{
+	return s->vol->dev->d_private;
+}
+
+/* For dir_damaged(): ntfs_readdir() may have tried to open the record of this entry, to say what type
+ * it is. That is not a check of the directory's own record, so a read refused for it is forgotten. */
+static int pass_entry(void *ctx, const ntfschar *name, const int name_len, const int name_type,
+		      const s64 pos, const MFT_REF mref, const unsigned dt_type)
+{
+	(void)name;
+	(void)name_len;
+	(void)name_type;
+	(void)pos;
+	(void)mref;
+	(void)dt_type;
+	device_of(ctx)->refused = false;
+	return 0;
+}
+
+/*
+ * Whether directory record `rec`, which the $MFT pass has just read, fails a check that the walk makes
+ * on it before it lists an index block. It is not a copy of these checks: the record is opened and
+ * listed by the same two calls as in the walk, with the device shut, so the library gets the part of
+ * $MFT that is in memory and nothing else. It goes on until it needs a read. What fails before that is
+ * wrong in what was read: the sizes and the attribute chain of the record, an attribute list in it, the
+ * $I30 index root with its entries, an index bitmap in it, the run list of the index blocks (each of
+ * them also when it is in an extension record in the same part of $MFT). When a read is refused, the
+ * rest is not known, and that is no failure. `ext`: an extension record, which cannot be opened alone.
+ */
+static bool dir_damaged(scan *s, uint64_t rec, bool ext)
+{
+	int rc;
+
+	devio_shut(device_of(s));
+	rc = read_dir(s, rec, pass_entry);
+	devio_unshut(device_of(s));
+	return !device_of(s)->refused && (rc > 0 || (rc < 0 && !ext));
+}
+
 /*
  * Mark every record of $MFT that is in use and has MFT_RECORD_IS_DIRECTORY: the bit the
  * worker's getattr (src/ntfs-3g.c) uses to call a path a directory. The type ntfs_readdir()
@@ -345,11 +409,15 @@ static void build_path(const scan *s, size_t dir, const uint16_t *name, size_t l
  * queues the directory under its real path and check 5a reports its names, not only `unknown`.
  * The flags are in the first sector of a record, which the update sequence never changes, so
  * the map needs no fix-up; a record that is marked but cannot be opened (a torn record) is queued
- * and then fails the walk, as any directory that cannot be listed does. But the walk may never
- * come to it, so the pass also notes that a record in use is damaged (`bad_record`, for
- * only_the_time()). Any record, not only a directory: it may hold a part of one, and what the
- * flags of a damaged record say is not certain. That alone does not fail the walk: a complete walk
- * says itself which directories it could not list. ntfs_attr_pread() gives
+ * and then fails the walk, as any directory that cannot be listed does.
+ *
+ * But the walk may never come to it, so the pass also notes that a record in use is damaged
+ * (`bad_record`, for only_the_time()): a directory that fails a check of the walk (dir_damaged()), an
+ * extension record that the library would not take (it may hold the index root of a large directory),
+ * and any record without its magic or with a wrong fix-up (what its flags say is not certain). That
+ * alone does not fail the walk: a complete walk says itself which directories it could not list.
+ *
+ * ntfs_attr_pread() gives
  * zeros for the part of $MFT beyond its initialized size, so those records are not marked; the
  * engine refuses to read them at all (ntfs_mft_records_read(): ESPIPE), so the worker cannot open
  * them either. Any read error, a $MFT of more than MAX_MFT_RECORDS records or the time budget
@@ -361,7 +429,9 @@ static step mft_dirs(scan *s)
 	uint32_t rs = s->vol->mft_record_size;
 	uint64_t nrec, k = 0;
 	size_t chunk_recs;
+	devio_note *notes;
 	uint8_t *buf;
+	step st = STEP_DONE;
 
 	if (!na || rs < sizeof(MFT_RECORD) || na->data_size <= 0)
 		return STEP_FAILED;
@@ -371,38 +441,56 @@ static step mft_dirs(scan *s)
 	chunk_recs = rs >= MFT_CHUNK ? 1 : MFT_CHUNK / rs;
 	s->dirmap = calloc((size_t)(nrec / 8 + 1), 1);
 	buf = malloc(chunk_recs * rs);
-	if (!s->dirmap || !buf) {
+	notes = malloc(MFT_NOTES * sizeof(*notes));
+	if (!s->dirmap || !buf || !notes) {
 		free(buf);
+		free(notes);
 		return STEP_FAILED;
 	}
 	s->dirmap_recs = nrec;
 	while (k < nrec) {
 		size_t n = nrec - k < chunk_recs ? (size_t)(nrec - k) : chunk_recs, j;
 		s64 want = (s64)(n * rs);
-		step st = check_time(s);
+		u32 levels;
 
-		if (st == STEP_DONE && ntfs_attr_pread(na, (s64)(k * rs), want, buf) != want)
+		st = check_time(s);
+		if (st != STEP_DONE)
+			break;
+		devio_note_reads(device_of(s), notes, MFT_NOTES);
+		if (ntfs_attr_pread(na, (s64)(k * rs), want, buf) != want) {
 			st = STEP_FAILED;
-		if (st != STEP_DONE) {
-			free(buf);
-			return st;
+			break;
 		}
+		/* The directories first, while the buffer is still what the device gave. The library would
+		 * log every read that is refused, which is no error here. */
+		levels = ntfs_log_clear_levels(NTFS_LOG_LEVEL_ERROR | NTFS_LOG_LEVEL_PERROR);
+		for (j = 0; j < n; j++) {
+			const MFT_RECORD *m = (const MFT_RECORD *)(const void *)(buf + j * rs);
+
+			if (!(m->flags & MFT_RECORD_IN_USE) || !(m->flags & MFT_RECORD_IS_DIRECTORY))
+				continue;
+			s->dirmap[(k + j) >> 3] |= (uint8_t)(1u << ((k + j) & 7));
+			if (dir_damaged(s, k + j, m->base_mft_record != 0))
+				s->bad_record = true;
+		}
+		(void)ntfs_log_set_levels(levels);
 		for (j = 0; j < n; j++) {
 			MFT_RECORD *m = (MFT_RECORD *)(void *)(buf + j * rs);
 
 			if (!(m->flags & MFT_RECORD_IN_USE))
 				continue;
-			if (m->flags & MFT_RECORD_IS_DIRECTORY)
-				s->dirmap[(k + j) >> 3] |= (uint8_t)(1u << ((k + j) & 7));
 			if (!ntfs_is_file_record(m->magic) ||
-			    ntfs_mst_post_read_fixup_warn((NTFS_RECORD *)(void *)m, rs, FALSE) != 0)
+			    ntfs_mst_post_read_fixup_warn((NTFS_RECORD *)(void *)m, rs, FALSE) != 0 ||
+			    (m->base_mft_record != 0 && ntfs_mft_record_check(s->vol, k + j, m) != 0))
 				s->bad_record = true;
 		}
 		k += n;
 		s->mft_read = k;
 	}
+	devio_note_reads(device_of(s), NULL, 0);
+	free(notes);
 	free(buf);
-	return STEP_DONE;
+	return st;
 }
 
 static bool dir_record(const scan *s, uint64_t rec)
@@ -761,28 +849,93 @@ static bool walk_entry(scan *s, const uint16_t *u, size_t len, int name_type, MF
 	return is_dir == 0 || (is_dir > 0 && add_dir(s, MREF(mref), (uint32_t)s->cur, u, len));
 }
 
+/* One entry of the directory s->cur, for check 5 or for the walk. False: the walk fails. */
+static bool take_entry(scan *s, const ntfschar *name, int name_len, int name_type, MFT_REF mref,
+		       unsigned dt_type)
+{
+	uint16_t u[NTFSMAC_NFC_MAX_UNITS];
+	int i;
+
+	if (name_len <= 0 || name_len > (int)NTFSMAC_NFC_MAX_UNITS)
+		return true; /* the library never delivers these; nothing to compare */
+	for (i = 0; i < name_len; i++)
+		u[i] = le16_to_cpu(name[i]);
+	if ((name_len == 1 && u[0] == '.') || (name_len == 2 && u[0] == '.' && u[1] == '.'))
+		return true; /* the "." and ".." entries ntfs_readdir() makes up */
+
+	if (!s->check5)
+		return walk_entry(s, u, (size_t)name_len, name_type, mref, dt_type);
+	check5_entry(s, name, (size_t)name_len, name_type, mref, dt_type);
+	return true;
+}
+
+/*
+ * Whether fill() gets no more names from the index block (or index root) that holds this one. `name`
+ * points into it: the volume is case sensitive (see names_scan()), so ntfs_readdir() makes no copy. The
+ * library has checked the chain of entries before it gave the first name (ntfs_ie_stream_inconsistent()):
+ * every step stays inside, and an end entry closes the chain. An entry for the root directory itself is
+ * not given to fill().
+ */
+static bool last_in_block(const ntfschar *name)
+{
+	const char *e = (const char *)name - offsetof(INDEX_ENTRY, key.file_name.file_name);
+	const INDEX_ENTRY *ie;
+
+	do {
+		e += le16_to_cpu(((const INDEX_ENTRY *)(const void *)e)->length);
+		ie = (const INDEX_ENTRY *)(const void *)e;
+	} while (!(ie->ie_flags & INDEX_ENTRY_END) && MREF_LE(ie->indexed_file) == FILE_root);
+	return (ie->ie_flags & INDEX_ENTRY_END) != 0;
+}
+
+/*
+ * Whether ntfs_readdir() may still read an index block after the one (or the index root) with the entry at
+ * `pos`. If not, the directory was listed to its end, and the time does not matter for it: check 5 has
+ * its answer when the root was listed, however late. `pos` is the offset in the index root, or the record
+ * size plus the offset in the index allocation. Both attributes are open in ntfs_readdir(), so their
+ * records are in memory. Blocks at the end that the index bitmap says are free count as blocks to come.
+ */
+static bool block_follows(const scan *s, s64 pos)
+{
+	ntfs_attr *na = ntfs_attr_open(s->dir, AT_INDEX_ALLOCATION, NTFS_INDEX_I30, 4);
+	s64 size, bs;
+	INDEX_ROOT *ir;
+
+	if (!na)
+		return errno != ENOENT; /* a small directory: all of it is in the index root */
+	size = na->data_size;
+	ntfs_attr_close(na);
+	if (pos < s->vol->mft_record_size)
+		return size > 0;
+	ir = ntfs_attr_readall(s->dir, AT_INDEX_ROOT, NTFS_INDEX_I30, 4, NULL);
+	if (!ir)
+		return true;
+	bs = le32_to_cpu(ir->index_block_size); /* ntfs_readdir() has judged it: not 0 */
+	free(ir);
+	pos -= s->vol->mft_record_size;
+	return pos - pos % bs + bs < size;
+}
+
+/*
+ * The callback of ntfs_readdir(). The clock is looked at only between index blocks, after the last name
+ * of one (or of the index root) when another one can follow: the block was read, so all that it says about
+ * the volume counts (see the top). The work after the time has run out is thus one block of at most 4096
+ * bytes (the library takes no larger one), which is at most 45 names; the record of a name with the system
+ * or reparse attribute is opened for it. `pos` is 0 or 1 for "." and "..", which are in no block.
+ */
 static int fill(void *ctx, const ntfschar *name, const int name_len, const int name_type,
 		const s64 pos, const MFT_REF mref, const unsigned dt_type)
 {
 	scan *s = ctx;
-	uint16_t u[NTFSMAC_NFC_MAX_UNITS];
-	int i;
+	step st;
 
-	(void)pos;
-	if (name_len <= 0 || name_len > (int)NTFSMAC_NFC_MAX_UNITS)
-		return 0; /* the library never delivers these; nothing to compare */
-	for (i = 0; i < name_len; i++)
-		u[i] = le16_to_cpu(name[i]);
-	if ((name_len == 1 && u[0] == '.') || (name_len == 2 && u[0] == '.' && u[1] == '.'))
-		return 0; /* the "." and ".." entries ntfs_readdir() makes up */
-
-	if (s->check5)
-		check5_entry(s, name, (size_t)name_len, name_type, mref, dt_type);
-	else if (!walk_entry(s, u, (size_t)name_len, name_type, mref, dt_type))
+	if (!take_entry(s, name, name_len, name_type, mref, dt_type)) {
 		s->stop = STEP_FAILED;
-	/* The clock last: this entry was read, so what it says about the volume counts (see the top). */
-	if (s->stop == STEP_DONE && (++s->ticks & 0xFFu) == 0)
-		s->stop = check_time(s);
+	} else if (pos > 1 && last_in_block(name)) {
+		st = check_time(s);
+		if (st != STEP_DONE && block_follows(s, pos))
+			s->stop = st;
+	}
 	return s->stop == STEP_DONE ? 0 : -1;
 }
 
@@ -867,19 +1020,14 @@ static void hiber_eval(scan *s, uint64_t rec)
 /* List directory s->cur through fill(). Not STEP_DONE: it was not listed to its end. */
 static step list_dir(scan *s)
 {
-	ntfs_inode *ni;
-	s64 pos = 0;
 	int rc;
 	step st = check_time(s);
 
 	if (st != STEP_DONE)
 		return st;
-	ni = ntfs_inode_open(s->vol, MK_MREF(s->dirs[s->cur].rec, 0));
-	if (!ni)
-		return STEP_FAILED;
 	s->stop = STEP_DONE;
-	rc = ntfs_readdir(ni, &pos, s, fill);
-	if (ntfs_inode_close(ni) != 0)
+	rc = read_dir(s, s->dirs[s->cur].rec, fill);
+	if (rc < 0)
 		return STEP_FAILED;
 	/* ntfs_readdir() ends at the first entry that fill() refuses, so `stop` is the cause; an
 	 * error without it is a read error or damage. */
@@ -888,7 +1036,11 @@ static step list_dir(scan *s)
 	return rc == 0 && flush_dos(s) ? STEP_DONE : STEP_FAILED;
 }
 
-/* The root for the walk: the entries kept by check 5, given to fill() as ntfs_readdir() did. */
+/*
+ * The root for the walk: the entries kept by check 5, as ntfs_readdir() gave them. They are in no block
+ * any more. The clock is looked at now and then: the entries that are left are judged in memory
+ * (only_the_time()), and check 5 has judged those that need a read.
+ */
 static step list_kept_root(scan *s)
 {
 	size_t k;
@@ -896,12 +1048,13 @@ static step list_kept_root(scan *s)
 
 	if (st != STEP_DONE)
 		return st;
-	s->stop = STEP_DONE;
 	for (k = 0; k < s->nroot; k++) {
 		const root_ent *e = &s->root[k];
 
-		if (fill(s, s->rootname + e->name_off, e->name_len, e->name_type, 0, e->mref, e->dt_type) != 0)
-			return s->stop != STEP_DONE ? s->stop : STEP_FAILED;
+		if (!take_entry(s, s->rootname + e->name_off, e->name_len, e->name_type, e->mref, e->dt_type))
+			return STEP_FAILED;
+		if ((k & 0xFFu) == 0xFFu && (st = check_time(s)) != STEP_DONE)
+			return st;
 	}
 	drop_root(s);
 	return flush_dos(s) ? STEP_DONE : STEP_FAILED;
@@ -938,7 +1091,7 @@ static bool known_bad_dir(const scan *s, uint64_t rec)
 /*
  * The time has run out: is that all? The rule is at the top of this file. The steps have judged
  * every entry that they came to; this judges the rest of what was read:
- *   - the records of the $MFT pass: none in use is damaged;
+ *   - the records of the $MFT pass: none in use is damaged, as far as mft_dirs() can say;
  *   - every directory that is known by a name and was not listed yet (queued, noted under a DOS
  *     name, or an entry of the root that the walk had not come to): its record, if the pass has read
  *     it, is a directory in use, and it is inside $MFT. If not, ntfs_inode_open() or ntfs_readdir()

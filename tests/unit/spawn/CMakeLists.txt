@@ -32,6 +32,7 @@ add_test(NAME daemon.spawn_flags_lint COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/spa
          ${PROJECT_SOURCE_DIR}/src/daemon)
 add_test(NAME daemon.spawn_flags_lint_mutants COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/spawn_flags_lint_test.sh
          ${CMAKE_CURRENT_SOURCE_DIR}/spawn_flags_lint.sh ${PROJECT_SOURCE_DIR}/src/daemon)
+set_tests_properties(daemon.spawn_flags_lint daemon.spawn_flags_lint_mutants PROPERTIES LABELS scripts)
 
 # The tests set the test seams of spawn_config.h, which a product build does not have
 # (NTFSMAC_TEST_SEAMS=OFF, preset `product`); that build compiles the library and runs no spawn test.
@@ -81,3 +82,6 @@ set_tests_properties(sandbox.seams_hidden PROPERTIES WILL_FAIL TRUE)
 add_test(NAME sandbox.seams_visible
          COMMAND ${CMAKE_C_COMPILER} -fsyntax-only -DNTFSMAC_TEST_SEAMS -I${PROJECT_SOURCE_DIR}/include
                  -I${PROJECT_SOURCE_DIR}/src/daemon ${CMAKE_CURRENT_SOURCE_DIR}/seam_leak.c)
+# the compiler runs with options of its own here, so the build type cannot change the result
+set_tests_properties(sandbox.profiles sandbox.lint_mutants sandbox.seams_hidden sandbox.seams_visible
+                     PROPERTIES LABELS scripts)

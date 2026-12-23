@@ -104,7 +104,7 @@ if(NTFSMAC_PYTHON3)
             ${_nfc_py} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_nfc.py
             --tool $<TARGET_FILE:nfc_tool> ${_nfc_req} ${_names_dir})
   add_test(NAME probe.nfc_full_python COMMAND ${_full_cmd})
-  set_tests_properties(probe.nfc_full_python PROPERTIES SKIP_RETURN_CODE 77)
+  set_tests_properties(probe.nfc_full_python PROPERTIES SKIP_RETURN_CODE 77 LABELS scripts)
   # T-M7-58: the wrapper of patch 0017 against Python's NFC; skipped (77) without the pinned Python.
   add_test(NAME probe.nfc_utf8_python
     COMMAND ${CMAKE_COMMAND} -E env PYTHONDONTWRITEBYTECODE=1
@@ -123,9 +123,13 @@ if(NTFSMAC_PYTHON3)
   endif()
   add_test(NAME probe.asan_reports
     COMMAND ${NTFSMAC_PYTHON3} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_asan_reports.py ${_bad})
+  if(NOT _bad) # with asan_bad it is a test of a compiled program, and the sanitizer runs must keep it
+    set_tests_properties(probe.asan_reports PROPERTIES LABELS scripts)
+  endif()
   # T-M7-24: nfc_data.h and label_cp_data.h name the same Unicode version, not behind ADR-023.
   add_test(NAME probe.unicode_version
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/test_unicode_version.py ${PROJECT_SOURCE_DIR})
+  set_tests_properties(probe.unicode_version PROPERTIES LABELS scripts)
 
   if(NTFSMAC_PROBE_FIXTURES)
     set(_images)

@@ -76,16 +76,18 @@ own tsan_stage
 calls_are "tsan: ctest gets -j with the number of processors" 'ctest --preset tsan -R ^tsan\. -j 5'
 own linux_build_test
 calls_are "linux-build-test without a cap: -j with the processors of the container" \
-	"ctest --test-dir /tmp/b-linux --output-on-failure -V -j 5" "ctest --test-dir /tmp/b-asan --output-on-failure -V -j 5"
+	"ctest --test-dir /tmp/b-linux --output-on-failure -V -j 5" "ctest --test-dir /tmp/b-asan --output-on-failure -V -LE scripts -j 5"
 if grep -q 'preset linux: 1 SKIP line(s); preset asan: 1 SKIP line(s)); ctest -j 5;' "$work/out"; then r=0; else r=1; fi
 # not the marker itself in this text: linux-build-test would count it as one more skip
 check "linux-build-test still counts the lines of skipped branches, and its note names the jobs" "$r"
+if grep '^NOTE: skipped tests' "$work/out" | grep -q 'preset asan without the label scripts'; then r=0; else r=1; fi
+check "linux-build-test: the note says that the asan half leaves the tests of scripts out" "$r"
 NTFS_LINUX_CPUS=4
 FAKE_NPROC=16
 export NTFS_LINUX_CPUS FAKE_NPROC
 own linux_build_test
 calls_are "linux-build-test with NTFS_LINUX_CPUS=4: -j 4, although nproc says 16" \
-	"ctest --test-dir /tmp/b-linux --output-on-failure -V -j 4" "ctest --test-dir /tmp/b-asan --output-on-failure -V -j 4"
+	"ctest --test-dir /tmp/b-linux --output-on-failure -V -j 4" "ctest --test-dir /tmp/b-asan --output-on-failure -V -LE scripts -j 4"
 FAKE_CTEST_RC=8
 export FAKE_CTEST_RC
 own linux_build_test
@@ -114,6 +116,9 @@ n=$(grep -c 'ctest --test-dir .* -j "\$ctest_jobs" ' "$repo/tests/unit/probe/inn
 m=$(grep -c 'ctest --test-dir ' "$repo/tests/unit/probe/inner.sh" || true)
 if [ "$n" -eq 2 ] && [ "$m" -eq 2 ] && grep -q 'ctest_jobs=\$(ntfsmac_ctest_jobs "\$cpus")' "$repo/tests/unit/probe/inner.sh"; then r=0; else r=1; echo "    $n of $m ctest calls"; fi
 check "probe/inner.sh: both ctest calls have the number of jobs" "$r"
+n=$(grep -c 'ctest --test-dir .* -LE scripts ' "$repo/tests/unit/probe/inner.sh" || true)
+if [ "$n" -eq 2 ] && grep -q 'probe tests: PASSED (left out: the label scripts' "$repo/tests/unit/probe/inner.sh"; then r=0; else r=1; echo "    $n ctest calls"; fi
+check "probe/inner.sh: both ctest calls leave the tests of scripts out, and the last line says so" "$r"
 
 if [ "$fails" -ne 0 ]; then echo "$fails FAILED"; exit 1; fi
 echo "ALL PASSED"

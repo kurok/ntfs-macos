@@ -8,7 +8,7 @@ find_program(NTFSMAC_SH sh)
 if(NTFSMAC_SH)
   add_test(NAME fetch.deps
     COMMAND ${NTFSMAC_SH} ${CMAKE_CURRENT_SOURCE_DIR}/test_fetch_deps.sh)
-  set_tests_properties(fetch.deps PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60 LABELS ci)
+  set_tests_properties(fetch.deps PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60 LABELS "ci;scripts")
 else()
   message(STATUS "sh not found: fetch.deps test not registered")
 endif()

@@ -150,8 +150,10 @@ record() {
 
 # skip NAME DESCRIPTION NOTE
 note_re=
+note_end=
 skip() {
 	note_re=
+	note_end=
 	n_stage=$((n_stage + 1))
 	if [ "$dry" -eq 1 ]; then
 		printf '%2d  %-22s %s  [%s]\n' "$n_stage" "$1" "$2" "$3"
@@ -163,8 +165,8 @@ skip() {
 
 # stage NAME DESCRIPTION CMD...: run CMD (stdout and stderr to the terminal's stderr and to
 # logs/NAME.log) and record pass/fail. A set note_re makes the stage's note the last log line it
-# matches. Returns the command's status; a failure never stops the run. After a failed preflight
-# (blocked is set) every stage is recorded as skipped instead.
+# matches, and note_end is added to that note. Returns the command's status; a failure never stops
+# the run. After a failed preflight (blocked is set) every stage is recorded as skipped instead.
 stage() {
 	_name=$1
 	_desc=$2
@@ -194,12 +196,13 @@ stage() {
 	if [ -n "$note_re" ]; then _note=$(grep -E "$note_re" "$_log" | tail -n 1 || true); fi
 	note_re=
 	if [ "$_rc" -eq 0 ]; then
-		record "$_name" pass "$((_t1 - _t0))" "$_note" "logs/$_name.log"
+		record "$_name" pass "$((_t1 - _t0))" "$_note$note_end" "logs/$_name.log"
 	else
 		failed=1
 		[ -n "$_note" ] || _note=$(grep . "$_log" | tail -n 1 | cut -c1-300 || true)
-		record "$_name" fail "$((_t1 - _t0))" "exit $_rc${_note:+; $_note}" "logs/$_name.log"
+		record "$_name" fail "$((_t1 - _t0))" "exit $_rc${_note:+; $_note}$note_end" "logs/$_name.log"
 	fi
+	note_end=
 	return "$_rc"
 }
 
@@ -386,8 +389,11 @@ plan_host() {
 		sh -c 'cmake --preset product && cmake --build --preset product --target ntfsmacd ntfsmac'
 	heavy build-asan "cmake --preset asan; cmake --build --preset asan (ASan + UBSan)" \
 		sh -c 'cmake --preset asan && cmake --build --preset asan'
+	# a sanitizer cannot see a test of a script (T-M7-123)
 	note_re='tests passed|tests failed'
-	heavy unit-asan "ctest --preset asan -j $ctest_jobs" ctest --preset asan -j "$ctest_jobs"
+	note_end='; left out: the label scripts (run in unit-release)'
+	heavy unit-asan "ctest --preset asan -LE scripts -j $ctest_jobs (every test of a compiled program)" \
+		ctest --preset asan -LE scripts -j "$ctest_jobs"
 	skip harness "harness cases of env host" "they drive the VM and the container: they run in --env B"
 	stress_stages host
 }

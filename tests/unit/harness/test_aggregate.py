@@ -658,7 +658,8 @@ class TestAllStubbedTest(unittest.TestCase):
 
     def test_unit_stages_run_ctest_in_parallel(self):
         """T-M7-84: both unit stages give ctest -j with the number of processors, at most 12, and keep the preset
-        (its outputOnFailure names a failed test with its output)."""
+        (its outputOnFailure names a failed test with its output). T-M7-123: only the sanitizer stage leaves the
+        tests of scripts out, and only its note says so."""
         log = os.path.join(self.d, "ctest.log")
         for cpus, jobs in (("5", "5"), ("64", "12")):
             put(log, "")
@@ -667,7 +668,11 @@ class TestAllStubbedTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr.decode())
             with open(log) as f:
                 calls = f.read().splitlines()
-            self.assertEqual(calls, ["--preset release -j " + jobs, "--preset asan -j " + jobs])
+            self.assertEqual(calls, ["--preset release -j " + jobs, "--preset asan -LE scripts -j " + jobs])
+            _doc, by = self.result("r%s.json" % cpus)
+            self.assertEqual(by["STAGE-HOST-UNIT-RELEASE"]["note"], "100% tests passed, 0 tests failed out of 3")
+            self.assertEqual(by["STAGE-HOST-UNIT-ASAN"]["note"], "100% tests passed, 0 tests failed out of 3; "
+                             "left out: the label scripts (run in unit-release)")
 
     def test_product_build_makes_the_programs(self):
         """T-M7-124: the stage builds the daemon program and the CLI. The library ntfsmac_daemon leaves main.c out."""

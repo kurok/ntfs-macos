@@ -5,6 +5,7 @@
  * U-DMN-UM-09 (T-M7-80): when the bounded unmount call of the daemon (src/daemon/mountwatch.c)
  * searches for a holder, and what it reports as its duration.
  * U-DMN-UM-10 (T-M7-80): that call and the decision after it make one search together.
+ * U-DMN-UM-12 (T-M7-148): what a queued `unmount` request does, also once the daemon stops.
  */
 #include <errno.h>
 #include <stdatomic.h>
@@ -380,6 +381,41 @@ static void test_one_search_per_step(void)
 
 #endif
 
+/*
+ * U-DMN-UM-12 (T-M7-148): the decision that unmount_run() in main.c makes when the queue comes to a request.
+ * Once the stop began no request makes an unmount call, whatever it finds.
+ */
+static void test_request_decide(void)
+{
+	static const struct {
+		ntfsmac_vol_state state;
+		bool waiting, force, mounted_here;
+		ntfsmac_um_request want;
+	} row[] = {
+		{ NTFSMAC_VOL_MOUNTED, false, false, true, NTFSMAC_UMRQ_CALL },
+		{ NTFSMAC_VOL_MOUNTED, false, true, true, NTFSMAC_UMRQ_CALL },
+		{ NTFSMAC_VOL_MOUNTED, false, true, false, NTFSMAC_UMRQ_WRONG_STATE },
+		{ NTFSMAC_VOL_UNMOUNTING, true, true, true, NTFSMAC_UMRQ_FORCE_WAITING },
+		{ NTFSMAC_VOL_UNMOUNTING, true, false, true, NTFSMAC_UMRQ_WAITING },
+		{ NTFSMAC_VOL_UNMOUNTING, false, true, true, NTFSMAC_UMRQ_RUNNING },
+		{ NTFSMAC_VOL_UNMOUNTING, false, false, true, NTFSMAC_UMRQ_RUNNING },
+		{ NTFSMAC_VOL_APPEARED, false, true, false, NTFSMAC_UMRQ_WRONG_STATE },
+		{ NTFSMAC_VOL_MOUNTING, false, true, true, NTFSMAC_UMRQ_WRONG_STATE },
+		{ NTFSMAC_VOL_FAILED, false, true, true, NTFSMAC_UMRQ_WRONG_STATE },
+		{ NTFSMAC_VOL_GONE, false, true, true, NTFSMAC_UMRQ_WRONG_STATE },
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof row / sizeof row[0]; i++) {
+		CHECK_EQ_INT(ntfsmac_unmount_request_decide(false, row[i].state, row[i].waiting, row[i].force,
+							    row[i].mounted_here),
+			     row[i].want);
+		CHECK_EQ_INT(ntfsmac_unmount_request_decide(true, row[i].state, row[i].waiting, row[i].force,
+							    row[i].mounted_here),
+			     NTFSMAC_UMRQ_STOPPING);
+	}
+}
+
 int main(void)
 {
 	fake f;
@@ -526,6 +562,7 @@ int main(void)
 
 	/* U-DMN-UM-08: the wait state machine with fakes. */
 	test_umwait();
+	test_request_decide();
 
 	/* U-DMN-UM-09, -10: the daemon's bounded call and its search; one search in each step of the wait. */
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)

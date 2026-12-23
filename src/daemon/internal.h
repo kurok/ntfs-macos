@@ -1034,6 +1034,25 @@ ntfsmac_umw_after ntfsmac_umwait_after(ntfsmac_umwait *w, const ntfsmac_umwait_o
 				       pid_t *report);
 
 /*
+ * What happens to an `unmount` request when the queue of the volume comes to it; unmount_run() in main.c does
+ * what this function answers. Only CALL and FORCE_WAITING make an unmount call. Once the stop of the daemon
+ * began, no request makes one, in any state (T-M7-148): shutdown_vol() is behind it on the same queue, with
+ * its own calls and the time limit of the stop. `waiting`: the indexer wait runs. `mounted_here`: the record
+ * has a mount point.
+ */
+typedef enum ntfsmac_um_request {
+	NTFSMAC_UMRQ_CALL = 0,      /* mounted: the unmount call */
+	NTFSMAC_UMRQ_FORCE_WAITING, /* a forced request ends the indexer wait, then the forced call */
+	NTFSMAC_UMRQ_WAITING,       /* a plain request during that wait: it is under way already */
+	NTFSMAC_UMRQ_RUNNING,       /* an unmount runs, and its own end decides (T-M7-60) */
+	NTFSMAC_UMRQ_WRONG_STATE,   /* not mounted by this daemon */
+	NTFSMAC_UMRQ_STOPPING       /* the daemon stops: left to shutdown_vol() */
+} ntfsmac_um_request;
+
+ntfsmac_um_request ntfsmac_unmount_request_decide(bool stopping, ntfsmac_vol_state state, bool waiting, bool force,
+						  bool mounted_here);
+
+/*
  * What one session knows about its unmount (unmount_ev.c, pure; the caller locks). `requested`:
  * the daemon's own unmount call returned OK and no mount was left (never on a timeout or busy).
  * `fuse_bsd`: macFUSE's disk of THIS session's mount, bound when a `macfuse-local` disk gets the

@@ -7,10 +7,9 @@
 #                                       [--deps-tar FILE] [--workloads LIST] [--controls LIST] [--kill-daemon] [--keep]
 #   --out DIR         result directory: result.json (ntfsmac-test-result/1: S-DISC-01..05), reps.tsv (one line
 #                     per yank), rep-CASE-N.log, guest.log, meta.txt
-#   --reps N          yanks per workload (default 3: 12 yanks and 2 controls; a yank cycle took 24 s in the guest, so
-#                     about 6 min of guest time plus about 2 min setup with --deps-tar, 25-35 min in all without it
-#                     because NTFS-3G is then built in the guest)
-#   --full            --reps 20 (80 yanks and 2 controls, about 35 min of guest time plus the setup)
+#   --reps N          yanks per workload (default 3: 12 yanks and 2 controls; 308 s in all, with NTFS-3G built in the
+#                     guest, that is without --deps-tar; measured on 2026-12-16 at fc2d047)
+#   --full            --reps 20 (80 yanks and 2 controls; 1443 s in the guest plus the setup, same measurement)
 #   --fixtures DIR    directory with clean-64m-4k.img (default: generated in Environment A with
 #                     tests/fixtures/gen/clean.sh --only clean-64m-4k --export, needs Docker)
 #   --build-dir DIR   CMake tree with src/daemon/ntfsmacd and src/cli/ntfsmac (default build/release)
@@ -73,7 +72,7 @@ while [ $# -gt 0 ]; do
 	--fault) [ $# -ge 2 ] || { echo "disconnect: --fault needs hash or dirty" >&2; exit 2; }; fault=$2; shift 2 ;;
 	--kill-daemon) kill_daemon=1; shift ;;
 	--keep) keep=1; shift ;;
-	-h | --help) sed -n '4,44p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '4,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "disconnect: unknown option $1" >&2; exit 2 ;;
 	esac
 done

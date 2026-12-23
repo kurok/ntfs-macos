@@ -33,6 +33,7 @@
 #endif
 
 #include "check.h"
+#include "kill_guard.h"
 #include "ntfsmac/ctl_proto.h"
 #include "ntfsmac/options.h"
 #include "spawn_config.h"
@@ -625,6 +626,7 @@ int main(void)
 		 g_log, g_fail);
 	write_file(g_wrap, text, 0755);
 	signal(SIGPIPE, SIG_IGN);
+	g_kill_guard_exe = SPAWN_STUB_PATH;
 
 	test_probe();
 	test_volmark();
@@ -634,6 +636,7 @@ int main(void)
 	test_wrapper_failure();
 	test_no_sandbox();
 	test_defaults();
+	CHECK(g_kill_sent > 0 && g_kill_refused == 0);
 
 	PATHF(cmd, "rm -rf '%s'", g_dir);
 	if (system(cmd) != 0)

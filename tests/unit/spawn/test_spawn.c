@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "kill_guard.h"
 #include "proc_hook.h"
 #include "unreaped.h"
 #include "spawn_config.h"
@@ -188,7 +189,7 @@ static int open_device(int flags)
 
 static void make_device(void)
 {
-	char path[300];
+	static char path[300]; /* kill_guard.c keeps it: an orphan that holds the device is ours */
 	int fd;
 
 	snprintf(path, sizeof(path), "%s/device.img", g_dir);
@@ -198,6 +199,7 @@ static void make_device(void)
 		exit(2);
 	}
 	close(fd);
+	g_kill_guard_file = path;
 }
 
 /* pids reported by a worker stand-in on its stderr file */
@@ -2190,6 +2192,7 @@ int main(void)
 	snprintf(g_dir, sizeof(g_dir), "%s", tmpl);
 	make_device();
 	signal(SIGPIPE, SIG_IGN); /* as a daemon would: the child must still get the default */
+	g_kill_guard_exe = SPAWN_STUB_PATH;
 
 	test_probe();
 	test_volmark();
@@ -2207,6 +2210,7 @@ int main(void)
 	test_volmark_foreign_exit();
 	test_paused_worker();
 	test_paused_tools();
+	CHECK(g_kill_sent > 0 && g_kill_refused == 0);
 
 	snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_dir);
 	if (system(cmd) != 0)

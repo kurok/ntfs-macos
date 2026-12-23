@@ -25,6 +25,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "kill_guard.h"
 #include "mountpoint_impl.h"
 #include "mountwatch.h"
 
@@ -577,6 +578,7 @@ int main(void)
 	test_production_entry();
 	test_release();
 	test_openat_failure();
+	CHECK_EQ_INT(g_kill_refused, 0);
 	if (rmdir(g_root) != 0)
 		fprintf(stderr, "note: %s not empty\n", g_root);
 	if (g_failures != 0) {

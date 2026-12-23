@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "kill_guard.h"
 #include "mountwatch.h"
 #include "unmount_impl.h"
 
@@ -999,6 +1000,7 @@ int main(void)
 	CHECK(!ntfsmac_unmount_seen(false, false, true));
 	CHECK(!ntfsmac_unmount_seen(false, true, true));
 
+	CHECK_EQ_INT(g_kill_refused, 0);
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

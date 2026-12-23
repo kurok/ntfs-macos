@@ -34,6 +34,12 @@ add_test(NAME daemon.spawn_flags_lint_mutants COMMAND sh ${CMAKE_CURRENT_SOURCE_
          ${CMAKE_CURRENT_SOURCE_DIR}/spawn_flags_lint.sh ${PROJECT_SOURCE_DIR}/src/daemon)
 set_tests_properties(daemon.spawn_flags_lint daemon.spawn_flags_lint_mutants PROPERTIES LABELS scripts)
 
+# U-SPN-59 (T-M7-96): kill_guard.c takes the place of kill() and killpg() in the tests of the child code, the
+# product code in them included, so that a fault cannot signal a process that the test did not start.
+add_executable(test_kill_guard test_kill_guard.c kill_guard.c)
+target_link_libraries(test_kill_guard PRIVATE ntfsmac_daemon ntfsmac_options ${CMAKE_DL_LIBS})
+add_test(NAME daemon.kill_guard COMMAND test_kill_guard)
+
 # The tests set the test seams of spawn_config.h, which a product build does not have
 # (NTFSMAC_TEST_SEAMS=OFF, preset `product`); that build compiles the library and runs no spawn test.
 if(NOT NTFSMAC_TEST_SEAMS)
@@ -46,7 +52,7 @@ add_executable(spawn_stub spawn_stub.c)
 target_compile_options(spawn_stub PRIVATE -Wall -Wextra -Werror)
 
 # proc_hook.c takes the place of the system's functions that list processes (U-SPN-50, 53..55).
-add_executable(test_spawn test_spawn.c proc_hook.c)
+add_executable(test_spawn test_spawn.c proc_hook.c kill_guard.c)
 target_compile_definitions(test_spawn PRIVATE SPAWN_STUB_PATH="$<TARGET_FILE:spawn_stub>")
 target_link_libraries(test_spawn PRIVATE ntfsmac_daemon ntfsmac_options ${CMAKE_DL_LIBS})
 add_dependencies(test_spawn spawn_stub)
@@ -59,9 +65,9 @@ set_tests_properties(daemon.spawn PROPERTIES RUN_SERIAL TRUE TIMEOUT 600)
 # T-M4-06: how the spawn module applies the sandbox profiles (U-SBX-01..07, 10..12), with a shell script
 # in place of sandbox-exec, and the rules the profile files must keep (U-SBX-08). What the
 # profiles allow and refuse is tested in a macOS guest (tests/integration/daemon/sandbox_vm.sh).
-add_executable(test_sandbox test_sandbox.c)
+add_executable(test_sandbox test_sandbox.c kill_guard.c)
 target_compile_definitions(test_sandbox PRIVATE SPAWN_STUB_PATH="$<TARGET_FILE:spawn_stub>")
-target_link_libraries(test_sandbox PRIVATE ntfsmac_daemon ntfsmac_options)
+target_link_libraries(test_sandbox PRIVATE ntfsmac_daemon ntfsmac_options ${CMAKE_DL_LIBS})
 add_dependencies(test_sandbox spawn_stub)
 add_test(NAME daemon.sandbox COMMAND test_sandbox)
 add_test(NAME sandbox.profiles COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/sandbox_lint.sh

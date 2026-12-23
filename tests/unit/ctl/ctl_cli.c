@@ -1641,6 +1641,49 @@ static void test_privileged(void)
 	CHECK(strstr(c.err, "does not check or repair") != NULL); /* what it does and does not do */
 	cap_free(&c);
 
+	/* U-CTL-WIRE-03 (T-M7-105): the three requests byte for byte, with a form and as root */
+	{
+		static char form[2 * NTFSMAC_CTL_AUTH_FORM_BYTES + 1];
+		static const struct {
+			const char *cmd, *flag, *head;
+		} k[] = {
+			{"journal-clear", NULL, "{\"cmd\":\"journal_clear\",\"bsd\":\"disk4s1\","},
+			{"repair", "--clear-dirty", "{\"cmd\":\"repair\",\"bsd\":\"disk4s1\",\"action\":\"clear_dirty\","},
+			{"repair", "--sync-mirror", "{\"cmd\":\"repair\",\"bsd\":\"disk4s1\",\"action\":\"sync_mirror\","},
+		};
+		size_t i;
+		int root;
+
+		memset(form, 'a', sizeof form - 1);
+		for (i = 0; i < sizeof k / sizeof k[0]; i++)
+			for (root = 0; root < 2; root++) {
+				char *a[9], want[300];
+				int n = 0;
+
+				a[n++] = "ntfsmac";
+				a[n++] = (char *)(uintptr_t)k[i].cmd;
+				if (k[i].flag != NULL)
+					a[n++] = (char *)(uintptr_t)k[i].flag;
+				a[n++] = "--label";
+				a[n++] = "My Disk";
+				a[n++] = "--serial";
+				a[n++] = "1a2b3c4d";
+				a[n++] = "disk4s1";
+				pf_reset(priv_ok_reply);
+				g_pf.root = root;
+				cap_open(&c);
+				rc = ntfsmac_cli_main_hooks(n, a, c.ctx.out, c.ctx.err, &hk);
+				cap_close(&c);
+				CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_OK);
+				snprintf(want, sizeof want, "%s\"confirm_label\":\"My Disk\",\"confirm_serial\":\"1A2B3C4D\"%s%s%s}",
+					 k[i].head, root ? "" : ",\"auth\":\"", root ? "" : form, root ? "" : "\"");
+				if (strcmp(g_pf.line, want) != 0)
+					fprintf(stderr, "request: %s\n   want: %s\n", g_pf.line, want);
+				CHECK(strcmp(g_pf.line, want) == 0);
+				cap_free(&c);
+			}
+	}
+
 	/* the typed confirmation, from the terminal */
 	in = tmpfile();
 	CHECK(in != NULL);

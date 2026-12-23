@@ -31,9 +31,8 @@
  * A busy daemon (T-M7-34): on macOS a connect to a socket whose accept queue is full fails at once
  * with ECONNREFUSED (Linux: EAGAIN for a non-blocking connect), as one to a file left over from a
  * crash does. While the socket file is there, the connect is tried again every
- * CONNECT_RETRY_STEP_MS for CONNECT_RETRY_MS, inside the caller's time.
+ * CONNECT_RETRY_STEP_MS for NTFSMAC_CLI_CONNECT_RETRY_MS, inside the caller's time.
  */
-#define CONNECT_RETRY_MS 2000
 #define CONNECT_RETRY_STEP_MS 100
 
 static long long now_ms(void)
@@ -155,7 +154,7 @@ int ntfsmac_cli_exchange_uid(const char *socket_path, long server_uid, const cha
 {
 	struct sockaddr_un sa;
 	long long deadline = now_ms() + timeout_ms;
-	long long retry_end = now_ms() + CONNECT_RETRY_MS;
+	long long retry_end = now_ms() + NTFSMAC_CLI_CONNECT_RETRY_MS;
 	size_t len = strlen(line), sent = 0, have = 0;
 	int fd, e;
 

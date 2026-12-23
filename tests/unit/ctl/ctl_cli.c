@@ -3,6 +3,7 @@
  * U-CTL-CLI-01..05: the `ntfsmac` CLI library. U-CTL-CLI-08 (T-M7-60): `unmount_running`.
  * U-CTL-CLI-09 (T-M7-77): every volume reason has a sentence in a failed `mount` and in `status`.
  * U-CTL-CLI-11 (T-M7-141): docs/REASONS.md has every reason word of the code, and no other.
+ * U-CTL-CLI-12 (T-M7-104): the help text fits the build, and one time limit for the socket.
  *   01 reason, refusal and error text tables cover every code
  *   02 request builder: escaping and the size limit
  *   03 safe printing of strings that are not trustworthy
@@ -60,6 +61,9 @@ _Static_assert(5 == (int)NTFSMAC_LIB_DIR_WRITABLE && 9 == (int)NTFSMAC_LIB_FILE_
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_EXT_NOT_APPROVED == (int)NTFSMAC_EXT_NOT_APPROVED, "ext state");
 _Static_assert(NTFSMAC_CLI_MACFUSE_MIN_MAJOR == NTFSMAC_MACFUSE_MIN_MAJOR, "macFUSE minimum");
 _Static_assert(NTFSMAC_CLI_MACFUSE_MIN_MINOR == NTFSMAC_MACFUSE_MIN_MINOR, "macFUSE minimum");
+/* U-CTL-CLI-12: the CLI does not give up on a daemon that is alive and only busy */
+_Static_assert(NTFSMAC_CLI_SOCKET_TIMEOUT_MS > NTFSMAC_CLI_CONNECT_RETRY_MS + (int)NTFSMAC_CTL_CONN_HOLD_MAX_MS,
+	       "the time limit of the socket");
 
 /* ---------------- 01 ---------------- */
 
@@ -1477,15 +1481,15 @@ static int pf_xchg(const char *service, const char *line, int timeout_ms, char *
 }
 
 static const char *g_status_reply;
-static int g_status_calls;
+static int g_status_calls, g_status_timeout;
 
 static int pf_sock(const char *path, const char *line, int timeout_ms, char *reply, size_t cap,
 		   char *err_text, size_t err_cap)
 {
 	(void)path;
-	(void)timeout_ms;
 	(void)err_cap;
 	g_status_calls++;
+	g_status_timeout = timeout_ms;
 	CHECK(strstr(line, "\"cmd\":\"status\"") != NULL);
 	if (g_status_reply == NULL) {
 		snprintf(err_text, err_cap, "no daemon");
@@ -1968,6 +1972,51 @@ static void test_privileged(void)
 	}
 }
 
+/* ---------------- 12 ---------------- */
+
+/*
+ * U-CTL-CLI-12 (T-M7-104): the help text says how this build takes journal-clear and repair. In a
+ * root-only build (the product) there is no dialog, so the text names `sudo` and no dialog. The
+ * `status` request before the confirmation has the time limit of every other request on the socket.
+ */
+static void test_help_and_limit(void)
+{
+	ntfsmac_cli_priv_hooks hk = {pf_acquire, pf_release, pf_xchg, pf_is_root, pf_sock, NULL,
+				     pf_root_only};
+	char *help[] = {"ntfsmac", "--help"};
+	char *wrong[] = {"ntfsmac", "frobnicate"};
+	char *jc[] = {"ntfsmac", "journal-clear", "--label", "L", "--serial", "12345678", "disk4s1"};
+	int only, w;
+	cap c;
+
+	for (only = 0; only < 2; only++)
+		for (w = 0; w < 2; w++) { /* asked for: on stdout; after a usage error: on stderr */
+			const char *t;
+
+			pf_reset(NULL);
+			g_pf.root_only = only;
+			cap_open(&c);
+			CHECK_EQ_INT(ntfsmac_cli_main_hooks(2, w ? wrong : help, c.ctx.out, c.ctx.err, &hk),
+				     w ? NTFSMAC_CLI_EXIT_USAGE : NTFSMAC_CLI_EXIT_OK);
+			cap_close(&c);
+			t = strstr(w ? c.err : c.out, "journal-clear and repair ");
+			CHECK(t != NULL);
+			if (t != NULL) {
+				CHECK((strstr(t, "`sudo`") != NULL) == (only != 0));
+				CHECK((strstr(t, "dialog") != NULL) == (only == 0));
+				CHECK((strstr(t, "password") != NULL) == (only == 0));
+				CHECK(strstr(t, "shown by `list`") != NULL && strstr(t, "refuse --socket") != NULL);
+			}
+			cap_free(&c);
+		}
+
+	g_status_timeout = 0;
+	run_priv(&c, &hk, NULL, 7, jc);
+	CHECK_EQ_INT(g_status_calls, 1);
+	CHECK_EQ_INT(g_status_timeout, NTFSMAC_CLI_SOCKET_TIMEOUT_MS);
+	cap_free(&c);
+}
+
 int main(void)
 {
 	test_tables();
@@ -1979,6 +2028,7 @@ int main(void)
 	test_end_to_end();
 	test_server_uid();
 	test_privileged();
+	test_help_and_limit();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

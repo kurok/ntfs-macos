@@ -4,23 +4,20 @@
 # ADR-023). test_verdict_schema.py runs the parser against
 # docs/schemas/probe.schema.json and the corpus of tests/unit/contracts.
 
-# The tests include the CHECK macros of the policy tests.
-set(_check_dir ${PROJECT_SOURCE_DIR}/tests/unit/policy)
+# check.h, the CHECK and REQUIRE macros of the unit tests
+include_directories(${PROJECT_SOURCE_DIR}/tests/common)
 
 add_executable(test_label test_label.c)
-target_include_directories(test_label PRIVATE ${_check_dir})
 target_link_libraries(test_label PRIVATE ntfsmac_sanitize ntfsmac_worker_options ntfsmac_options)
 add_test(NAME sanitize.label COMMAND test_label)
 
 add_executable(test_display test_display.c)
-target_include_directories(test_display PRIVATE ${_check_dir})
 target_link_libraries(test_display PRIVATE ntfsmac_sanitize ntfsmac_options)
 add_test(NAME sanitize.display COMMAND test_display)
 
 # The probe's JSON writer (ntfsmac_probe_pure) is the producer for the round trip; it also
 # brings ntfsmac_state_rank, which the severity checks of this test use.
 add_executable(test_verdict test_verdict.c)
-target_include_directories(test_verdict PRIVATE ${_check_dir})
 target_link_libraries(test_verdict PRIVATE ntfsmac_sanitize ntfsmac_probe_pure ntfsmac_journal
                                           ntfsmac_options)
 add_test(NAME sanitize.verdict COMMAND test_verdict)

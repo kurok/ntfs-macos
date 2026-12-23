@@ -217,12 +217,13 @@ def _key_offsets(block, uname, nchars, lo=0, hi=None):
         pos = i + 1
 
 
-def set_key_attributes(img, name, set_bits=0, clear_bits=0):
+def set_key_attributes(img, name, set_bits=0, clear_bits=0, rename=None):
     """Change file_attributes (offset 0x38 of the $FILE_NAME key) of every directory index key whose
     name is exactly `name`: keys in INDX blocks and keys in an $INDEX_ROOT of a FILE record. The
     $FILE_NAME attribute in the file's own record is left as it is: only the parent's key changes.
     Both structures are edited with their multi sector protection undone and redone, so the fix-ups
-    stay intact. Returns [(old attributes, new attributes)] of the keys changed."""
+    stay intact. `rename`: another name of the same length for the key (it is then out of order, which
+    a listing does not mind). Returns [(old attributes, new attributes)] of the keys changed."""
     g = geometry(img)
     uname = name.encode("utf-16-le")
     changed = []
@@ -232,6 +233,9 @@ def set_key_attributes(img, name, set_bits=0, clear_bits=0):
             old = struct.unpack_from("<I", block, k + 0x38)[0]
             new = (old | set_bits) & ~clear_bits
             struct.pack_into("<I", block, k + 0x38, new)
+            if rename is not None:
+                assert len(rename) == len(name)
+                block[k + 0x42:k + 0x42 + len(uname)] = rename.encode("utf-16-le")
             changed.append((old, new))
         return len(keys)
 
@@ -275,6 +279,40 @@ def _directory_record(data, g, uname, nchars):
                 if rec[v + 0x40] == nchars and rec[v + 0x42:v + 0x42 + 2 * nchars] == uname:
                     return off
     return None
+
+
+def directory_record_offset(img, name):
+    """Image offset of the FILE record of the directory called `name`; None if there is none."""
+    with open(img, "rb") as f:
+        return _directory_record(f.read(), geometry(img), name.encode("utf-16-le"), len(name))
+
+
+def clear_record_flags(img, name, bits):
+    """Clear `bits` (1 in use, 2 directory) in the flags of every FILE record in use that has a resident
+    $FILE_NAME `name`. The key in the parent directory stays, so it now names a record that is not what
+    the key says. Returns how many records were changed."""
+    g = geometry(img)
+    uname = name.encode("utf-16-le")
+    n = 0
+    with open(img, "r+b") as f:
+        data = f.read()
+        for off in range(0, len(data) - g["rs"] + 1, g["rs"]):
+            raw = data[off:off + g["rs"]]
+            if raw[:4] != b"FILE" or uname not in raw or not struct.unpack_from("<H", raw, 0x16)[0] & 1:
+                continue
+            try:
+                rec, usn = unprotect(raw)
+            except AssertionError:
+                continue
+            for aoff, t, ln, _ in attributes(rec):
+                v = aoff + struct.unpack_from("<H", rec, aoff + 0x14)[0]
+                if t == 0x30 and rec[v + 0x40] == len(name) and rec[v + 0x42:v + 0x42 + len(uname)] == uname:
+                    struct.pack_into("<H", rec, 0x16, struct.unpack_from("<H", rec, 0x16)[0] & ~bits)
+                    f.seek(off)
+                    f.write(protect(rec, usn))
+                    n += 1
+                    break
+    return n
 
 
 def add_unnamed_data(img, name, value):

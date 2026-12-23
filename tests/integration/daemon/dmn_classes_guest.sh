@@ -143,10 +143,9 @@ for n in dirty-flag unclean-log log-v2 hiber-lower; do
 	so=$(status_of "$bsd")
 	check "I-DMN-23 $n: the probe stand-in said clean (status shows probe state clean)" contains "$so" "state: clean"
 	eq "I-DMN-23 $n: state and mode (marker on: volmark refuses, so ro)" "$st $mo" "Mounted ro"
-	check "I-DMN-23 $n: the reason is given ('$re')" [ -n "$re" ]
+	eq "I-DMN-23 $n: the reason" "$re" marker_failed
 	if [ "$st" = Mounted ]; then
 		check "I-DMN-23 $n: the kernel mount is read-only" sh -c "echo '$km' | grep -F macfuse | grep -q read-only"
-		note "I-DMN-23 $n: reported ro with reason '$re'"
 		"$CLI" unmount "$bsd" >/dev/null 2>&1
 		wait_for 90 has_state "$bsd" Appeared || true
 	fi
@@ -178,8 +177,9 @@ for n in dirty-flag unclean-log log-v2 hiber-lower; do
 		note "I-DMN-23 (no marker) dirty-flag: state $st mode $mo reason '$re' (expected: written, rw: the engine does not check the flag)"
 		;;
 	*)
-		eq "I-DMN-23 (no marker) $n: the engine's read-only fallback is reported as ro with a reason" "$st $mo" "Mounted ro"
-		note "I-DMN-23 (no marker) $n: reason '$re'"
+		eq "I-DMN-23 (no marker) $n: the engine's read-only fallback is reported as ro" "$st $mo" "Mounted ro"
+		# the only place in all suites where this reason occurs
+		eq "I-DMN-23 (no marker) $n: the reason" "$re" engine_ro
 		;;
 	esac
 	if [ "$st" = Mounted ]; then

@@ -42,6 +42,15 @@ ln -sf "$work/bin/jstub" "$work/bin/jstub-sector0"
 
 serial8() { status_of "$1" | sed -n 's/^  serial: 0x//p' | head -1 | cut -c9-16; }
 flags_of() { "$work/bin/setvolflags" "$1" --show 2>&1 | sed -n 's/.*flags_after=\(0x[0-9a-fA-F]*\).*/\1/p'; }
+# set_flags ID IMG WANT ARGS...: change the volume flags of a detached image. Both the tool and the flags on the image are checked:
+# after a tool that failed, the case would run on the image of the case before and could still pass (T-M7-122)
+set_flags() {
+	_sf_id=$1 _sf_img=$2 _sf_want=$3
+	shift 3
+	check "$_sf_id: setvolflags $* works" "$work/bin/setvolflags" "$_sf_img" "$@"
+	eq "$_sf_id: the flags on the image before the attach" "$(flags_of "$_sf_img")" "$_sf_want"
+}
+lsn_of() { "$work/bin/logfile_mark" "$1" --dump 2>&1 | sed -n 's/^current_lsn=\(0x[0-9a-fA-F]*\)$/\1/p'; }
 settle() { wait_for 120 settled_row "$1" || true; sleep 1; }
 attach_settle() { _b=$(attach_image "$1"); settle "$_b"; mount_diag "$_b" >&2; echo "$_b"; }
 tombstones() { sudo -n sh -c "ls $JDIR/cleared 2>/dev/null | wc -l" | tr -d ' '; }
@@ -82,7 +91,7 @@ check "I-DMN-19 probe not clean: the reason is given" contains "$pout" "not clea
 check "I-DMN-19 probe not clean: the entry is still there" [ "$(journal_count)" = 1 ]
 unmount_wait "$bsd"; detach_image "$bsd"
 # the Windows-style repair: the flag is cleared elsewhere, the log is untouched
-"$work/bin/setvolflags" "$img" --clear DIRTY >/dev/null
+set_flags "I-DMN-20 flag cleared, LSN unchanged" "$img" 0x0000 --clear DIRTY
 bsd=$(attach_settle "$img")
 echo "-- ($bsd) $(row "$bsd")"
 eq "I-DMN-20 flag cleared, LSN unchanged: ro, entry kept (state mode)" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted ro"
@@ -203,12 +212,17 @@ echo "== I-DMN-20: flag cleared and the LSN advanced; the evidence rule is off i
 reset_journal
 img=$(fresh_image log-init)
 leave_entry "$img"
-"$work/bin/setvolflags" "$img" --clear DIRTY >/dev/null
-"$work/bin/logfile_mark" "$img" --bump-lsn >/dev/null 2>&1
-note "logfile_mark --bump-lsn exit $?"
+set_flags "I-DMN-20 LSN changed" "$img" 0x0000 --clear DIRTY
+lsn0=$(lsn_of "$img")
+check "I-DMN-20 LSN changed: logfile_mark --bump-lsn works" "$work/bin/logfile_mark" "$img" --bump-lsn
+lsn1=$(lsn_of "$img")
+# shellcheck disable=SC2016 # $1 and $2 are expanded by the inner shell
+check "I-DMN-20 LSN changed: the LSN on the image advanced before the attach ('$lsn0' -> '$lsn1')" \
+	sh -c '[ -n "$1" ] && [ -n "$2" ] && [ "$(($2))" -gt "$(($1))" ]' sh "$lsn0" "$lsn1"
 bsd=$(attach_settle "$img")
 echo "-- ($bsd) $(row "$bsd")"
 eq "I-DMN-20 LSN changed, rule disabled: attach is ro" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted ro"
+eq "I-DMN-20 LSN changed, rule disabled: reason" "$(reason_of "$bsd")" unclean_session
 check "I-DMN-20 LSN changed, rule disabled: the entry is kept" [ "$(journal_count)" = 1 ]
 note "I-DMN-20 rule ENABLED is not runnable at daemon level: evidence_rule_enabled is false in main.c (ARCHITECTURE.md section 3.5 rule 2, U12); the module level is journal_vm.sh case evidence"
 unmount_wait "$bsd"; detach_image "$bsd"; rm -f "$img"
@@ -262,7 +276,7 @@ for n in unclean-log hiber-lower; do
 	detach_image "$bsd"; rm -f "$img"
 done
 img=$(fresh_image clean-64m-4k)
-"$work/bin/setvolflags" "$img" --set DIRTY,CHKDSK_UNDERWAY >/dev/null
+set_flags "I-DMN-21 an extra non-informational flag" "$img" 0x4001 --set DIRTY,CHKDSK_UNDERWAY
 bsd=$(attach_settle "$img"); S8=$(serial8 "$bsd"); LB=$(sget "$bsd" label)
 unmount_wait "$bsd"
 priv "$CLI" repair --clear-dirty --label "$LB" --serial "$S8" "$bsd"

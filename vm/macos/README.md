@@ -9,6 +9,7 @@ All VMs are named `ntfsmac-*`; the script never clones, stops or deletes anythin
 A script that makes a disposable guest sources `scripts/lib/guest.sh` and deletes the guest with `guest_delete`. That deletes only a
 guest that the same run made: if the name is already in use, `clone` is refused and the existing guest stays (T-M7-137).
 It sets its clean-up with `guest_traps` before the clone, so that a second Ctrl-C does not leave the guest behind (T-M7-139).
+A script that builds NTFS-3G in a guest does it with `scripts/lib/vm-driver.sh` (T-M7-134).
 
 ## Status: DONE (2026-11-14, `tart.sh selftest` exit 0)
 

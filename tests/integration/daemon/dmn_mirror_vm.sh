@@ -33,8 +33,9 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
-# shellcheck source=../../../scripts/lib/deps.sh
-. "$root/scripts/lib/deps.sh"
+vmd_who=dmn_mirror_vm
+# shellcheck source=../../../scripts/lib/vm-driver.sh
+. "$root/scripts/lib/vm-driver.sh"
 name=ntfsmac-m416-$$
 shared=0 # 1: --guest, a running guest of dmn_all.sh shared with other drivers (not cloned, not deleted here)
 out=
@@ -64,9 +65,7 @@ cleanup() {
 }
 guest_traps cleanup
 
-tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
-[ -n "$tarball" ] || { echo "dmn_mirror_vm: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }
-[ -f "$root/third_party/cache/$tarball" ] || { echo "dmn_mirror_vm: $root/third_party/cache/$tarball is missing; run scripts/fetch-deps.sh ntfs-3g" >&2; exit 2; }
+vmd_need_tarball
 
 # The images, from Environment A (a container; nothing is attached or mounted here).
 if [ -z "$images" ]; then
@@ -89,29 +88,13 @@ for f in split splitdirty newer splitlog; do
 done
 
 vm_started=1
-if [ "$shared" -eq 0 ]; then
-	"$tart_sh" clone "$name" --from golden >&2
-	"$tart_sh" run "$name" >&2
-fi
-
-# In a shared guest the first driver builds NTFS-3G and stamps ~/ntfsmac/deps-built with the guest name; the
-# others use that build (the same command, sources and patches; the drivers only read ~/ntfsmac/deps).
-if [ "$shared" -eq 1 ] && "$tart_sh" exec "$name" -- "test \"\$(cat ~/ntfsmac/deps-built 2>/dev/null)\" = '$name'" 2>/dev/null; then
-	echo "dmn_mirror_vm: NTFS-3G is already built in the shared guest $name" >&2
-else
-	echo "dmn_mirror_vm: building NTFS-3G in the guest" >&2
-	(cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock \
-		third_party/patches src/probe "third_party/cache/$tarball") |
-		tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree'
-	"$tart_sh" exec "$name" -- 'cd ~/ntfsmac/tree && sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build 2>&1' >&2 ||
-		{ echo "dmn_mirror_vm: guest build failed" >&2; exit 2; }
-	[ "$shared" -eq 0 ] || "$tart_sh" exec "$name" -- "echo '$name' >~/ntfsmac/deps-built" >&2
-fi
+vmd_guest
+vmd_ntfs3g
 
 echo "dmn_mirror_vm: copying the sources and the images" >&2
 (cd "$root" && tar -cf - include integration/sandbox src/daemon src/journal src/common src/options \
 	src/sanitize src/policy src/probe src/volmark tests/integration/daemon tests/tools) |
-	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/dmv && mkdir -p ~/ntfsmac/dmv && tar -xf - -C ~/ntfsmac/dmv'
+	vmd_unpack dmv
 (cd "$images" && tar -czf - split.img splitdirty.img newer.img splitlog.img) |
 	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/dmvimg && mkdir -p ~/ntfsmac/dmvimg && tar -xzf - -C ~/ntfsmac/dmvimg'
 
@@ -193,11 +176,5 @@ echo "== worker log tail"
 tail -n 12 "$work/worker.log" 2>/dev/null | sed "s/^/  log: /" || true
 exit $rc'
 
-rc=0
-if [ -n "$out" ]; then
-	"$tart_sh" exec "$name" -- "CASE=$case_name; export CASE; $guest" >"$out" 2>&1 || rc=$?
-	cat "$out"
-else
-	"$tart_sh" exec "$name" -- "CASE=$case_name; export CASE; $guest" || rc=$?
-fi
-exit "$rc"
+vmd_run "$out" "CASE=$case_name; export CASE; $guest"
+exit "$vmd_rc"

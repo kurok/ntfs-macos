@@ -6,6 +6,8 @@
 #   - proctree.sh: the processes below a process, with and without the output filters, never from 0 or 1; the stop functions
 #     use it.
 #   - preflight.sh: Docker and the image of environment A, with a stand-in for docker; the check only reads.
+#   - vm-driver.sh: the steps of the guest drivers, with stand-ins for tart.sh and tart: what reaches the guest, and that a
+#     step that fails ends the driver (T-M7-134).
 # Registered with CTest as ci.libs (tests/unit/ci/CMakeLists.txt).
 # Usage: tests/unit/ci/test_libs.sh   (exit 0 = all pass)
 set -eu
@@ -62,7 +64,7 @@ all_scripts | while IFS= read -r f; do
 		echo x >>"$work/users"
 	fi
 done >"$work/unread"
-if [ ! -s "$work/unread" ] && [ "$(wc -l <"$work/users")" -ge 17 ]; then r=0; else r=1; cat "$work/unread"; fi
+if [ ! -s "$work/unread" ] && [ "$(wc -l <"$work/users")" -ge 6 ]; then r=0; else r=1; cat "$work/unread"; fi
 check "every script that calls deps_get reads scripts/lib/deps.sh" $r
 
 # ---- proctree.sh: on a table that is given, so nothing is signalled and no process is looked at ----------------------
@@ -164,6 +166,112 @@ for f in scripts/ci-local.sh scripts/test-all.sh; do
 	if grep -nE '^[^#]*docker image inspect' "$repo/$f"; then r=1; fi
 done
 check "ci-local.sh and test-all.sh ask with image_ready" $r
+
+# ---- vm-driver.sh: a small repository and stand-ins that write down their calls ---------------------------------------
+mkdir -p "$work/r/scripts/lib" "$work/r/third_party/cache" "$work/r/third_party/patches" "$work/r/src/probe" "$work/vbin"
+cp "$repo/scripts/lib/deps.sh" "$repo/scripts/lib/vm-driver.sh" "$work/r/scripts/lib/"
+cp "$work/deps.lock" "$work/r/third_party/deps.lock"
+for f in scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/patches/series src/probe/x.c third_party/cache/ntfs-3g_ntfsprogs-2.0.tgz extra; do
+	echo "$f" >"$work/r/$f"
+done
+# STUB_FAIL is a part of a call; that call fails with STUB_RC. A tar on stdin is listed.
+cat >"$work/vbin/tart" <<'EOS'
+#!/bin/sh
+echo "${0##*/} $*" >>"$STUB_DIR/vmd.log"
+[ "$1 $2" != "exec -i" ] || tar -tf - | grep -v '/$' | sed 's/^/  /' >>"$STUB_DIR/vmd.log"
+case "$*" in
+*"echo 'g' >"*) echo g >"$STUB_DIR/mark" ;;
+*"cat ~/ntfsmac/deps-built"*) [ -f "$STUB_DIR/mark" ]; exit $? ;;
+esac
+case "$*" in *"${STUB_FAIL:-no such call}"*) exit "${STUB_RC:-1}" ;; esac
+case "$*" in *SUITE*) echo "PASS: one"; echo "to stderr" >&2 ;; esac
+exit 0
+EOS
+chmod +x "$work/vbin/tart"
+cp "$work/vbin/tart" "$work/vbin/tart.sh"
+vmd() { # vmd CODE [VAR=VALUE...]: run CODE in a driver with the library; output in out and err, exit status in vrc, calls in vmd.log
+	vcode=$1
+	shift
+	: >"$work/vmd.log"
+	vrc=0
+	# shellcheck disable=SC2016 # expanded by the sh that runs it
+	env "$@" STUB_DIR="$work" PATH="$work/vbin:$PATH" sh -c 'set -eu
+root=$1; tart_sh=$2; name=g; vmd_who=drv; out=$3
+. "$root/scripts/lib/vm-driver.sh"
+'"$vcode" sh "$work/r" "$work/vbin/tart.sh" "$work/suite.txt" >"$work/out" 2>"$work/err" || vrc=$?
+}
+build='cd ~/ntfsmac/tree && env -u CFLAGS -u LDFLAGS sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build'
+unpack='tart exec -i g /bin/sh -c rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree
+  scripts/build-ntfs3g.sh
+  scripts/fetch-deps.sh
+  third_party/deps.lock
+  third_party/patches/series
+  src/probe/x.c
+  third_party/cache/ntfs-3g_ntfsprogs-2.0.tgz'
+mark="tart.sh exec g -- test \"\$(cat ~/ntfsmac/deps-built 2>/dev/null)\" = 'g'"
+vmd 'vmd_need_tarball; vmd_guest; vmd_ntfs3g'
+is "vm-driver.sh: a guest of its own: clone, start, copy, build" "$vrc $(cat "$work/vmd.log")" "0 tart.sh clone g --from golden
+tart.sh run g
+$unpack
+tart.sh exec g -- $build 2>&1"
+vmd 'shared=1; vmd_need_tarball; vmd_guest; vmd_ntfs3g' STUB_FAIL=build-ntfs3g.sh
+if [ "$vrc" -eq 2 ] && [ ! -e "$work/mark" ] && grep -qx 'drv: guest build failed' "$work/err"; then r=0; else r=1; cat "$work/err"; fi
+check "vm-driver.sh: a failed build ends the driver with 2, and the shared guest gets no mark" $r
+vmd 'shared=1; vmd_need_tarball; vmd_guest; vmd_ntfs3g'
+is "vm-driver.sh: the first driver in a shared guest: no clone, the build and the mark" "$vrc $(cat "$work/vmd.log")" "0 $mark
+$unpack
+tart.sh exec g -- $build 2>&1
+tart.sh exec g -- echo 'g' >~/ntfsmac/deps-built"
+vmd 'shared=1; vmd_need_tarball; vmd_guest; vmd_ntfs3g'
+is "vm-driver.sh: the next driver uses that build" "$vrc $(cat "$work/vmd.log") $(cat "$work/err")" "0 $mark drv: NTFS-3G is already built in the shared guest g"
+r=0
+for c in 'clone' 'run g' 'exec -i'; do
+	vmd 'vmd_need_tarball; vmd_guest; vmd_ntfs3g; echo rest' STUB_FAIL="$c" STUB_RC=7
+	{ [ "$vrc" -eq 7 ] && [ ! -s "$work/out" ]; } || { r=1; echo "  '$c' failed: exit $vrc, $(cat "$work/out")"; }
+done
+check "vm-driver.sh: a clone, a start and a copy that fail end the driver with their status" $r
+vmd 'vmd_ntfs3g_cmd; vmd_ntfs3g_cmd -fio --configure-arg --enable-faultio; vmd_tarball_name; vmd_ntfs3g_inputs extra | tar -tf - | tail -1'
+is "vm-driver.sh: the parts: the build command, one with another name and arguments, the inputs with a file more" "$(cat "$work/out")" "$build
+cd ~/ntfsmac/tree && env -u CFLAGS -u LDFLAGS sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps-fio --build-dir ~/ntfsmac/build-fio --configure-arg --enable-faultio
+extra"
+r=0
+for s in 0 1 3 142; do
+	for o in '' "\$out"; do
+		rm -f "$work/suite.txt"
+		vmd "vmd_run \"$o\" 'SUITE'; exit \"\$vmd_rc\"" STUB_FAIL="$([ "$s" -eq 0 ] || echo SUITE)" STUB_RC="$s"
+		[ "$vrc" -eq "$s" ] || { r=1; echo "  the test ended with $s, the driver with $vrc (output file: '$o')"; }
+	done
+done
+check "vm-driver.sh: vmd_run keeps the exit status of the test, with and without an output file" $r
+vmd 'vmd_run "$out" SUITE; exit "$vmd_rc"'
+is "vm-driver.sh: vmd_run: the output file has everything, and it is printed" "$vrc $(cat "$work/suite.txt") $(cat "$work/out")$(cat "$work/err")" \
+	"0 PASS: one
+to stderr PASS: one
+to stderr"
+vmd 'vmd_run "$out/none/x" SUITE; exit "$vmd_rc"'
+if [ "$vrc" -ne 0 ] && ! grep -q SUITE "$work/vmd.log"; then r=0; else r=1; fi
+check "vm-driver.sh: vmd_run: an output file that cannot be written is a failure" $r
+rm "$work/r/third_party/cache/"*.tgz
+vmd 'vmd_need_tarball; echo rest'
+is "vm-driver.sh: no tarball: the command that the person must run" "$vrc $(cat "$work/out" "$work/err")" \
+	"2 drv: $work/r/third_party/cache/ntfs-3g_ntfsprogs-2.0.tgz is missing; run scripts/fetch-deps.sh ntfs-3g"
+vmd 'vmd_need_tarball "$out"; echo rest'
+is "vm-driver.sh: no tarball, but a saved build" "$vrc $(cat "$work/out" "$work/err")" "0 rest"
+vmd 'vmd_need_tarball "$out.none"; echo rest'
+is "vm-driver.sh: no tarball, and the saved build is not there yet" "$vrc $(cat "$work/out")" "2 "
+grep -v '^ntfs-3g ' "$work/deps.lock" >"$work/r/third_party/deps.lock"
+vmd 'vmd_need_tarball "$out"; echo rest'
+is "vm-driver.sh: no entry in deps.lock" "$vrc $(cat "$work/out" "$work/err")" "2 drv: no ntfs-3g entry in third_party/deps.lock"
+
+: >"$work/users"
+all_scripts | while IFS= read -r f; do
+	if [ "$f" != "$repo/scripts/lib/vm-driver.sh" ] && grep -qE '^[^#]*vmd_[a-z]' "$f"; then
+		grep -qE '^[^#]*\. "\$root/scripts/lib/vm-driver\.sh"$' "$f" || echo "$f"
+		echo x >>"$work/users"
+	fi
+done >"$work/unread"
+if [ ! -s "$work/unread" ] && [ "$(wc -l <"$work/users")" -ge 4 ]; then r=0; else r=1; cat "$work/unread"; fi
+check "every script that uses a function of vm-driver.sh reads it" $r
 
 # no script but these has a walk over the parents of the processes, and every signal of a stop function goes to `stop`
 r=0

@@ -66,6 +66,7 @@
 #include "sanitize.h"
 #include "spawn_config.h"
 #include "da_guard.h"
+#include "eject.h"
 #include "stop_order.h"
 
 #define MAX_VOLS 64u
@@ -86,6 +87,7 @@
 #define DA_SEEN_WAIT_MS 5000u  /* after a worker exit: wait for Disk Arbitration's unmount report */
 #define SHUTDOWN_WAIT_MS 50000u /* all volumes at SIGTERM; the plist's ExitTimeOut is 60 s */
 #define DA_USERS_WAIT_MS 2000u  /* then for the calls into Disk Arbitration in flight (T-M7-28) */
+#define EJECT_ANSWER_MS 30000u /* macOS answers the eject of a disk in this time, or the user is told that it did not */
 #define JOURNAL_DRAIN_MS 2000u  /* then for the jobs still queued before the journal is closed */
 #define REQUEST_WAIT_MS 3000u
 #define STATUS_JOURNAL_WAIT_MS 1000u /* `status` waits this long for the journal queue (T-M7-14) */
@@ -207,6 +209,7 @@ struct vol {
 	bool console_retry;                   /* (m) an attach for a new console user is queued or runs (T-M7-23) */
 	ntfsmac_console_ask console_ask;      /* (m) what the attach that ended NO_CONSOLE_USER was asked */
 	ntfsmac_unmount_ev uev;               /* (m) this session's evidence of its unmount (rule 3) */
+	ntfsmac_eject_ask eject;              /* (m) did the user ask for an eject of this session's volume (T-M7-98) */
 
 	ntfsmac_mountpoint mp;
 	bool mp_valid;
@@ -1933,6 +1936,9 @@ static ntfsmac_dmn_status unmount_checked(vol *v, const char *src, bool force, u
 	unsigned i;
 
 	NTFSMAC_LOGI("%s: unmount requested by %s (%s)", v->bsd, src, force ? "force" : "plain");
+	pthread_mutex_lock(&g_mu);
+	ntfsmac_eject_own_unmount(&v->eject);
+	pthread_mutex_unlock(&g_mu);
 	(void)ntfsmac_mw_take_handed_over(); /* forget an older one of this thread */
 	st = ntfsmac_mw_unmount_bounded_ex(v->mp.path, force, retries, timeout_ms, busy, &info);
 	v->um_child = ntfsmac_mw_take_handed_over();
@@ -2249,6 +2255,78 @@ static ntfsmac_dmn_status device_settle(vol *v, ntfsmac_child *child, bool mount
 	return dc;
 }
 
+/* ---- the eject of the whole disk (T-M7-98, section 4.5 step 4): what eject.c and eject_run.c ask ---- */
+
+static bool eject_stopping_cb(void *ctx)
+{
+	(void)ctx;
+	return stopping();
+}
+
+static bool eject_gone_cb(void *ctx)
+{
+	const vol *v = ctx;
+	bool gone;
+
+	pthread_mutex_lock(&g_mu);
+	gone = v->eject.gone;
+	pthread_mutex_unlock(&g_mu);
+	return gone;
+}
+
+static ntfsmac_dmn_status eject_below_cb(void *ctx, const char *whole, ntfsmac_media_list *out)
+{
+	(void)ctx;
+	return ntfsmac_media_below(whole, out);
+}
+
+/* Is a volume with this name mounted or in work here, or may a process still hold its device? */
+static bool eject_in_work_cb(void *ctx, const char *bsd)
+{
+	const vol *v;
+	bool busy = false, rw;
+
+	(void)ctx;
+	pthread_mutex_lock(&g_mu);
+	v = vol_find_locked(bsd);
+	if (v != NULL && v->sm.state != NTFSMAC_VOL_GONE) {
+		ntfsmac_volume_in_use(&v->sm, v->session_mode, &busy, &rw);
+		busy = busy || v->sm.state == NTFSMAC_VOL_PROBING || v->sm.state == NTFSMAC_VOL_DECIDING ||
+		       v->repairs != 0 || v->wk_live || v->mp_kept || v->device_busy || v->volmark_held;
+	}
+	pthread_mutex_unlock(&g_mu);
+	return busy;
+}
+
+static ntfsmac_dmn_status eject_ask_cb(void *ctx, const char *bsd, ntfsmac_da_eject_fn done, void *dctx)
+{
+	ntfsmac_da *da = da_hold();
+	ntfsmac_dmn_status st = da != NULL ? ntfsmac_da_eject(da, bsd, done, dctx) : NTFSMAC_DMN_E_STATE;
+
+	(void)ctx;
+	da_drop(da);
+	return st;
+}
+
+/* The user asked for an eject and the teardown is over. */
+static void eject_disk(vol *v, bool clean, ntfsmac_session_report report)
+{
+	const ntfsmac_eject_ops ops = {v, eject_stopping_cb, eject_gone_cb, da_describe_sys, eject_below_cb,
+				       ntfsmac_eject_mounted, eject_in_work_cb, eject_ask_cb};
+	ntfsmac_eject_run_in in;
+
+	memset(&in, 0, sizeof in);
+	copy_str(in.bsd, sizeof in.bsd, v->bsd);
+	in.clean = clean;
+	in.report = report;
+	in.limit_ms = EJECT_ANSWER_MS;
+	pthread_mutex_lock(&g_mu);
+	copy_str(in.media_path, sizeof in.media_path, v->eject.media_path);
+	copy_str(in.label, sizeof in.label, v->label);
+	pthread_mutex_unlock(&g_mu);
+	ntfsmac_eject_run(v->q, &in, &ops);
+}
+
 /*
  * After the worker is gone (or is made to go): section 4.5 steps 2 to 4 and the H1 steps. On the
  * volume's queue. The volume must be Mounted or Unmounting.
@@ -2263,6 +2341,8 @@ static void vol_teardown(vol *v, const td_args *a)
 	ntfsmac_vol_state state = vol_state(v);
 	stray_arg late;
 	bool stray, row;
+	bool eject = false, eject_clean = false, by_force = false;
+	ntfsmac_session_report report = NTFSMAC_SREPORT_UNCLEAN;
 
 	if (state != NTFSMAC_VOL_MOUNTED && state != NTFSMAC_VOL_UNMOUNTING)
 		return;
@@ -2331,6 +2411,7 @@ static void vol_teardown(vol *v, const td_args *a)
 			 * still needs it to write the entry and the marker. The unmount child does not
 			 * inherit it (ntfsmac_mw_run_child() closes every descriptor >= 3 in the child).
 			 */
+			by_force = true;
 			still_mounted = ntfsmac_volrec_keep_after_look(seen, force_unmount_look(v, "teardown"));
 		}
 	} else {
@@ -2373,7 +2454,13 @@ static void vol_teardown(vol *v, const td_args *a)
 		tf.write_error_told = v->write_error_noted;
 		tf.report = ea.res.report;
 		note = ntfsmac_teardown_notice(&tf);
-		if (note.post)
+		report = tf.report;
+		eject_clean = ntfsmac_teardown_eject_clean(&tf, by_force, a->kill_first, exit_status);
+		pthread_mutex_lock(&g_mu);
+		eject = ntfsmac_eject_wanted(&v->eject, v->uev.requested, ntfsmac_mono_ms());
+		pthread_mutex_unlock(&g_mu);
+		/* one notice after a clean end: when it is known what became of the disk (step 9) */
+		if (note.post && !(eject && eject_clean))
 			notify(v, note.kind, note.reason);
 		ntfsmac_session_free(v->session);
 		v->session = NULL;
@@ -2399,6 +2486,10 @@ static void vol_teardown(vol *v, const td_args *a)
 	/* 8. Report the volume detached. */
 	end = ntfsmac_teardown_event(row, stray && !row, still_mounted);
 	(void)sm_apply(v, end.ev, NTFSMAC_VMODE_NONE, end.reason, NULL);
+
+	/* 9. The whole disk (section 4.5 step 4), when the user asked for an eject. */
+	if (eject)
+		eject_disk(v, eject_clean, report);
 }
 
 static void stray_run(void *p)
@@ -2564,6 +2655,9 @@ static void vol_tick(void *p)
 
 		if (ntfsmac_mount_gone_while_mounted(&v->gone_reads, s, v->mp_valid, alive, seen)) {
 			NTFSMAC_LOGW("%s: mount gone while the worker runs: the unmount is still running", v->bsd);
+			pthread_mutex_lock(&g_mu);
+			ntfsmac_eject_mount_gone(&v->eject, ntfsmac_mono_ms());
+			pthread_mutex_unlock(&g_mu);
 			(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
 			return;
 		}
@@ -3606,6 +3700,7 @@ static void attach_run(void *arg)
 	mw_timer_set(true); /* T-M7-92: before the worker counts as live */
 	v->wk_live = true;
 	ntfsmac_uev_begin(&v->uev, v->session_id);
+	ntfsmac_eject_begin(&v->eject, info.media_path);
 	pthread_mutex_unlock(&g_mu);
 	(void)sm_apply(v, NTFSMAC_VEV_DECIDED, mode, NTFSMAC_VREASON_NONE, NULL);
 
@@ -4442,7 +4537,11 @@ static void cb_disk_disappeared(const char *bsd, void *ctx)
 
 	(void)ctx;
 	wait_da_ready();
-	v = vol_find(bsd);
+	pthread_mutex_lock(&g_mu);
+	v = vol_find_locked(bsd);
+	if (v != NULL)
+		ntfsmac_eject_disk_gone(&v->eject); /* at once: the queue can be in the teardown before an eject */
+	pthread_mutex_unlock(&g_mu);
 	if (v != NULL)
 		dispatch_async_f(v->q, v, disk_gone_run);
 }
@@ -4519,6 +4618,7 @@ static void cb_fuse_volume_mounted(const char *bsd, const char *mount_path, void
 	t = ntfsmac_fuse_bind_target(g_vols, &ops, mount_path, &matches);
 	if (t != NULL) {
 		v = (vol *)t;
+		ntfsmac_eject_bind(&v->eject, bsd);
 		if (!ntfsmac_uev_bind(&v->uev, v->session_id, bsd) && v->uev.session_id != 0 &&
 		    v->uev.session_id == v->session_id && v->uev.fuse_bsd[0] != '\0' &&
 		    strcmp(v->uev.fuse_bsd, bsd) != 0) {
@@ -4559,9 +4659,32 @@ static void cb_fuse_volume_gone(const char *bsd, void *ctx)
 	(void)ctx;
 	wait_da_ready();
 	pthread_mutex_lock(&g_mu);
-	for (v = g_vols; v != NULL; v = v->next)
+	for (v = g_vols; v != NULL; v = v->next) {
 		(void)ntfsmac_uev_da_gone(&v->uev, v->session_id, bsd);
+		if (strcmp(v->eject.fuse_bsd, bsd) == 0)
+			ntfsmac_eject_mount_gone(&v->eject, ntfsmac_mono_ms());
+	}
 	pthread_mutex_unlock(&g_mu);
+}
+
+/*
+ * Somebody asks Disk Arbitration to unmount a macFUSE disk (T-M7-98). macOS waits for the return, so nothing here
+ * waits: not for the start of the daemon either, which has no volume yet.
+ */
+static void cb_fuse_unmount_asked(const char *bsd, void *ctx)
+{
+	bool listed = ntfsmac_eject_mounted(NULL, bsd) == 1;
+	char name[32] = "";
+	vol *v;
+
+	(void)ctx;
+	pthread_mutex_lock(&g_mu);
+	for (v = g_vols; v != NULL; v = v->next)
+		if (ntfsmac_eject_note(&v->eject, bsd, listed, ntfsmac_mono_ms()))
+			copy_str(name, sizeof name, v->bsd);
+	pthread_mutex_unlock(&g_mu);
+	if (name[0] != '\0')
+		NTFSMAC_LOGI("%s: an unmount was asked through Disk Arbitration: it counts as an eject", name);
 }
 
 /* ------------------------------------------------------------------ */
@@ -5932,6 +6055,7 @@ int main(int argc, char **argv)
 	cb.disk_unmounted = cb_disk_unmounted;
 	cb.fuse_volume_gone = cb_fuse_volume_gone;
 	cb.fuse_volume_mounted = cb_fuse_volume_mounted;
+	cb.fuse_unmount_asked = cb_fuse_unmount_asked;
 	{
 		ntfsmac_da *da = NULL;
 

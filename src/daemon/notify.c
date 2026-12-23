@@ -98,6 +98,21 @@ size_t ntfsmac_notify_text(ntfsmac_notify_kind kind, const char *label, const ch
 		else
 			n = snprintf(buf, cap, "%s is mounted read-only.", vol);
 		break;
+	case NTFSMAC_NOTIFY_UNMOUNTED_CLEAN:
+	case NTFSMAC_NOTIFY_UNMOUNTED_NO_FLUSH_CONFIRM:
+		/* Section 4.5 step 3, and why step 4 did not eject the disk */
+		n = snprintf(buf, cap, "%s unmounted, all data written%s.%s%s%s", vol,
+			     kind == NTFSMAC_NOTIFY_UNMOUNTED_CLEAN
+				     ? ""
+				     : "; this drive did not confirm that its cache was flushed",
+			     why[0] != '\0' ? " The disk was not ejected: " : "", why, why[0] != '\0' ? "." : "");
+		break;
+	case NTFSMAC_NOTIFY_NOT_EJECTED:
+		n = snprintf(buf, cap, "The disk of %s was not ejected%s%s.", vol, why[0] != '\0' ? ": " : "", why);
+		break;
+	case NTFSMAC_NOTIFY_EJECTED_RO:
+		n = snprintf(buf, cap, "%s ejected.", vol);
+		break;
 	case NTFSMAC_NOTIFY_EJECTED_CLEAN:
 		n = snprintf(buf, cap, "%s ejected, all data written.", vol);
 		break;

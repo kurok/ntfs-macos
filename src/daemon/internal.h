@@ -903,6 +903,13 @@ ntfsmac_dmn_status ntfsmac_child_device_check(ntfsmac_child *child, unsigned *ki
 /* Disk Arbitration (da.c, T-M4-02; the only module that may use it)    */
 /* ------------------------------------------------------------------ */
 
+/* DAMediaEjectable. UNKNOWN: the description has no such value. */
+typedef enum ntfsmac_ejectable {
+	NTFSMAC_EJECTABLE_UNKNOWN = 0,
+	NTFSMAC_EJECTABLE_NO,
+	NTFSMAC_EJECTABLE_YES
+} ntfsmac_ejectable;
+
 /* What the daemon needs to know about a disk. Plain C, no CF types. */
 typedef struct ntfsmac_disk_info {
 	char bsd_name[32];        /* "disk4s1" */
@@ -910,6 +917,7 @@ typedef struct ntfsmac_disk_info {
 	bool whole_disk;
 	bool is_ntfs_candidate;   /* passed the filter of section 4.1 step 1 */
 	bool has_volume_path;     /* DAVolumePath present: some driver mounted it (ADR-020) */
+	ntfsmac_ejectable ejectable;
 	/* DAMediaPath, for the binding check; "" when absent, not a string or longer than this */
 	char media_path[NTFSMAC_DISK_MEDIA_PATH_SIZE];
 	/*
@@ -937,6 +945,11 @@ typedef struct ntfsmac_da_callbacks {
 	void (*fuse_volume_gone)(const char *bsd_name, void *ctx);
 	/* A macFUSE disk got a volume path (the mount): the BSD name and the path, to bind it. */
 	void (*fuse_volume_mounted)(const char *bsd_name, const char *mount_path, void *ctx);
+	/*
+	 * Somebody asks Disk Arbitration to unmount a macFUSE disk that got a volume path (T-M7-98, eject.h). The
+	 * answer is always yes and macOS waits for it, so this must return at once. May be NULL.
+	 */
+	void (*fuse_unmount_asked)(const char *bsd_name, void *ctx);
 } ntfsmac_da_callbacks;
 
 typedef struct ntfsmac_da ntfsmac_da; /* opaque */
@@ -972,7 +985,13 @@ bool ntfsmac_da_same_path(const char *a, const char *b);
 ntfsmac_dmn_status ntfsmac_da_describe(ntfsmac_da *da, const char *bsd_name,
 				       ntfsmac_disk_info *out);
 ntfsmac_dmn_status ntfsmac_da_unmount(ntfsmac_da *da, const char *bsd_name);
-ntfsmac_dmn_status ntfsmac_da_eject(ntfsmac_da *da, const char *bsd_name);
+/*
+ * Eject the whole disk of `bsd_name`, without force. Returns at once. After OK `done` is called once, on the DA
+ * queue, with the DAReturn (0: ejected; ntfsmac_eject_answer()), or never when macOS does not answer or the
+ * object is quiesced before. After any other status it is not called.
+ */
+typedef void (*ntfsmac_da_eject_fn)(uint32_t dareturn, void *ctx);
+ntfsmac_dmn_status ntfsmac_da_eject(ntfsmac_da *da, const char *bsd_name, ntfsmac_da_eject_fn done, void *ctx);
 
 /* ------------------------------------------------------------------ */
 /* Mount point and unmount (mountpoint.c, unmount.c, T-M4-03)          */
@@ -1582,7 +1601,7 @@ ntfsmac_dmn_status ntfsmac_session_note_mount(ntfsmac_session *s, uint32_t owner
 
 typedef enum ntfsmac_session_report {
 	NTFSMAC_SREPORT_RO_CLOSED = 0,  /* ro session: nothing to settle */
-	NTFSMAC_SREPORT_CLEAN,          /* "ejected, all data written" */
+	NTFSMAC_SREPORT_CLEAN,          /* "all data written" */
 	NTFSMAC_SREPORT_CLEAN_NO_FLUSH, /* clean, but the drive did not confirm the flush (W or flush failed) */
 	NTFSMAC_SREPORT_UNCLEAN,        /* no positive proof, or a failed device sync: entry and marker stay */
 	NTFSMAC_SREPORT_CLEAR_FAILED    /* proof held, volmark clear failed: marker stays set, run chkdsk */
@@ -2387,8 +2406,14 @@ void ntfsmac_priv_sys_real_init(ntfsmac_priv_sys_real *r, const ntfsmac_session_
 typedef enum ntfsmac_notify_kind {
 	NTFSMAC_NOTIFY_MOUNTED_RW = 0,
 	NTFSMAC_NOTIFY_MOUNTED_RO,
+	/* T-M7-98: "ejected" only when the disk was. `reason` of the other three: why it was not, although it was
+	 * asked (ntfsmac_report_eject_text()), or NULL */
+	NTFSMAC_NOTIFY_UNMOUNTED_CLEAN,
+	NTFSMAC_NOTIFY_UNMOUNTED_NO_FLUSH_CONFIRM,
+	NTFSMAC_NOTIFY_NOT_EJECTED,
 	NTFSMAC_NOTIFY_EJECTED_CLEAN,
 	NTFSMAC_NOTIFY_EJECTED_NO_FLUSH_CONFIRM,
+	NTFSMAC_NOTIFY_EJECTED_RO,
 	NTFSMAC_NOTIFY_SESSION_UNCLEAN,
 	NTFSMAC_NOTIFY_WRITE_ERROR,
 	NTFSMAC_NOTIFY_REFUSED,
@@ -2451,6 +2476,13 @@ typedef struct ntfsmac_teardown_note {
 	const char *reason; /* a fixed text, or NULL */
 } ntfsmac_teardown_note;
 ntfsmac_teardown_note ntfsmac_teardown_notice(const ntfsmac_teardown_facts *f);
+
+/*
+ * Did the session end so well that its disk may be ejected (T-M7-98, eject.h)? A read-only session has no report
+ * of a bad end, so the worker and the mount say it: `by_force`, the teardown had to remove the mount; `killed`,
+ * the worker was made to go; `exit_status` of the worker. Pure.
+ */
+bool ntfsmac_teardown_eject_clean(const ntfsmac_teardown_facts *f, bool by_force, bool killed, int exit_status);
 
 /*
  * The last event of a teardown: a stray mount goes before mounts that could not be checked, these before a

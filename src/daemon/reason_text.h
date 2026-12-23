@@ -23,6 +23,9 @@ extern "C" {
  */
 const char *ntfsmac_report_reason_text(const char *token);
 
+/* The same for the words of ntfsmac_eject_why_name(): why a disk was not ejected. No command prints these. */
+const char *ntfsmac_report_eject_text(const char *token);
+
 /* The token of row `i` of the table, NULL after the last one: for the test that compares docs/REASONS.md. */
 const char *ntfsmac_report_reason_word(size_t i);
 

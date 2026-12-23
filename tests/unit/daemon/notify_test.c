@@ -44,7 +44,16 @@ static bool has(ntfsmac_notify_kind k, const char *label, const char *reason, co
 /* U-DMN-NT-01: the wordings the architecture fixes. */
 static void test_wording(void)
 {
-	/* section 4.5 step 3 */
+	/* section 4.5 steps 3 and 4: "ejected" only when the disk was (T-M7-98) */
+	CHECK(has(NTFSMAC_NOTIFY_UNMOUNTED_CLEAN, "Disk", NULL, "Disk unmounted, all data written."));
+	CHECK(!has(NTFSMAC_NOTIFY_UNMOUNTED_CLEAN, "Disk", NULL, "eject"));
+	CHECK(has(NTFSMAC_NOTIFY_UNMOUNTED_CLEAN, "Disk", "it is still in use",
+		  "Disk unmounted, all data written. The disk was not ejected: it is still in use."));
+	CHECK(has(NTFSMAC_NOTIFY_UNMOUNTED_NO_FLUSH_CONFIRM, "Disk", NULL,
+		  "Disk unmounted, all data written; this drive did not confirm that its cache was flushed."));
+	CHECK(has(NTFSMAC_NOTIFY_NOT_EJECTED, "Disk", "it is still in use",
+		  "The disk of Disk was not ejected: it is still in use."));
+	CHECK(has(NTFSMAC_NOTIFY_EJECTED_RO, "Disk", NULL, "Disk ejected."));
 	CHECK(has(NTFSMAC_NOTIFY_EJECTED_CLEAN, "Disk", NULL, "ejected, all data written."));
 	CHECK(has(NTFSMAC_NOTIFY_EJECTED_NO_FLUSH_CONFIRM, "Disk", NULL,
 		  "ejected, all data written; this drive did not confirm that its cache was flushed"));

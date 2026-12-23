@@ -12,7 +12,9 @@
 #             (osascript waits for the permission dialog), so that part is recorded as not runnable
 #             unattended and `tests/integration/finder/finder_guest.sh --guided` covers it. The call
 #             Finder's eject button ends in, NSWorkspace unmountAndEjectDeviceAtPath, needs no
-#             permission and is run here as the second part of I-DMN-13
+#             permission and is run here as the second part of I-DMN-13. Both eject the disk too (T-M7-98)
+#   I-DMN-44  (T-M7-98) one disk with two NTFS partitions: the eject of the first volume leaves the disk
+#             and the second volume alone, the eject of the second one ejects the disk
 #   I-DMN-34  (T-M7-60) a plain unmount that answers late with the mount already gone: simulated with
 #             the seam --stall-plain-unmount-file (NTFSMAC_TEST_SEAMS builds only), which reports a
 #             plain unmount that worked as a time-out. The stall itself (macFUSE's module writing for
@@ -49,8 +51,8 @@
 #   I-DMN-17  a dummy third-party NTFS bundle (/Library/Filesystems/ufsd_NTFS.fs, an empty
 #             directory in the disposable guest) is present: no dissent, no automount, and
 #             `ntfsmac doctor` names the bundle
-# Each unmount path ends with: the positive clean-session proof (the daemon says "ejected, all data
-# written"), the journal entry gone, the mount point removed, the dirty flag clear on the image,
+# Each unmount path ends with: the positive clean-session proof (the daemon says "unmounted, all data
+# written", or "ejected, ..." when it ejected the disk), the journal entry gone, the mount point removed, the dirty flag clear on the image,
 # and the data intact when the volume is mounted again. Usage: dmn_unmount_guest.sh DIR.
 [ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo "$0: guest only" >&2; exit 2; }
 set -u
@@ -58,14 +60,19 @@ d=${1:?directory}
 . "$d/tests/integration/daemon/dmn_lib.sh"
 prepare
 
-ejected_count() { _n=$(sudo -n grep -c 'ejected, all data written\.' "$LOG" 2>/dev/null); echo "${_n:-0}"; }
+# told_count unmounted|ejected: how often the daemon told the user this end of a session
+told_count() { _n=$(sudo -n grep -c "$1, all data written\\." "$LOG" 2>/dev/null); echo "${_n:-0}"; }
+told_more() { [ "$(told_count "$1")" -gt "$2" ]; }
+disk_there() { [ -b "/dev/$1" ]; }
+# disk_left BSD: the disk was ejected: no device node, and the daemon has no such volume
+disk_left() { ! disk_there "$1" && gone "$1"; }
 flags_of() { "$work/bin/setvolflags" "$1" --show 2>&1 | sed -n 's/.*flags_after=\(0x[0-9a-fA-F]*\).*/\1/p'; }
 
-# unmount_case ID NAME TRIGGER [KNOWN]: TRIGGER is a shell fragment with $bsd and $leaf. KNOWN is a
+# unmount_case ID ENDS TRIGGER [KNOWN]: ENDS is what becomes of the disk: "unmounted" (it stays) or "ejected". TRIGGER is a shell fragment with $bsd and $leaf. KNOWN is a
 # text: if the trigger fails, that is a known failure of the environment (reported as KNOWN-FAIL
 # with that text, not counted), and the volume is then unmounted with `ntfsmac unmount`.
 unmount_case() {
-	id=$1 trig=$3 known=${4:-}
+	id=$1 ends=$2 trig=$3 known=${4:-}
 	img=$(fresh_image clean-64m-4k)
 	bsd=$(attach_image "$img")
 	wait_settled 120 "$bsd" || true
@@ -76,7 +83,7 @@ unmount_case() {
 	echo "unmount-path-$id" >"$mp/data.txt" && sync
 	sum=$(shasum -a 256 "$mp/data.txt" | awk '{ print $1 }')
 	check "$id: the journal holds the entry while the volume is rw" [ "$(journal_count)" = 1 ]
-	n0=$(ejected_count)
+	n0=$(told_count "$ends")
 	echo "-- $id: trigger: $trig"
 	tout=$(eval "$trig" 2>&1)
 	trc=$?
@@ -91,14 +98,23 @@ unmount_case() {
 		detach_image "$bsd"
 		rm -f "$img"
 		return
+	elif [ -n "$known" ]; then
+		# LIMITATIONS.md says what this path does not do, and the eject was measured without it
+		failf "$id: '$trig' works now: measure the eject again (T-M7-98), then change this case and LIMITATIONS.md"
+		logcat | grep -F "$bsd" | tail -n 15 | sed "s/^/EVIDENCE $id log: /"
 	fi
-	check "$id: the volume returns to Appeared" wait_for 90 has_state "$bsd" Appeared
+	if [ "$ends" = ejected ]; then
+		check "$id: the disk is ejected (no device, no volume in the daemon)" wait_for 90 disk_left "$bsd"
+	else
+		check "$id: the volume returns to Appeared" wait_for 90 has_state "$bsd" Appeared
+		check "$id: the disk stays attached: this is no eject" disk_there "$bsd"
+	fi
 	check "$id: the mount point directory is gone" sh -c "[ ! -e '$mp' ]"
 	check "$id: no macfuse mount is left" sh -c "[ \"\$(mount | grep -cF macfuse)\" = 0 ]"
 	check "$id: the journal entry is gone (positive clean-session proof)" [ "$(journal_count)" = 0 ]
-	check "$id: the daemon said 'ejected, all data written'" sh -c "[ \"$(ejected_count)\" -gt \"$n0\" ]"
+	check "$id: the daemon said '$ends, all data written'" wait_for 40 told_more "$ends" "$n0"
 	check "$id: no worker is left" [ "$(workers)" = 0 ]
-	detach_image "$bsd"
+	disk_left "$bsd" || detach_image "$bsd"
 	eq "$id: the dirty flag on the image is clear" "$(flags_of "$img")" 0x0000
 	# the data is intact when the volume is mounted again
 	bsd=$(attach_image "$img")
@@ -114,9 +130,9 @@ unmount_case() {
 
 echo "== start the job"
 start_daemon
-unmount_case I-DMN-10 x '"$CLI" unmount "$bsd" 2>&1'
-unmount_case I-DMN-11 x 'diskutil unmount "/Volumes/$leaf" 2>&1' "diskutil unmount of the worker's mount answers 'Volume macFUSE Volume on diskNs1 failed to unmount' (the unified log shows macFUSE's FSKit module answering access checks with error 45 at that moment); the same without the daemon loaded, on a plain ntfs-3g mount (evidence diskutil_unmount-without-daemon.txt), so it is the FSKit mount on this macOS and not the daemon; umount and ntfsmac unmount work"
-unmount_case I-DMN-12 x 'umount "/Volumes/$leaf" 2>&1'
+unmount_case I-DMN-10 unmounted '"$CLI" unmount "$bsd" 2>&1'
+unmount_case I-DMN-11 unmounted 'diskutil unmount "/Volumes/$leaf" 2>&1' "diskutil unmount of the worker's mount answers 'Volume macFUSE Volume on diskNs1 failed to unmount' (the unified log shows macFUSE's FSKit module answering access checks with error 45 at that moment); the same without the daemon loaded, on a plain ntfs-3g mount (evidence diskutil_unmount-without-daemon.txt), so it is the FSKit mount on this macOS and not the daemon; umount and ntfsmac unmount work"
+unmount_case I-DMN-12 unmounted 'umount "/Volumes/$leaf" 2>&1'
 
 echo "== I-DMN-13: Finder eject"
 img=$(fresh_image clean-64m-4k)
@@ -135,18 +151,80 @@ else
 fi
 echo "osascript rc $rc: $out"
 if [ "$rc" -eq 0 ]; then
-	check "I-DMN-13: the volume returns to Appeared after the Finder eject" wait_for 90 has_state "$bsd" Appeared
+	check "I-DMN-13: the disk is ejected after the Finder eject" wait_for 90 disk_left "$bsd"
 	check "I-DMN-13: the mount point is gone and the journal entry removed" sh -c "[ ! -e '$mp' ] && [ \"$(journal_count)\" = 0 ]"
 else
 	echo "NOT RUNNABLE: I-DMN-13: unattended here: Finder did not accept the AppleScript (rc $rc). See tests/integration/finder/finder_guest.sh"
 	"$CLI" unmount "$bsd" >/dev/null 2>&1
 	wait_for 60 has_state "$bsd" Appeared || true
 fi
-detach_image "$bsd"
+disk_left "$bsd" || detach_image "$bsd"
 rm -f "$img"
 # The call that Finder's eject button ends in, without Finder: NSWorkspace unmountAndEjectDeviceAtPath
 # (Disk Arbitration unmount, then eject). It needs no Automation permission, so it runs unattended.
-unmount_case I-DMN-13 x 'o=$(tmo 60 osascript -l JavaScript -e "ObjC.import(\"AppKit\"); \$.NSWorkspace.sharedWorkspace.unmountAndEjectDeviceAtPath(\"/Volumes/$leaf\")" 2>&1); echo "NSWorkspace: $o"; [ "$o" = true ]'
+unmount_case I-DMN-13 ejected 'o=$(tmo 60 osascript -l JavaScript -e "ObjC.import(\"AppKit\"); \$.NSWorkspace.sharedWorkspace.unmountAndEjectDeviceAtPath(\"/Volumes/$leaf\")" 2>&1); echo "NSWorkspace: $o"; [ "$o" = true ]'
+
+echo "== I-DMN-44 (T-M7-98): two NTFS partitions on one disk: only the eject of the last volume ejects the disk"
+le32() { printf '\\%03o\\%03o\\%03o\\%03o' $(($1 & 255)) $((($1 >> 8) & 255)) $((($1 >> 16) & 255)) $((($1 >> 24) & 255)); }
+# mbr_entry START COUNT: one partition of type 07 (NTFS), in sectors of 512 bytes
+mbr_entry() { printf "\\000\\376\\377\\377\\007\\376\\377\\377$(le32 "$1")$(le32 "$2")"; }
+# two_volumes OUT A B: a disk image with the volume images A and B as its partitions 1 and 2
+two_volumes() {
+	_s1=$(($(stat -f %z "$2") / 512))
+	_s2=$(($(stat -f %z "$3") / 512))
+	{ dd if=/dev/zero bs=512 count=2048 2>/dev/null && cat "$2" "$3"; } >"$1" &&
+		{ mbr_entry 2048 "$_s1" && mbr_entry $((2048 + _s1)) "$_s2"; } | dd of="$1" bs=1 seek=446 conv=notrunc 2>/dev/null &&
+		printf '\125\252' | dd of="$1" bs=1 seek=510 conv=notrunc 2>/dev/null
+}
+# ns_eject MOUNTPOINT: what Finder's eject button calls
+ns_eject() {
+	_o=$(tmo 60 osascript -l JavaScript -e "ObjC.import(\"AppKit\"); \$.NSWorkspace.sharedWorkspace.unmountAndEjectDeviceAtPath(\"$1\")" 2>&1)
+	echo "NSWorkspace $1: $_o"
+	[ "$_o" = true ]
+}
+log44() { logcat | grep -qF -e "$1"; }
+both_rw() { [ "$(state_of "$1") $(mount_of "$1") $(state_of "$2") $(mount_of "$2")" = "Mounted rw Mounted rw" ]; }
+end44() { # the disk away, whatever its volumes do
+	for p in "$1" "$2"; do
+		[ "$(state_of "$p")" != Mounted ] || "$CLI" unmount "$p" >/dev/null 2>&1
+		wait_for 60 left_mounted "$p" || true
+	done
+	disk_left "$3" || detach_image "$3"
+}
+img=$work/two-volumes.img
+two_volumes "$img" "$(fresh_image clean-64m-4k)" "$(fresh_image clean-256m-4k)" || failf "I-DMN-44: the image was not made"
+rm -f "$work/clean-64m-4k.img" "$work/clean-256m-4k.img"
+disk=$(attach_image "$img")
+a=${disk}s1 b=${disk}s2
+if [ -n "$disk" ] && wait_for 120 both_rw "$a" "$b" && ma=$(mpoint_of "$a") && mb=$(mpoint_of "$b") && [ "$ma" != "$mb" ]; then
+	echo "first volume" >"$ma/data.txt" && echo "second volume" >"$mb/data.txt" && sync
+	ns_eject "$ma" || failf "I-DMN-44: macOS did not eject the first volume"
+	check "I-DMN-44: the first volume returns to Appeared" wait_for 90 has_state "$a" Appeared
+	check "I-DMN-44: the daemon took it as an eject" log44 "$a: an unmount was asked through Disk Arbitration: it counts as an eject"
+	check "I-DMN-44: the disk was not ejected, for the second volume" wait_for 40 log44 "$a: the disk was not ejected: other_volume, $b"
+	check "I-DMN-44: the user is told so" wait_for 10 log44 "unmounted, all data written. The disk was not ejected: another volume on it is in use."
+	check "I-DMN-44: macOS was not asked for the eject" sh -c '! printf "%s" "$1" | grep -qF "macOS is asked to eject"' _ "$(logcat | grep -F "$a:")"
+	check "I-DMN-44: the disk is still attached" disk_there "$disk"
+	eq "I-DMN-44: the second volume is still mounted, with its data" "$(state_of "$b") $(cat "$mb/data.txt" 2>&1)" "Mounted second volume"
+	n0=$(told_count ejected)
+	ns_eject "$mb" || failf "I-DMN-44: macOS did not eject the second volume"
+	check "I-DMN-44: the eject of the second volume ejects the disk" wait_for 90 disk_left "$disk"
+	check "I-DMN-44: no volume of it is left in the daemon" sh -c '[ "$1" = 0 ]' _ "$(list | grep -c "^$disk")"
+	check "I-DMN-44: the user is told so (ejected)" wait_for 40 told_more ejected "$n0"
+	eq "I-DMN-44: no journal entry is left" "$(journal_count)" 0
+	logcat | grep -F "$disk" | tail -n 40 | sed 's/^/EVIDENCE I-DMN-44 log: /'
+	end44 "$a" "$b" "$disk"
+	disk=$(attach_image "$img")
+	a=${disk}s1 b=${disk}s2
+	check "I-DMN-44: both volumes mount rw again" wait_for 120 both_rw "$a" "$b"
+	eq "I-DMN-44: the data of both is intact" "$(cat "$(mpoint_of "$a")/data.txt" "$(mpoint_of "$b")/data.txt" 2>&1 | tr '\n' ' ')" "first volume second volume "
+else
+	failf "I-DMN-44: NOT SHOWN: the disk '$disk' does not have two volumes mounted rw ($(state_of "$a") $(mount_of "$a"), $(state_of "$b") $(mount_of "$b"))"
+	hdiutil info 2>&1 | grep '^/dev/' | sed 's/^/EVIDENCE I-DMN-44: /'
+fi
+end44 "$a" "$b" "$disk"
+rm -f "$img"
+
 echo "-- daemon log"
 logcat | tail -30
 stop_daemon
@@ -812,7 +890,7 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 		mount | grep -F macfuse | sed 's/^/EVIDENCE I-DMN-38 g:   /'
 		new38 | head -n 80 | sed 's/^/EVIDENCE I-DMN-38 g log: /'
 		"$CLI" unmount "$second" >/dev/null 2>&1
-		check "I-DMN-38 g: the session of the second disk ended clean" wait_for 90 has_line "ejected, all data written."
+		check "I-DMN-38 g: the session of the second disk ended clean" wait_for 90 has_line "unmounted, all data written."
 	fi
 	detach_image "$second"
 	rm -f "$img2"
@@ -963,7 +1041,7 @@ if wait_for 60 log41 "$bsd: test seam: the worker's start waits 15 s"; then
 	check "I-DMN-41: and within 6 s ($ms ms)" [ "$ms" -lt 6000 ]
 	check "I-DMN-41: the request runs once the attach has ended" wait_for 90 log41 "$bsd: unmount requested by cli (plain)"
 	check "I-DMN-41: the volume returns to Appeared" wait_for 90 has_state "$bsd" Appeared
-	check "I-DMN-41: the session ended clean" log41 "ejected, all data written."
+	check "I-DMN-41: the session ended clean" log41 "unmounted, all data written."
 	eq "I-DMN-41: no journal entry is left" "$(journal_count)" 0
 	check "I-DMN-41: no worker is left" [ "$(workers)" = 0 ]
 	logcat | grep -F "$bsd" | tail -n 15 | sed 's/^/EVIDENCE I-DMN-41 log: /'

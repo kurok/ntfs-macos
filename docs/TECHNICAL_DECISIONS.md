@@ -741,3 +741,20 @@ How the wait works (`src/daemon/main.c`, `unmount_run`, `um_retry`, `shutdown_vo
 - **What it is not.** `ESRCH`: the process has ended (also a zombie). `EINVAL` for the mapped files: no more regions (with the limit of the amendment of 2026-12-22 for a mapping whose mount was removed by force). `EBADF`: the file was closed meanwhile. `ENOENT` for a directory or an open file: seen after its volume was removed by force; it is then on no volume that is mounted now. The kernel may also pass on an `ENOENT` of the file system itself, for a file that was deleted while it is open. On the macFUSE volume of the test guest that was not seen: the process was still found, also 10 s after the delete (`I-DMN-40` a). Whether the kernel asked the file system for these answers is not known.
 - **Limit: `EPERM` for one open file.** macOS refuses this for files in protected folders, and ordinary programs always have some open: 64 of the 136,000 open files of one logged-in user, asked by a program of that user (macOS 27.2). If it counted, no wait would ever start for such a caller. It is therefore not counted, and a process whose only hold on the volume is a file that macOS does not let the daemon look at is still missed: when an indexer also holds the volume, the request then answers `started`, as before. Root was refused nothing in the test guest, with 545 processes, a logged-in user and open applications, but System Integrity Protection is off there. What root is refused on a Mac where it is on was not measured. `EPERM` for the other questions counts as a failed look; the same caller that is not root, on a Mac with System Integrity Protection, met none for them about its own processes.
 - **Measured** (macOS 27.2 guest, System Integrity Protection off, root, also as a launchd daemon): every question about 476 processes was answered. In 60 searches while other processes started and ended all the time, the only errors were the four above. `ENOENT` came only after a volume had been removed by force, three times in every search: twice from the test's own processes that still held that volume, once from a process that was not identified. So in that guest a failed look is rare, and the rule does not keep the wait from starting (`I-DMN-40` b). Should root be refused such a look on another Mac, the wait does not start there, and the answer is `busy` at once, as before ADR-028; the log line shows it.
+
+## ADR-029 Eject of the whole disk after Finder's eject
+
+**Status.** Accepted by the owner, 2026-12-23 (T-M7-98, issue #141).
+
+**Decision.** Every unmount of a volume that is asked through Disk Arbitration counts as an eject, and the daemon then ejects the whole disk (ARCHITECTURE.md section 4.5 step 4, with the rule that protects the other volumes). `ntfsmac unmount`, `umount` and the daemon's own unmounts are no eject, with one exception for `umount` (Consequences).
+
+**Why this signal.** Measured on a macOS 27.2 guest with attached images, macFUSE 5.5.0:
+
+| Asked by | Unmount approval for macFUSE's disk | Eject approval for it |
+|---|---|---|
+| Finder, `NSWorkspace unmountAndEjectDeviceAtPath` | 10 of 10 | 10 of 10 |
+| `umount`, `ntfsmac unmount` | 0 of 10 | 10 of 10 |
+
+The eject approval comes after every unmount, because macFUSE ejects its own disk, so it says nothing. `DADiskEject` on the whole disk after the session worked 10 of 10 times (10 to 93 ms). With a mounted APFS neighbour macOS refused it (`0xC010`) and the neighbour stayed mounted.
+
+**Consequences.** The package upgrade and the uninstall use `umount`, so they leave the disk attached. The exception: macOS does not tell the daemon when it refuses an eject because the volume is in use, so a `umount` within 60 s after that, also one of an upgrade or an uninstall, still counts as the eject (LIMITATIONS.md). The safeguards of the rule hold then too. An unmount in Disk Utility will eject the disk too, once macFUSE lets it work. A real USB drive is not measured yet (HARDWARE_TEST_PROTOCOL.md, H-FND-01 step 6).

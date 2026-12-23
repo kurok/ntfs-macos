@@ -55,6 +55,32 @@ static const struct reason_row {
 	{"engine_ro", false, "the engine mounted read-only"},
 };
 
+/* Why a disk was not ejected (T-M7-98): in notifications and the log only, so not in docs/REASONS.md. */
+static const struct {
+	const char *token;
+	const char *text;
+} eject_rows[] = {
+	{"stopping", "the daemon is stopping"},
+	{"not_clean", "the session did not end cleanly"},
+	{"disk_gone", "it is not there any more"},
+	{"fixed", "macOS says that this disk cannot be ejected"},
+	{"other_volume", "another volume on it is in use"},
+	{"unknown", "ntfsmac could not check if another volume on it is in use"},
+	{"busy", "it is still in use"},
+	{"refused", "macOS did not do it"},
+	{"no_answer", "macOS has not answered yet"},
+};
+
+const char *ntfsmac_report_eject_text(const char *token)
+{
+	size_t i;
+
+	for (i = 0; token != NULL && i < sizeof eject_rows / sizeof eject_rows[0]; i++)
+		if (strcmp(eject_rows[i].token, token) == 0)
+			return eject_rows[i].text;
+	return "";
+}
+
 static const struct reason_row *find(const char *token)
 {
 	size_t i;

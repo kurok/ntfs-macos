@@ -97,7 +97,7 @@ echo "== 2. unmount of the rw volume (section 4.5), and mounting it again"
 check "the clean volume returns to Appeared" wait_for 60 listed "$cb" "Appeared *"
 check "its mount point directory is gone" sh -c "[ ! -e '/Volumes/$CLEAN' ]"
 check "the journal entry was removed by the clean session" [ "$(journal_count)" = 0 ]
-check "the daemon told the user: ejected, all data written (the full text, so the drive flush was confirmed)" sh -c "sudo -n grep -q 'ejected, all data written\\.' $LOG"
+check "the daemon told the user: unmounted, all data written (the full text, so the drive flush was confirmed)" sh -c "sudo -n grep -q 'unmounted, all data written\\.' $LOG"
 check "no notification says that the drive did not confirm its cache flush" sh -c "! sudo -n grep -q 'did not confirm' $LOG"
 check "the worker's drive flush is not refused by its sandbox" sh -c "! sudo -n grep -q 'DKIOCSYNCHRONIZE failed' $CLOG"
 "$CLI" mount "$cb" 2>&1
@@ -167,9 +167,9 @@ check "I-DMN-32: the probe finds the volume neither corrupt nor mirror_split" \
 	sh -c "[ '$pst' != corrupt ] && [ '$pst' != mirror_split ]"
 # Observation, not a pass condition: a session that the stop ended with the positive clean-session
 # proof had `U 0` as its last channel record (rule 1); the daemon then removed the journal entry
-# and told the user "ejected, all data written".
-if [ "$(journal_count)" = 0 ] && contains "$new" "ejected, all data written"; then
-	note "I-DMN-32: the session channel ended with U 0 (clean session: journal entry removed, ejected, all data written)"
+# and told the user "unmounted, all data written".
+if [ "$(journal_count)" = 0 ] && contains "$new" "unmounted, all data written"; then
+	note "I-DMN-32: the session channel ended with U 0 (clean session: journal entry removed, unmounted, all data written)"
 else
 	note "I-DMN-32: the session was not proven clean (journal entries: $(journal_count)); U 0 not shown"
 fi

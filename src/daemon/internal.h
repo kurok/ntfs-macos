@@ -1320,11 +1320,11 @@ ntfsmac_dmn_status ntfsmac_errwatch_feed(ntfsmac_errwatch *w, const char *buf,
 void ntfsmac_errwatch_eof(ntfsmac_errwatch *w);
 /*
  * Positive clean-session proof of section 7 for a rw session. The caller adds
- * the facts the parser cannot know (unmount seen before exit, not re-adopted,
- * exit status 0) through the arguments.
+ * the facts the parser cannot know (unmount seen before exit, exit status 0)
+ * through the arguments.
  */
 bool ntfsmac_errwatch_clean_proof(const ntfsmac_errwatch *w, bool unmount_seen_first,
-				  bool re_adopted, int worker_exit_status);
+				  int worker_exit_status);
 
 /*
  * The pipe and the reading (errwatch_io.c). `pipe_open` makes both ends
@@ -1371,8 +1371,8 @@ ntfsmac_dmn_status ntfsmac_errwatch_drain(ntfsmac_errwatch *w, int rd, unsigned 
  *      ntfsmac_session_note_write_error();
  *   5. step 3 of 4.5: ntfsmac_session_end() after the worker exit and ntfsmac_errwatch_drain();
  *      show the notification that matches `res->report`, then ntfsmac_session_free().
- * A daemon restart re-adopts a session without a ntfsmac_session object: it can never be
- * proven clean, so the entry and the marker stay (section 7).
+ * A session of an earlier daemon has no ntfsmac_session object: after a restart its read/write
+ * mount is unmounted by force, and the entry and the marker stay (section 7, reconcile.c).
  */
 
 #define NTFSMAC_BLOCK0_BYTES 4096u /* the bytes of section 4.1 step 4 that bind the device */
@@ -1601,7 +1601,7 @@ typedef struct ntfsmac_session_end_result {
 
 /*
  * Section 4.5 step 3. A rw session is clean only if all hold: the positive proof of section 7
- * (ntfsmac_errwatch_clean_proof, never re-adopted), the journal state is `open`, the daemon's
+ * (ntfsmac_errwatch_clean_proof), the journal state is `open`, the daemon's
  * device sync (`fsync`) succeeded, and `volmark clear` exited 0 (skipped when marker=none).
  * Then the entry is removed (path 1). Anything less leaves the entry and the flag in place
  * ("silence is never success"). An `E` record or a protocol error also records state=write_error.
@@ -1675,21 +1675,17 @@ ntfsmac_dmn_status ntfsmac_session_marker_write(const ntfsmac_session_sys *sys,
  * list of live mounts and gives one item per entry or per mount to act on.
  */
 typedef enum ntfsmac_reconcile_action {
-	NTFSMAC_RECONCILE_KEEP_ENTRY = 0, /* no live mount: entry stays, next mount is ro */
-	NTFSMAC_RECONCILE_READOPT,        /* live worker and mount: re-adopt (never clean) */
-	NTFSMAC_RECONCILE_FORCE_UNMOUNT   /* re-adoption impractical */
+	NTFSMAC_RECONCILE_KEEP_ENTRY = 0, /* no writable live mount: entry stays, next mount is ro */
+	NTFSMAC_RECONCILE_FORCE_UNMOUNT   /* a writable live mount of the entry: the entry stays too */
 } ntfsmac_reconcile_action;
 
 /*
  * One live mount, as the platform lister sees it. `mount_point` is the path
  * under /Volumes; it is a name the daemon created, never read from a disk.
- * `worker_pid` is the pid of a live worker that serves this mount, or 0 if
- * none was found (the lister of this task never finds one, see reconcile.c).
  */
 typedef struct ntfsmac_live_mount {
 	char mount_point[128];   /* same size as ntfsmac_mountpoint.path */
 	bool read_only;           /* MNT_RDONLY */
-	pid_t worker_pid;
 	/* T-M7-12: what the entry recorded at mount time is compared with these (struct statfs) */
 	uint32_t owner;           /* f_owner */
 	uint64_t fsid;            /* f_fsid */
@@ -1697,11 +1693,9 @@ typedef struct ntfsmac_live_mount {
 } ntfsmac_live_mount;
 
 /*
- * The callback gets the entry, the action and, for READOPT and
- * FORCE_UNMOUNT, the live mount it applies to (NULL for KEEP_ENTRY). The
- * pointer is valid only during the call. A non-zero return stops the run.
- * (T-M4-05 added the `mount` parameter: without it the daemon cannot know
- * which path to unmount or which worker to adopt.)
+ * The callback gets the entry, the action and, for FORCE_UNMOUNT, the live
+ * mount to unmount (NULL for KEEP_ENTRY). The pointer is valid only during
+ * the call. A non-zero return stops the run.
  */
 typedef int (*ntfsmac_reconcile_cb)(const ntfsmac_journal_entry *e,
 				    ntfsmac_reconcile_action action,
@@ -1716,9 +1710,8 @@ typedef struct ntfsmac_reconcile_item {
 
 /*
  * Pure planner. Every entry gets at least one item. Returns the number of
- * items written; if `cap` is too small it returns 0 and sets *needed (when
- * not NULL) to the capacity that suffices. `items` may be NULL with cap 0
- * to ask for the size: the bound is `n_entries + n_mounts`.
+ * items written, or 0 when `cap` is below `n_entries + n_mounts`, the most it
+ * can write.
  */
 size_t ntfsmac_reconcile_plan(const ntfsmac_journal_entry *entries, size_t n_entries,
 			      const ntfsmac_live_mount *mounts, size_t n_mounts,
@@ -1732,7 +1725,7 @@ bool ntfsmac_reconcile_name_matches(const ntfsmac_journal_entry *e, const char *
  * True if `m` is the mount of the entry's session (T-M7-12): the name matches, and the entry
  * recorded the mount (has_mount) with the owner, f_fsid and source that `m` has now. An entry
  * without the record (format 1, or a daemon that stopped before it was written) matches nothing:
- * its mount is never unmounted or adopted, and the entry stays (the next mount is read-only).
+ * its mount is never unmounted, and the entry stays (the next mount is read-only).
  * Pure.
  */
 bool ntfsmac_reconcile_mount_matches(const ntfsmac_journal_entry *e, const ntfsmac_live_mount *m);
@@ -1832,8 +1825,7 @@ ntfsmac_dmn_status ntfsmac_reconcile_run_with(ntfsmac_journal *j,
  * default NTFSMAC_JOURNAL_LIST_MAX; tests use a small one). A journal with more entries than the
  * bound is reconciled on the entries that were listed; the run logs how many were left out and
  * sets `*unlisted` (may be NULL) to that number. Entries left out stay as they are: a mount of
- * such a volume still finds its entry by serial and is decided from it (T-M7-15). A cut listing
- * adopts no mount: every READOPT of the plan is turned into FORCE_UNMOUNT.
+ * such a volume still finds its entry by serial and is decided from it (T-M7-15).
  */
 ntfsmac_dmn_status ntfsmac_reconcile_run_limit(ntfsmac_journal *j,
 					       const ntfsmac_live_mount *mounts,

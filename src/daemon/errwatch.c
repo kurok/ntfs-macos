@@ -197,7 +197,7 @@ void ntfsmac_errwatch_eof(ntfsmac_errwatch *w)
 }
 
 bool ntfsmac_errwatch_clean_proof(const ntfsmac_errwatch *w, bool unmount_seen_first,
-				  bool re_adopted, int worker_exit_status)
+				  int worker_exit_status)
 {
 	const uint32_t need = NTFSMAC_EW_SAW_S_RW | NTFSMAC_EW_SAW_U | NTFSMAC_EW_SAW_U0 | NTFSMAC_EW_EOF;
 	const uint32_t deny = NTFSMAC_EW_SAW_S_RO | NTFSMAC_EW_SAW_E | NTFSMAC_EW_PROTOCOL_ERROR;
@@ -209,5 +209,5 @@ bool ntfsmac_errwatch_clean_proof(const ntfsmac_errwatch *w, bool unmount_seen_f
 		return false;
 	if (w->line_len != 0u || w->records < 2u || w->records > NTFSMAC_ERRWATCH_RECORDS_MAX)
 		return false;
-	return unmount_seen_first && !re_adopted && worker_exit_status == 0;
+	return unmount_seen_first && worker_exit_status == 0;
 }

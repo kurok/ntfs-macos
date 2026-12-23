@@ -262,6 +262,26 @@ stop_holder() {
 	hpid=
 }
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
+# watch_wait BSD: dmn_watch.pl beside a wait with asked_state, from $t0 on. watch_end TEXT: all that it saw when
+# something was late, else its last line only
+watch_wait() {
+	: >"$work/ask"
+	sudo -n perl "$d/tests/integration/daemon/dmn_watch.pl" "$t0" "$work/ask" "$LOG" "$CLI" "$1" \
+		"$(ps -o pgid= -p $$ | tr -d ' ')" >"$work/watch.out" 2>&1 &
+}
+watch_end() {
+	echo end >>"$work/ask"
+	wait_for 90 grep -q '^watch: end' "$work/watch.out" || echo "$1: the watcher did not end"
+	if grep -q ' ms: LATE' "$work/watch.out"; then cat "$work/watch.out"; else tail -n 2 "$work/watch.out"; fi |
+		grep -v '^watch: end' | sed "s/^/$1: /"
+}
+# asked_state BSD STATE: has_state, with the lines for dmn_watch.pl (no new program between them and the question)
+asked_state() {
+	echo question >>"$work/ask"
+	_as=$(state_of "$1")
+	echo "answer '$_as'" >>"$work/ask"
+	[ "$_as" = "$2" ]
+}
 worker_of() { ps -axww -o pid=,args= | awk -v m=" $1 -o " -v c="$INSTALL/ntfsmac-worker" 'index($0, c) && index($0, m) { print $1; exit }'; }
 # search_as_root: one search for the holders of $mp, with a limit of 10 s
 search_as_root() { sudo -n "$work/bin/dmn_holders" search "$mp" 10 2>&1; }
@@ -599,8 +619,10 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 	# is still busy with the unmount
 	hang_unmount() {
 		hang_make "$@" || return 1
-		[ -n "$why" ] || check "I-DMN-38 $1: the volume returns to Appeared within 15 s" wait_for 15 has_state "$bsd" Appeared
+		watch_wait "$bsd"
+		[ -n "$why" ] || check "I-DMN-38 $1: the volume returns to Appeared within 15 s" wait_for 15 asked_state "$bsd" Appeared
 		echo "EVIDENCE I-DMN-38 $1: $(state_of "$bsd") $(($(now_ms) - t0)) ms after the kill"
+		watch_end "EVIDENCE I-DMN-38 $1 watch"
 		# part h has a sign of its own: the name can answer while a look at an open file does not
 		[ -n "$why" ] || [ "$1" = h ] || contains "$(new38)" "no answer about the directory $mp," ||
 			why="macOS was not busy with the unmount"

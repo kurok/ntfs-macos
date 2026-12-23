@@ -13,7 +13,8 @@ prints an error and exits 1, one that hangs, one with an empty list, and some wi
   - Suites: no script that sources dmn_lib.sh has a definition of its own of these helpers, no wait is built on an
     empty answer, I-DMN-14, I-DMN-16 and each S-DISC repetition compare the daemon's process id;
   - CopyLists: every tar list that sends dmn_lib.sh to a guest sends the helper file too;
-  - KillDaemon: tests/stress/disconnect/run.sh refuses --kill-daemon (the negative proof) in a criterion run.
+  - KillDaemon: tests/stress/disconnect/run.sh refuses --kill-daemon (the negative proof) in a criterion run;
+  - Watch: dmn_watch.pl, which runs beside a wait, shows a late question, and is quiet about one in time.
 Usage: tests/unit/ci/test_dmn_waits.py   (exit 0 = all pass, 77 = no perl)
   DMN_WAITS=FILE tests the helpers of FILE instead, for a mutation check.
 """
@@ -33,6 +34,8 @@ LIB = "tests/integration/daemon/dmn_lib.sh"
 WAITS = "tests/integration/daemon/dmn_waits.sh"
 WAITS_FILE = os.environ.get("DMN_WAITS") or os.path.join(REPO, WAITS)
 DISC_RUN = "tests/stress/disconnect/run.sh"
+WATCH = "tests/integration/daemon/dmn_watch.pl"
+UNMOUNT = "tests/integration/daemon/dmn_unmount_guest.sh"
 
 sys.path.insert(0, HERE)
 import check_guest_sources  # noqa: E402  (logical_lines, covered: the tar lists of the VM scripts)
@@ -321,6 +324,74 @@ class Waits(Helpers):
         t0 = time.time()
         self.false("empty", "tmo 1 sleep 30")
         self.assertLess(time.time() - t0, 10)
+
+
+class Watch(Helpers):
+    # the case (group 700) waits in a question that no signal ends; 802 is a process of the watcher itself (%d)
+    PS = ("  700   700     1 S    01:00 sh\n  700   801   700 U    00:03 ntfsmac\n  700   802    %d S    00:00 ntfsmac\n"
+          "    1    90     1 Ss   10:00 ntfsmacd\n    1    91     1 Ss   10:00 otherd\n    1    92     1 Ss   10:00 thirdd")
+    REPORT = "".join("Process:          %s [%s]\nUUID:  0\n  Thread 0x%s  10 samples\n  10  %s + 4 (x + 4) [0x1]\n\n" % r for r in (
+        ("ntfsmac", "801", "a1", "caseframe"), ("ntfsmac", "802", "a2", "ownframe"), ("ntfsmacd", "90", "a3", "daemonframe"),
+        ("otherd", "91", "a4", "otherframe"), ("thirdd", "92", "a5", "thirdframe"))).replace(
+            "caseframe + 4 (x + 4) [0x1]", "caseframe + 4 (x + 4) [0x1] (blocked by turnstile waiting for otherd [91] thread 0xa4)")
+
+    def watch(self, lines, late, cli="Mounted"):
+        """run the watcher with LINES in its file; with LATE nothing more comes until it has looked -> its output"""
+        with open(os.path.join(self.bin, "spindump"), "w") as f:
+            f.write('#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\nprintf "%s" "$FAKE_REPORT" >"$2"\n')
+        with open(os.path.join(self.bin, "ps"), "w") as f:  # the parent of ps is the look, whose parent is the watcher
+            f.write('#!/bin/sh\nw=$(/bin/ps -o ppid= -p $PPID)\nprintf "$FAKE_PS\\n" $w\n')
+        for n in ("spindump", "ps"):
+            os.chmod(os.path.join(self.bin, n), 0o755)
+        ask, log = os.path.join(self.t, "ask"), os.path.join(self.t, "log")
+        for p, text in ((ask, lines), (log, "an old line\n")):
+            with open(p, "w") as f:
+                f.write(text)
+        env = dict(os.environ, PATH=self.bin + ":" + os.environ["PATH"], T=self.t, FAKE_PS=self.PS, FAKE_REPORT=self.REPORT)
+        with open(os.path.join(self.t, "out"), "w+") as out:
+            p = subprocess.Popen(["perl", os.path.join(REPO, WATCH), str(int(time.time() * 1000)), ask, log,
+                                  os.path.join(self.bin, "cli-" + cli), "disk9", "700"], stdout=out, stderr=out, env=env)
+            if late:
+                def seen(what, end=time.time() + 40):
+                    while time.time() < end:
+                        with open(out.name) as f:
+                            if what in f.read():
+                                return True
+                        time.sleep(0.1)
+                    return False
+                self.assertTrue(seen("LATE"))
+                with open(log, "a") as f:
+                    f.write("a new line\n")
+                self.assertTrue(seen("log: a new line"))
+                with open(ask, "a") as f:
+                    f.write("answer 'Appeared'\nend\n")
+            self.assertEqual(p.wait(timeout=90), 0)
+            out.seek(0)
+            return out.read()
+
+    def test_a_question_that_hangs_is_shown(self):
+        out = self.watch("question\nanswer 'Unmounting'\nquestion\n", True)
+        for want in (r"\d ms: process: 801 700 U +00:03 ntfsmac\n", r"process: 90 1 Ss", r"asked again: list: after \d+ ms: BSD .*disk9 ",
+                     r"asked again: status disk9: after \d+ ms: .*state: Mounted", r"stack: +10 +caseframe", r"stack: +10 +daemonframe",
+                     r"stack: +10 +otherframe", r"answer 'Appeared', after [3-9]\d{3,} ms|answer 'Appeared', after \d{5,} ms",
+                     r"ms: 2 questions, the longest \d{4,} ms\nwatch: end\n$"):
+            self.assertRegex(out, want)
+        for no in ("process: 802", "process: 91", "ownframe", "thirdframe", "an old line"):
+            self.assertNotIn(no, out)
+        self.assertEqual(out.count("LATE"), 1)
+
+    def test_answers_in_time_are_two_lines(self):
+        out = self.watch("question\nanswer 'Unmounting'\nquestion\nanswer 'Appeared'\nend\n", False)
+        self.assertRegex(out, r"ms: 2 questions, the longest \d+ ms\nwatch: end\n$")
+        self.assertNotIn("LATE", out)
+
+    def test_the_question_of_the_case_is_has_state(self):
+        code = body_of(UNMOUNT, "asked_state") + "work=$T; "
+        self.true("Appeared", code + "asked_state disk9 Appeared")
+        self.false("Unmounting", code + "asked_state disk9 Appeared")
+        self.false("error", code + "asked_state disk9 Appeared")
+        with open(os.path.join(self.t, "ask")) as f:
+            self.assertEqual(f.read(), "question\nanswer 'Appeared'\nquestion\nanswer 'Unmounting'\nquestion\nanswer ''\n")
 
 
 def suites():

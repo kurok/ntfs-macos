@@ -157,7 +157,8 @@ sudo -n install -m 755 -o root -g wheel "$work/worker.real" "$INSTALL/ntfsmac-wo
 sudo -n install -m 644 -o root -g wheel "$work/worker.sb.real" "$SBX/worker.sb"
 sudo -n install -m 644 -o root -g wheel "$work/req" "/Library/Application Support/ntfs-macos/cli-requirement"
 wait_for 120 has_state "$bsd" Failed || true
-wait_for 90 sh -c "[ \"\$(workers)\" = 0 ]" || true
+# only a wait, not a check: the restart stops a worker that is left, and with one that stays the next check fails (no mount)
+wait_for 90 no_workers || true
 start_daemon # back to the requirement of the installed CLI
 # 19.e accepted: clean volume with an entry (the restart attached the disk again)
 settle "$bsd"

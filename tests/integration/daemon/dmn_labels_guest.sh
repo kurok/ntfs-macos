@@ -109,22 +109,22 @@ eq "I-DMN-18: nothing was created in / by the daemon" "$after_root" "$before_roo
 note "entries left in /Volumes: $(ls -A /Volumes | tr '\n' '|')"
 
 # ---------------------------------------------------------------- I-DMN-33 (T-M7-32)
-# dirfds: the numbered descriptors of ntfsmacd that are directories under /Volumes (lsof -p); -1 without a daemon
+# dirfd_look: df_list gets the numbered descriptors of ntfsmacd that are directories under /Volumes, one FD=PATH per line;
+# status 1: no daemon, or no list from lsof
+dirfd_look() {
+	df_pid=$(daemon_pid)
+	[ -n "$df_pid" ] && df_all=$(lsof_list 60 -p "$df_pid" -F ftn) || return 1
+	df_list=$(printf '%s\n' "$df_all" | awk '
+		/^f/ { fd = substr($0, 2) } /^t/ { t = substr($0, 2) }
+		/^n/ { if (fd ~ /^[0-9]+$/ && t == "DIR" && index(substr($0, 2), "/Volumes/") == 1) printf "%s=%s\n", fd, substr($0, 2) }')
+}
+# dirfds: their number, asked again for DIRFD_S seconds; -1: no daemon, or no list from lsof
+DIRFD_S=30
 dirfds() {
-	_p=$(daemon_pid)
-	[ -n "$_p" ] || { echo -1; return; }
-	sudo -n lsof -nP -p "$_p" -F ftn 2>/dev/null | awk '
-		/^f/ { fd = substr($0, 2) } /^t/ { t = substr($0, 2) }
-		/^n/ { if (fd ~ /^[0-9]+$/ && t == "DIR" && index(substr($0, 2), "/Volumes/") == 1) c++ }
-		END { print c + 0 }'
+	wait_for "$DIRFD_S" dirfd_look || { echo -1; return; }
+	printf '%s' "$df_list" | awk 'END { print NR }'
 }
-dirfd_names() {
-	_p=$(daemon_pid)
-	[ -n "$_p" ] || return 0
-	sudo -n lsof -nP -p "$_p" -F ftn 2>/dev/null | awk '
-		/^f/ { fd = substr($0, 2) } /^t/ { t = substr($0, 2) }
-		/^n/ { if (fd ~ /^[0-9]+$/ && t == "DIR" && index(substr($0, 2), "/Volumes/") == 1) printf "%s=%s|", fd, substr($0, 2) }'
-}
+dirfd_names() { dirfd_look && printf '%s' "$df_list" | tr '\n' '|'; }
 # plant_watch OUT: wait up to 90 s for a new entry in /Volumes, enter it at once and create the file
 # I-DMN-33.planted there; OUT gets "under PATH" (the file lies in the directory itself, on the system
 # volume), "late PATH" (the mount covered the directory first: the file went into the NTFS volume),
@@ -202,7 +202,11 @@ if [ -z "${DMN_ONLY:-}" ] || contains " $DMN_ONLY " " I-DMN-33 "; then
 	echo "EVIDENCE I-DMN-33: leftover directories in /Volumes made during the cycles: $nleft: $(printf '%s' "$left" | tr '\n' '|')"
 	check "I-DMN-33: all $DMN33_CYCLES cycles ran, no more ($ncyc)" [ "$ncyc" -eq "$DMN33_CYCLES" ]
 	check "I-DMN-33: at least one cycle placed the file in the mount point directory itself ($under of $ncyc)" [ "$under" -ge 1 ]
-	eq "I-DMN-33: growth of the daemon's /Volumes directory descriptors over $ncyc cycles" "$((n1 - n0))" 0
+	if [ "$n0" -ge 0 ] && [ "$n1" -ge 0 ]; then
+		eq "I-DMN-33: growth of the daemon's /Volumes directory descriptors over $ncyc cycles" "$((n1 - n0))" 0
+	else
+		failf "I-DMN-33: could not look at the daemon's /Volumes directory descriptors: $n0 before, $n1 after the cycles (-1: no daemon, or lsof gave no list)"
+	fi
 	# the attach after the cycles; when it fails, the daemon's lines of that attach say why (recorded as evidence)
 	lb=$(logcat | wc -l | tr -d ' ')
 	b=$(attach_image "$img33")

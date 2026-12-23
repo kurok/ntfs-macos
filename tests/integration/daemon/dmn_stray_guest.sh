@@ -57,16 +57,18 @@ clog_starts() { sudo -n grep -cF "FUSE2-START $victim" "$CLOG" 2>/dev/null || tr
 # holder but that service counts. It is known by the path of its program, not by its name; a process
 # that ended after lsof listed it has no path and counts until the next look.
 APPLE_SERVER_DIR=/System/Library/PrivateFrameworks/UVFSXPCService.framework/
-# other_holders BSD: the lsof lines of the holders of the device that are not Apple's service
+# other_holders BSD: the lsof lines of the holders of the device that are not Apple's service; status 1: no list from lsof
 other_holders() {
-	dev_holders "$1" | while read -r _hl; do
+	_oh=$(dev_holders "$1") || return 1
+	[ -n "$_oh" ] || return 0
+	printf '%s\n' "$_oh" | while read -r _hl; do
 		case $(ps -ww -o comm= -p "$(echo "$_hl" | awk '{ print $2 }')" 2>/dev/null) in
 		"$APPLE_SERVER_DIR"*) ;;
 		*) printf '%s\n' "$_hl" ;;
 		esac
 	done
 }
-no_other_holder() { [ -z "$(other_holders "$1")" ]; }
+no_other_holder() { _no=$(other_holders "$1") && [ -z "$_no" ]; }
 has_apple_mount() { [ -n "$(apple_mounted "$1")" ]; }
 # eject_disk BSD: what Finder's eject does, as the user and without force. Asked again by wait_for: right after a
 # mount a service of the system can use it for a moment. A disk that is gone was ejected. In a subshell: tmo and
@@ -104,8 +106,8 @@ stray_case() {
 	if wait_for 60 no_other_holder "$bsd"; then
 		pass "$id: no process but Apple's NTFS service holds /dev/$bsd within 60 s"
 	else
-		failf "$id: a process that is not Apple's NTFS service still holds /dev/$bsd after 60 s"
-		other_holders "$bsd" | sed 's/^/NOTE: /'
+		failf "$id: after 60 s a process that is not Apple's NTFS service still holds /dev/$bsd, or lsof gave no list"
+		{ other_holders "$bsd" || echo "could not look: lsof gave no list"; } | sed 's/^/NOTE: /'
 	fi
 	new=$(logcat | tail -n +"$((l0 + 1))")
 	echo "-- $id: daemon lines of the attach"
@@ -127,7 +129,7 @@ stray_case() {
 	wait_for 20 has_apple_mount "$bsd" || true
 	am=$(apple_mounted "$bsd")
 	note "$id: Apple's own ntfs.fs mount of the disk after the failed start: ${am:-none}"
-	ah=$(dev_holders "$bsd")
+	ah=$(dev_holders "$bsd") || ah="unknown (lsof gave no list)"
 	note "$id: the holders of the device now: ${ah:-none}"
 	if wait_for 30 eject_disk "$bsd"; then
 		pass "$id: the user can eject the disk without force"

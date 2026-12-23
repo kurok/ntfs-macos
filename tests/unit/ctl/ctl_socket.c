@@ -102,17 +102,25 @@ static void send_str(int fd, const char *s, size_t n)
 	}
 }
 
+static long long mono_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
 /* Read until `want` newlines, EOF or timeout. Returns bytes read. */
 static size_t slurp(int fd, char *buf, size_t cap, int want, int timeout_ms, bool *eof)
 {
 	size_t have = 0;
 	int lines = 0;
-	long long end = (long long)time(NULL) * 1000 + timeout_ms;
+	long long end = mono_ms() + timeout_ms;
 
 	*eof = false;
 	while (lines < want && have + 1 < cap) {
 		struct pollfd p = {fd, POLLIN, 0};
-		long long left = end - (long long)time(NULL) * 1000;
+		long long left = end - mono_ms();
 		ssize_t r;
 
 		if (left <= 0 || poll(&p, 1, (int)left) <= 0)
@@ -414,14 +422,6 @@ static void test_peer(void)
 	close(fd);
 
 	ntfsmac_ctl_stop(v.ctl);
-}
-
-static long long mono_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 /* U-CTL-SOCK-06: one thread, so a refused or silent peer must cost almost nothing (M3). */

@@ -126,6 +126,31 @@ no_fuse_mounts() { [ "$(mount | grep -cF macfuse)" = 0 ]; }
 # path_gone PATH: nothing is there; an empty PATH (a mount point that was never known) is not "gone"
 path_gone() { [ -n "$1" ] && tmo 10 test ! -e "$1"; }
 
+# ---- who holds a device or a directory (lsof) ----
+# "Nobody holds it" needs a list. The status of lsof does not say if there is one: it also ends with 1 when it found
+# nothing for the process or the file that was asked for. A list always has lines (the head, the process), so an empty
+# one is no look, and neither is one that the time limit cut off (T-M7-142).
+# lsof_list SECONDS ARGS...: the list of `lsof -nP ARGS...` as root; status 1 and no text when there is no list
+lsof_list() {
+	_ll_s=$1
+	shift
+	_ll_rc=0
+	_ll=$(tmo "$_ll_s" sudo -n lsof -nP "$@" 2>/dev/null) || _ll_rc=$?
+	[ -n "$_ll" ] && [ "$_ll_rc" -lt 126 ] || return 1
+	printf '%s\n' "$_ll"
+}
+# dev_holders BSD: the lsof lines of every process that holds /dev/BSD, /dev/rBSD or one of their slices; status 1: no look
+dev_holders() {
+	_dh=$(lsof_list 60) || return 1
+	printf '%s\n' "$_dh" | grep -E "/dev/r?$1(s[0-9]+)?\$" || true
+}
+# no_device_holder BSD: a list from lsof has no holder. nh_look: no (there was no list) or yes; nh_list: the holders
+no_device_holder() {
+	nh_look=yes
+	nh_list=$(dev_holders "$1") || { nh_look=no; return 1; }
+	[ -z "$nh_list" ]
+}
+
 # ---- Finder ----
 # apple_events [SECONDS]: this session may send Apple events to Finder; ae_rc and ae_out are the status and the text of
 # osascript. Without the permission the system asks on the screen, nobody answers in an unattended guest, and osascript

@@ -112,12 +112,20 @@ module_of() {
 		tmo 15 sudo -n lsof -p "$_p" 2>/dev/null | grep -q " $_dev\$" && echo "$_p"
 	done
 }
-# no module instance serves a volume any more (the one without a volume may stay), and there is at most one other
+# no module instance serves a volume any more (the one without a volume may stay), and there is at most one other. An
+# instance that ended after ps had listed it has no list and serves nothing; one that still runs needs a look.
+# modules_why: why the last answer was no
 modules_idle() {
-	for _p in $(ps -axo pid=,comm= | awk '/fsmodule\.macfuse/ { print $1 }'); do
-		tmo 15 sudo -n lsof -p "$_p" 2>/dev/null | grep -q ' /dev/rdisk' && return 1
+	modules_why=
+	for _mi_p in $(module_all); do
+		if _mi=$(lsof_list 15 -p "$_mi_p"); then
+			if printf '%s\n' "$_mi" | grep -q ' /dev/rdisk'; then modules_why="instance $_mi_p holds a raw disk"; return 1; fi
+		elif ps -p "$_mi_p" >/dev/null 2>&1; then
+			modules_why="could not look at instance $_mi_p: lsof gave no list"
+			return 1
+		fi
 	done
-	[ "$(module_all | wc -w | tr -d ' ')" -le 1 ]
+	[ "$(module_all | wc -w | tr -d ' ')" -le 1 ] || { modules_why="more than one instance"; return 1; }
 }
 hide_journal() { mkdir -p "$work/jsave" && sudo -n sh -c "mv $JDIR/* $work/jsave/" 2>/dev/null; }
 restore_journal() { sudo -n sh -c "mv $work/jsave/* $JDIR/" 2>/dev/null; }
@@ -336,6 +344,7 @@ rep_cleanup() {
 	detach_all
 	check "$id: nothing is left behind after the repetition (no worker, no macfuse mount)" wait_for 30 nothing_left
 	check "$id: no module instance serves a volume any more, at most one instance remains (now: $(module_all))" wait_for "$step" modules_idle
+	[ -z "$modules_why" ] || note "$id: the module instances at the end of the wait: $modules_why"
 	if ! answers; then
 		failf "$id: the daemon does not answer after the repetition"
 		kstart_daemon

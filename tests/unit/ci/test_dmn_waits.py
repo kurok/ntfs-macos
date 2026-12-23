@@ -9,6 +9,7 @@ prints an error and exits 1, one that hangs, one with an empty list, and some wi
   - Answers: the helpers with each of these stand-ins; the definitions that the suites had before (OLD_FORMS) are run
     with the same ones, and must be wrong there, else the stand-ins do not show the fault;
   - Waits: wait_for ends at its number of seconds although the check is slow, and leaves the caller's variables alone;
+  - Holders: nobody holds a device only when lsof gave a list without it (T-M7-142);
   - Suites: no script that sources dmn_lib.sh has a definition of its own of these helpers, no wait is built on an
     empty answer, I-DMN-14, I-DMN-16 and each S-DISC repetition compare the daemon's process id;
   - CopyLists: every tar list that sends dmn_lib.sh to a guest sends the helper file too;
@@ -68,7 +69,13 @@ for _state in ("Mounted", "Unmounting", "Failed", "Appeared"):
 # A stand-in never hands a command that it does not know to the host: it writes it down, and the test fails (check_refused).
 REFUSE = 'refuse() { echo "${0##*/} $*" >>"$T/refused"; echo "stand-in ${0##*/}: refused: $*" >&2; exit 97; }\n'
 STUBS = {
-    "sudo": REFUSE + '[ "$1" = -n ] && shift; case $1 in launchctl) exec "$@" ;; *) refuse "$@" ;; esac',
+    "sudo": REFUSE + '[ "$1" = -n ] && shift; case $1 in launchctl | lsof) exec "$@" ;; *) refuse "$@" ;; esac',
+    # a whole list (FAKE_LSOF=list: $FAKE_ROWS after a line that every list has), no list (fail: as an error, or as for a
+    # process that has ended), or one that the time limit cut off before the line of the holder
+    "lsof": 'echo x >>"$T/lsof.asked"\ncase ${FAKE_LSOF:-fail} in list) ;; cut) echo "launchd 1 root cwd DIR 1,18 704 2 /"; exit 142 ;;\n'
+            'later) [ "$(wc -l <"$T/lsof.asked")" -ge 3 ] || exit 1 ;; *) exit 1 ;; esac\n'
+            'case $* in *"-F ftn"*) echo p4242 ;; *) echo "launchd 1 root cwd DIR 1,18 704 2 /" ;; esac\n'
+            '[ -z "${FAKE_ROWS:-}" ] || printf "%s\\n" "$FAKE_ROWS"',
     "launchctl": '[ -z "${FAKE_PID:-}" ] || printf "\\tstate = running\\n\\tpid = %s\\n" "$FAKE_PID"',
     "ps": 'printf "%s\\n" "${FAKE_PS:-}"',
     "mount": 'printf "%s\\n" "${FAKE_MOUNT:-}"',
@@ -88,6 +95,13 @@ left_mounted() { [ "$(state_of "$1")" != Mounted ]; }
 '''
 
 
+# the same for the questions to lsof before T-M7-142
+OLD_LSOF = '''
+dev_holders() { tmo 60 sudo -n lsof -nP 2>/dev/null | grep -E "/dev/r?$1(s[0-9]+)?\\$"; }
+no_device_holder() { [ -z "$(dev_holders "$1")" ]; }
+'''
+
+
 def read(rel):
     with open(os.path.join(REPO, rel), encoding="utf-8") as f:
         return f.read()
@@ -99,6 +113,16 @@ def check_refused(case, t):
     if os.path.exists(p):
         with open(p) as f:
             case.fail("a command that the stand-ins do not simulate: " + f.read())
+
+
+def body_of(rel, *names):
+    """the text of the functions NAMES of a script (one line, or up to the first line that is only `}`)"""
+    text, out = read(rel), []
+    for n in names:
+        m = re.search(r"(?m)^%s\(\) \{(.*\}$|(\n|.)*?\n\}$)" % re.escape(n), text)
+        assert m, "%s has no function %s" % (rel, n)
+        out.append(m.group(0))
+    return "\n".join(out) + "\n"
 
 
 def functions(text):
@@ -372,6 +396,87 @@ yank_image() { rm -rf "$T/worker" "$T/vol"; mv "$T/mp" "$T/mp.dead"; [ -z "${CRA
 """
 
 
+class Holders(Helpers):
+    """T-M7-142: "nobody holds the device" needs a list from lsof: one that failed or was cut off is no look"""
+    HOLDER = "ntfsmac-w 5555 root 5u BLK 1,9 0x4000000 700 /dev/%s"
+    SAY = 'pass() { echo "PASS: $*"; }; failf() { echo "FAIL: $*"; }; note() { echo "NOTE: $*"; }\n'
+
+    def test_only_a_list_without_the_device_is_no_holder(self):
+        self.true("empty", "no_device_holder disk9", FAKE_LSOF="list")
+        self.true("empty", "no_device_holder disk9", FAKE_LSOF="list", FAKE_ROWS=self.HOLDER % "disk99s1")
+        for dev in ("disk9", "rdisk9", "disk9s1", "rdisk9s2"):
+            self.false("empty", "no_device_holder disk9", FAKE_LSOF="list", FAKE_ROWS=self.HOLDER % dev)
+        for how in ("fail", "cut"):
+            self.false("empty", "no_device_holder disk9", FAKE_LSOF=how)
+            self.false("empty", "dev_holders disk9", FAKE_LSOF=how)
+        self.assertEqual(self.sh("empty", "dev_holders disk9", FAKE_LSOF="list", FAKE_ROWS=self.HOLDER % "disk9"),
+                         (0, self.HOLDER % "disk9" + "\n"))
+        self.assertEqual(self.sh("empty", "dev_holders disk9", FAKE_LSOF="list"), (0, ""))
+
+    def test_the_old_forms_fail_with_these_stand_ins(self):
+        for how in ("fail", "cut"):
+            self.true("empty", OLD_LSOF + "no_device_holder disk9", FAKE_LSOF=how)
+
+    def device(self, **env):
+        code = self.SAY + body_of(LIB, "check_no_device_holder") + "check_no_device_holder ID disk9 0"
+        return self.sh("empty", code, **env)
+
+    def test_the_check_says_that_it_could_not_look(self):
+        rc, out = self.device(FAKE_LSOF="list")
+        self.assertEqual((rc, out), (0, "PASS: ID: no process holds /dev/disk9 within 0 s\n"))
+        rc, out = self.device(FAKE_LSOF="fail")
+        self.assertNotEqual(rc, 0)
+        self.assertRegex(out, r"^FAIL: ID: could not look")
+        rc, out = self.device(FAKE_LSOF="list", FAKE_ROWS=self.HOLDER % "rdisk9")
+        self.assertNotEqual(rc, 0)
+        self.assertRegex(out, r"^FAIL: ID: a process still holds /dev/disk9 after 0 s\nNOTE: ntfsmac-w 5555 ")
+
+    def test_a_failed_look_is_asked_again(self):
+        self.true("empty", "wait_for 20 no_device_holder disk9", FAKE_LSOF="later")
+
+    def test_other_holders_of_the_stray_suite(self):
+        code = body_of("tests/integration/daemon/dmn_stray_guest.sh", "other_holders", "no_other_holder")
+        code = "APPLE_SERVER_DIR=/Apple/\n" + code + "no_other_holder disk9"
+        self.true("empty", code, FAKE_LSOF="list")
+        self.true("empty", code, FAKE_LSOF="list", FAKE_ROWS=self.HOLDER % "disk9", FAKE_PS="/Apple/UVFSService")
+        self.false("empty", code, FAKE_LSOF="list", FAKE_ROWS=self.HOLDER % "disk9", FAKE_PS="/opt/x/ntfsmac-worker")
+        self.false("empty", code, FAKE_LSOF="fail")
+
+    def dirfds(self, **env):
+        code = body_of("tests/integration/daemon/dmn_labels_guest.sh", "dirfd_look", "dirfds") + "DIRFD_S=0\ndirfds"
+        return self.sh("empty", code, **dict({"FAKE_PID": "4242"}, **env))[1].strip()
+
+    def test_directory_descriptors_of_the_daemon(self):
+        rows = "fcwd\ntDIR\nn/\nf3\ntDIR\nn/Volumes/A\nf4\ntREG\nn/Volumes/A/x\nf5\ntDIR\nn/Volumes/B\nf6\ntDIR\nn/private/var"
+        self.assertEqual(self.dirfds(FAKE_LSOF="list", FAKE_ROWS=rows), "2")
+        self.assertEqual(self.dirfds(FAKE_LSOF="list"), "0")
+        self.assertEqual(self.dirfds(FAKE_LSOF="fail"), "-1")
+        self.assertEqual(self.dirfds(FAKE_LSOF="list", FAKE_PID=""), "-1")
+        # -1 before and after is no growth of 0
+        text = read("tests/integration/daemon/dmn_labels_guest.sh")
+        self.assertRegex(text, r'if \[ "\$n0" -ge 0 \] && \[ "\$n1" -ge 0 \]; then\n\s*eq "I-DMN-33: growth')
+
+    # `ps -axo` lists the module, and `ps -p PID` says if it still runs
+    MODULE_PS = 'ps() { case $* in *-p*) [ -n "${ALIVE:-}" ] ;; *) for m in $MODULES; do echo "$m /x/io.macfuse.app.fsmodule.macfuse-local"; done ;; esac; }\n'
+
+    def modules(self, **env):
+        code = self.MODULE_PS + body_of("tests/stress/kill/kill_guest.sh", "module_all", "modules_idle") + "modules_idle"
+        return self.sh("empty", code + ' || { rc=$?; echo "$modules_why"; exit $rc; }', **env)
+
+    def test_modules_idle_needs_a_look_at_every_module_that_runs(self):
+        serves = "fsmodule 77 user 5u CHR 1,9 0t0 700 /dev/rdisk12s1"
+        self.assertEqual(self.modules(MODULES="77", ALIVE="1", FAKE_LSOF="list")[0], 0)
+        self.assertEqual(self.modules(MODULES="", FAKE_LSOF="fail")[0], 0)
+        self.assertNotEqual(self.modules(MODULES="77", ALIVE="1", FAKE_LSOF="list", FAKE_ROWS=serves)[0], 0)
+        self.assertNotEqual(self.modules(MODULES="77 78", ALIVE="1", FAKE_LSOF="list")[0], 0)  # at most one may stay
+        for how in ("fail", "cut"):
+            rc, out = self.modules(MODULES="77", ALIVE="1", FAKE_LSOF=how)
+            self.assertNotEqual(rc, 0, how)
+            self.assertIn("could not look", out)
+        # it ended after ps had listed it: not a failure
+        self.assertEqual(self.modules(MODULES="77", FAKE_LSOF="fail")[0], 0)
+
+
 @unittest.skipUnless(sys.platform == "darwin", "the guest scripts are written for macOS")
 class Simulation(unittest.TestCase):
     """the case code of the suites in the simulated guest: what they report when the daemon crashes at the event"""
@@ -480,7 +585,8 @@ class Suites(unittest.TestCase):
     def test_no_definition_twice(self):
         shared = functions(read(WAITS))
         for need in ("answers", "gone", "left_mounted", "settled_after", "same_daemon", "no_workers", "no_fuse_mounts",
-                     "path_gone", "wait_settled", "apple_events", "sget", "list", "attach_image", "wait_for", "tmo"):
+                     "path_gone", "wait_settled", "apple_events", "sget", "list", "attach_image", "wait_for", "tmo",
+                     "lsof_list", "dev_holders", "no_device_holder"):
             self.assertIn(need, shared)
         found = suites()
         for need in ("tests/stress/disconnect/disc_guest.sh", "tests/stress/kill/kill_guest.sh", "tests/stress/soak/mix_guest.sh",
@@ -494,6 +600,30 @@ class Suites(unittest.TestCase):
             for ln in read(rel).split("\n"):
                 if "wait_for" in ln and not ln.lstrip().startswith("#"):
                     self.assertNotRegex(ln, r"!= Mounted|-z .*\$\(row|sh -c .*dmn_lib\.sh", rel)
+
+    # a function in the text for a new shell: "\\$(name" in double quotes, "$(name" in single quotes, or the first word
+    SH_C = r"""sh -c (?:"(?:[^"\\]|\\.)*?(?:\\\$\(|\\`)(\w+)|'[^']*?(?:\$\(|`)(\w+)|["'](?:! )?(\w+))"""
+
+    def in_new_shell(self, text, names):
+        text = "\n".join(ln for ln in text.split("\n") if not ln.lstrip().startswith("#"))
+        return [n for m in re.findall(self.SH_C, text) for n in m if n in names]
+
+    def test_no_function_of_the_library_in_a_new_shell(self):
+        # `sh -c` does not know it: the command is not found, and a wait for it takes its whole time (T-M7-142)
+        names = functions(read(LIB)) | functions(read(WAITS))
+        for bad in ('wait_for 90 sh -c "[ \\"\\$(workers)\\" = 0 ]" || true', "sh -c '[ \"$(workers)\" = 0 ]'", 'sh -c "no_workers"'):
+            self.assertTrue(self.in_new_shell(bad, names), bad)
+        for good in ('sh -c "[ \'$(journal_count)\' = 0 ]"', "sh -c '[ -z \"$1\" ]' _ \"$(our_images)\"", '# sh -c "no_workers"'):
+            self.assertFalse(self.in_new_shell(good, names), good)
+        for rel in suites():
+            self.assertEqual(self.in_new_shell(read(rel), names | functions(read(rel))), [], rel)
+
+    def test_no_empty_list_of_holders_is_an_answer(self):
+        for rel in suites() + [LIB, WAITS]:
+            self.assertNotRegex(read(rel), r'\[ -[nz] "\$\((dev_holders|other_holders)', rel)
+            for ln in read(rel).split("\n"):
+                if re.search(r"\blsof\b.*\|.*grep -q.*return 1", ln):
+                    self.fail("%s: an empty answer of lsof is taken for a list: %s" % (rel, ln))
 
     def test_no_plain_sleep_after_the_wait_for_the_end_of_an_attach(self):
         # wait_settled looks twice, 0.5 s apart; about 60 s of the daemon stage were such sleeps (T-M7-133)

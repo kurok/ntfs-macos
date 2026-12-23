@@ -67,6 +67,7 @@
 #include "qbounded.h"
 #include "ntfsmac/ctl_proto.h"
 #include "ntfsmac/log.h"
+#include "ntfsmac/time_limits.h"
 #include "report.h"
 #include "sanitize.h"
 #include "spawn_config.h"
@@ -74,7 +75,6 @@
 #include "stop_order.h"
 
 #define MAX_VOLS 64u
-#define PROBE_TIMEOUT_S 20u
 #define MOUNT_WAIT_S 30u
 #define TICK_MS 250u
 #define REAP_WAIT_MS 5000u
@@ -3307,7 +3307,7 @@ static void attach_run(void *arg)
 	}
 	copy_str(in->media_path, sizeof in->media_path, info.media_path);
 	pr.device_fd = fd;
-	pr.timeout_s = PROBE_TIMEOUT_S;
+	pr.timeout_s = NTFSMAC_PROBE_LIMIT_S;
 	st = ntfsmac_spawn_probe(&pr, pv); /* any failure leaves the fail-closed `unknown` verdict */
 	if (st != NTFSMAC_DMN_OK)
 		NTFSMAC_LOGW("%s: the probe did not give a verdict (%s); treating it as unknown", v->bsd,
@@ -5431,7 +5431,7 @@ settle:
  * attach in progress there. An attach reads the stop before its session, on the journal queue at
  * the start of the session, and again right before every spawn of its worker (spawn_gate), so no
  * worker is started after the stop began. What the attach still runs first: the probe (at most
- * PROBE_TIMEOUT_S, 20 s; then no session); or the wait for a busy mount point name, which looks at the
+ * NTFSMAC_PROBE_LIMIT_S, 20 s; then no session); or the wait for a busy mount point name, which looks at the
  * stop itself (mp_name_wait(), about 3 s; then no session); or `volmark set` (20 s, NTFSMAC_VOLMARK_WRITE_WAIT_S
  * after its `w`) followed by the clean end of the session without a worker (settle_unstarted:
  * device sync, `volmark clear` with the same bounds, entry removal), after which shutdown_vol finds

@@ -29,6 +29,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "ntfsmac/label_cp.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -39,8 +41,8 @@ extern "C" {
 /* Section 3.5: tombstones kept for `doctor`, "at most 32 kept". */
 #define NTFSMAC_JOURNAL_MAX_TOMBSTONES 32
 
-/* Sanitised label (ADR-016: at most 64 bytes of UTF-8) plus NUL. */
-#define NTFSMAC_JOURNAL_LABEL_MAX_BYTES 64u
+/* Sanitised label (ADR-016: at most 64 bytes of UTF-8), without the NUL: the limit of the sanitiser. */
+#define NTFSMAC_JOURNAL_LABEL_MAX_BYTES NTFSMAC_LABEL_PART_MAX_BYTES
 
 /* Entry name of format 1 (legacy): 16 upper-case hex digits plus NUL. */
 #define NTFSMAC_JOURNAL_NAME_SIZE 17u

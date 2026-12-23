@@ -22,12 +22,12 @@
 #include <stdio.h>
 #include <unistd.h>
 
-/*
- * The daemon allows 20 s until `w` (section 3.6); stop a little earlier on our
- * own. The alarm is cancelled right before `w`: it can never end a write.
- */
-#define PRE_WRITE_LIMIT_SECONDS 19u
+#include "ntfsmac/time_limits.h"
 
+/*
+ * The daemon allows 20 s until `w` (section 3.6); NTFSMAC_VOLMARK_ALARM_S stops us a little earlier.
+ * The alarm is cancelled right before `w`: it can never end a write.
+ */
 static void on_alarm(int sig)
 {
 	(void)sig;
@@ -52,7 +52,7 @@ int volmark_main(int argc, char **argv, bool test_opts)
 	signal(SIGPIPE, SIG_IGN);
 	if (!a.no_alarm) {
 		signal(SIGALRM, on_alarm);
-		alarm(PRE_WRITE_LIMIT_SECONDS);
+		alarm(NTFSMAC_VOLMARK_ALARM_S);
 	}
 	return volmark_run(&a);
 }

@@ -28,8 +28,7 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
-/* The daemon kills the probe after 20 s; stop a little earlier on our own. */
-#define HARD_LIMIT_SECONDS 19u
+#include "ntfsmac/time_limits.h"
 
 /*
  * Address space cap. Worst case of the name walk (names.c): 4 Mi directories of 24 bytes (96 MiB)
@@ -180,7 +179,7 @@ int ntfsmac_probe_cli(int argc, char **argv, bool test_opts)
 	signal(SIGPIPE, SIG_IGN);
 	if (alarm_on) {
 		signal(SIGALRM, on_alarm);
-		alarm(HARD_LIMIT_SECONDS);
+		alarm(NTFSMAC_PROBE_ALARM_S);
 	}
 
 	v = malloc(sizeof(*v));

@@ -13,6 +13,7 @@
 #include <stdint.h>
 
 #include "ntfsmac/probe.h"
+#include "ntfsmac/time_limits.h"
 
 /* Exit statuses of the command (section 3.1). */
 #define NTFSMAC_PROBE_EXIT_OK 0
@@ -23,9 +24,12 @@
 /*
  * The daemon kills a probe after 20 s (section 3.1 exit 4). The name scan
  * (checks 5 and 5a) stops at this budget and reports `unknown`, so a slow volume
- * costs the verdict, not the process.
+ * costs the verdict, not the process. The order is: the scan, the alarm of the probe
+ * (cli.c), the kill by the daemon; time_limits.h checks the last two.
  */
 #define NTFSMAC_PROBE_DEFAULT_SCAN_BUDGET_MS 15000
+_Static_assert(NTFSMAC_PROBE_DEFAULT_SCAN_BUDGET_MS < NTFSMAC_PROBE_ALARM_S * 1000u,
+	       "the name scan must end before the alarm of the probe");
 
 typedef struct ntfsmac_probe_opts {
 	/* Time budget of the name scan in milliseconds; negative: the default.

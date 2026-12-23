@@ -295,7 +295,7 @@ const char *ntfsmac_vol_result_name(ntfsmac_vol_result r);
  * under a name the daemon has seen before is another disk, so ntfsmac_volrec_reset() runs for
  * every appearance (and when the disk goes) and nothing of the earlier disk survives the reuse
  * of the name. The verdict is stored at one place only, after a probe of this disk gave one.
- * The caller locks (main.c: g_mu).
+ * The caller locks (registry.h: g_mu).
  */
 /* Size of a DAVolumeKind as the daemon keeps it, NUL included (da_filter.h normalises it). */
 #define NTFSMAC_DISK_KIND_SIZE 64

@@ -1,84 +1,25 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-VR-01..04 (T-M7-15): reuse of volume records when the daemon's table (64 records) is full,
- * through the pure rule ntfsmac_vol_reuse_pick() that main.c applies under its lock. A small
- * registry here plays the part of main.c's, driven by a scripted sequence of Disk Arbitration
- * appearances and disappearances (main.c itself needs Disk Arbitration and runs in the guest).
+ * U-DMN-VR-01..07 (T-M7-15, T-M7-91): the registry of the volumes (src/daemon/registry.c) and the reuse of a record
+ * when its table (64 records) is full. A scripted sequence of appearances and disappearances goes through the
+ * functions that main.c calls for them; only the queue of a volume is this thread.
  *   01 after 64 distinct BSD names appeared and went, a 65th disk is handled (gets a record)
  *   02 a record with a live worker, something queued or a request holding it is never reused
  *   03 order: a record whose probe found no NTFS first, then the one that went Gone first
  *   04 nothing reusable: the new disk is not handled (as before), nothing else is touched
+ *   05 a takeover: the record has the new name at once for a search, and for its queue from the first appearance; the
+ *      old disk, its session and its deferred jobs are forgotten
+ *   06 a disk that comes back, one that is known already, and one that goes while its teardown runs
+ *   07 what `list` and `status` show of a record
+ * The rule behind 02 and 03 (ntfsmac_vol_reuse_pick()) is also tested alone, on every system; the rest is macOS only
+ * (each record has a dispatch queue).
  */
 #include <stdio.h>
 #include <string.h>
 
 #include "check.h"
 #include "internal.h"
-
-#define TABLE 64u
-
-typedef struct reg {
-	char name[TABLE][32];
-	ntfsmac_vol_slot slot[TABLE];
-	size_t n;
-	uint64_t seq;
-} reg;
-
-/* main.c's vol_get_or_create(): the record of `name`, a new one, or a reused one; -1 if none. */
-static long appear(reg *r, const char *name)
-{
-	size_t i;
-	long k;
-
-	for (i = 0; i < r->n; i++)
-		if (strcmp(r->name[i], name) == 0)
-			break;
-	if (i == r->n) {
-		if (r->n < TABLE) {
-			i = r->n++;
-		} else {
-			k = ntfsmac_vol_reuse_pick(r->slot, r->n);
-			if (k < 0)
-				return -1;
-			i = (size_t)k;
-		}
-		snprintf(r->name[i], sizeof r->name[i], "%s", name);
-		memset(&r->slot[i], 0, sizeof r->slot[i]);
-	}
-	r->slot[i].state = NTFSMAC_VOL_APPEARED;
-	return (long)i;
-}
-
-static void gone(reg *r, long i)
-{
-	r->slot[i].state = NTFSMAC_VOL_GONE;
-	r->slot[i].gone_seq = ++r->seq;
-}
-
-static void test_full_table(void)
-{
-	reg r;
-	char name[32];
-	long k, first;
-	unsigned i;
-
-	memset(&r, 0, sizeof r);
-	/* 01: 64 names appear and go; the 65th is handled, by the record that went first. */
-	for (i = 0; i < TABLE; i++) {
-		snprintf(name, sizeof name, "disk%us1", 10 + i);
-		k = appear(&r, name);
-		CHECK(k == (long)i);
-		gone(&r, k);
-	}
-	first = 0;
-	k = appear(&r, "disk99s1");
-	CHECK(k == first);
-	CHECK(strcmp(r.name[k], "disk99s1") == 0);
-	CHECK_EQ_INT(r.n, TABLE);
-	/* the old name that comes back later is a new disk too: it takes the next oldest */
-	k = appear(&r, "disk10s1");
-	CHECK_EQ_INT(k, 1);
-}
+#include "registry.h"
 
 static void test_never_reused(void)
 {
@@ -122,30 +63,250 @@ static void test_order(void)
 	CHECK_EQ_INT(ntfsmac_vol_reuse_pick(s, 3), 2);
 }
 
-static void test_none(void)
+#if defined(__APPLE__)
+
+/* cb_disk_appeared() and appeared_run() of main.c without Disk Arbitration and without the attach. */
+static vol *appear_as(const char *bsd, const char *kind)
 {
-	reg r;
+	appeared_arg ap;
+	vol *v = vol_get_or_create(bsd);
+
+	if (v == NULL)
+		return NULL;
+	memset(&ap, 0, sizeof ap);
+	ap.v = v;
+	ap.dissent = true;
+	copy_str(ap.volume_kind, sizeof ap.volume_kind, kind);
+	CHECK(vol_appeared(v, &ap));
+	vol_release(v);
+	return v;
+}
+
+static vol *appear(const char *bsd)
+{
+	return appear_as(bsd, "ntfs");
+}
+
+/* disk_gone_run() of main.c without a teardown. */
+static void gone(vol *v)
+{
+	CHECK_EQ_INT(sm_apply(v, NTFSMAC_VEV_DISK_GONE, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL), NTFSMAC_DMN_OK);
+	vol_gone_forget(v);
+}
+
+static size_t count(void)
+{
+	size_t n = 0;
+	vol *v;
+
+	for (v = g_vols; v != NULL; v = v->next)
+		n++;
+	return n;
+}
+
+static vol *g_first, *g_second; /* the records of disk10s1 and disk11s1 */
+
+static void test_full_table(void)
+{
 	char name[32];
+	vol *v;
 	unsigned i;
 
-	/* 04: 64 volumes present (or busy): the 65th disk is not handled; nothing changes. */
-	memset(&r, 0, sizeof r);
-	for (i = 0; i < TABLE; i++) {
+	/* 01: 64 names appear and go; the 65th is handled, by the record that went first. */
+	for (i = 0; i < MAX_VOLS; i++) {
 		snprintf(name, sizeof name, "disk%us1", 10 + i);
-		CHECK(appear(&r, name) == (long)i);
+		v = appear(name);
+		CHECK(v != NULL && strcmp(v->bsd, name) == 0);
+		CHECK_EQ_INT(count(), i + 1);
+		if (i == 0)
+			g_first = v;
+		else if (i == 1)
+			g_second = v;
+		gone(v);
 	}
-	gone(&r, 7);
-	r.slot[7].worker_live = true;
-	CHECK_EQ_INT(appear(&r, "disk99s1"), -1);
-	CHECK(strcmp(r.name[7], "disk17s1") == 0);
+	v = appear("disk99s1");
+	CHECK(v == g_first && strcmp(v->bsd, "disk99s1") == 0);
+	CHECK(vol_find("disk10s1") == NULL && vol_find("disk99s1") == v);
+	CHECK_EQ_INT(count(), MAX_VOLS);
+	/* the old name that comes back later is a new disk too: it takes the next oldest */
+	CHECK(appear("disk10s1") == g_second);
+	/* a name that is known keeps its record */
+	gone(g_second);
+	CHECK(appear("disk10s1") == g_second);
+	CHECK_EQ_INT(count(), MAX_VOLS);
 }
+
+/* 04, and 02 and 03 with the records: every volume is present, then one or two are Gone. */
+static void test_none(void)
+{
+	static ntfsmac_probe_verdict pv;
+	vol *v, *w;
+
+	for (v = g_vols; v != NULL; v = v->next)
+		if (v->sm.state == NTFSMAC_VOL_GONE)
+			CHECK(appear(v->bsd) == v);
+	CHECK(vol_get_or_create("disk98s1") == NULL);
+	CHECK_EQ_INT(count(), MAX_VOLS);
+
+	gone(g_second);
+#define HELD(set, clear)                                       \
+	do {                                                   \
+		set;                                           \
+		CHECK(vol_get_or_create("disk98s1") == NULL);  \
+		CHECK(strcmp(g_second->bsd, "disk10s1") == 0); \
+		clear;                                         \
+	} while (0)
+	HELD(g_second->wk_live = true, g_second->wk_live = false);
+	HELD(CHECK(vol_hold("disk10s1") == g_second), vol_release(g_second));
+	HELD(g_second->stray_pending = true, g_second->stray_pending = false);
+	HELD(copy_str(g_second->mountpoint, sizeof g_second->mountpoint, "/Volumes/X"), g_second->mountpoint[0] = '\0');
+	HELD(g_second->mp_kept = true, g_second->mp_kept = false);
+	HELD(g_second->recheck_queued = true, g_second->recheck_queued = false);
+	vol_release(g_second); /* one too many: the count stays 0 */
+	CHECK_EQ_INT(g_second->holds, 0);
+
+	/* not NTFS, by the probe: taken first, although it went later */
+	w = vol_find("disk20s1");
+	CHECK(w != NULL);
+	if (w == NULL)
+		return;
+	ntfsmac_probe_verdict_unknown(&pv);
+	pv.is_ntfs = false;
+	CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&w->rec, &pv), NTFSMAC_DMN_OK);
+	gone(w);
+	CHECK(w->gone_not_ntfs && w->gone_seq > g_second->gone_seq);
+	CHECK(appear("disk98s1") == w && !w->gone_not_ntfs);
+	CHECK(vol_hold("disk97s1") == NULL && vol_find("disk20s1") == NULL);
+}
+
+static void test_takeover(void)
+{
+	appeared_arg ap;
+	vol *v = g_second, *w;
+	unsigned life = v->life, gen;
+
+	/* 05: what the last disk left in the record (it is Gone, test_none()) */
+	CHECK_EQ_INT(vol_state(v), NTFSMAC_VOL_GONE);
+	v->session_id = 77;
+	v->session_mode = NTFSMAC_VMODE_RW;
+	v->volmark_held = v->device_busy = v->apple_mounted = true;
+	v->keep.busy = v->relook.wanted = v->console_ask.manual = true;
+	v->uev.requested = true;
+	copy_str(v->label, sizeof v->label, "OLD");
+	v->want_unmount = v->write_error_noted = true;
+	v->unmount_tries = v->tick_count = v->gone_reads = 3;
+	v->um_end = v->unmounting_since = 9;
+	v->um_child = -1;
+	v->um.waiting = true;
+	gen = v->um.gen;
+
+	w = vol_get_or_create("disk96s1");
+	CHECK(w == v && v->holds == 1);
+	CHECK(vol_find("disk96s1") == v && vol_find("disk10s1") == NULL);
+	CHECK(vol_get_or_create("disk96s1") == v); /* a second appearance before the first one is handled */
+	vol_release(v);
+	/* the queue of the old name can still have a job: its fields and the name are as before */
+	CHECK(strcmp(v->bsd, "disk10s1") == 0 && v->life == life && v->um.waiting && v->want_unmount);
+	/* everything else is forgotten */
+	CHECK_EQ_INT(vol_state(v), NTFSMAC_VOL_GONE);
+	CHECK(v->session_id == 0 && v->session_mode == NTFSMAC_VMODE_NONE && !v->uev.requested);
+	CHECK(!v->volmark_held && !v->device_busy && !v->apple_mounted && v->label[0] == '\0');
+	CHECK(!v->keep.busy && !v->relook.wanted && !v->console_ask.manual);
+
+	memset(&ap, 0, sizeof ap);
+	ap.v = v;
+	ap.has_volume_path = true;
+	copy_str(ap.volume_kind, sizeof ap.volume_kind, "exfat");
+	CHECK(vol_appeared(v, &ap));
+	vol_release(v);
+	CHECK(strcmp(v->bsd, "disk96s1") == 0 && !v->recycled && v->holds == 0);
+	CHECK_EQ_INT(vol_state(v), NTFSMAC_VOL_APPEARED);
+	CHECK(v->life == life + 1 && !v->um.waiting && v->um.gen != gen);
+	CHECK(!v->want_unmount && !v->write_error_noted && v->unmount_tries == 0 && v->tick_count == 0);
+	CHECK(v->gone_reads == 0 && v->um_end == 0 && v->unmounting_since == 0 && v->um_child == 0);
+	CHECK(v->apple_mounted && !v->dissent && strcmp(v->rec.kind, "exfat") == 0);
+}
+
+static void test_same_name(void)
+{
+	appeared_arg ap;
+	vol *v = g_second;
+	unsigned life = v->life;
+
+	/* 06: the disk is known: nothing changes */
+	copy_str(v->label, sizeof v->label, "NOW");
+	memset(&ap, 0, sizeof ap);
+	ap.v = v;
+	ap.dissent = true;
+	CHECK(!vol_appeared(v, &ap));
+	CHECK(strcmp(v->label, "NOW") == 0 && !v->dissent && v->apple_mounted);
+	/* its teardown still runs when the disk is gone: nothing is forgotten yet */
+	v->volmark_held = true;
+	vol_gone_forget(v);
+	CHECK(v->volmark_held && strcmp(v->label, "NOW") == 0);
+	/* gone, and another disk with the same name: a new disk, the same life of the record */
+	gone(v);
+	CHECK(!v->volmark_held && v->label[0] == '\0' && !v->apple_mounted);
+	v->session_id = 78;
+	v->mp_valid = true; /* a mount point that is kept stays (T-M7-27) */
+	copy_str(v->mountpoint, sizeof v->mountpoint, "/Volumes/KEPT");
+	CHECK(appear("disk96s1") == v);
+	CHECK(v->session_id == 0 && v->dissent && v->life == life && strcmp(v->mountpoint, "/Volumes/KEPT") == 0);
+	gone(v);
+	v->mp_valid = false;
+	CHECK(appear("disk96s1") == v && v->mountpoint[0] == '\0');
+}
+
+static void test_view(void)
+{
+	vol *v = g_second;
+	vol_view o;
+	ntfsmac_report_vol r;
+
+#define EV(ev, mode, reason) CHECK_EQ_INT(sm_apply(v, (ev), (mode), (reason), NULL), NTFSMAC_DMN_OK)
+#define SHOWN(st, mnt, why)                                                                               \
+	do {                                                                                              \
+		vol_view_locked(v, &o);                                                                   \
+		vol_view_report(&o, &r);                                                                  \
+		CHECK(strcmp(r.state, (st)) == 0 && strcmp(r.mount, (mnt)) == 0 && strcmp(r.reason, (why)) == 0); \
+	} while (0)
+	/* 07: this thread is the only one, so the lock is not needed */
+	copy_str(v->label, sizeof v->label, "LABEL");
+	SHOWN("Appeared", "none", "");
+	CHECK(strcmp(r.bsd, "disk96s1") == 0 && strcmp(r.label, "LABEL") == 0 && r.mountpoint[0] == '\0');
+	EV(NTFSMAC_VEV_START, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE);
+	EV(NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NO_CONSOLE_USER);
+	SHOWN("Failed", "none", "no_console_user");
+	sm_refail(v, NTFSMAC_VREASON_PASSIVE_MODE, "test");
+	SHOWN("Failed", "none", "passive_mode");
+	/* an event that the state refuses changes nothing */
+	CHECK_EQ_INT(sm_apply(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL), NTFSMAC_DMN_E_STATE);
+	SHOWN("Failed", "none", "passive_mode");
+	EV(NTFSMAC_VEV_START, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE);
+	SHOWN("Probing", "none", "");
+	EV(NTFSMAC_VEV_PROBE_DONE, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE);
+	CHECK_EQ_INT(sm_apply(v, NTFSMAC_VEV_DECIDED, NTFSMAC_VMODE_RO, NTFSMAC_VREASON_NONE, "dirty_flag"), NTFSMAC_DMN_OK);
+	EV(NTFSMAC_VEV_MOUNTED, NTFSMAC_VMODE_RO, NTFSMAC_VREASON_NONE);
+	SHOWN("Mounted", "ro", "dirty_flag");
+	EV(NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE);
+	SHOWN("Unmounting", "ro", "unmount_running");
+	EV(NTFSMAC_VEV_UNMOUNTED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE);
+	SHOWN("Appeared", "none", "");
+}
+
+#endif /* __APPLE__ */
 
 int main(void)
 {
-	test_full_table();
 	test_never_reused();
 	test_order();
+#if defined(__APPLE__)
+	test_full_table();
 	test_none();
+	test_takeover();
+	test_same_name();
+	test_view();
+#endif
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

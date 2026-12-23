@@ -1081,16 +1081,36 @@ class Probe(unittest.TestCase):
             self.slow_scan(img, 60000, 0)
             counts.append(self.names_seen)
         root, before = counts
-        big = ["a-dir"] + ["f-%03d-with-a-long-name-to-fill-the-index-block.txt" % i for i in range(300)]
+        files = ["f-%03d-with-a-long-name-to-fill-the-index-block.txt" % i for i in range(300)]
         at_clock = 256 - root
         self.assertIn(at_clock - before, range(100, 300), "the 256th entry is not in the middle of /big")
+
+        def unknown_entry(name):
+            self.assertTrue(set_key_attributes(img, name, set_bits=FILE_ATTR_SYSTEM))
+            self.assertEqual(clear_record_flags(img, name, 1), 1)
+
+        # Which file that is: the listing takes the index block by block, not in the order of the names.
+        # The walk without a time limit fails at the damaged entry, so it counts the names up to it.
+        tried, i = set(), at_clock - before - 1
+        while True:
+            while i in tried:
+                i = (i + 1) % len(files)
+            tried.add(i)
+            self.assertLess(len(tried), 60, "the file at the 256th entry was not found")
+            shutil.copy(fx("names-bitmap"), img)
+            unknown_entry(files[i])
+            v = self.slow_scan(img, 60000, 0)[0]
+            self.assertCodes(v, ["CHECK_FAILED"])
+            if self.names_seen == at_clock:
+                break
+            i = (i + at_clock - self.names_seen) % len(files)
         for split in (False, True):
             codes, allowed = self.repairable("names-bitmap", img, split)
             end_ms = self.slow_scan(img, 60000, delay)[3]
             late = []
             for budget in range(end_ms, end_ms - 10 * delay, -delay):
                 v, _, end, _ = self.slow_scan(img, budget, delay)
-                if end != "complete" and before < self.names_seen < before + len(big):
+                if end != "complete" and before < self.names_seen < before + len(files):
                     self.assertCodes(v, codes + ["NAMES_TIMED_OUT"])
                     # counted, or (before) not yet
                     self.assertIn(self.names_seen, (at_clock, at_clock - 1), "the clock was read elsewhere")
@@ -1101,12 +1121,12 @@ class Probe(unittest.TestCase):
             for tag in ("entry",) if split else ("entry", "dos-directory", "directory"):
                 with self.subTest(split=split, fault=tag):
                     self.repairable("names-bitmap", img, split)
-                    bad = big[at_clock - before - 1] if tag == "entry" else "a-dir"
                     if tag == "entry":
-                        self.assertTrue(set_key_attributes(img, bad, set_bits=FILE_ATTR_SYSTEM))
-                    elif tag == "dos-directory":
-                        self.assertTrue(set_name_type(img, bad, "dos"))
-                    self.assertEqual(clear_record_flags(img, bad, 1), 1)
+                        unknown_entry(files[i])
+                    else:
+                        if tag == "dos-directory":
+                            self.assertTrue(set_name_type(img, "a-dir", "dos"))
+                        self.assertEqual(clear_record_flags(img, "a-dir", 1), 1)
                     met = 0
                     for budget in late:
                         v, _, end, ms = self.slow_scan(img, budget, delay)

@@ -1,10 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# T-M4-11: shared guest code of the dmn_*_guest.sh suites. Sourced, never run. It builds the
-# tools that need the guest's NTFS-3G, installs the daemon the way attach_vm_guest.sh does (the
-# manifest paths, root-owned, the shipped launchd plist), and has the helpers to attach image
-# FILES as virtual disks (hdiutil, inside the guest) and to read what the daemon says.
+# T-M4-11: shared guest code of the dmn_*_guest.sh suites and of attach_vm_guest.sh. Sourced, never
+# run. It builds the tools that need the guest's NTFS-3G, installs the daemon (the manifest paths,
+# root-owned, the shipped launchd plist), and has the helpers to attach image FILES as virtual
+# disks (hdiutil, inside the guest) and to read what the daemon says.
 #
 # The questions to the daemon and the waits are in dmn_waits.sh, which this file sources (T-M7-82).
 #

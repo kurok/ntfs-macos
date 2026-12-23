@@ -420,15 +420,21 @@ class Result(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertIsNone(doc)
         with tempfile.TemporaryDirectory() as t:
-            self.tree(t, dirty="true")
+            self.tree(t, dirty="true", end_dirty="true")
             rc, out, doc = self.run_triage(t, extra=("--allow-dirty",))
             self.assertTrue(doc["dirty_tree"])
+            self.assertEqual(rc, 0, out)  # accepted by the caller; a missing unit is not
+        with tempfile.TemporaryDirectory() as t:
+            self.tree(t, targets=self.TARGETS[:5], dirty="true", end_dirty="true")
+            rc, out, doc = self.run_triage(t, targets=self.TARGETS, budget=28800, extra=("--allow-dirty",))
+            self.assertEqual(rc, 1, out)
 
     def test_head_moved_or_end_state_missing_marks_dirty(self):
         for kw in ({"end_sha": "f" * 40}, {"end_dirty": "true"}, {"end_sha": "none"}):
             with tempfile.TemporaryDirectory() as t:
                 self.tree(t, **kw)
-                doc = self.run_triage(t)[2]
+                rc, out, doc = self.run_triage(t)
+                self.assertEqual(rc, 1, out)  # nothing but the state of the tree fails the case
                 self.assertTrue(doc["dirty_tree"], kw)
                 self.assertEqual(doc["cases"][0]["status"], "fail", kw)
 

@@ -41,8 +41,9 @@
 #   python3 tests/harness/report.py adopt --env A --dir DIR
 # (then commit the file and its evidence, and run the gate: docs/TEST_STRATEGY.md section 10).
 #
-# Exit: 0 every signature is known and no known fixed finding came back, 1 a new finding or a regression, 2
-# usage or setup error (also a dirty tree without --allow-dirty), 3 a unit failed to build or run.
+# Exit: 0 every signature is known and no known fixed finding came back, 1 a new finding or a regression, or the case
+# of the result file fails for another reason (the tree or HEAD changed during the run; not with --allow-dirty, where only
+# the file says so), 2 usage or setup error (also a dirty tree without --allow-dirty), 3 a unit failed to build or run.
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)

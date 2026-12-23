@@ -3,10 +3,12 @@
  * T-M7-80, for I-DMN-37 to I-DMN-39 (dmn_unmount_guest.sh): a process that holds a volume in one
  * way, and the daemon's own search for the holders (ntfsmac_unmount_holders(), compiled in from
  * src/daemon/unmount.c) with a time limit, to see whether it can block while the worker is stopped.
+ * T-M7-149, for I-DMN-38 h: the same for the daemon's look at one open file.
  *
  *   dmn_holders hold cwd|open|map PATH
  *       Takes PATH as its working directory, or opens it, or maps its first page and closes the
- *       descriptor. Prints "ready PID" and waits (at most 15 minutes) until it is killed.
+ *       descriptor. Prints "ready PID", with " fd=N" for `open`, and waits (at most 15 minutes) until it is
+ *       killed.
  *   dmn_holders remap PATH GO
  *       Maps PATH, closes the descriptor, prints "ready PID" and waits for the file GO. Then maps PATH
  *       again, at a higher address, and prints "mapped" and what the kernel says about the first mapping.
@@ -16,9 +18,14 @@
  *       not be looked at. Run it as root, like the daemon.
  *   dmn_holders stat PATH SECONDS
  *       lstat(PATH), to compare: "STAT rc=R errno=E ms=M" or "STAT blocked after SECONDS s".
+ *   dmn_holders fdinfo PID FD SECONDS
+ *       What the daemon asks about each open file when it looks who has a device (proc_holds_device(),
+ *       src/daemon/spawn.c): proc_pidfdinfo(PROC_PIDFDVNODEINFO) for the descriptor FD of the process PID.
+ *       "FDINFO rc=R errno=E ms=M dev=D ino=I" or "FDINFO blocked after SECONDS s". rc=0 is a failed look, but
+ *       an answer. Run it as root, like the daemon.
  *
- * The search and the lstat run in a child. A child that does not answer in time gets SIGKILL and is
- * left alone, because a call that waits in the kernel ends only when the file system answers. It has no
+ * The search, the lstat and the look run in a child. A child that does not answer in time gets SIGKILL and
+ * is left alone, because a call that waits in the kernel ends only when the file system answers. It has no
  * copy of this program's output, else a script that reads the output would wait for that child.
  * Exit: 0 answered (or killed as a holder), 1 blocked, 2 usage or setup error.
  */
@@ -51,14 +58,15 @@ static long now_ms(void)
 
 static int hold(const char *how, const char *path)
 {
+	int fd = -1;
+
 	if (strcmp(how, "cwd") == 0) {
 		if (chdir(path) != 0) {
 			perror(path);
 			return 2;
 		}
 	} else {
-		int fd = open(path, O_RDONLY);
-
+		fd = open(path, O_RDONLY);
 		if (fd < 0) {
 			perror(path);
 			return 2;
@@ -72,11 +80,15 @@ static int hold(const char *how, const char *path)
 			}
 			(void)m[0]; /* the page is really there */
 			close(fd);
+			fd = -1;
 		} else if (strcmp(how, "open") != 0) {
 			return 2;
 		}
 	}
-	printf("ready %d\n", (int)getpid());
+	printf("ready %d", (int)getpid());
+	if (fd >= 0)
+		printf(" fd=%d", fd);
+	printf("\n");
 	fflush(stdout);
 	sleep(900);
 	return 0;
@@ -165,8 +177,24 @@ static void do_stat(const char *path, char *out, size_t cap)
 	snprintf(out, cap, "STAT rc=%d errno=%d ms=%ld", rc, e, now_ms() - t0);
 }
 
-static int limited(const char *what, const char *path, int seconds)
+static void do_fdinfo(int pid, int fd, char *out, size_t cap)
 {
+	struct vnode_fdinfo vi;
+	long t0 = now_ms();
+	int n, e;
+
+	memset(&vi, 0, sizeof vi);
+	errno = 0;
+	n = proc_pidfdinfo(pid, fd, PROC_PIDFDVNODEINFO, &vi, (int)sizeof vi);
+	e = errno;
+	snprintf(out, cap, "FDINFO rc=%d errno=%d ms=%ld dev=%d ino=%llu", n, e, now_ms() - t0,
+		 (int)vi.pvi.vi_stat.vst_dev, (unsigned long long)vi.pvi.vi_stat.vst_ino);
+}
+
+/* The mode `what` with its arguments, in a child with a limit. */
+static int limited(const char *what, char **arg, int seconds)
+{
+	const char *name = strcmp(what, "search") == 0 ? "SEARCH" : strcmp(what, "stat") == 0 ? "STAT" : "FDINFO";
 	char out[1024];
 	struct pollfd pf;
 	int p[2];
@@ -184,24 +212,29 @@ static int limited(const char *what, const char *path, int seconds)
 		if (null < 0 || dup2(null, 1) < 0 || dup2(null, 2) < 0)
 			_exit(2);
 		if (strcmp(what, "search") == 0)
-			do_search(path, out, sizeof out);
+			do_search(arg[0], out, sizeof out);
+		else if (strcmp(what, "stat") == 0)
+			do_stat(arg[0], out, sizeof out);
 		else
-			do_stat(path, out, sizeof out);
+			do_fdinfo(atoi(arg[0]), atoi(arg[1]), out, sizeof out);
 		_exit(write(p[1], out, strlen(out)) > 0 ? 0 : 2);
 	}
 	close(p[1]);
 	pf.fd = p[0];
 	pf.events = POLLIN;
-	if (poll(&pf, 1, seconds * 1000) == 1)
+	if (poll(&pf, 1, seconds * 1000) == 1) {
 		n = read(p[0], out, sizeof out - 1);
-	if (n > 0) {
+		(void)waitpid(pid, NULL, 0);
+		if (n <= 0) { /* the child ended: that is not a call that blocks */
+			printf("%s failed: no answer from the child\n", name);
+			return 2;
+		}
 		out[n] = '\0';
 		puts(out);
-		(void)waitpid(pid, NULL, 0);
 		return 0;
 	}
 	(void)kill(pid, SIGKILL);
-	printf("%s blocked after %d s\n", strcmp(what, "search") == 0 ? "SEARCH" : "STAT", seconds);
+	printf("%s blocked after %d s\n", name, seconds);
 	return 1;
 }
 
@@ -212,7 +245,10 @@ int main(int argc, char **argv)
 	if (argc == 4 && strcmp(argv[1], "remap") == 0)
 		return remap(argv[2], argv[3]);
 	if (argc == 4 && (strcmp(argv[1], "search") == 0 || strcmp(argv[1], "stat") == 0) && atoi(argv[3]) > 0)
-		return limited(argv[1], argv[2], atoi(argv[3]));
-	fprintf(stderr, "usage: dmn_holders hold cwd|open|map PATH | remap PATH GO | search PATH SECONDS | stat PATH SECONDS\n");
+		return limited(argv[1], argv + 2, atoi(argv[3]));
+	if (argc == 5 && strcmp(argv[1], "fdinfo") == 0 && atoi(argv[2]) > 1 && atoi(argv[4]) > 0)
+		return limited(argv[1], argv + 2, atoi(argv[4]));
+	fprintf(stderr, "usage: dmn_holders hold cwd|open|map PATH | remap PATH GO | search PATH SECONDS | stat PATH SECONDS"
+			" | fdinfo PID FD SECONDS\n");
 	return 2;
 }

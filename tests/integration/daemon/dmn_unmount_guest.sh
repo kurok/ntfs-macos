@@ -32,8 +32,11 @@
 #             same for a second disk of the same name, which must stay mounted, and the old mount must go. f:
 #             `ntfsmac mount`, and the daemon is stopped while that attach waits. g (T-M7-145): the daemon is
 #             stopped and started again at once, and a second disk is mounted before the old mount is back: the
-#             second disk keeps its worker, and the old mount is removed. Each says NOT SHOWN, a FAIL, when
-#             the worker was not really stopped with its mount in place, or macOS was not busy
+#             second disk keeps its worker, and the old mount is removed. h (T-M7-149), a measurement: a process
+#             holds a file of the volume, and the forced unmount and the kill of the worker follow: does the
+#             daemon's look at that open file (its search for who still has the device) get an answer while
+#             macOS is busy? Each says NOT SHOWN, a FAIL, when the worker was not really stopped with its mount
+#             in place, or macOS was not busy
 #   I-DMN-39  (T-M7-80) a process that still maps a file of a mount that was removed by force, and then maps
 #             a file of the new mount: does the search find it?
 #   I-DMN-40  (T-M7-140) a: a process that holds a directory or a file of the volume that was deleted
@@ -591,8 +594,9 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 	case ${st:-} in "STAT rc="*) sudo -n rmdir "$mp" 2>/dev/null ;; esac # only when the name answers: rmdir has no limit
 	reset_journal
 	start_daemon
-	# hang_unmount PART: the volume is mounted, its worker is stopped, `ntfsmac unmount` runs into its limit, the
-	# worker is killed, and the daemon settles the volume while macOS is still busy with the unmount
+	# hang_unmount PART [--force]: the volume is mounted, its worker is stopped, `ntfsmac unmount` (with --force: the
+	# forced one at once) runs into its limit, the worker is killed, and the daemon settles the volume while macOS
+	# is still busy with the unmount
 	hang_unmount() {
 		wait_for 120 settled_row "$bsd" || true
 		has_state "$bsd" Mounted || "$CLI" mount "$bsd" 2>&1
@@ -606,11 +610,12 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 		fi
 		sudo -n kill -STOP "$wpid"
 		sleep 2
-		"$CLI" unmount "$bsd" 2>&1
+		tmo 20 "$CLI" unmount "$bsd" ${2:+"$2"} 2>&1
 		sleep 6 # the plain unmount has reached its limit (6 s, and 1 s for its child)
+		[ -z "${2:-}" ] || sleep 5 # the forced one has 10 s
 		# Spotlight can hold a new volume: the plain unmount is then refused and the daemon waits. A forced one is not
 		if mount | grep -qF " on $mp ("; then
-			echo "EVIDENCE I-DMN-38 $1: the mount is still there after the plain unmount, state $(state_of "$bsd")"
+			echo "EVIDENCE I-DMN-38 $1: the mount is still there after the ${2:-plain} unmount, state $(state_of "$bsd")"
 			new38 | grep -F "$bsd: unmount" | tail -n 4 | sed "s/^/EVIDENCE I-DMN-38 $1 log: /"
 			"$CLI" unmount "$bsd" --force 2>&1
 			sleep 10
@@ -781,6 +786,86 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 	fi
 	detach_image "$second"
 	rm -f "$img2"
+
+	# I-DMN-38 h (T-M7-149), a measurement: once a worker has ended, the daemon asks about every open file of the
+	# user's processes, to see whether one still has the device (proc_holds_device(), src/daemon/spawn.c). One such
+	# call has no limit. Can it wait for a volume that hangs? The same call is made here, as root like the daemon and
+	# in a child with a limit of 10 s, for a file of the volume that a process holds: once with everything running
+	# (the control), then from the end of the worker on, every 0.5 s. No look is made while the worker is stopped: one
+	# that waits there could itself hold up the unmount.
+	#   PASS       every look got an answer while macOS was busy (an error is an answer too): the daemon's look can stay
+	#   FAIL       with "no answer in 10 s": the look can block, so it needs a child with a limit
+	#   NOT SHOWN  the state was not made: this run decides nothing
+	echo "== I-DMN-38 h (T-M7-149): the look at an open file of the volume while macOS is busy with the unmount"
+	go_on
+	detach_image "$bsd"
+	rm -f "$img"
+	reset_journal
+	img=$(fresh_image clean-256m-4k)
+	bsd=$(attach_image "$img")
+	wait_for 120 has_state "$bsd" Mounted || true
+	mp=$(mpoint_of "$bsd")
+	wpid=$(worker_of "$mp")
+	# has_ended PID: it is gone, or a zombie, which holds nothing any more
+	has_ended() { case $(stat_of "$1") in "" | Z*) ;; *) return 1 ;; esac; }
+	look_open() { sudo -n "$work/bin/dmn_holders" fdinfo "$hpid" "$hfd" 10 2>&1; }
+	# looks_after_kill: 20 looks from the end of the worker on; the first one without an answer is the last
+	looks_after_kill() {
+		lk_end=$(($(date +%s) + 90))
+		until has_ended "$wpid"; do
+			[ "$(date +%s)" -le "$lk_end" ] || { echo "the worker $wpid did not end within 90 s"; return; }
+			sleep 0.1
+		done
+		lk_n=0
+		while [ "$lk_n" -lt 20 ]; do
+			lk=$(look_open)
+			echo "$(now_ms) $lk" # when it was answered
+			case $lk in *blocked*) return ;; esac
+			lk_n=$((lk_n + 1))
+			sleep 0.5
+		done
+	}
+	if [ -z "$wpid" ] || ! has_state "$bsd" Mounted; then
+		failf "I-DMN-38 h: NOT SHOWN: worker '$wpid', state $(state_of "$bsd")"
+	elif echo "held" >"$mp/held.txt" && sync && start_holder open "$mp/held.txt"; then
+		hfd=$(sed -n 's/^ready .* fd=//p' "$work/holder.out")
+		r=$(look_open)
+		echo "EVIDENCE I-DMN-38 h: all running: $r (holder $hpid, descriptor $hfd)"
+		check "I-DMN-38 h: with everything running the look finds the held file" \
+			contains "$r " " $(stat -f 'dev=%d ino=%i' "$mp/held.txt") "
+		looks_after_kill >"$work/looks.out" 2>&1 &
+		lpid=$!
+		made=yes
+		hang_unmount h --force || made=no
+		wait "$lpid"
+		busy=$("$work/bin/dmn_holders" stat "$mp" 5)
+		n=$(grep -c ' FDINFO rc=' "$work/looks.out")
+		awk -v t="$t0" '$1 ~ /^[0-9]+$/ { $1 = $1 - t " ms after the kill:" } { print "EVIDENCE I-DMN-38 h: " $0 }' "$work/looks.out"
+		echo "EVIDENCE I-DMN-38 h: lstat of the mount point after the last look: $busy"
+		if grep -q ' FDINFO blocked' "$work/looks.out"; then
+			failf "I-DMN-38 h: the look at the open file got no answer in 10 s: it can block (T-M7-149)"
+		elif [ "$made" = no ]; then
+			note "I-DMN-38 h: the looks above decide nothing: the state was not made"
+		elif ! is_running "$hpid"; then
+			failf "I-DMN-38 h: NOT SHOWN: the process with the open file has ended"
+		elif ! contains "$busy" blocked; then
+			failf "I-DMN-38 h: NOT SHOWN: macOS had ended the unmount before the last look"
+		else
+			check "I-DMN-38 h: every look got an answer while macOS was busy ($n of 20)" [ "$n" = 20 ]
+		fi
+		# The end of the process closes the file, which could wait too: no `wait` here, it has no limit
+		t0=$(now_ms)
+		kill -9 "$hpid" 2>/dev/null
+		check "I-DMN-38 h: the process with the open file ends" wait_for 120 has_ended "$hpid"
+		echo "EVIDENCE I-DMN-38 h: it is $(has_ended "$hpid" && echo gone || echo "still there") $(($(now_ms) - t0)) ms after its kill"
+		hpid=
+		echo "EVIDENCE I-DMN-38 h: lstat of the mount point: $("$work/bin/dmn_holders" stat "$mp" 120)"
+		check "clean-up after I-DMN-38 h: no mount is left" wait_for 90 no_fuse_mounts
+		new38 | grep -F "$bsd" | head -n 60 | sed 's/^/EVIDENCE I-DMN-38 h log: /'
+	else
+		failf "I-DMN-38 h: NOT SHOWN: no process with an open file of the volume"
+	fi
+	stop_holder
 	go_on
 	trap - EXIT INT TERM
 	stop_daemon

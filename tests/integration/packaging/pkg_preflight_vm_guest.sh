@@ -75,6 +75,8 @@
 # Test script run as the guest user: the output of sudo commands goes to the user's own files on purpose.
 # shellcheck disable=SC2024,SC2015,SC2016,SC2329
 set -u
+# installs and removes the product with sudo: a disposable guest only (H1)
+[ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo "$0: guest only" >&2; exit 2; }
 PATH=/opt/homebrew/bin:/usr/local/bin:/sbin:/usr/sbin:/usr/bin:/bin:$PATH
 export PATH
 

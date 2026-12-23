@@ -31,6 +31,8 @@
 #
 # Prints PASS, FAIL and NOTE lines; exit 0 only if no FAIL.
 set -u
+# installs and removes the product with sudo: a disposable guest only (H1)
+[ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo "$0: guest only" >&2; exit 2; }
 PATH=/opt/homebrew/bin:/usr/local/bin:/sbin:/usr/sbin:$PATH
 export PATH
 

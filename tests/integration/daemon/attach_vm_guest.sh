@@ -10,6 +10,8 @@
 #
 # Prints PASS, FAIL and NOTE lines; exit 0 only if no FAIL.
 set -u
+# installs the daemon and attaches disks: a disposable guest only (H1)
+[ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo "$0: guest only" >&2; exit 2; }
 # /sbin (mount) is not in the PATH of the guest exec shell
 PATH=/sbin:/usr/sbin:/usr/bin:/bin:/usr/local/bin:$PATH
 export PATH

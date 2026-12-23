@@ -444,6 +444,18 @@ bool ntfsmac_claim_end(const ntfsmac_claim_ops *ops, const char *bsd, ntfsmac_vo
 		       bool we_unmounted, bool device_free, ntfsmac_claim_keep *keep);
 
 /*
+ * What the record keeps after an attach end (T-M7-88). ntfsmac_claim_end() works on a copy of the record's
+ * `keep`, without the lock; a `mount` request can take the dissent for its own attach meanwhile and then
+ * clears `busy`. `now`: the record's `keep` after the call; `result`: the copy; `same_request`: no request
+ * came since the copy was made. Then the record gets the result. Otherwise the request's answer stays:
+ * `busy` is not written back over it, or a re-check could release the claim under the attach of the
+ * request. Only "the system's mount was removed" is handed on by an end that kept the claim, so that the
+ * end of that attach asks for the mount again. Pure.
+ */
+ntfsmac_claim_keep ntfsmac_claim_keep_merge(ntfsmac_claim_keep now, ntfsmac_claim_keep result,
+					    bool same_request, bool released);
+
+/*
  * The last look before a kept claim is released (T-M7-33, M7-D02), after `keep.busy` was taken:
  * RELEASE; DROP when a `mount` request took the dissent since (its attach decides about the claim);
  * LATER when `repairs` repairs run: `keep.busy` is put back and the end of the repair releases it.
@@ -465,6 +477,12 @@ ntfsmac_claim_look ntfsmac_claim_last_look(bool mount_requested, unsigned repair
  * device known) changes nothing. Pure.
  */
 void ntfsmac_devbusy_note(bool *busy, ntfsmac_dmn_status check, bool mount_left);
+/*
+ * "The device is proven free" after a worker (T-M7-88): the device check found no holder or knows no device
+ * (E_STATE), no mount of the volume is left, and no volmark that could not be reaped has it. Only then may
+ * another driver have the disk. Pure.
+ */
+bool ntfsmac_settle_device_free(ntfsmac_dmn_status check, bool mount_left, bool volmark_free);
 /*
  * The device check as a clean-up or a re-check counts it: E_BUSY while a killed and unreaped child
  * may hold the device (ntfsmac_unreaped_may_hold(); a start killed and not reaped runs as root, and
@@ -2360,6 +2378,41 @@ size_t ntfsmac_notify_text(ntfsmac_notify_kind kind, const char *label, const ch
 ntfsmac_notify_kind ntfsmac_notify_refused_kind(const ntfsmac_probe_verdict *pv, ntfsmac_policy_note note,
 						bool have_entry, const ntfsmac_journal_entry *e,
 						const char **remedy);
+
+/*
+ * What a teardown tells the user and in which state it leaves the volume (section 4.5, T-M7-88; volrec.c).
+ *
+ * The notice, the first that fits: a stray mount; nothing when the session could not be settled; a clean-up
+ * of the marker that was cut (the volume may not mount any more, so its remedy goes before all that is
+ * said about the end of the session); then the report of the session. A session that did not end clean is
+ * told with the holder of the device when there was one, else not at all when the write error that caused
+ * it was told already. A read-only session has no notice. `reason` is for ntfsmac_notify_post(). Pure.
+ */
+typedef struct ntfsmac_teardown_facts {
+	bool stray;             /* the worker mounted another file system */
+	bool settled;           /* the journal step could end the session; `report` and the next are valid */
+	bool clear_interrupted; /* ntfsmac_session_end_result.clear_interrupted */
+	bool device_held;       /* the device check found a holder */
+	bool write_error_told;  /* the notice of the first E record was sent */
+	ntfsmac_session_report report;
+} ntfsmac_teardown_facts;
+
+typedef struct ntfsmac_teardown_note {
+	bool post; /* false: no notice */
+	ntfsmac_notify_kind kind;
+	const char *reason; /* a fixed text, or NULL */
+} ntfsmac_teardown_note;
+ntfsmac_teardown_note ntfsmac_teardown_notice(const ntfsmac_teardown_facts *f);
+
+/*
+ * The last event of a teardown: a stray mount goes before a mount that is still there, and that before
+ * "unmounted". `reason` is for the event. Pure.
+ */
+typedef struct ntfsmac_teardown_end {
+	ntfsmac_vol_event ev;
+	ntfsmac_vol_reason reason;
+} ntfsmac_teardown_end;
+ntfsmac_teardown_end ntfsmac_teardown_event(bool stray, bool still_mounted);
 
 /*
  * Where the text goes. The default shows a banner to the console user (macOS) and logs it; a

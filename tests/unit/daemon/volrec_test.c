@@ -6,6 +6,7 @@
  * reported clean, and B is a candidate that accepts a mount whatever A was.
  * U-DMN-REC-03 (T-M7-27): what the record keeps of its mount point after a teardown.
  * U-DMN-REC-04 (T-M7-81): the reason codes known of the attached disk.
+ * U-DMN-REC-05, 06 (T-M7-88): the notice and the last event of a teardown.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -205,8 +206,96 @@ static void test_known_codes(void)
 	CHECK_EQ_INT(ntfsmac_volrec_add_codes(&r, 0), 0);
 }
 
+#define CUT                                                                                                     \
+	"The dirty marker could not be cleared. If the volume does not mount, run ntfsmac repair --sync-mirror " \
+	"or Windows chkdsk."
+#define HELD "A program still had the drive open; see the log."
+#define NOT_CLEARED "The dirty marker could not be cleared."
+
+/*
+ * U-DMN-REC-05: what the user is told at the end of a session: each input alone, then the order between
+ * two of them. The texts are the ones the user has always got.
+ */
+static void test_teardown_notice(void)
+{
+	enum { STRAY = 1, UNSETTLED = 2, CUT_CLEAR = 4, DEV_HELD = 8, ERR_TOLD = 16 };
+	static const struct {
+		unsigned set;
+		ntfsmac_session_report report;
+		bool post;
+		ntfsmac_notify_kind kind;
+		const char *reason;
+	} rows[] = {
+		/* the report alone */
+		{0, NTFSMAC_SREPORT_RO_CLOSED, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
+		{0, NTFSMAC_SREPORT_CLEAN, true, NTFSMAC_NOTIFY_EJECTED_CLEAN, NULL},
+		{0, NTFSMAC_SREPORT_CLEAN_NO_FLUSH, true, NTFSMAC_NOTIFY_EJECTED_NO_FLUSH_CONFIRM, NULL},
+		{0, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
+		{0, NTFSMAC_SREPORT_CLEAR_FAILED, true, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NOT_CLEARED},
+		/* one input with it */
+		{STRAY, NTFSMAC_SREPORT_RO_CLOSED, true, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL},
+		{STRAY, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL},
+		{UNSETTLED, NTFSMAC_SREPORT_RO_CLOSED, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
+		{UNSETTLED, NTFSMAC_SREPORT_UNCLEAN, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
+		{CUT_CLEAR, NTFSMAC_SREPORT_CLEAR_FAILED, true, NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED, CUT},
+		{DEV_HELD, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_SESSION_UNCLEAN, HELD},
+		{DEV_HELD, NTFSMAC_SREPORT_CLEAR_FAILED, true, NTFSMAC_NOTIFY_SESSION_UNCLEAN, HELD},
+		{DEV_HELD, NTFSMAC_SREPORT_RO_CLOSED, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
+		{ERR_TOLD, NTFSMAC_SREPORT_UNCLEAN, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
+		{ERR_TOLD, NTFSMAC_SREPORT_CLEAR_FAILED, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
+		{ERR_TOLD, NTFSMAC_SREPORT_CLEAN, true, NTFSMAC_NOTIFY_EJECTED_CLEAN, NULL},
+		/* the order: stray, not settled, the cut clean-up, the holder, the write error */
+		{STRAY | UNSETTLED, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL},
+		{STRAY | CUT_CLEAR, NTFSMAC_SREPORT_CLEAR_FAILED, true, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL},
+		{UNSETTLED | CUT_CLEAR, NTFSMAC_SREPORT_CLEAR_FAILED, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
+		{CUT_CLEAR | DEV_HELD, NTFSMAC_SREPORT_CLEAR_FAILED, true, NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED, CUT},
+		{CUT_CLEAR | ERR_TOLD, NTFSMAC_SREPORT_CLEAR_FAILED, true, NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED, CUT},
+		{CUT_CLEAR, NTFSMAC_SREPORT_RO_CLOSED, true, NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED, CUT},
+		{DEV_HELD | ERR_TOLD, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_SESSION_UNCLEAN, HELD},
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		ntfsmac_teardown_facts f;
+		ntfsmac_teardown_note n;
+
+		f.stray = (rows[i].set & STRAY) != 0;
+		f.settled = (rows[i].set & UNSETTLED) == 0;
+		f.clear_interrupted = (rows[i].set & CUT_CLEAR) != 0;
+		f.device_held = (rows[i].set & DEV_HELD) != 0;
+		f.write_error_told = (rows[i].set & ERR_TOLD) != 0;
+		f.report = rows[i].report;
+		n = ntfsmac_teardown_notice(&f);
+		if (n.post != rows[i].post ||
+		    (n.post && (n.kind != rows[i].kind || (n.reason == NULL) != (rows[i].reason == NULL) ||
+				(n.reason != NULL && strcmp(n.reason, rows[i].reason) != 0)))) {
+			fprintf(stderr, "FAIL notice row %zu: post %d, kind %d, \"%s\"\n", i, n.post, (int)n.kind,
+				n.reason != NULL ? n.reason : "");
+			g_failures++;
+		}
+	}
+}
+
+/* U-DMN-REC-06: the last event: a stray mount before a mount that is still there, then "unmounted". */
+static void test_teardown_event(void)
+{
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		bool stray = (i & 1) != 0, mounted = (i & 2) != 0;
+		ntfsmac_teardown_end e = ntfsmac_teardown_event(stray, mounted);
+
+		CHECK_EQ_INT(e.ev, i == 0 ? NTFSMAC_VEV_UNMOUNTED : NTFSMAC_VEV_UNMOUNT_FAILED);
+		CHECK_EQ_INT(e.reason, stray ? NTFSMAC_VREASON_STRAY_MOUNT
+				       : mounted ? NTFSMAC_VREASON_UNMOUNT
+						 : NTFSMAC_VREASON_NONE);
+	}
+}
+
 int main(void)
 {
+	test_teardown_notice();
+	test_teardown_event();
 	test_known_codes();
 	test_name_reuse();
 	test_helpers();

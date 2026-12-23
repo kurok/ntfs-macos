@@ -1775,24 +1775,6 @@ typedef struct td_args {
 	const stray_arg *stray; /* stray_run(): the stray mounts to unmount after the kill; NULL otherwise */
 } td_args;
 
-static ntfsmac_notify_kind report_kind(ntfsmac_session_report r, bool *post)
-{
-	*post = true;
-	switch (r) {
-	case NTFSMAC_SREPORT_CLEAN:
-		return NTFSMAC_NOTIFY_EJECTED_CLEAN;
-	case NTFSMAC_SREPORT_CLEAN_NO_FLUSH:
-		return NTFSMAC_NOTIFY_EJECTED_NO_FLUSH_CONFIRM;
-	case NTFSMAC_SREPORT_UNCLEAN:
-	case NTFSMAC_SREPORT_CLEAR_FAILED:
-		return NTFSMAC_NOTIFY_SESSION_UNCLEAN;
-	case NTFSMAC_SREPORT_RO_CLOSED:
-	default:
-		*post = false;
-		return NTFSMAC_NOTIFY_SESSION_UNCLEAN;
-	}
-}
-
 /*
  * Rule 3 of the clean-session proof (section 7): the unmount was seen before the worker ended.
  * Two things count, nothing else: the daemon's own successful (or still running) unmount call,
@@ -2156,8 +2138,9 @@ static void vol_teardown(vol *v, const td_args *a)
 {
 	int exit_status = a->exit_status;
 	bool unmount_first, still_mounted = false, session_ok = true;
-	bool device_held = false;
+	bool device_held;
 	ntfsmac_dmn_status st;
+	ntfsmac_teardown_end end;
 	ntfsmac_vol_state state = vol_state(v);
 	stray_arg late;
 	bool stray;
@@ -2233,7 +2216,7 @@ static void vol_teardown(vol *v, const td_args *a)
 
 	/* 5. Nothing of the worker's user may still hold the device. */
 	(void)device_settle(v, &v->worker, still_mounted, &st);
-	device_held = st != NTFSMAC_DMN_OK && st != NTFSMAC_DMN_E_STATE;
+	device_held = !ntfsmac_settle_device_free(st, false, true); /* the holder alone: the rest has its own line */
 	if (device_held)
 		NTFSMAC_LOGE("%s: a process still holds the device (%s): the session is not clean", v->bsd,
 			     ntfsmac_dmn_status_name(st));
@@ -2241,6 +2224,8 @@ static void vol_teardown(vol *v, const td_args *a)
 	/* 6. The session: journal, marker, descriptor (section 4.5 step 3). */
 	if (v->session != NULL) {
 		jq_end_arg ea;
+		ntfsmac_teardown_facts tf;
+		ntfsmac_teardown_note note;
 
 		memset(&ea, 0, sizeof ea);
 		ea.sess = v->session;
@@ -2256,26 +2241,15 @@ static void vol_teardown(vol *v, const td_args *a)
 		if (!session_ok)
 			NTFSMAC_LOGE("%s: the session could not be settled (%s)", v->bsd,
 				     ntfsmac_dmn_status_name(ea.st));
-		if (stray) {
-			notify(v, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL);
-		} else if (session_ok) {
-			bool post;
-			ntfsmac_notify_kind k = report_kind(ea.res.report, &post);
-
-			if (ea.res.clear_interrupted)
-				notify(v, NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED,
-				       "The dirty marker could not be cleared. If the volume does not "
-				       "mount, run ntfsmac repair --sync-mirror or Windows chkdsk.");
-			else if (post && k == NTFSMAC_NOTIFY_SESSION_UNCLEAN) {
-				if (device_held)
-					notify(v, k, "A program still had the drive open; see the log.");
-				else if (!v->write_error_noted)
-					notify(v, k, ea.res.report == NTFSMAC_SREPORT_CLEAR_FAILED
-							     ? "The dirty marker could not be cleared."
-							     : NULL);
-			} else if (post)
-				notify(v, k, NULL);
-		}
+		tf.stray = stray;
+		tf.settled = session_ok;
+		tf.clear_interrupted = ea.res.clear_interrupted;
+		tf.device_held = device_held;
+		tf.write_error_told = v->write_error_noted;
+		tf.report = ea.res.report;
+		note = ntfsmac_teardown_notice(&tf);
+		if (note.post)
+			notify(v, note.kind, note.reason);
 		ntfsmac_session_free(v->session);
 		v->session = NULL;
 		pthread_mutex_lock(&g_mu);
@@ -2298,14 +2272,8 @@ static void vol_teardown(vol *v, const td_args *a)
 	pthread_mutex_unlock(&g_mu);
 
 	/* 8. Report the volume detached. */
-	if (stray)
-		(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT_FAILED, NTFSMAC_VMODE_NONE,
-			       NTFSMAC_VREASON_STRAY_MOUNT, NULL);
-	else if (still_mounted)
-		(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT_FAILED, NTFSMAC_VMODE_NONE,
-			       NTFSMAC_VREASON_UNMOUNT, NULL);
-	else
-		(void)sm_apply(v, NTFSMAC_VEV_UNMOUNTED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
+	end = ntfsmac_teardown_event(stray, still_mounted);
+	(void)sm_apply(v, end.ev, NTFSMAC_VMODE_NONE, end.reason, NULL);
 }
 
 static void stray_run(void *p)
@@ -2576,7 +2544,7 @@ static void attach_done(attach_req *rq)
  */
 static bool settle_failed_spawn(vol *v, int rd, int wr, bool *stray)
 {
-	bool free_now, mount_left, refail;
+	bool mount_left, vm_free, refail;
 	stray_arg late;
 	ntfsmac_dmn_status dc, check;
 	jq_end_arg ea;
@@ -2604,7 +2572,6 @@ static bool settle_failed_spawn(vol *v, int rd, int wr, bool *stray)
 	mount_left = v->mp_valid && mount_left_after_force(v, "failed start"); /* T-M7-67 */
 	/* A holder that remains changes nothing below: this session never gets a proof of a clean end. */
 	dc = device_settle(v, &v->worker, mount_left, &check);
-	free_now = (dc == NTFSMAC_DMN_OK || dc == NTFSMAC_DMN_E_STATE) && !mount_left;
 	if (wr >= 0)
 		close(wr);
 	if (rd >= 0)
@@ -2616,8 +2583,7 @@ static bool settle_failed_spawn(vol *v, int rd, int wr, bool *stray)
 	ea.ew = &ew;
 	ea.exit_status = -1;
 	dispatch_sync_f(g_journal_q, &ea, jq_end);
-	if (!volmark_end_note(v, &ea.res))
-		free_now = false;
+	vm_free = volmark_end_note(v, &ea.res);
 	ntfsmac_session_free(v->session);
 	v->session = NULL;
 	pthread_mutex_lock(&g_mu);
@@ -2625,7 +2591,7 @@ static bool settle_failed_spawn(vol *v, int rd, int wr, bool *stray)
 	v->wk_live = false;
 	pthread_mutex_unlock(&g_mu);
 	mp_finish(v, mount_left); /* T-M7-27: one rule with the teardown */
-	return free_now;
+	return ntfsmac_settle_device_free(dc, mount_left, vm_free);
 }
 
 /*
@@ -2669,7 +2635,7 @@ static bool settle_unstarted(vol *v, ntfsmac_child *child, int rd, int wr)
 		v->worker = *child; /* M7-D02: the device that a later re-check looks at */
 	pthread_mutex_unlock(&g_mu);
 	mp_finish(v, mount_left);
-	return (dc == NTFSMAC_DMN_OK || dc == NTFSMAC_DMN_E_STATE) && !mount_left && vm_free;
+	return ntfsmac_settle_device_free(dc, mount_left, vm_free);
 }
 
 /* The notice of an attach that ended without a mount (ntfsmac_attach_end_of()). */
@@ -2886,15 +2852,8 @@ static void attach_finish(vol *v, bool device_free)
 	/* T-M7-33: `keep` says what a later re-check of the device may release (devbusy_recheck_run) */
 	released = ntfsmac_claim_end(&g_claim_ops, v->bsd, end, we_unmounted, device_free, &keep);
 	pthread_mutex_lock(&g_mu);
-	/*
-	 * A `mount` request since the read (op_mount_held) cleared `keep.busy`: not written back over
-	 * it. A kept end still hands on that the system's mount was removed, so that the release at
-	 * the request's end asks for it again.
-	 */
-	if (v->claim_req_gen == req_gen)
-		v->keep = keep;
-	else if (!released)
-		v->keep.we_unmounted = v->keep.we_unmounted || keep.we_unmounted;
+	/* a `mount` request since the read (op_mount_held) cleared `keep.busy`: not written back over it */
+	v->keep = ntfsmac_claim_keep_merge(v->keep, keep, v->claim_req_gen == req_gen, released);
 	if (released)
 		v->dissent = false;
 	pthread_mutex_unlock(&g_mu);

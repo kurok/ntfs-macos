@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-CLM-01..09 (T-M7-11), 10 (T-M7-30), 11 (T-M7-33): the attach decision about another driver's mount (claim.c) with a
+ * U-DMN-CLM-01..09 (T-M7-11), 10 (T-M7-30), 11 (T-M7-33), 16 and 17 (T-M7-88): the attach decision about another driver's mount (claim.c) with a
  * fake Disk Arbitration layer. The fake keeps the dissent table of da.c (a BSD name with the flag
  * "a mount was refused"), whether some driver has the disk mounted, and counts the unmounts and
  * the mounts it was asked for. Each case runs the steps of attach_run() in main.c: the dissent of
@@ -299,6 +299,22 @@ static void test_volmark_held(void)
 	CHECK_EQ_INT(f.mounts, 1);
 }
 
+/*
+ * attach_finish() of main.c: the end works on a copy of the record's `keep`, and the merge says what the
+ * record has afterwards. `asked`: a `mount` request came between the copy and the merge (op_mount_held()).
+ */
+static bool attach_end(const ntfsmac_claim_ops *ops, ntfsmac_vol_state end, bool took, bool device_free,
+		       ntfsmac_claim_keep *rec, bool asked)
+{
+	ntfsmac_claim_keep copy = *rec;
+	bool released = ntfsmac_claim_end(ops, BSD, end, took || copy.we_unmounted, device_free, &copy);
+
+	if (asked)
+		rec->busy = false;
+	*rec = ntfsmac_claim_keep_merge(*rec, copy, !asked, released);
+	return released;
+}
+
 static void *other_thread(void *p)
 {
 	*(int *)p = (int)ntfsmac_mw_take_handed_over();
@@ -373,16 +389,15 @@ static void test_devbusy_recheck(void)
 
 	/*
 	 * A failed start after Apple's mount was removed (took): the worker was held (device check
-	 * BUSY), so the claim stays, and the record keeps "removed" with it (ntfsmac_claim_end, as
-	 * attach_finish() calls it; the record's we_unmounted of that attach is cleared there).
+	 * BUSY), so the claim stays, and the record keeps "removed" with it (attach_finish(); the record's
+	 * we_unmounted of that attach is cleared there).
 	 */
 	fake_init(&f, &ops, true, false);
 	memset(&keep, 0, sizeof keep);
 	CHECK_EQ_INT(ntfsmac_claim_take(&ops, BSD, true, "ntfs", &took), NTFSMAC_CLAIM_FREE);
 	CHECK(took);
 	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_E_BUSY, false);
-	CHECK(!ntfsmac_claim_end(&ops, BSD, NTFSMAC_VOL_FAILED, took, ntfsmac_claim_device_free(busy, false, false),
-				 &keep));
+	CHECK(!attach_end(&ops, NTFSMAC_VOL_FAILED, took, ntfsmac_claim_device_free(busy, false, false), &keep, false));
 	CHECK(keep.busy && keep.we_unmounted);
 	CHECK(ntfsmac_da_table_contains(&f.dissent, BSD));
 	CHECK_EQ_INT(f.mounts, 0);
@@ -410,14 +425,13 @@ static void test_devbusy_recheck(void)
 	fake_init(&f, &ops, false, false);
 	keep.busy = true;
 	keep.we_unmounted = true;
-	CHECK(!ntfsmac_claim_end(&ops, BSD, NTFSMAC_VOL_MOUNTED, false, false, &keep));
+	CHECK(!attach_end(&ops, NTFSMAC_VOL_MOUNTED, false, false, &keep, false));
 	CHECK(!keep.busy && !keep.we_unmounted);
 	/* a volmark that may hold the device (T-M7-30) still keeps it after a re-check of OK */
 	fake_init(&f, &ops, false, true);
 	memset(&keep, 0, sizeof keep);
 	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_OK, false);
-	CHECK(!ntfsmac_claim_end(&ops, BSD, NTFSMAC_VOL_FAILED, false, ntfsmac_claim_device_free(busy, true, true),
-				 &keep));
+	CHECK(!attach_end(&ops, NTFSMAC_VOL_FAILED, false, ntfsmac_claim_device_free(busy, true, true), &keep, false));
 	CHECK(keep.busy);
 	CHECK(ntfsmac_da_table_contains(&f.dissent, BSD));
 	CHECK_EQ_INT(f.mounts, 0);
@@ -716,8 +730,84 @@ static void test_last_look_and_publish(void)
 	CHECK(held);
 }
 
+/*
+ * U-DMN-CLM-16 (T-M7-88): a `mount` request that comes while an attach end releases the claim. The table:
+ * what the record has, what the end found, a request before the read (it is in the copy: the same request) or
+ * after it, a released and a kept claim. Then the steps with the fake Disk Arbitration layer.
+ */
+static void test_keep_merge(void)
+{
+	static const struct {
+		ntfsmac_claim_keep now, result;
+		bool same_request, released;
+		ntfsmac_claim_keep want;
+	} rows[] = {
+		/* no request since the read: the result of the end, whatever the record had */
+		{{false, false}, {true, true}, true, false, {true, true}},
+		{{false, false}, {true, false}, true, false, {true, false}},
+		{{true, true}, {false, false}, true, true, {false, false}},
+		{{true, true}, {false, false}, true, false, {false, false}}, /* an end in our own state */
+		/* a request since the read, and the end kept the claim: not busy again; "removed" is handed on */
+		{{false, false}, {true, true}, false, false, {false, true}},
+		{{false, false}, {true, false}, false, false, {false, false}},
+		{{false, true}, {true, false}, false, false, {false, true}},
+		/* a request since the read, and the end released the claim: the record stays as the request left it */
+		{{false, false}, {false, false}, false, true, {false, false}},
+		{{false, true}, {false, false}, false, true, {false, true}},
+		{{false, false}, {true, true}, false, true, {false, false}},
+	};
+	fake_da f;
+	ntfsmac_claim_ops ops;
+	ntfsmac_claim_keep keep;
+	bool took = false;
+	size_t i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		ntfsmac_claim_keep k = ntfsmac_claim_keep_merge(rows[i].now, rows[i].result, rows[i].same_request,
+								rows[i].released);
+
+		if (k.busy != rows[i].want.busy || k.we_unmounted != rows[i].want.we_unmounted) {
+			fprintf(stderr, "FAIL merge row %zu: busy %d, removed %d\n", i, k.busy, k.we_unmounted);
+			g_failures++;
+		}
+	}
+
+	/* Apple's mount was removed, the start failed, the device is not free; a request comes in between */
+	fake_init(&f, &ops, true, false);
+	memset(&keep, 0, sizeof keep);
+	CHECK_EQ_INT(ntfsmac_claim_take(&ops, BSD, true, "ntfs", &took), NTFSMAC_CLAIM_FREE);
+	CHECK(took);
+	CHECK(!attach_end(&ops, NTFSMAC_VOL_FAILED, took, false, &keep, true));
+	/* the re-check of the device has nothing to release: the dissent is the request's now */
+	CHECK(!keep.busy);
+	CHECK(ntfsmac_da_table_contains(&f.dissent, BSD));
+	CHECK_EQ_INT(f.mounts, 0);
+	/* the request's attach ends with the device free: released, and Apple's mount is asked for once */
+	CHECK(attach_end(&ops, NTFSMAC_VOL_FAILED, false, true, &keep, false));
+	CHECK(!ntfsmac_da_table_contains(&f.dissent, BSD));
+	CHECK_EQ_INT(f.mounts, 1);
+	CHECK(!keep.busy && !keep.we_unmounted);
+}
+
+/* U-DMN-CLM-17 (T-M7-88): "the device is proven free" after a worker; each fact alone says no. */
+static void test_settle_device_free(void)
+{
+	int st;
+
+	for (st = NTFSMAC_DMN_OK; st <= NTFSMAC_DMN_E_RANGE; st++) {
+		bool none = st == NTFSMAC_DMN_OK || st == NTFSMAC_DMN_E_STATE; /* no holder; no device known */
+
+		CHECK_EQ_INT(ntfsmac_settle_device_free((ntfsmac_dmn_status)st, false, true), none);
+		CHECK(!ntfsmac_settle_device_free((ntfsmac_dmn_status)st, true, true));
+		CHECK(!ntfsmac_settle_device_free((ntfsmac_dmn_status)st, false, false));
+		CHECK(!ntfsmac_settle_device_free((ntfsmac_dmn_status)st, true, false));
+	}
+}
+
 int main(void)
 {
+	test_keep_merge();
+	test_settle_device_free();
 	test_classify();
 	test_kind_from_da();
 	test_device_not_free();

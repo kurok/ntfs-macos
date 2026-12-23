@@ -97,17 +97,38 @@ bool ntfsmac_claim_end(const ntfsmac_claim_ops *ops, const char *bsd, ntfsmac_vo
 	return released;
 }
 
+ntfsmac_claim_keep ntfsmac_claim_keep_merge(ntfsmac_claim_keep now, ntfsmac_claim_keep result,
+					    bool same_request, bool released)
+{
+	if (same_request)
+		return result;
+	if (!released)
+		now.we_unmounted = now.we_unmounted || result.we_unmounted;
+	return now;
+}
+
 bool ntfsmac_verdict_not_ntfs(const ntfsmac_probe_verdict *pv)
 {
 	return pv != NULL && !pv->is_ntfs && !pv->bitlocker &&
 	       (pv->reason_codes & NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NOT_NTFS)) != 0;
 }
 
+/* The device check found no holder, or knows no device (no worker of this volume ever had it). */
+static bool check_free(ntfsmac_dmn_status check)
+{
+	return check == NTFSMAC_DMN_OK || check == NTFSMAC_DMN_E_STATE;
+}
+
+bool ntfsmac_settle_device_free(ntfsmac_dmn_status check, bool mount_left, bool volmark_free)
+{
+	return check_free(check) && !mount_left && volmark_free;
+}
+
 void ntfsmac_devbusy_note(bool *busy, ntfsmac_dmn_status check, bool mount_left)
 {
 	if (busy == NULL)
 		return;
-	if (mount_left || (check != NTFSMAC_DMN_OK && check != NTFSMAC_DMN_E_STATE))
+	if (mount_left || !check_free(check))
 		*busy = true;
 	else if (check == NTFSMAC_DMN_OK)
 		*busy = false;

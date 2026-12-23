@@ -724,7 +724,8 @@ ntfsmac_dmn_status ntfsmac_session_note_write_error(ntfsmac_session *s)
 ntfsmac_dmn_status ntfsmac_session_note_mount(ntfsmac_session *s, uint32_t owner, uint64_t fsid,
 					      const char *from)
 {
-	ntfsmac_journal_entry e;
+	ntfsmac_journal_entry e, stored;
+	ntfsmac_journal_status js;
 	size_t n;
 
 	if (s == NULL || from == NULL)
@@ -741,10 +742,22 @@ ntfsmac_dmn_status ntfsmac_session_note_mount(ntfsmac_session *s, uint32_t owner
 	memcpy(e.mount_from, from, n);
 	e.mount_from[n] = '\0';
 	e.updated = s->sys->now(s->sys->ctx);
-	if (ntfsmac_journal_update(s->j, &e) != NTFSMAC_JOURNAL_OK)
-		return NTFSMAC_DMN_E_IO; /* unprintable bytes come back as INVALID: also no record */
-	s->entry = e;
-	return NTFSMAC_DMN_OK;
+	js = ntfsmac_journal_update(s->j, &e);
+	if (js == NTFSMAC_JOURNAL_OK) {
+		s->entry = e;
+		return NTFSMAC_DMN_OK;
+	}
+	/*
+	 * ERR_IO does not say what is stored (journal.h). With the mount stored and not known here, every later
+	 * change would be refused as ERR_IMMUTABLE, a write error too (T-M7-152). So the stored entry is read
+	 * again, and it is taken only when it is this session's with nothing else changed.
+	 */
+	if (js == NTFSMAC_JOURNAL_ERR_IO &&
+	    ntfsmac_journal_get(s->j, e.serial, e.total_sectors, &stored) == NTFSMAC_JOURNAL_OK && !stored.legacy &&
+	    stored.session_id == e.session_id && stored.created == e.created && stored.marker == e.marker &&
+	    stored.state == e.state)
+		s->entry = stored;
+	return NTFSMAC_DMN_E_IO; /* unprintable bytes come back as INVALID: also no record */
 }
 
 /*

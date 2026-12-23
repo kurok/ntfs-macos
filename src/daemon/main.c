@@ -55,6 +55,7 @@
 #include "../common/mono.h"
 #include "attach_rules.h"
 #include "console.h"
+#include "consolewatch.h"
 #include "ctl_priv.h"
 #include "helper.h"
 #include "mountwatch.h"
@@ -2874,8 +2875,6 @@ static ntfsmac_vol_reason attach_preflight(const vol *v, uid_t cuid)
 	return NTFSMAC_VREASON_NONE;
 }
 
-static void console_kick(void);
-
 static void log_volmark_held(const vol *v)
 {
 	NTFSMAC_LOGE("%s: a volmark that could not be reaped may still hold the device: no new session "
@@ -2904,7 +2903,7 @@ static void no_console_end(vol *v, const attach_req *rq, ntfsmac_vol_event ev)
 	}
 	pthread_mutex_unlock(&g_mu);
 	(void)sm_applied(v, ev, before, r);
-	console_kick();
+	ntfsmac_console_watch_kick();
 }
 
 /*
@@ -3745,23 +3744,9 @@ static void wait_da_ready(void)
  * asked (console_retry_run), queued on its own queue, where the state is checked again: a volume
  * that went, was mounted by a `mount` request or is attaching already is left alone, and while
  * one attach at login is queued or runs for a volume no second one is queued (`console_retry`,
- * cleared only by that attach). Two sources wake the check:
- * a vnode source on /dev/console (its owner changes at login), opened again when the node is
- * deleted, renamed or revoked, and a slow poll that runs while at least one volume waits, in case
- * the source cannot be made or an event is missed. Both exist only while a volume waits, so the
- * daemon holds nothing of the console otherwise. Everything here runs on g_console_q.
+ * cleared only by that attach). consolewatch.c says when to look.
  */
 #define CONSOLE_POLL_S 5u
-#define CONSOLE_VNODE_MASK                                                                         \
-	(DISPATCH_VNODE_ATTRIB | DISPATCH_VNODE_WRITE | DISPATCH_VNODE_EXTEND | DISPATCH_VNODE_DELETE | \
-	 DISPATCH_VNODE_RENAME | DISPATCH_VNODE_REVOKE)
-#define CONSOLE_VNODE_GONE (DISPATCH_VNODE_DELETE | DISPATCH_VNODE_RENAME | DISPATCH_VNODE_REVOKE)
-
-static dispatch_queue_t g_console_q;
-static dispatch_source_t g_console_src;   /* the vnode source; NULL while there is none */
-static dispatch_source_t g_console_timer; /* the poll; armed while a volume waits */
-static bool g_console_polling;
-static bool g_console_src_warned;
 
 static const char *console_path(void)
 {
@@ -3785,16 +3770,6 @@ static const char *console_path(void)
  * this attach (rq->console_retry) ends NO_CONSOLE_USER again, before it kicks the watch; on every
  * other path it is cleared here. The hold is released on every path.
  */
-static void console_check_fn(void *p);
-
-/* The watch sees the volume again after CONSOLE_POLL_S, not at once (no spin without memory). */
-static void console_kick_later(void)
-{
-	if (g_console_q != NULL && !stopping())
-		dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, (int64_t)CONSOLE_POLL_S * NSEC_PER_SEC),
-				 g_console_q, NULL, console_check_fn);
-}
-
 static void console_retry_run(void *arg)
 {
 	vol *v = arg;
@@ -3854,85 +3829,17 @@ static void console_retry_run(void *arg)
 	pthread_mutex_unlock(&g_mu);
 	/* no memory for the request: the volume still waits; the watch sees it again a poll later */
 	if (!ran && waits)
-		console_kick_later();
-	vol_release(v); /* the hold of console_check() */
-}
-
-static void console_poll_set(bool on)
-{
-	if (g_console_timer == NULL || on == g_console_polling)
-		return;
-	g_console_polling = on;
-	if (on)
-		dispatch_source_set_timer(g_console_timer,
-					  dispatch_time(DISPATCH_TIME_NOW, (int64_t)CONSOLE_POLL_S * NSEC_PER_SEC),
-					  (uint64_t)CONSOLE_POLL_S * NSEC_PER_SEC, NSEC_PER_SEC / 2);
-	else
-		dispatch_source_set_timer(g_console_timer, DISPATCH_TIME_FOREVER, 0, 0);
-}
-
-static void console_src_cancel_fn(void *ctx)
-{
-	(void)close((int)(intptr_t)ctx);
-}
-
-static void console_check(void);
-
-static void console_src_disarm(void)
-{
-	if (g_console_src != NULL) {
-		dispatch_source_cancel(g_console_src); /* the cancel handler closes the descriptor */
-		dispatch_release(g_console_src);
-		g_console_src = NULL;
-	}
-}
-
-static void console_src_fn(void *ctx)
-{
-	(void)ctx;
-	if (g_console_src == NULL)
-		return;
-	if ((dispatch_source_get_data(g_console_src) & CONSOLE_VNODE_GONE) != 0) {
-		/* another node has the name now, or none: console_check() opens the path again */
-		console_src_disarm();
-	}
-	console_check();
-}
-
-/* The vnode source on the console node, made again when it is gone. O_EVTONLY: no read access. */
-static void console_src_arm(void)
-{
-	dispatch_source_t s;
-	int fd;
-
-	if (g_console_src != NULL)
-		return;
-	fd = open(console_path(), O_EVTONLY | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
-	s = fd >= 0 ? dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)fd, CONSOLE_VNODE_MASK,
-					      g_console_q)
-		    : NULL;
-	if (s == NULL) {
-		if (fd >= 0)
-			(void)close(fd);
-		if (!g_console_src_warned)
-			NTFSMAC_LOGW("%s cannot be watched (%s): a volume that waits for a user is polled every %u s",
-				     console_path(), fd < 0 ? strerror(errno) : "no source", CONSOLE_POLL_S);
-		g_console_src_warned = true;
-		return;
-	}
-	dispatch_set_context(s, (void *)(intptr_t)fd);
-	dispatch_source_set_event_handler_f(s, console_src_fn);
-	dispatch_source_set_cancel_handler_f(s, console_src_cancel_fn);
-	dispatch_resume(s);
-	g_console_src = s;
+		ntfsmac_console_watch_kick_later();
+	vol_release(v); /* the hold of console_queue_waiting() */
 }
 
 /* True if a volume waits for a user and no attach is queued for it yet. */
-static bool console_waiting(void)
+static bool console_waiting(void *ctx)
 {
 	bool any = false;
 	vol *v;
 
+	(void)ctx;
 	pthread_mutex_lock(&g_mu);
 	for (v = g_vols; v != NULL && !any; v = v->next)
 		any = ntfsmac_volume_retry_on_console(&v->sm) && !v->console_retry;
@@ -3941,28 +3848,15 @@ static bool console_waiting(void)
 }
 
 /*
- * Queue the attach of every volume that waits, when a user is at the console. The source and the
- * poll exist only while a volume waits, and the source is armed before the console is read, so a
- * login between the two is not missed. A volume whose attach at login is queued or running
- * (`console_retry`) is skipped, so two changes in a row queue one attach. Each queued volume is
- * held, so that its record is not taken over by another name meanwhile.
+ * Queue the attach of every such volume. One whose attach at login is queued or running (`console_retry`) is skipped,
+ * so two changes in a row queue one attach. Each queued volume is held, so that its record is not taken over by
+ * another name meanwhile.
  */
-static void console_check(void)
+static void console_queue_waiting(void *ctx)
 {
-	uid_t cuid;
-	gid_t cgid;
 	vol *v;
 
-	if (stopping() || !console_waiting()) {
-		console_src_disarm();
-		console_poll_set(false);
-		return;
-	}
-	console_src_arm();
-	if (!console_ids(&cuid, &cgid)) {
-		console_poll_set(true);
-		return;
-	}
+	(void)ctx;
 	pthread_mutex_lock(&g_mu);
 	for (v = g_vols; v != NULL; v = v->next) {
 		if (!ntfsmac_volume_retry_on_console(&v->sm) || v->console_retry)
@@ -3972,39 +3866,23 @@ static void console_check(void)
 		dispatch_async_f(v->q, v, console_retry_run);
 	}
 	pthread_mutex_unlock(&g_mu);
-	/* an attach that finds no user again kicks the watch once more (attach_run) */
-	console_src_disarm();
-	console_poll_set(false);
 }
 
-static void console_check_fn(void *p)
+static bool console_user_cb(void *ctx)
 {
-	(void)p;
-	console_check();
-}
+	uid_t cuid;
+	gid_t cgid;
 
-/* A volume began to wait (or the daemon started): look now, and keep polling while one waits. */
-static void console_kick(void)
-{
-	if (g_console_q != NULL && !stopping())
-		dispatch_async_f(g_console_q, NULL, console_check_fn);
+	(void)ctx;
+	return console_ids(&cuid, &cgid);
 }
 
 static void console_watch_start(void)
 {
-	g_console_q = dispatch_queue_create("org.ntfs-macos.console", DISPATCH_QUEUE_SERIAL);
-	if (g_console_q == NULL) {
-		NTFSMAC_LOGE("the console watch did not start: a disk attached before login is attached by "
-			     "`ntfsmac mount` or when it is attached again");
-		return;
-	}
-	g_console_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, g_console_q);
-	if (g_console_timer != NULL) {
-		dispatch_source_set_timer(g_console_timer, DISPATCH_TIME_FOREVER, 0, 0);
-		dispatch_source_set_event_handler_f(g_console_timer, console_check_fn);
-		dispatch_resume(g_console_timer);
-	}
-	console_kick();
+	const ntfsmac_console_watch_ops ops = { NULL, console_path(), CONSOLE_POLL_S, stopping_cb, console_user_cb,
+						console_waiting, console_queue_waiting };
+
+	ntfsmac_console_watch_start(&ops);
 }
 
 /* On the volume's queue, so that it runs after the handling of an earlier disappearance. */

@@ -220,7 +220,7 @@ These are recorded in the repository and are not part of the table above.
 - **Not yet known.** What happens to a mounted volume and its worker at logout and at fast user
   switching. This is to be examined in a virtual machine; until then, unmount NTFS volumes before
   you log out or switch user.
-- **Source.** `src/daemon/main.c` (the console watch: a watch on `/dev/console`, with a poll every
+- **Source.** `src/daemon/consolewatch.c` (the console watch: a watch on `/dev/console`, with a poll every
   5 s while a volume waits), `docs/ARCHITECTURE.md` section 4.1, test `I-DMN-29`.
 
 ### The package is not signed (ADR-011)

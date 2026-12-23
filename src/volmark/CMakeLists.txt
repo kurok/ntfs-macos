@@ -12,6 +12,12 @@
 add_library(ntfsmac_volmark_pure STATIC args.c)
 target_include_directories(ntfsmac_volmark_pure PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ntfsmac_volmark_pure PRIVATE ntfsmac_options)
+# T-M7-110: the read error of volmark_test (--read-error-at) is a test seam, as in src/probe. PUBLIC, so
+# that the core (vdev.c) and test_args.c see the same setting. The preset `product` turns it off.
+option(NTFSMAC_TEST_SEAMS "Compile the test seams of the spawn module in" ON)
+if(NTFSMAC_TEST_SEAMS)
+  target_compile_definitions(ntfsmac_volmark_pure PUBLIC NTFSMAC_TEST_SEAMS)
+endif()
 
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
@@ -32,7 +38,7 @@ if(NTFS3G_FOUND)
   add_executable(ntfsmac-volmark main.c)
   target_link_libraries(ntfsmac-volmark PRIVATE ntfsmac_volmark_core ntfsmac_options)
 
-  # Test build: the same code plus --stop-before-write and --no-alarm. Not installed.
+  # Test build: the same code plus --stop-before-write, --no-alarm and --read-error-at. Not installed.
   add_executable(volmark_test main_test.c)
   target_link_libraries(volmark_test PRIVATE ntfsmac_volmark_core ntfsmac_options)
 else()

@@ -56,6 +56,27 @@ bool vdev_add_overlay(vdev *v, uint64_t dst, uint64_t src, uint32_t len)
 	return ntfsmac_overlays_add(&v->overlays, dst, src, len);
 }
 
+/* The bad block of the test seam; never in a build without the seams. */
+static bool read_fails(const vdev *v, uint64_t off, uint64_t len)
+{
+#if defined(NTFSMAC_TEST_SEAMS)
+	if (v->read_error_at != 0 && v->read_error_at - 1 >= off && v->read_error_at - 1 - off < len) {
+		errno = EIO;
+		return true;
+	}
+#else
+	(void)v;
+	(void)off;
+	(void)len;
+#endif
+	return false;
+}
+
+int vdev_read(const vdev *v, void *buf, size_t len, uint64_t off)
+{
+	return read_fails(v, off, len) ? -1 : ntfsmac_read_exact(v->fd, buf, len, off);
+}
+
 static vdev *priv(struct ntfs_device *dev)
 {
 	return (vdev *)dev->d_private;
@@ -140,8 +161,11 @@ static s64 op_seek(struct ntfs_device *dev, s64 offset, int whence)
 
 static s64 op_pread(struct ntfs_device *dev, void *buf, s64 count, s64 offset)
 {
-	s64 r = ntfs_device_unix_io_ops.pread(dev, buf, count, offset);
+	s64 r;
 
+	if (count > 0 && offset >= 0 && read_fails(priv(dev), (uint64_t)offset, (uint64_t)count))
+		return -1;
+	r = ntfs_device_unix_io_ops.pread(dev, buf, count, offset);
 	if (r > 0 && ntfsmac_overlays_apply(&priv(dev)->overlays, priv(dev)->fd, buf, (size_t)r, (uint64_t)offset) != 0)
 		return -1;
 	return r;

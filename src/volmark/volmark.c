@@ -265,6 +265,7 @@ int volmark_run(const volmark_args *a)
 		volmark_say("descriptor not usable", strerror(errno));
 		return VOLMARK_EXIT_TOOL;
 	}
+	v.read_error_at = a->read_error_at;
 
 	/* Step 1: read/write, NTFS_MNT_FORENSIC only. */
 	vol = volmark_mount_fd(&v, NTFS_MNT_FORENSIC);

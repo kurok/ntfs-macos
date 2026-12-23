@@ -117,6 +117,14 @@ int volmark_parse_args(int argc, char **argv, bool test_opts, volmark_args *a)
 			a->stop_before_write = true;
 		} else if (test_opts && !strcmp(o, "--no-alarm")) {
 			a->no_alarm = true;
+#if defined(NTFSMAC_TEST_SEAMS)
+		} else if (test_opts && !strcmp(o, "--read-error-at") && i + 1 < argc) {
+			uint64_t off = 0;
+
+			if (strcmp(argv[++i], "0") != 0 && volmark_parse_sectors(argv[i], &off) != 0)
+				return VOLMARK_EXIT_USAGE;
+			a->read_error_at = off + 1;
+#endif
 		} else {
 			return VOLMARK_EXIT_USAGE;
 		}

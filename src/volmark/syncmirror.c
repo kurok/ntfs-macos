@@ -154,9 +154,10 @@ int volmark_sync_mirror(const volmark_args *a)
 		volmark_say("descriptor not usable", strerror(errno));
 		return VOLMARK_EXIT_TOOL;
 	}
+	v.read_error_at = a->read_error_at;
 
 	/* Step 1: binding. */
-	if (ntfsmac_read_exact(fd, boot, sizeof(boot), 0) != 0) {
+	if (vdev_read(&v, boot, sizeof(boot), 0) != 0) {
 		volmark_say("binding", "sector 0 is not readable");
 		return VOLMARK_EXIT_BINDING;
 	}
@@ -199,8 +200,8 @@ int volmark_sync_mirror(const volmark_args *a)
 	mr.mir_off = ntfsmac_mm_mirr_offset(&g, 0);
 	mr.mft_len = mr.mir_len = region;
 	if (mr.mft_off > size || size - mr.mft_off < region || mr.mir_off > size || size - mr.mir_off < region ||
-	    ntfsmac_read_exact(fd, mftbuf, region, mr.mft_off) != 0 ||
-	    ntfsmac_read_exact(fd, mirbuf, region, mr.mir_off) != 0) {
+	    vdev_read(&v, mftbuf, region, mr.mft_off) != 0 ||
+	    vdev_read(&v, mirbuf, region, mr.mir_off) != 0) {
 		volmark_say("refused", "the first records of $MFT and $MFTMirr could not be read");
 		rc = VOLMARK_EXIT_REFUSED;
 		goto out;
@@ -285,7 +286,7 @@ int volmark_sync_mirror(const volmark_args *a)
 		if (!(res.diff_mask & (1u << k)))
 			continue;
 		chk = malloc(g.record_size);
-		if (!chk || ntfsmac_read_exact(fd, chk, g.record_size, ntfsmac_mm_mirr_offset(&g, k)) != 0 ||
+		if (!chk || vdev_read(&v, chk, g.record_size, ntfsmac_mm_mirr_offset(&g, k)) != 0 ||
 		    memcmp(chk, mftbuf + (size_t)k * g.record_size, g.record_size) != 0) {
 			volmark_say("read-back", "a $MFTMirr record is not the $MFT record that was written");
 			free(chk);

@@ -90,6 +90,36 @@ static void test_args(void)
 	      VOLMARK_EXIT_USAGE);
 }
 
+/* --read-error-at: only in the test build, and only when the test seams are compiled in. */
+static void test_read_error_at(void)
+{
+	static const struct {
+		const char *value;
+		uint64_t want; /* 0: a usage error */
+	} t[] = {
+		{ "0", 1 }, { "14336", 14337 }, { "9223372036854775807", UINT64_C(1) << 63 },
+		{ "", 0 }, { "-1", 0 }, { "01", 0 }, { "1x", 0 }, { "9223372036854775808", 0 }, { NULL, 0 },
+	};
+	volmark_args a;
+	size_t i;
+
+	for (i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		char *argv[] = { (char *)"volmark", (char *)"sync-mirror", (char *)"--fd", (char *)"3",
+				 (char *)"--expect-serial", (char *)S, (char *)"--expect-sectors", (char *)"9",
+				 (char *)"--read-error-at", (char *)t[i].value, NULL };
+		int argc = t[i].value ? 10 : 9;
+		int rc = volmark_parse_args(argc, argv, true, &a);
+
+#if defined(NTFSMAC_TEST_SEAMS)
+		CHECK(rc == (t[i].want ? VOLMARK_EXIT_OK : VOLMARK_EXIT_USAGE));
+		CHECK(t[i].want == 0 || a.read_error_at == t[i].want);
+#else
+		CHECK(rc == VOLMARK_EXIT_USAGE);
+#endif
+		CHECK(volmark_parse_args(argc, argv, false, &a) == VOLMARK_EXIT_USAGE);
+	}
+}
+
 static void test_numbers(void)
 {
 	uint64_t v;
@@ -214,6 +244,7 @@ static void test_go_fd(void)
 int main(void)
 {
 	test_args();
+	test_read_error_at();
 	test_go_fd();
 	test_numbers();
 	test_flags();

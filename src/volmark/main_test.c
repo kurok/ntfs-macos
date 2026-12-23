@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * Test build of ntfsmac-volmark: the same code with two extra options
- * (--stop-before-write, --no-alarm). Never installed; the product binary is
+ * Test build of ntfsmac-volmark: the same code with extra options (--stop-before-write, --no-alarm and, in
+ * a build with NTFSMAC_TEST_SEAMS, --read-error-at). Never installed; the product binary is
  * ntfsmac-volmark (main.c).
  */
 #include "posix.h"

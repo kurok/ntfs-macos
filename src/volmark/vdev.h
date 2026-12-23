@@ -18,6 +18,7 @@
  */
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <ntfs-3g/device.h>
@@ -38,6 +39,11 @@ typedef struct vdev {
 	 * write (EPERM), so a view can never be written through.
 	 */
 	ntfsmac_overlays overlays;
+	/*
+	 * Test seam (volmark_test --read-error-at, builds with NTFSMAC_TEST_SEAMS): a read whose range
+	 * holds byte read_error_at - 1 fails with EIO; 0 means no such read error.
+	 */
+	uint64_t read_error_at;
 } vdev;
 
 /*
@@ -51,6 +57,12 @@ bool vdev_add_overlay(vdev *v, uint64_t dst, uint64_t src, uint32_t len);
 
 /* Bytes behind the descriptor (file size, or the device size by ioctl). 0 on success, -1 with errno. */
 int vdev_size(const vdev *v, uint64_t *size);
+
+/*
+ * Exact read of the descriptor, without the overlay: for the bytes that volmark reads before the library
+ * has the device. 0 on success, -1 with errno.
+ */
+int vdev_read(const vdev *v, void *buf, size_t len, uint64_t off);
 
 /* The operations table for ntfs_device_alloc(); `v` is the private data. */
 extern struct ntfs_device_operations vdev_ops;

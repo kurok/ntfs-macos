@@ -37,8 +37,9 @@ expect() {
 g() { git -C "$work/r" -c user.name=t -c user.email=t@example.invalid "$@"; }
 
 # ---- the throw-away repository ---------------------------------------------------------------
-mkdir -p "$work/r/scripts" "$work/r/docs/audits" "$work/r/src" "$work/r/tests/results" "$work/pc"
+mkdir -p "$work/r/scripts/lib" "$work/r/docs/audits" "$work/r/src" "$work/r/tests/results" "$work/pc"
 cp "$repo/scripts/ci-local.sh" "$work/r/scripts/"
+cp "$repo/scripts/lib/vm-slot.sh" "$work/r/scripts/lib/"
 cp -R "$repo/tests/harness" "$work/r/tests/harness"
 rm -rf "$work/r/tests/harness/__pycache__"
 printf '#!/bin/sh\nexit 0\n' >"$work/r/scripts/bootstrap.sh"
@@ -796,8 +797,9 @@ check "P5: an unchanged tree is not marked" "$r"
 
 # ---- T-M7-52: the test seams work only in a test copy ------------------------------------------------
 # a second throw-away repository without the marker file, one commit
-mkdir -p "$work/u/scripts" "$work/u/tests" "$work/upc" "$work/seam1"
+mkdir -p "$work/u/scripts/lib" "$work/u/tests" "$work/upc" "$work/seam1"
 cp "$repo/scripts/ci-local.sh" "$work/u/scripts/"
+cp "$repo/scripts/lib/vm-slot.sh" "$work/u/scripts/lib/"
 cp -R "$repo/tests/harness" "$work/u/tests/harness"
 rm -rf "$work/u/tests/harness/__pycache__"
 printf '__pycache__/\n' >"$work/u/.gitignore"
@@ -1118,8 +1120,9 @@ check "P4: a moved HEAD marks the -ci file dirty (exit 1, STAGE-HOST-TREE-STATE,
 # A third throw-away repository, without the marker file and with no CI_LOCAL_TEST_* variable set: the plan is the
 # committed stub scripts/test-all.sh (env A, the stages named on its plan= line), not a seam. Commit T has the
 # plan "x y"; G adds the results for T under tests/results/; H, H2 and H3 are children of G.
-mkdir -p "$work/v/scripts" "$work/v/tests/results"
+mkdir -p "$work/v/scripts/lib" "$work/v/tests/results"
 cp "$repo/scripts/ci-local.sh" "$work/v/scripts/"
+cp "$repo/scripts/lib/vm-slot.sh" "$work/v/scripts/lib/"
 cp -R "$repo/tests/harness" "$work/v/tests/harness"
 rm -rf "$work/v/tests/harness/__pycache__"
 printf '__pycache__/\n' >"$work/v/.gitignore"

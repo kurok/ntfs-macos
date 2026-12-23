@@ -1,11 +1,16 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Tests the VM slot protocol (slot_try of scripts/ci-local.sh, grab_slot of vm/macos/run-suite.sh) and the start
-# retry of vm/macos/tart.sh run, with stubs only: no VM is started, nothing is built.
-#   - a stale slot taken over by two contenders at once: exactly one wins, the live slot is never removed;
+# Tests the lock for the VM slots (scripts/lib/vm-slot.sh, the one copy that run-suite.sh, dmn_all.sh, ci-local.sh and
+# repro-check.sh use) and the start retry of vm/macos/tart.sh run, with stubs only: no VM is started, nothing is built.
+#   - no script has a copy of the slot functions;
+#   - a stale slot taken over by several contenders at once: exactly one wins, the live slot is never removed; also when some
+#     of them are runs of an older checkout (vm_slots_old.txt);
+#   - many runs that take, hold and give back two slots, or end without giving back: no slot has two holders;
+#   - INT, TERM, HUP while a run waits for a slot and while it holds one; the slot of a killed run is free;
+#   - a slot directory that cannot be written is an error at once, not a wait for a slot that never comes;
 #   - a holder that kill -0 cannot signal (EPERM, a live process of another user) counts as alive;
-#   - the default slot directory (T-M7-56) is one expression in the four scripts, under HOME, the same for two
-#     TMPDIR values, and NTFSMAC_VM_SLOT_DIR wins; without HOME it is a usage error;
+#   - the default slot directory (T-M7-56) is under HOME, the same for two TMPDIR values, and NTFSMAC_VM_SLOT_DIR wins;
+#     without HOME it is a usage error;
 #   - tart run fails once with VZErrorDomain Code=1, then starts: retried once; Code=6 and others: not retried;
 #   - tart delete after a failed tart list: the list is asked again, then the delete is tried anyway (T-M7-53);
 #     sweep_clones of run-suite.sh warns when the list never answers;
@@ -17,11 +22,18 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 repo=$(CDPATH='' cd -- "$here/../../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/vm-slots-test.XXXXXX")
+# sig SIGNAL PID: to a process that this test has started, never to a group or to every process
+sig() {
+	case $2 in '' | *[!0-9]* | 0 | 1) echo "sig: '$2' is no process of this test" >&2; return 1 ;; esac
+	kill "-$1" "$2" 2>/dev/null
+}
+live=
 cleanup() {
 	for _f in "$work"/state/*.pid; do
 		[ -f "$_f" ] || continue
-		kill "$(cat "$_f")" 2>/dev/null || true
+		sig TERM "$(cat "$_f")" || true
 	done
+	[ -z "$live" ] || sig TERM "$live" || true
 	rm -rf "$work"
 }
 trap cleanup EXIT
@@ -29,268 +41,389 @@ trap 'exit 130' INT TERM HUP
 fails=0
 check() { if [ "$2" -eq 0 ]; then echo "PASS  $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 
-# the functions, cut out of the scripts. libs: NAME:GRAB:RELEASE:DIRVAR
-sed -n '/^pid_gone() {$/,/^# take_slot: wait/p' "$repo/vm/macos/run-suite.sh" | sed '$d' >"$work/rs.sh"
-sed -n '/^\tpid_gone() {$/,/^\ttake_slot() {$/p' "$repo/scripts/ci-local.sh" | sed '$d' >"$work/cl.sh"
-sed -n '/^pid_gone() {$/,/^take_slot() {$/p' "$repo/tests/integration/daemon/dmn_all.sh" | sed '$d' >"$work/dm.sh"
-libs='rs:grab_slot:release_one:slot_dir cl:slot_try:slot_rel:slot_dir dm:grab_slot:release_one:slotdir'
-for _l in $libs; do
-	_n=${_l%%:*}; _g=${_l#*:}; _g=${_g%%:*}
-	[ -s "$work/$_n.sh" ] && grep -q "^[[:space:]]*$_g() {" "$work/$_n.sh" || { echo "FAIL  $_n: slot functions not found"; exit 1; }
+lib=$repo/scripts/lib/vm-slot.sh
+vm_slot_who='test'
+# shellcheck source=../../../scripts/lib/vm-slot.sh
+. "$lib"
+
+# ---- one copy: no script has these functions itself, under their names or under the names of the copies of before ------
+slot_users='vm/macos/run-suite.sh tests/integration/daemon/dmn_all.sh scripts/ci-local.sh scripts/repro-check.sh'
+fns=$(sed -n 's/^\([a-z_]*\)() {$/\1/p' "$lib")
+if [ "$(echo "$fns" | wc -l)" -eq 8 ]; then r=0; else r=1; echo "  functions of $lib: $fns" >&2; fi
+for f in $slot_users scripts/test-all.sh; do
+	for n in $fns grab_slot_claim grab_slot release_one slot_try_claim slot_try slot_rel; do
+		if grep -q "^[[:space:]]*$n()" "$repo/$f"; then echo "  $f defines $n() itself" >&2; r=1; fi
+	done
+	grep -qE '^[^#]*\. "\$(root/scripts|here)/lib/vm-slot\.sh"' "$repo/$f" || { echo "  $f does not read scripts/lib/vm-slot.sh" >&2; r=1; }
 done
+check "the slot functions are in scripts/lib/vm-slot.sh only" $r
+r=0
+for f in $slot_users; do
+	grep -qE '^[^#]*vm_slot_wait "' "$repo/$f" || { echo "  $f does not call vm_slot_wait" >&2; r=1; }
+done
+check "the four scripts wait with vm_slot_wait, so NTFSMAC_SLOT_WAIT works in all of them" $r
 
 # a pid that is certainly dead
 sh -c 'exit 0' & dead=$!
 wait "$dead" || true
 
-# ---- contenders: one script per role, started together after a barrier -----------------------------------------
-# usage: contender.sh LIB FUNC DIRVAR DIR ID RESDIR; wins -> res/won.ID; the winner stays alive until all are done
-cat >"$work/contender.sh" <<'EOS'
-lib=$1 fn=$2 dv=$3 dir=$4 id=$5 res=$6
+# the same calls for the present functions and for those of an older checkout: take N, give N
+cat >"$work/new.sh" <<EOS
+vm_slot_who=new
 . "$lib"
-eval "$dv=\$dir"
+take() { vm_slot_try "\$dir" "\$1"; }
+give() { vm_slot_release "\$dir" "\$1"; }
+EOS
+cat >"$work/old.sh" <<EOS
+. "$here/vm_slots_old.txt"
+take() { slot_dir=\$dir; grab_slot "\$1"; }
+give() { slot_dir=\$dir; release_one "\$1"; }
+EOS
+
+# ---- contenders: several processes, started together after a barrier, want one stale slot ------------------------------
+# usage: contender.sh FUNCTIONS DIR ID RESDIR COUNT; wins -> res/won.ID; the winner stays alive until all COUNT are done
+cat >"$work/contender.sh" <<'EOS'
+dir=$2 id=$3 res=$4 count=$5
+. "$1"
 while [ ! -e "$res/go" ]; do :; done
-if $fn 1; then : >"$res/won.$id"; else : >"$res/lost.$id"; fi
+if take 1; then : >"$res/won.$id"; else : >"$res/lost.$id"; fi
 : >"$res/done.$id"
 n=0
-while [ ! -e "$res/done.a" ] || [ ! -e "$res/done.b" ]; do
+while :; do
+	set -- "$res"/done.*
+	[ "$#" -lt "$count" ] || break
 	n=$((n + 1)); [ "$n" -lt 20000 ] || break
 	sleep 0.01
 done
 EOS
-
-race() { # race LIB FUNC DIRVAR NAME
-	_ok=0
+race() { # race NAME ROUNDS FUNCTIONS...: one contender for each FUNCTIONS
+	_name=$1; _rounds=$2; shift 2
 	_round=0
-	while [ "$_round" -lt 40 ]; do
+	while [ "$_round" -lt "$_rounds" ]; do
 		_round=$((_round + 1))
-		_sd=$work/$4.$_round/slots; _res=$work/$4.$_round/res
+		_sd=$work/$_name.$_round/slots; _res=$work/$_name.$_round/res
 		mkdir -p "$_sd/slot-1" "$_res"
 		echo "$dead" >"$_sd/slot-1/pid"
-		sh "$work/contender.sh" "$1" "$2" "$3" "$_sd" a "$_res" 2>/dev/null & _pa=$!
-		sh "$work/contender.sh" "$1" "$2" "$3" "$_sd" b "$_res" 2>/dev/null & _pb=$!
+		_i=0
+		for _fn in "$@"; do
+			_i=$((_i + 1))
+			sh "$work/contender.sh" "$work/$_fn.sh" "$_sd" "$_i" "$_res" "$#" 2>/dev/null &
+		done
 		: >"$_res/go"
-		wait "$_pa" "$_pb" 2>/dev/null || true
+		wait
 		_w=0; for _f in "$_res"/won.*; do [ ! -e "$_f" ] || _w=$((_w + 1)); done
 		_h=$(cat "$_sd/slot-1/pid" 2>/dev/null || true)
 		# exactly one winner, the slot exists and holds the pid of no other process than a contender
-		if [ "$_w" -ne 1 ] || [ -z "$_h" ] || [ "$_h" = "$dead" ]; then _ok=1; echo "round $_round: winners=$_w pid='$_h'" >&2; break; fi
-		_left=0; for _f in "$_sd"/* "$_sd"/slot-1/pid.*; do [ "$_f" = "$_sd/slot-1" ] || [ ! -e "$_f" ] || _left=$((_left + 1)); done
-		[ "$_left" -eq 0 ] || { _ok=1; echo "round $_round: leftovers in $_sd" >&2; break; }
+		if [ "$_w" -ne 1 ] || [ -z "$_h" ] || [ "$_h" = "$dead" ]; then echo "  round $_round: winners=$_w pid='$_h'" >&2; return 1; fi
+		for _f in "$_sd"/* "$_sd"/slot-1/pid.*; do
+			if [ "$_f" != "$_sd/slot-1" ] && [ -e "$_f" ]; then echo "  round $_round: leftover $_f" >&2; return 1; fi
+		done
 	done
-	return "$_ok"
 }
-# dir_var for the sourced functions is set per lib: slot_dir or slotdir
-for lib in $libs; do
-	IFS=: read -r l fn rel dv <<EOT
-$lib
-EOT
-	eval "$dv=\$work/unused"
-	if race "$work/$l.sh" "$fn" "$dv" "$l"; then r=0; else r=1; fi
-	check "$l: a stale slot taken by two contenders at once: exactly one wins (40 rounds)" $r
-done
+if race two 40 new new; then r=0; else r=1; fi
+check "a stale slot taken by two contenders at once: exactly one wins (40 rounds)" $r
+if race six 40 new new new new new new; then r=0; else r=1; fi
+check "a stale slot taken by six contenders at once: exactly one wins (40 rounds)" $r
+if race mixed 40 old new old new; then r=0; else r=1; fi
+check "a stale slot taken by two runs of an older checkout and two of this one: exactly one wins (40 rounds)" $r
 
-for lib in $libs; do
-	IFS=: read -r l fn rel dv <<EOT
-$lib
-EOT
-	# shellcheck disable=SC1090
-	. "$work/$l.sh"
-	d=$work/live.$l; mkdir -p "$d/slot-1"; eval "$dv=\$d"
-	sleep 30 & live=$!
+# ---- many runs, two slots: each takes a slot, holds it and gives it back; every third ends without giving it back ------
+# usage: run.sh FUNCTIONS DIR RESDIR LEAVE; a holder makes res/in-N: when that is there already, the slot has two holders
+cat >"$work/run.sh" <<'EOS'
+dir=$2 res=$3 leave=$4
+. "$1"
+i=0
+while :; do
+	for n in 1 2; do if take "$n"; then break 2; fi; done
+	i=$((i + 1)); [ "$i" -lt 3000 ] || { echo "no slot" >>"$res/bad"; exit 1; }
+	sleep 0.02
+done
+mkdir "$res/in-$n" || echo "slot-$n has two holders" >>"$res/bad"
+sleep 0.02
+rmdir "$res/in-$n"
+echo "$n" >>"$res/taken"
+[ "$leave" -eq 1 ] || give "$n"
+EOS
+churn() { # churn NAME FUNCTIONS...: one queue of 12 runs for each FUNCTIONS, all queues at the same time
+	_name=$1; shift
+	_sd=$work/$_name/slots; _res=$work/$_name/res
+	mkdir -p "$_sd" "$_res"
+	for _fn in "$@"; do
+		(
+			_i=0
+			while [ "$_i" -lt 12 ]; do
+				_i=$((_i + 1))
+				sh "$work/run.sh" "$work/$_fn.sh" "$_sd" "$_res" $((_i % 3 == 0)) 2>/dev/null || true
+			done
+		) &
+	done
+	wait
+	_n=$(grep -c . "$_res/taken" || true)
+	if [ -e "$_res/bad" ] || [ "$_n" -ne $(($# * 12)) ]; then
+		echo "  $_n of $(($# * 12)) runs had a slot" >&2; sort "$_res/bad" 2>/dev/null | uniq -c >&2; return 1
+	fi
+}
+if churn all_new new new new new new; then r=0; else r=1; fi
+check "60 runs in 5 queues, every third ends without giving its slot back: no slot has two holders" $r
+if churn all_mixed old new old new new; then r=0; else r=1; fi
+check "the same with 24 runs of an older checkout: no slot has two holders" $r
+
+# ---- a slot of another run, and what a crash leaves ------------------------------------------------------------------
+# try DIR: rc = the status of an attempt to take slot-1
+try() { rc=0; vm_slot_try "$1" 1 2>/dev/null || rc=$?; }
+d=$work/live; mkdir -p "$d/slot-1"
+sleep 30 & live=$!
+echo "$dead" >"$d/slot-1/pid"
+ino=$(ls -di "$d/slot-1")
+# the third-contender window: between the read of the stale pid and the claim a live run takes the slot over
+# (simulated by a cat that, after reading the slot's pid file, swaps the pid file for the pid of a live process).
+# The slot must stay where it is, keep the live pid, and no second holder may appear.
+cat() {
+	command cat "$@"
+	if [ "$#" -eq 1 ] && [ "$1" = "$d/slot-1/pid" ]; then echo "$live" >"$d/slot-1/pid"; fi
+}
+try "$d"
+unset -f cat
+left=0; for f in "$d"/slot-1/pid.*; do [ ! -e "$f" ] || left=$((left + 1)); done
+if [ "$rc" -eq 1 ] && [ "$(command cat "$d/slot-1/pid" 2>/dev/null)" = "$live" ] && [ "$(ls -di "$d/slot-1")" = "$ino" ] && [ "$left" -eq 0 ]; then r=0; else r=1; fi
+check "a live run that took the slot during the claim keeps it (same dir, same pid, no claim file left)" $r
+# release removes only a slot of this shell
+vm_slot_release "$d" 1
+if [ -f "$d/slot-1/pid" ] && [ "$(command cat "$d/slot-1/pid")" = "$live" ]; then r=0; else r=1; fi
+check "release does not remove a slot held by another pid" $r
+echo $$ >"$d/slot-1/pid"; vm_slot_release "$d" 1
+if [ ! -e "$d/slot-1" ]; then r=0; else r=1; fi
+check "release removes the slot whose pid file holds its own pid" $r
+sig TERM "$live" || true; wait "$live" 2>/dev/null || true; live=
+
+# a crash after the claim rename: no pid file, pid.N of a dead N holding a dead pid -> taken over
+mkdir -p "$d/slot-1"; echo "$dead" >"$d/slot-1/pid.$dead"
+try "$d"
+if [ "$rc" -eq 0 ] && [ "$(command cat "$d/slot-1/pid")" = "$$" ] && [ ! -e "$d/slot-1/pid.$dead" ]; then r=0; else r=1; fi
+check "a claim file of a dead claimer (crash after the rename) is stale" $r
+rm -rf "$d/slot-1"
+# a claim in progress (claimer alive) is respected
+mkdir -p "$d/slot-1"; echo "$dead" >"$d/slot-1/pid.1"
+try "$d"
+if [ "$rc" -eq 1 ] && [ ! -e "$d/slot-1/pid" ]; then r=0; else r=1; fi
+check "a claim file of a live claimer is respected" $r
+rm -rf "$d/slot-1"
+# an empty pid file: left alone while fresh (a taker between its open and its write), stale when a minute old
+mkdir -p "$d/slot-1"; : >"$d/slot-1/pid"
+try "$d"
+if [ "$rc" -eq 1 ] && [ ! -s "$d/slot-1/pid" ]; then r=0; else r=1; fi
+check "a fresh empty pid file is not taken" $r
+touch -t 200001010000 "$d/slot-1/pid"
+try "$d"
+if [ "$rc" -eq 0 ] && [ "$(command cat "$d/slot-1/pid")" = "$$" ]; then r=0; else r=1; fi
+check "an empty pid file older than a minute is stale" $r
+rm -rf "$d/slot-1"
+# a claim file older than a minute is stale although its claimer pid is alive (pid reuse; pid 1 here)
+mkdir -p "$d/slot-1"; echo "$dead" >"$d/slot-1/pid.1"; touch -t 200001010000 "$d/slot-1/pid.1"
+try "$d"
+if [ "$rc" -eq 0 ] && [ "$(command cat "$d/slot-1/pid")" = "$$" ] && [ ! -e "$d/slot-1/pid.1" ]; then r=0; else r=1; fi
+check "a claim file older than a minute is stale even when its claimer pid is alive" $r
+rm -rf "$d/slot-1"
+# every claim file is checked before one is acted on: a dead claimer's file next to a live claimer's recent one
+mkdir -p "$d/slot-1"; echo "$dead" >"$d/slot-1/pid.$dead"; echo "$dead" >"$d/slot-1/pid.1"
+try "$d"
+if [ "$rc" -eq 1 ] && [ -e "$d/slot-1/pid.$dead" ] && [ -e "$d/slot-1/pid.1" ] && [ ! -e "$d/slot-1/pid" ]; then r=0; else r=1; fi
+check "a live claimer anywhere among the claim files stops the takeover" $r
+rm -rf "$d/slot-1"
+# a claim file taken over while its content changed: the live pid it now holds is put back, never deleted
+mkdir -p "$d/slot-1"; echo "$dead" >"$d/slot-1/pid.$dead"
+sleep 30 & live=$!
+cat() {
+	command cat "$@"
+	if [ "$#" -eq 1 ] && [ "$1" = "$d/slot-1/pid.$dead" ]; then echo "$live" >"$d/slot-1/pid.$dead"; fi
+}
+try "$d"
+unset -f cat
+# it goes back under its own name (the claimer's); the next try, seeing a dead claimer and a live pid, gives it back as the pid file
+if [ "$rc" -eq 1 ] && [ "$(command cat "$d/slot-1/pid.$dead" 2>/dev/null)" = "$live" ] && [ ! -e "$d/slot-1/pid" ]; then r=0; else r=1; fi
+try "$d"
+if [ "$r" -eq 0 ] && [ "$rc" -eq 1 ] && [ "$(command cat "$d/slot-1/pid" 2>/dev/null)" = "$live" ] && [ ! -e "$d/slot-1/pid.$dead" ]; then r=0; else r=1; fi
+check "a claim file that holds a live pid at the takeover is put back, then given back as the pid file" $r
+rm -rf "$d/slot-1"
+# a live run L takes the slot while M claims the crashed claimer's file: L's pid survives, M does not hold it
+mkdir -p "$d/slot-1"; echo "$dead" >"$d/slot-1/pid.$dead"
+cat() {
+	command cat "$@"
+	if [ "$#" -eq 1 ] && [ "$1" = "$d/slot-1/pid.$dead" ]; then echo "$live" >"$d/slot-1/pid"; fi
+}
+try "$d"
+unset -f cat
+left=0; for f in "$d"/slot-1/pid.*; do [ ! -e "$f" ] || left=$((left + 1)); done
+if [ "$rc" -eq 1 ] && [ "$(command cat "$d/slot-1/pid" 2>/dev/null)" = "$live" ] && [ "$left" -eq 0 ]; then r=0; else r=1; fi
+check "a live run's pid file survives a claim of the crashed claimer's file (one holder only)" $r
+sig TERM "$live" || true; wait "$live" 2>/dev/null || true; live=
+rm -rf "$d/slot-1"
+# an empty slot: left alone while fresh (a taker between mkdir and echo), taken when a minute old
+mkdir -p "$d/slot-1"
+try "$d"
+if [ "$rc" -eq 1 ] && [ ! -e "$d/slot-1/pid" ]; then r=0; else r=1; fi
+check "a fresh empty slot is not taken" $r
+touch -t 200001010000 "$d/slot-1"
+try "$d"
+if [ "$rc" -eq 0 ] && [ "$(command cat "$d/slot-1/pid")" = "$$" ]; then r=0; else r=1; fi
+check "an empty slot older than a minute (crash between mkdir and the pid file) is taken" $r
+rm -rf "$d/slot-1"
+
+# release_all: the slots of this shell, except the one that is named; never one of another run
+mkdir -p "$d/slot-1" "$d/slot-2" "$d/slot-3"
+echo $$ >"$d/slot-1/pid"; echo $$ >"$d/slot-2/pid"
+sleep 60 & live=$!
+echo "$live" >"$d/slot-3/pid"
+vm_slot_release_all "$d" 1
+if [ -e "$d/slot-1/pid" ] && [ ! -e "$d/slot-2" ] && [ "$(cat "$d/slot-3/pid")" = "$live" ]; then r=0; else r=1; fi
+vm_slot_release_all "$d"
+if [ "$r" -eq 0 ] && [ ! -e "$d/slot-1" ] && [ "$(cat "$d/slot-3/pid")" = "$live" ]; then r=0; else r=1; fi
+vm_slot_release_all "$work/no-such-directory" || r=1
+check "release_all gives back every slot of this shell but the one that is named, and no other" $r
+rm -rf "$d"
+# the second slot: another one than the first, and 1 at once when none is free
+mkdir -p "$d/slot-2"
+echo "$live" >"$d/slot-2/pid"
+r=0
+if vm_slot_second "$d" 1 || [ -n "$vm_slot" ] || [ -e "$d/slot-1" ]; then r=1; fi
+rm -rf "$d/slot-2"
+if ! vm_slot_second "$d" 1 || [ "$vm_slot" != 2 ] || [ -e "$d/slot-1" ]; then r=1; fi
+check "the second slot is never the first one, and nothing waits for it" $r
+rm -rf "$d"
+
+# ---- signals: while a run waits for a slot, and while it holds one ----------------------------------------------------
+# a run with traps like those of run-suite.sh. perl gives INT its default back: a shell starts background jobs with INT ignored
+cat >"$work/waiter.sh" <<'EOS'
+dir=$2 res=$3
+vm_slot_who=waiter
+. "$1"
+trap 'vm_slot_release_all "$dir"' EXIT
+trap 'exit 130' INT TERM HUP
+: >"$res/waiting"
+vm_slot_wait "$dir" || exit 1
+: >"$res/held"
+while :; do sleep 0.1; done
+EOS
+waiter() { # waiter DIR RESDIR: started in the background; its pid is wt
+	mkdir -p "$2"
+	NTFSMAC_SLOT_WAIT=0.2 perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV or exit 127' sh "$work/waiter.sh" "$lib" "$1" "$2" 2>/dev/null &
+	wt=$!
+}
+appears() { # appears FILE...: one of the files is there within 30 s
+	_i=0
+	while [ "$_i" -lt 600 ]; do
+		for _f in "$@"; do [ ! -e "$_f" ] || return 0; done
+		_i=$((_i + 1))
+		sleep 0.05
+	done
+	return 1
+}
+ends() { rc=0; wait "$1" 2>/dev/null || rc=$?; } # ends PID: rc = the exit status of that job
+for s in INT TERM HUP; do
+	d=$work/sig.$s; mkdir -p "$d/slot-1" "$d/slot-2"
+	echo "$live" >"$d/slot-1/pid"; echo "$live" >"$d/slot-2/pid"
+	r=0
+	waiter "$d" "$work/$s.wait"
+	appears "$work/$s.wait/waiting" || r=1
+	sleep 0.3
+	sig "$s" "$wt" || r=1
+	ends "$wt"
+	if [ "$rc" -ne 130 ] || [ -e "$work/$s.wait/held" ] || [ "$(cat "$d/slot-1/pid" "$d/slot-2/pid" | sort -u)" != "$live" ]; then r=1; fi
+	check "$s while a run waits: it ends with 130, takes no slot and leaves those of the other run" $r
+	r=0
 	echo "$dead" >"$d/slot-1/pid"
-	ino=$(ls -di "$d/slot-1")
-	# the third-contender window: between the read of the stale pid and the claim a live run takes the slot over
-	# (simulated by a cat that, after reading the slot's pid file, swaps the pid file for the pid of a live process).
-	# The slot must stay where it is, keep the live pid, and no second holder may appear.
-	cat() {
-		command cat "$@"
-		if [ "$#" -eq 1 ] && [ "$1" = "$d/slot-1/pid" ]; then echo "$live" >"$d/slot-1/pid"; fi
-	}
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	unset -f cat
-	left=0; for f in "$d"/slot-1/pid.*; do [ ! -e "$f" ] || left=$((left + 1)); done
-	if [ "$rc" -eq 1 ] && [ "$(command cat "$d/slot-1/pid" 2>/dev/null)" = "$live" ] && [ "$(ls -di "$d/slot-1")" = "$ino" ] && [ "$left" -eq 0 ]; then r=0; else r=1; fi
-	check "$l: a live run that took the slot during the claim keeps it (same dir, same pid, no claim file left)" $r
-	# release removes only a slot of this shell
-	$rel 1
-	if [ -f "$d/slot-1/pid" ] && [ "$(command cat "$d/slot-1/pid")" = "$live" ]; then r=0; else r=1; fi
-	check "$l: release does not remove a slot held by another pid" $r
-	echo $$ >"$d/slot-1/pid"; $rel 1
-	if [ ! -e "$d/slot-1" ]; then r=0; else r=1; fi
-	check "$l: release removes the slot whose pid file holds its own pid" $r
-	kill "$live" 2>/dev/null || true; wait "$live" 2>/dev/null || true
-
-	# a crash after the claim rename: no pid file, pid.N of a dead N holding a dead pid -> taken over
-	mkdir -p "$d/slot-1"; echo "$dead" >"$d/slot-1/pid.$dead"
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	if [ "$rc" -eq 0 ] && [ "$(command cat "$d/slot-1/pid")" = "$$" ] && [ ! -e "$d/slot-1/pid.$dead" ]; then r=0; else r=1; fi
-	check "$l: a claim file of a dead claimer (crash after the rename) is stale" $r
-	rm -rf "$d/slot-1"
-	# a claim in progress (claimer alive) is respected
-	mkdir -p "$d/slot-1"; echo "$dead" >"$d/slot-1/pid.1"
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	if [ "$rc" -eq 1 ] && [ ! -e "$d/slot-1/pid" ]; then r=0; else r=1; fi
-	check "$l: a claim file of a live claimer is respected" $r
-	rm -rf "$d/slot-1"
-	# an empty pid file: left alone while fresh (a taker between its open and its write), stale when a minute old
-	mkdir -p "$d/slot-1"; : >"$d/slot-1/pid"
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	if [ "$rc" -eq 1 ] && [ ! -s "$d/slot-1/pid" ]; then r=0; else r=1; fi
-	check "$l: a fresh empty pid file is not taken" $r
-	touch -t 200001010000 "$d/slot-1/pid"
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	if [ "$rc" -eq 0 ] && [ "$(command cat "$d/slot-1/pid")" = "$$" ]; then r=0; else r=1; fi
-	check "$l: an empty pid file older than a minute is stale" $r
-	rm -rf "$d/slot-1"
-	# a claim file older than a minute is stale although its claimer pid is alive (pid reuse; pid 1 here)
-	mkdir -p "$d/slot-1"; echo "$dead" >"$d/slot-1/pid.1"; touch -t 200001010000 "$d/slot-1/pid.1"
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	if [ "$rc" -eq 0 ] && [ "$(command cat "$d/slot-1/pid")" = "$$" ] && [ ! -e "$d/slot-1/pid.1" ]; then r=0; else r=1; fi
-	check "$l: a claim file older than a minute is stale even when its claimer pid is alive" $r
-	rm -rf "$d/slot-1"
-	# every claim file is checked before one is acted on: a dead claimer's file next to a live claimer's recent one
-	mkdir -p "$d/slot-1"; echo "$dead" >"$d/slot-1/pid.$dead"; echo "$dead" >"$d/slot-1/pid.1"
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	if [ "$rc" -eq 1 ] && [ -e "$d/slot-1/pid.$dead" ] && [ -e "$d/slot-1/pid.1" ] && [ ! -e "$d/slot-1/pid" ]; then r=0; else r=1; fi
-	check "$l: a live claimer anywhere among the claim files stops the takeover" $r
-	rm -rf "$d/slot-1"
-	# a claim file taken over while its content changed: the live pid it now holds is put back, never deleted
-	mkdir -p "$d/slot-1"; echo "$dead" >"$d/slot-1/pid.$dead"
-	sleep 30 & live=$!
-	cat() {
-		command cat "$@"
-		if [ "$#" -eq 1 ] && [ "$1" = "$d/slot-1/pid.$dead" ]; then echo "$live" >"$d/slot-1/pid.$dead"; fi
-	}
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	unset -f cat
-	# it goes back under its own name (the claimer's); the next try, seeing a dead claimer and a live pid, gives it back as the pid file
-	if [ "$rc" -eq 1 ] && [ "$(command cat "$d/slot-1/pid.$dead" 2>/dev/null)" = "$live" ] && [ ! -e "$d/slot-1/pid" ]; then r=0; else r=1; fi
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	if [ "$r" -eq 0 ] && [ "$rc" -eq 1 ] && [ "$(command cat "$d/slot-1/pid" 2>/dev/null)" = "$live" ] && [ ! -e "$d/slot-1/pid.$dead" ]; then r=0; else r=1; fi
-	check "$l: a claim file that holds a live pid at the takeover is put back, then given back as the pid file" $r
-	rm -rf "$d/slot-1"
-	# a live run L takes the slot while M claims the crashed claimer's file: L's pid survives, M does not hold it
-	mkdir -p "$d/slot-1"; echo "$dead" >"$d/slot-1/pid.$dead"
-	cat() {
-		command cat "$@"
-		if [ "$#" -eq 1 ] && [ "$1" = "$d/slot-1/pid.$dead" ]; then echo "$live" >"$d/slot-1/pid"; fi
-	}
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	unset -f cat
-	left=0; for f in "$d"/slot-1/pid.*; do [ ! -e "$f" ] || left=$((left + 1)); done
-	if [ "$rc" -eq 1 ] && [ "$(command cat "$d/slot-1/pid" 2>/dev/null)" = "$live" ] && [ "$left" -eq 0 ]; then r=0; else r=1; fi
-	check "$l: a live run's pid file survives a claim of the crashed claimer's file (one holder only)" $r
-	kill "$live" 2>/dev/null || true; wait "$live" 2>/dev/null || true
-	rm -rf "$d/slot-1"
-	# an empty slot: left alone while fresh (a taker between mkdir and echo), taken when a minute old
-	mkdir -p "$d/slot-1"
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	if [ "$rc" -eq 1 ] && [ ! -e "$d/slot-1/pid" ]; then r=0; else r=1; fi
-	check "$l: a fresh empty slot is not taken" $r
-	touch -t 200001010000 "$d/slot-1"
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	if [ "$rc" -eq 0 ] && [ "$(command cat "$d/slot-1/pid")" = "$$" ]; then r=0; else r=1; fi
-	check "$l: an empty slot older than a minute (crash between mkdir and the pid file) is taken" $r
-	rm -rf "$d/slot-1"
+	waiter "$d" "$work/$s.hold"
+	appears "$work/$s.hold/held" || r=1
+	[ "$(cat "$d/slot-1/pid" 2>/dev/null)" = "$wt" ] || r=1
+	sig "$s" "$wt" || r=1
+	ends "$wt"
+	if [ "$rc" -ne 130 ] || [ -e "$d/slot-1" ] || [ "$(cat "$d/slot-2/pid")" != "$live" ]; then r=1; fi
+	check "$s while a run holds a slot: it ends with 130, its slot is free, that of the other run is not" $r
 done
+# KILL runs no trap: the slot of that run counts as free, and exactly one of the runs that wait for it takes it
+d=$work/sig.KILL; mkdir -p "$d/slot-2"
+echo "$live" >"$d/slot-2/pid"
+r=0
+waiter "$d" "$work/kill.1"; w1=$wt
+appears "$work/kill.1/held" || r=1
+waiter "$d" "$work/kill.2"; w2=$wt
+waiter "$d" "$work/kill.3"; w3=$wt
+appears "$work/kill.2/waiting" && appears "$work/kill.3/waiting" || r=1
+sleep 0.5
+if [ -e "$work/kill.2/held" ] || [ -e "$work/kill.3/held" ]; then r=1; fi
+sig KILL "$w1" || r=1
+ends "$w1"
+appears "$work/kill.2/held" "$work/kill.3/held" || r=1
+sleep 0.5
+if [ -e "$work/kill.2/held" ]; then winner=$w2; else winner=$w3; fi
+if [ -e "$work/kill.2/held" ] && [ -e "$work/kill.3/held" ]; then r=1; fi
+[ "$(cat "$d/slot-1/pid" 2>/dev/null)" = "$winner" ] || r=1
+sig TERM "$w2" || r=1
+sig TERM "$w3" || r=1
+ends "$w2"
+ends "$w3"
+if [ -e "$d/slot-1" ] || [ "$(cat "$d/slot-2/pid")" != "$live" ]; then r=1; fi
+check "the slot of a killed run is taken by exactly one of two runs that wait" $r
+sig TERM "$live" || true; ends "$live"; live=
+
+# ---- a directory in which no slot can be made: both slots look taken for ever, so the wait must not begin -------------
+if [ "$(id -u)" -eq 0 ]; then
+	echo "SKIP: unwritable slot directory (running as root: every directory can be written)"
+else
+	d=$work/ro; mkdir -p "$d" "$work/ro.res"; chmod 555 "$d"
+	NTFSMAC_SLOT_WAIT=0.2 sh "$work/waiter.sh" "$lib" "$d" "$work/ro.res" 2>"$work/ro.err" & wt=$!
+	_i=0
+	while kill -0 "$wt" 2>/dev/null && [ "$_i" -lt 600 ]; do _i=$((_i + 1)); sleep 0.05; done
+	if [ "$_i" -lt 600 ]; then r=0; else r=1; echo "  it still waits" >&2; sig TERM "$wt" || true; fi
+	ends "$wt"
+	chmod 755 "$d"
+	if [ "$rc" -ne 1 ] || [ -e "$work/ro.res/held" ] || ! grep -q "^waiter: .*$d" "$work/ro.err"; then r=1; echo "  exit $rc: $(cat "$work/ro.err")" >&2; fi
+	check "a slot directory that cannot be written: an error that names it, no wait" $r
+fi
 
 # ---- EPERM: kill -0 on a live process of another user fails with "Operation not permitted" -------------------
 # pid 1 is such a process for a non-root user; ps -p still finds it. As root kill -0 succeeds, so the case is not tested
 if [ "$(id -u)" -eq 0 ]; then
 	echo "SKIP: EPERM check (running as root: kill -0 1 succeeds)"
 else
-	for lib in $libs; do
-		IFS=: read -r l fn rel dv <<EOT
-$lib
-EOT
-		# shellcheck disable=SC1090
-		. "$work/$l.sh"
-		d=$work/eperm.$l; mkdir -p "$d/slot-1"; eval "$dv=\$d"
-		echo 1 >"$d/slot-1/pid"
-		rc=0; $fn 1 2>/dev/null || rc=$?
-		if [ "$rc" -eq 1 ] && [ "$(command cat "$d/slot-1/pid" 2>/dev/null)" = 1 ]; then r=0; else r=1; fi
-		check "$l: a holder that kill -0 reports as EPERM (pid 1) counts as alive" $r
-	done
+	d=$work/eperm; mkdir -p "$d/slot-1"
+	echo 1 >"$d/slot-1/pid"
+	try "$d"
+	if [ "$rc" -eq 1 ] && [ "$(cat "$d/slot-1/pid" 2>/dev/null)" = 1 ]; then r=0; else r=1; fi
+	check "a holder that kill -0 reports as EPERM (pid 1) counts as alive" $r
 fi
 if pid_gone 1; then r=1; else r=0; fi; check "pid_gone 1 is false" $r
 if pid_gone "$dead"; then r=0; else r=1; fi; check "pid_gone of an exited pid is true" $r
 
 # ---- the default slot directory (T-M7-56): one per user, never under TMPDIR ---------------------------------------
 # a cron or launchd job or a tool with its own TMPDIR must see the slots of a Terminal run of the same user
-slot_expr='${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}'
-slot_scripts='scripts/test-all.sh vm/macos/run-suite.sh scripts/ci-local.sh scripts/repro-check.sh'
 r=0
-for f in $slot_scripts; do
-	n=$(grep -cF -- "$slot_expr" "$repo/$f" || true)
-	[ "$n" -eq 1 ] || { echo "  $f: the default expression is there $n times, not once" >&2; r=1; }
-	if grep 'slot_dir=' "$repo/$f" | grep -q TMPDIR; then echo "  $f: a line that sets slot_dir holds TMPDIR" >&2; r=1; fi
+for f in scripts/test-all.sh vm/macos/run-suite.sh scripts/ci-local.sh scripts/repro-check.sh; do
+	n=$(grep -c 'slot_dir=\$(.*vm_slot_default)' "$repo/$f" || true)
+	[ "$n" -eq 1 ] || { echo "  $f: takes the default directory $n times from vm_slot_default, not once" >&2; r=1; }
+	if grep 'slot_dir=' "$repo/$f" | grep -qE 'TMPDIR|HOME'; then echo "  $f: a line that sets slot_dir has a default of its own" >&2; r=1; fi
 done
-check "default slot dir: the four scripts use the same expression and no TMPDIR" $r
-# slot_default FILE TMPDIR [NTFSMAC_VM_SLOT_DIR]: the default assignment of FILE, cut out and evaluated with
-# HOME=$work/home, NTFSMAC_STATE unset and that TMPDIR (never the real HOME)
-slot_default() {
-	_e=$(sed -n 's/^.*slot_dir=\(\${NTFSMAC_VM_SLOT_DIR:-.*\)$/\1/p' "$repo/$1" | head -n 1)
-	[ -n "$_e" ] || { echo "  $1: no default assignment of slot_dir found" >&2; return 1; }
-	(
-		unset NTFSMAC_VM_SLOT_DIR NTFSMAC_STATE
-		HOME=$work/home TMPDIR=$2
-		# shellcheck disable=SC2034 # read by the eval below
-		[ -z "${3:-}" ] || NTFSMAC_VM_SLOT_DIR=$3
-		_v=
-		eval "_v=$_e"
-		printf '%s\n' "$_v"
-	)
-}
-r=0
-for f in $slot_scripts; do
-	a=$(slot_default "$f" "$work/t1") || { r=1; continue; }
-	b=$(slot_default "$f" "$work/t2") || { r=1; continue; }
-	case $a in "$work/home"/*) ;; *) echo "  $f: '$a' is not under HOME" >&2; r=1 ;; esac
-	[ "$a" = "$b" ] || { echo "  $f: TMPDIR=t1 gives '$a', TMPDIR=t2 gives '$b'" >&2; r=1; }
-done
-check "default slot dir: two TMPDIR values give one directory" $r
-# a live run holds slot-1 in the directory of TMPDIR=t1; a second run with TMPDIR=t2 (its take_slot makes the
-# directory first) must find the slot taken
-r=0
-for lib in rs:grab_slot:vm/macos/run-suite.sh cl:slot_try:scripts/ci-local.sh; do
-	IFS=: read -r l fn f <<EOT
-$lib
-EOT
-	d1=$(slot_default "$f" "$work/t1") && d2=$(slot_default "$f" "$work/t2") || { r=1; continue; }
-	sleep 30 & live=$!
-	mkdir -p "$d1/slot-1"; echo "$live" >"$d1/slot-1/pid"
-	# shellcheck disable=SC1090
-	. "$work/$l.sh"
-	slot_dir=$d2
-	mkdir -p "$slot_dir"
-	rc=0; $fn 1 2>/dev/null || rc=$?
-	if [ "$rc" -ne 1 ] || [ "$(command cat "$d1/slot-1/pid" 2>/dev/null)" != "$live" ]; then
-		echo "  $l: the second contender (slot dir $d2) got rc=$rc next to the holder in $d1" >&2; r=1
-	fi
-	kill "$live" 2>/dev/null || true; wait "$live" 2>/dev/null || true
-	rm -rf "${work:?}/home" "${work:?}/t1" "${work:?}/t2"
-done
-check "default slot dir: the second contender finds the slot taken" $r
-r=0
-for f in $slot_scripts; do
-	a=$(slot_default "$f" "$work/t1" "$work/explicit") || { r=1; continue; }
-	[ "$a" = "$work/explicit" ] || { echo "  $f: NTFSMAC_VM_SLOT_DIR gives '$a'" >&2; r=1; }
-done
-check "default slot dir: NTFSMAC_VM_SLOT_DIR wins" $r
-# a relative NTFSMAC_VM_SLOT_DIR or NTFSMAC_STATE is made absolute: the $(pwd) line comes after the default
-r=0
-for f in $slot_scripts; do
-	ld=$(grep -nF -- "$slot_expr" "$repo/$f" | head -n 1 | cut -d: -f1)
-	la=$(grep -nF -- 'slot_dir=$(pwd)/$slot_dir' "$repo/$f" | tail -n 1 | cut -d: -f1)
-	if [ -z "$ld" ] || [ -z "$la" ] || [ "$la" -le "$ld" ]; then
-		echo "  $f: default at line '$ld', made absolute at line '$la'" >&2; r=1
-	fi
-done
-check "default slot dir: a relative default is made absolute after it is set" $r
+check "default slot dir: the four scripts take it from vm_slot_default" $r
+# slot_default TMPDIR [VAR=VALUE]: the default with HOME=$work/home and nothing else (never the real HOME)
+slot_default() (
+	unset NTFSMAC_VM_SLOT_DIR NTFSMAC_STATE
+	HOME=$work/home TMPDIR=$1
+	[ -z "${2:-}" ] || export "${2?}"
+	cd "$work" && vm_slot_default
+)
+a=$(slot_default "$work/t1"); b=$(slot_default "$work/t2")
+if [ "$a" = "$work/home/.cache/ntfsmac-vm/slots" ] && [ "$a" = "$b" ]; then r=0; else r=1; fi
+check "default slot dir: under HOME, the same for two TMPDIR values" $r
+if [ "$(slot_default "$work/t1" "NTFSMAC_VM_SLOT_DIR=$work/explicit")" = "$work/explicit" ] &&
+	[ "$(slot_default "$work/t1" "NTFSMAC_STATE=$work/st")" = "$work/st/slots" ]; then r=0; else r=1; fi
+check "default slot dir: NTFSMAC_VM_SLOT_DIR wins, then NTFSMAC_STATE" $r
+b=$(cd "$work" && pwd)
+if [ "$(slot_default "$work/t1" NTFSMAC_VM_SLOT_DIR=rel/slots)" = "$b/rel/slots" ] &&
+	[ "$(slot_default "$work/t1" NTFSMAC_STATE=rel)" = "$b/rel/slots" ]; then r=0; else r=1; fi
+check "default slot dir: a relative one is made absolute" $r
 # no HOME, NTFSMAC_STATE or NTFSMAC_VM_SLOT_DIR: a usage error that names --slot-dir, before anything runs
 r=0
-for c in "scripts/test-all.sh --env B --dry-run" "vm/macos/run-suite.sh --dry-run"; do
+for c in "scripts/test-all.sh --env B --dry-run" "vm/macos/run-suite.sh --dry-run" "scripts/ci-local.sh --dry-run" scripts/repro-check.sh; do
 	rc=0
 	# shellcheck disable=SC2086
 	env -u HOME -u NTFSMAC_STATE -u NTFSMAC_VM_SLOT_DIR sh "$repo/"$c >"$work/nohome.out" 2>&1 || rc=$?

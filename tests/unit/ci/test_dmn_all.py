@@ -177,7 +177,8 @@ class DmnAllTest(unittest.TestCase):
             put(os.path.join(dd, s + ".sh"), DRIVER_STUB)
         put(os.path.join(self.fake, "vm", "macos", "tart.sh"), TART_STUB)
         os.makedirs(os.path.join(self.fake, "scripts", "lib"))
-        shutil.copy(os.path.join(REPO, "scripts", "lib", "guest.sh"), os.path.join(self.fake, "scripts", "lib"))
+        for f in ("guest.sh", "vm-slot.sh"):
+            shutil.copy(os.path.join(REPO, "scripts", "lib", f), os.path.join(self.fake, "scripts", "lib"))
         self.sd = os.path.join(d, "stub")
         os.makedirs(self.sd)
         for name, text in GUEST_BIN.items():
@@ -337,14 +338,37 @@ class DmnAllTest(unittest.TestCase):
         self.fail("no event: " + what)
 
     def hold_slot_2(self):
-        """another run (a process of this test) holds slot-2; returns its pid"""
-        os.makedirs(os.path.join(self.slots, "slot-2"))
+        return self.hold_slot(2)
+
+    def hold_slot(self, n):
+        """another run (a process of this test) holds slot-n; returns its pid"""
+        os.makedirs(os.path.join(self.slots, "slot-%d" % n))
         holder = subprocess.Popen(["sleep", "60"])
         self.addCleanup(holder.wait)
         self.addCleanup(holder.kill)
-        with open(os.path.join(self.slots, "slot-2", "pid"), "w") as f:
+        with open(os.path.join(self.slots, "slot-%d" % n, "pid"), "w") as f:
             f.write("%d\n" % holder.pid)
         return holder.pid
+
+    def test_the_first_slot_is_asked_for_every_ntfsmac_slot_wait_seconds(self):
+        # as in the other scripts (T-M7-125)
+        self.hold_slot(1)
+        self.hold_slot(2)
+        bindir = os.path.join(self.tmp.name, "bin")
+        put(os.path.join(bindir, "sleep"), '#!/bin/sh\necho "$*" >>"$STUB_DIR/sleeps"\nexec /bin/sleep "$@"\n')
+        p = self.start("xpc", PATH=bindir + os.pathsep + os.environ["PATH"])
+        sleeps = os.path.join(self.sd, "sleeps")
+        deadline = time.time() + 30
+        while time.time() < deadline and not (os.path.exists(sleeps) and os.path.getsize(sleeps)):
+            time.sleep(0.05)
+        with open(sleeps) as f:
+            self.assertEqual(f.readline(), "0.2\n")
+        self.assertFalse(os.path.exists(os.path.join(self.sd, "events")))  # no guest without a slot
+        shutil.rmtree(os.path.join(self.slots, "slot-1"))
+        out, err = p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 0, err.decode())
+        self.assertEqual(sorted(self.events()), ["xpc"])
+        self.assertEqual(os.listdir(self.slots), ["slot-2"])
 
     def test_a_slot_that_becomes_free_during_the_first_job_is_used_at_once(self):
         # dmn is the first and by far the longest job: the slot of another run that ends must not stay unused until dmn ends

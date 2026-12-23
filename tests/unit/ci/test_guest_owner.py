@@ -294,10 +294,11 @@ class SecondSignalTest(unittest.TestCase):
 set -eu
 tart_sh=$1/vm/macos/tart.sh
 . "$1/scripts/lib/guest.sh"
+. "$1/scripts/lib/vm-slot.sh"
 log() { echo "$*" >&2; }
 name=ntfsmac-two vm=$name VM=two vms=$name build_vm=$name verify_vm=ntfsmac-none tag=two
 keep=0 keep_vm=0 shared=0 own_vm=1 vm_up=1 vm_started=1 ok=0 env_name=B dpid= tmpimg=
-tmp=$STUB_DIR/t rl_tmp=$STUB_DIR/t slot=1 slot_dir=$STUB_DIR/slots
+tmp=$STUB_DIR/t rl_tmp=$STUB_DIR/t slot_dir=$STUB_DIR/slots
 mkdir -p "$tmp" "$slot_dir/slot-1"
 echo $$ >"$slot_dir/slot-1/pid"
 '''
@@ -362,11 +363,10 @@ echo $$ >"$slot_dir/slot-1/pid"
                 continue  # its clean-up ends drivers too: test_dmn_all.py runs all of it
             part = re.search(r"^cleanup\(\) \{.*?^guest_traps cleanup$", text, re.M | re.S)
             self.assertIsNotNone(part, "%s: no function cleanup() with `guest_traps cleanup` after it" % rel)
-            slot = re.search(r"^release_slot\(\) \{.*?^\}$", text, re.M | re.S)
             s = Stub(self)
-            sh = self.BEFORE + (slot.group(0) + "\n" if slot else "") + part.group(0) + '\n"$tart_sh" clone "$name" --from golden\n'
+            sh = self.BEFORE + part.group(0) + '\n"$tart_sh" clone "$name" --from golden\n'
             runs.append((rel, s, self.popen(s, ["sh", "-c", sh, "sh", REPO])))
-            if slot:
+            if "vm_slot_release" in part.group(0):
                 slots.append((rel, s))
         self.assertGreaterEqual(len(runs), 24)
         self.two_signals(runs)

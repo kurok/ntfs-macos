@@ -207,7 +207,7 @@ Safety: no unclean session of a volume turns read/write by this rule, because it
 **Amendment 2026-12-23 (T-M7-130).** The text above says C11 and names a preset `fuzz`. The tree never had either: the first `CMakeLists.txt` already asked for C17, and the fuzz targets are configured with `-DNTFSMAC_FUZZ=ON` by `tests/fuzz/*/inner.sh`, without a preset. What holds is:
 
 - C standard: C17, without compiler extensions (`CMAKE_C_EXTENSIONS OFF`).
-- Presets: `release` (the unit tests, with the test seams), `product` (what is shipped: no test seams), `asan` (ASan and UBSan), `tsan`, `linux` (Environment A).
+- Presets: `release` (the unit tests, with the test seams), `product` (what is shipped: no test seams), `asan` (ASan and UBSan), `tsan`, `coverage` (counts the lines that the tests run, T-M7-120), `linux` (Environment A).
 
 A build from source that is installed (`packaging/dev-install.sh`, `packaging/build-pkg.sh`) works without Ninja: the options of `product` then go to the generator `Unix Makefiles`. The test `ci.build_docs` compares the two lines and the table at the top with `CMakeLists.txt` and `CMakePresets.json`.
 

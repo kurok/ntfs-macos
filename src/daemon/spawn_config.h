@@ -24,7 +24,8 @@
  * with fstat on that descriptor that it is a regular file owned by root that
  * no one else can write, reads it and gives sandbox-exec the text (`-p`), so
  * the file cannot change between the check and the use. If the check fails the
- * call returns DENIED and nothing starts. A profile that does not load makes
+ * call returns DENIED (IO for the worker, whose DENIED says that its arguments
+ * were refused) and nothing starts. A profile that does not load makes
  * sandbox-exec exit before the program runs, so the program never runs
  * unsandboxed. The profiles are in integration/sandbox/; the parameters they
  * take are listed there. Elsewhere (Linux, for tests of the portable parts)

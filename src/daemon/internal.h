@@ -560,7 +560,6 @@ typedef struct ntfsmac_holder_told {
 /* Handle of one spawned child (probe, volmark or worker). */
 typedef struct ntfsmac_child {
 	pid_t pid;
-	int status_fd; /* -1 if unused */
 	/*
 	 * Worker only. The user it runs as and its device (the device and inode numbers of the
 	 * descriptor it was given), kept after the worker is gone so that
@@ -771,9 +770,9 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
  * is started. Called before the session begins, with descriptor A in `device_fd`, which is
  * read-only also for an rw decision: the access mode of the descriptor is not checked here; the
  * spawn builds the vector again and runs the full `argv_check()` on the session's descriptor, so
- * it can still refuse after this check passed. OK; E_INVAL or E_DENIED as the spawn would return
- * them for the arguments, the privileges and the text of the vector; E_IO for a worker program
- * that cannot be executed or a profile the spawn would refuse.
+ * it can still refuse after this check passed. OK; E_INVAL for a bad argument; E_DENIED only when the
+ * vector is refused (the log names the rule); E_IO for missing privileges, a worker program that cannot
+ * be executed or a profile the spawn would refuse. The spawn gives the same status for each of them.
  */
 ntfsmac_dmn_status ntfsmac_spawn_worker_check(const ntfsmac_worker_run *run);
 
@@ -983,11 +982,11 @@ bool ntfsmac_unmount_seen(bool mount_gone, bool daemon_requested, bool da_volume
  * that got no list of the processes gives 1. It is logged once for each search (T-M7-140).
  * classify: counts the indexers among pids[0..n) and names the process to report: the first non-indexer,
  * else the first holder.
- * wait_decide (pure): WAIT while all holders are indexers and the deadline is ahead; ABORT at once on force,
- * a stopping daemon or a volume that is gone; BUSY (report the holder) when any holder is not an indexer,
- * when a look at a process failed, when no holder is known at the first look, or at the deadline. In a wait
- * that already runs, no known holder means WAIT: the indexer that held the volume a moment ago has let go of
- * it, so one more try.
+ * wait_decide (pure): WAIT while all holders are indexers and the deadline is ahead; ABORT at once when the
+ * daemon stops (a forced request and a volume that is gone cancel the wait, ntfsmac_umwait_cancel()); BUSY
+ * (report the holder) when any holder is not an indexer, when a look at a process failed, when no holder is
+ * known at the first look, or at the deadline. In a wait that already runs, no known holder means WAIT: the
+ * indexer that held the volume a moment ago has let go of it, so one more try.
  */
 bool ntfsmac_unmount_holder_is_indexer(const char *name);
 bool ntfsmac_unmount_pid_is_indexer(pid_t pid);
@@ -1002,9 +1001,7 @@ typedef enum ntfsmac_umw_action {
 } ntfsmac_umw_action;
 
 typedef struct ntfsmac_umw_in {
-	bool force;                /* a forced unmount was asked for */
 	bool stopping;             /* the daemon is shutting down */
-	bool gone;                 /* the disk is gone, the worker ended, or the volume left Unmounting */
 	bool running;              /* the wait already runs (false: the first look, which may start it) */
 	size_t nholders, nindexers;
 	size_t nunknown;           /* processes that could not be looked at */
@@ -1045,6 +1042,7 @@ typedef enum ntfsmac_umw_after {
 	NTFSMAC_UMA_DONE = 0, /* unmounted (or not our wait any more) */
 	NTFSMAC_UMA_AGAIN,    /* only indexers hold it: a retry is queued */
 	NTFSMAC_UMA_BUSY,     /* report `*report` as the holder; the wait is over */
+	NTFSMAC_UMA_STOPPING, /* refused as busy, and the daemon stops: the wait is over, no holder is to blame */
 	NTFSMAC_UMA_FAILED    /* another error: the wait is over; log the status, not "busy" */
 } ntfsmac_umw_after;
 

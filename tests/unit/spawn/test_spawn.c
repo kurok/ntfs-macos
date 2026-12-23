@@ -159,6 +159,20 @@ static void trace_reset(void)
 	g_zombie_at_kill = -1;
 }
 
+/* The lines of the log about refused arguments of the worker: their number and the last one. */
+static unsigned g_nrefused;
+static char g_refused[256];
+
+static void refused_sink(ntfsmac_log_level level, const char *msg, void *ctx)
+{
+	(void)level;
+	(void)ctx;
+	if (strstr(msg, "the arguments of the worker are refused") == NULL)
+		return;
+	g_nrefused++;
+	snprintf(g_refused, sizeof g_refused, "%s", msg);
+}
+
 static ntfsmac_spawn_config base_config(void)
 {
 	ntfsmac_spawn_config c;
@@ -947,8 +961,8 @@ static void test_worker(void)
 	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, NULL, &ro), NTFSMAC_DMN_E_INVAL);
 	if (geteuid() != 0) {
 		run = worker_run(dev, ep[1], false, 1);
-		run.console_uid = geteuid() + 1; /* a user we cannot become */
-		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_DENIED);
+		run.console_uid = geteuid() + 1; /* a user we cannot become: no fault of the arguments */
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
 	}
 	/*
 	 * U-SPN-41 (T-M7-21): `child.ran` says whether a program of the start chain ran, which decides
@@ -982,7 +996,7 @@ static void test_worker(void)
 			run.mount_point = "/Volumes/TESTVOL";
 			run.console_uid = getuid() == 0 ? 0 : getuid() + 1; /* privileges the daemon lacks */
 			if (getuid() != 0)
-				CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_E_DENIED);
+				CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_E_IO);
 			if (rdonly >= 0)
 				close(rdonly);
 		}
@@ -1000,7 +1014,7 @@ static void test_worker(void)
 		c.sandbox_dir = g_dir;
 		ntfsmac_spawn_config_set(&c);
 		child.ran = true;
-		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_DENIED);
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
 		CHECK(!child.ran);
 		CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_E_IO);
 		c.sandbox_dir = sbd;
@@ -1874,6 +1888,82 @@ static void test_start_timeout(void)
 }
 
 /*
+ * U-SPN-60 (T-M7-100): a refusal before the start of the worker. A refused vector gives E_DENIED and one log
+ * line with the name of the rule, without the mount point (it has the volume's label in it); a refused sandbox
+ * profile and missing rights give E_IO, in the check before the session and at the start.
+ */
+static void test_refused_worker(void)
+{
+	static const struct {
+		const char *mount_point;
+		bool read_only;
+		const char *want; /* the end of the log line */
+	} rows[] = {
+		{ "/Volumes/-SECRET", false, "rule leaf" },
+		{ "/Volumes/SECRET", true, "rule fd_mode" }, /* the descriptor is O_RDWR: only the start looks at it */
+		{ "/Volumes/SECRET/b", false, "option builder, status 5" },
+	};
+	ntfsmac_spawn_config c = base_config();
+	ntfsmac_worker_run run;
+	ntfsmac_child child;
+	char profile[320];
+	int dev = open_device(O_RDWR), fd;
+	bool ro;
+	size_t i;
+
+	CHECK_EQ_INT(NTFSMAC_OPTIONS_ERR_LEAF, 5);
+	link_as("worker-ok");
+	c.worker_path = path_of("worker-ok");
+	ntfsmac_spawn_config_set(&c);
+	ntfsmac_log_set_sink(refused_sink, NULL);
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		size_t len = strlen(rows[i].want);
+
+		run = worker_run(dev, -1, rows[i].read_only, 1);
+		run.mount_point = rows[i].mount_point;
+		g_nrefused = 0;
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_DENIED);
+		CHECK(!child.ran);
+		CHECK_EQ_INT(g_nrefused, 1);
+		CHECK(strlen(g_refused) >= len && strcmp(g_refused + strlen(g_refused) - len, rows[i].want) == 0);
+		CHECK(strstr(g_refused, "SECRET") == NULL);
+		if (rows[i].read_only)
+			continue;
+		CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_E_DENIED);
+		CHECK_EQ_INT(g_nrefused, 2);
+	}
+
+	/* a profile that others can write */
+	snprintf(profile, sizeof profile, "%s/worker.sb", g_dir);
+	fd = open(profile, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	CHECK(fd >= 0 && write(fd, "(version 1)", 11) == 11);
+	if (fd >= 0)
+		close(fd);
+	c.sandbox_dir = g_dir;
+	c.sandbox_owner = getuid();
+	ntfsmac_spawn_config_set(&c);
+	run = worker_run(dev, -1, false, 1);
+	g_nrefused = 0;
+	CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_OK); /* the control: only the mode is wrong below */
+	CHECK_EQ_INT(chmod(profile, 0666), 0);
+	CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_E_IO);
+	child.ran = true;
+	CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+	CHECK(!child.ran);
+	if (getuid() != 0) {
+		c.sandbox_dir = NULL;
+		ntfsmac_spawn_config_set(&c);
+		run.console_uid = getuid() + 1; /* a user we cannot become */
+		CHECK_EQ_INT(ntfsmac_spawn_worker_check(&run), NTFSMAC_DMN_E_IO);
+		CHECK_EQ_INT(ntfsmac_spawn_worker(&run, &child, &ro), NTFSMAC_DMN_E_IO);
+	}
+	CHECK_EQ_INT(g_nrefused, 0); /* no word of the arguments */
+	(void)unlink(profile);
+	ntfsmac_log_set_sink(NULL, NULL);
+	close(dev);
+}
+
+/*
  * U-SPN-45 (M7-F08, T-M7-68): the go handshake. The stand-in `volmark-markfile` prints `w`, waits
  * for the go byte and creates a file 50 ms later in place of its write. With the read-loop seam
  * the daemon reads nothing until the first limit (1 s) has run out, so `w` waits unread in the
@@ -2205,6 +2295,7 @@ int main(void)
 	test_failed_children();
 	test_unreaped();
 	test_start_timeout();
+	test_refused_worker();
 	test_go_handshake();
 	test_volmark_signal();
 	test_volmark_foreign_exit();

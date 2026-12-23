@@ -470,7 +470,6 @@ static void worker_forget(vol *v)
 	ntfsmac_unreaped_reset(&v->unreaped);
 	memset(&v->worker, 0, sizeof v->worker);
 	v->worker.pid = -1;
-	v->worker.status_fd = -1;
 	v->worker.dev_known = false;
 }
 
@@ -3618,7 +3617,6 @@ static void attach_run(void *arg)
 	wrun.errfd_read = rd;
 	memset(&child, 0, sizeof child);
 	child.pid = -1;
-	child.status_fd = -1;
 #if defined(NTFSMAC_TEST_SEAMS)
 	if (g_opt.prespawn_delay_s != 0) {
 		/* T-M7-62 test seam: a slow `volmark set`, so that a stop can come before the spawn */
@@ -3942,6 +3940,9 @@ static void um_wait_end(vol *v, ntfsmac_umw_after how, ntfsmac_dmn_status st, pi
 			(void)proc_name(report, name, sizeof name);
 #endif
 		NTFSMAC_LOGW("%s: unmount refused: busy, held by pid %d (%s)", v->bsd, (int)report, name);
+	} else if (how == NTFSMAC_UMA_STOPPING) {
+		NTFSMAC_LOGI("%s: the wait for Spotlight or Quick Look ends: the daemon is stopping and unmounts the "
+			     "volume on its own", v->bsd);
 	} else {
 		NTFSMAC_LOGW("%s: unmount did not finish: %s", v->bsd, ntfsmac_dmn_status_name(st));
 	}
@@ -3982,7 +3983,7 @@ static void um_retry(void *arg)
 	if (gen != v->um.gen)
 		return; /* cancelled or restarted while the call ran */
 	how = ntfsmac_umwait_after(&v->um, &o, st, &report);
-	if (how == NTFSMAC_UMA_BUSY || how == NTFSMAC_UMA_FAILED)
+	if (how == NTFSMAC_UMA_BUSY || how == NTFSMAC_UMA_STOPPING || how == NTFSMAC_UMA_FAILED)
 		um_wait_end(v, how, st, report);
 }
 

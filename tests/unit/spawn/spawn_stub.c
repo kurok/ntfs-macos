@@ -221,6 +221,14 @@ static const char *env_errfd(void)
 	return r;
 }
 
+/* U-SPN-58: the output has ended, and the process is paused before it exits. */
+static void pause_at_end(void)
+{
+	fflush(stdout);
+	close(1);
+	raise(SIGSTOP);
+}
+
 static int do_probe(int argc, char **argv, const char *mode)
 {
 	int fd;
@@ -267,6 +275,8 @@ static int do_probe(int argc, char **argv, const char *mode)
 	       "\"bitlocker\":false,\"state\":\"clean\",\"reason_codes\":[],"
 	       "\"nonnfc_count\":0,\"nonnfc_paths\":[]}\n");
 	fflush(stdout);
+	if (!strcmp(mode, "probe-pauseatend"))
+		pause_at_end();
 	return !strcmp(mode, "probe-exit3") ? 3 : 0;
 }
 
@@ -351,6 +361,8 @@ static int do_volmark(int argc, char **argv, const char *mode)
 	}
 	printf("d\n");
 	fflush(stdout);
+	if (!strcmp(mode, "volmark-pauseatend"))
+		pause_at_end();
 	return 0;
 }
 
@@ -420,6 +432,15 @@ static int do_worker(int argc, char **argv, const char *mode)
 		signal(SIGTERM, SIG_IGN);
 	if (!strcmp(mode, "worker-stop"))
 		raise(SIGSTOP);
+	if (!strcmp(mode, "worker-beat")) { /* U-SPN-57: shows that it runs, for at most about 60 s */
+		int i;
+
+		for (i = 0; i < 6000; i++) {
+			fputs("beat\n", stderr);
+			usleep(10000);
+		}
+		return 0;
+	}
 	for (;;)
 		sleep(60);
 }

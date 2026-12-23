@@ -14,6 +14,7 @@
 #define _DARWIN_C_SOURCE 1
 #endif
 
+#include "mountpoint_impl.h"
 #include "mountwatch.h"
 #include "unmount_impl.h"
 
@@ -618,8 +619,11 @@ static uint64_t mw_now_ms(void)
 	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
 }
 
-/* Wait for `pid` until `deadline` (ms, monotonic). 1: reaped, `*st` set. 0: still running. */
-static int wait_until(pid_t pid, uint64_t deadline, int *st)
+/*
+ * Wait for `pid` until `deadline` (ms, monotonic) or, with `stop`, until that says true. 1: reaped, `*st`
+ * set. 0: still running.
+ */
+static int wait_until(pid_t pid, uint64_t deadline, int *st, bool (*stop)(void))
 {
 	for (;;) {
 		pid_t r = waitpid(pid, st, WNOHANG);
@@ -628,7 +632,7 @@ static int wait_until(pid_t pid, uint64_t deadline, int *st)
 			return 1;
 		if (r < 0 && errno != EINTR)
 			return 1; /* not our child (any more): nothing to wait for */
-		if (mw_now_ms() >= deadline)
+		if (mw_now_ms() >= deadline || (stop != NULL && stop()))
 			return 0;
 		mw_sleep_ms(10);
 	}
@@ -651,7 +655,8 @@ static void close_inherited_fds(int max)
 }
 
 /* As ntfsmac_mw_run_bounded(), and `*code` is the exit code of the child (fn's value, 0..255). */
-static ntfsmac_dmn_status run_bounded_code(int (*fn)(void *), void *arg, unsigned timeout_ms, int *code)
+static ntfsmac_dmn_status run_bounded_code(int (*fn)(void *), void *arg, unsigned timeout_ms, bool (*stop)(void),
+					   int *code)
 {
 	pid_t pid;
 	int st = 0;
@@ -673,14 +678,14 @@ static ntfsmac_dmn_status run_bounded_code(int (*fn)(void *), void *arg, unsigne
 		close_inherited_fds((int)openmax);
 		_exit(fn(arg) & 0xff);
 	}
-	if (wait_until(pid, mw_now_ms() + timeout_ms, &st)) {
+	if (wait_until(pid, mw_now_ms() + timeout_ms, &st, stop)) {
 		if (!WIFEXITED(st))
 			return NTFSMAC_DMN_E_IO;
 		*code = WEXITSTATUS(st);
 		return NTFSMAC_DMN_OK;
 	}
 	(void)kill(pid, SIGKILL);
-	if (!wait_until(pid, mw_now_ms() + 1000u, &st))
+	if (!wait_until(pid, mw_now_ms() + 1000u, &st, NULL))
 		ntfsmac_mw_track_unreaped(pid);
 	return NTFSMAC_DMN_E_TIMEOUT;
 }
@@ -688,7 +693,7 @@ static ntfsmac_dmn_status run_bounded_code(int (*fn)(void *), void *arg, unsigne
 ntfsmac_dmn_status ntfsmac_mw_run_bounded(int (*fn)(void *), void *arg, unsigned timeout_ms)
 {
 	int code;
-	ntfsmac_dmn_status st = run_bounded_code(fn, arg, timeout_ms, &code);
+	ntfsmac_dmn_status st = run_bounded_code(fn, arg, timeout_ms, NULL, &code);
 
 	if (st != NTFSMAC_DMN_OK)
 		return st;
@@ -712,6 +717,53 @@ ntfsmac_dmn_status ntfsmac_mw_force_unmount(const char *path, unsigned timeout_m
 	if (path == NULL || path[0] != '/' || strlen(path) >= NTFSMAC_MW_PATH_MAX)
 		return NTFSMAC_DMN_E_INVAL;
 	return ntfsmac_mw_run_bounded(do_force_unmount, (void *)path, timeout_ms);
+}
+
+/* In the child: only open, fstatat, unlinkat and close. The status is the exit code. */
+static int do_remove_mountpoint(void *arg)
+{
+	ntfsmac_mountpoint mp = *(const ntfsmac_mountpoint *)arg;
+
+	mp.dirfd = -1; /* closed in the child, like every descriptor of the daemon */
+	return (int)ntfsmac_mountpoint_remove(&mp);
+}
+
+ntfsmac_dmn_status ntfsmac_mw_remove_mountpoint(const ntfsmac_mountpoint *mp, unsigned timeout_ms, bool (*stop)(void))
+{
+	ntfsmac_mountpoint copy;
+	ntfsmac_dmn_status st;
+	int code;
+
+	if (mp == NULL)
+		return NTFSMAC_DMN_E_INVAL;
+	copy = *mp;
+	st = run_bounded_code(do_remove_mountpoint, &copy, timeout_ms, stop, &code);
+	return st == NTFSMAC_DMN_OK ? (ntfsmac_dmn_status)code : NTFSMAC_DMN_E_TIMEOUT;
+}
+
+typedef struct probe_args {
+	const char *parent, *label;
+	size_t label_len;
+	uint64_t serial;
+} probe_args;
+
+/* In the child: the sanitiser (no system calls), open, fstatat and close. */
+static int do_probe_mountpoint(void *arg)
+{
+	const probe_args *a = arg;
+
+	return (int)ntfsmac_mountpoint_probe_in(a->parent, a->label, a->label_len, a->serial);
+}
+
+ntfsmac_dmn_status ntfsmac_mw_probe_mountpoint(const char *parent, const char *label, size_t label_len,
+					       uint64_t serial, unsigned timeout_ms, bool (*stop)(void))
+{
+	probe_args a = { parent != NULL ? parent : NTFSMAC_VOLUMES_DIR, label, label_len, serial };
+	int code;
+
+	if (run_bounded_code(do_probe_mountpoint, &a, timeout_ms, stop, &code) != NTFSMAC_DMN_OK)
+		return NTFSMAC_DMN_E_TIMEOUT;
+	return (ntfsmac_dmn_status)code;
 }
 
 /* ------------------------------------------------------------------ */
@@ -830,7 +882,7 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_bounded_ex(const char *path, bool force, u
 	a.path = path;
 	a.force = force;
 	a.retries = retries > NTFSMAC_UNMOUNT_RETRIES_MAX ? NTFSMAC_UNMOUNT_RETRIES_MAX : retries;
-	rs = run_bounded_code(do_unmount, &a, timeout_ms, &code);
+	rs = run_bounded_code(do_unmount, &a, timeout_ms, NULL, &code);
 	st = um_map(rs, code);
 	if (info != NULL) {
 		info->child_code = rs == NTFSMAC_DMN_OK ? code : -1;
@@ -861,5 +913,5 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_as_user(const char *path, uid_t uid, gid_t
 	a.drop = true;
 	a.uid = uid;
 	a.gid = gid;
-	return um_map(run_bounded_code(do_unmount, &a, timeout_ms, &code), code);
+	return um_map(run_bounded_code(do_unmount, &a, timeout_ms, NULL, &code), code);
 }

@@ -149,6 +149,23 @@ static void test_keep_after_look(void)
 	CHECK(ntfsmac_volrec_keep_mount(ntfsmac_volrec_keep_after_look(-1, -1)));
 }
 
+/* T-M7-138: which mount at a kept mount point is the volume's own, before and after its mount left the table. */
+static void test_own_mount(void)
+{
+	/* it never left: the path decides, also without an identity */
+	CHECK(ntfsmac_volrec_own_mount(false, true, 7, 7, false));
+	CHECK(ntfsmac_volrec_own_mount(false, true, 7, 8, true));
+	CHECK(ntfsmac_volrec_own_mount(false, false, 0, 8, true));
+	/* it left and is listed again: the same mount */
+	CHECK(ntfsmac_volrec_own_mount(true, true, 7, 7, false));
+	CHECK(ntfsmac_volrec_own_mount(true, false, 0, 7, false));
+	/* another mount at the path: never taken, and so never unmounted */
+	CHECK(!ntfsmac_volrec_own_mount(true, true, 7, 8, false));
+	CHECK(!ntfsmac_volrec_own_mount(true, true, 7, 8, true));
+	CHECK(!ntfsmac_volrec_own_mount(true, true, 7, 7, true)); /* the f_fsid is used again */
+	CHECK(!ntfsmac_volrec_own_mount(true, false, 0, 8, true));
+}
+
 /*
  * U-DMN-REC-04 (T-M7-81): the codes that are known of an attached disk. A walk that ran out of time
  * takes nothing back; every other verdict stands alone; the next disk starts without any.
@@ -195,6 +212,7 @@ int main(void)
 	test_helpers();
 	test_keep_mount();
 	test_keep_after_look();
+	test_own_mount();
 	if (g_failures != 0) {
 		fprintf(stderr, "volrec_test: %d failure(s)\n", g_failures);
 		return 1;

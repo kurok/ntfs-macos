@@ -86,7 +86,8 @@ echo "sandbox_vm: copying the sources" >&2
 	src/daemon/spawn_holder.c src/daemon/spawn_holder.h src/daemon/usermap.c src/daemon/usermap.h \
 	src/daemon/usermap_file.c src/daemon/usermap_file.h src/daemon/internal.h src/daemon/status.c \
 	src/daemon/errwatch.c src/daemon/errwatch_io.c \
-	src/daemon/mountwatch.c src/daemon/mountwatch.h src/daemon/unmount.c src/daemon/unmount_impl.h \
+	src/daemon/mountwatch.c src/daemon/mountwatch.h src/daemon/mountpoint.c src/daemon/mountpoint_impl.h \
+	src/daemon/unmount.c src/daemon/unmount_impl.h \
 	src/daemon/reconcile.c src/journal src/options src/sanitize src/common src/policy \
 	src/probe src/volmark tests/integration/daemon tests/unit/spawn/spawn_stub.c) |
 	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/sbx && mkdir -p ~/ntfsmac/sbx && tar -xf - -C ~/ntfsmac/sbx'
@@ -121,7 +122,8 @@ cc $cflags -o "$work/sandbox_vm" tests/integration/daemon/sandbox_vm.c src/daemo
 	src/daemon/errwatch.c src/daemon/errwatch_io.c \
 	src/options/options.c src/options/argv_check.c src/sanitize/label.c src/sanitize/display.c \
 	src/sanitize/leaf.c src/sanitize/verdict.c src/common/label_cp.c src/common/log.c src/policy/policy.c src/probe/state.c \
-	src/common/state_rank.c src/daemon/mountwatch.c src/daemon/unmount.c src/daemon/reconcile.c src/journal/journal.c
+	src/common/state_rank.c src/daemon/mountwatch.c src/daemon/mountpoint.c src/daemon/unmount.c \
+	src/daemon/reconcile.c src/journal/journal.c
 cc $cflags -o "$work/sandbox_stub" tests/integration/daemon/sandbox_stub.c
 cc -std=c17 -Wall -Wextra -Werror -O2 $(pkg-config --cflags fuse) -o "$work/sandbox_fuse" tests/integration/daemon/sandbox_fuse.c $(pkg-config --libs fuse)
 cc -std=c17 -Wall -Wextra -Werror -O2 -o "$work/spawn_stub" tests/unit/spawn/spawn_stub.c

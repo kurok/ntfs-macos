@@ -22,6 +22,41 @@
 #include <string.h>
 #include <sys/stat.h>
 
+/* Name number n (1 to NTFSMAC_LEAF_SUFFIX_MAX): `name` holds the base of blen bytes, and gets " n" from 2 on. */
+static void nth_name(char *name, size_t blen, unsigned n)
+{
+	size_t k = blen;
+
+	if (n < NTFSMAC_LEAF_SUFFIX_MIN)
+		return;
+	name[k++] = ' ';
+	if (n >= 10)
+		name[k++] = (char)('0' + n / 10);
+	name[k++] = (char)('0' + n % 10);
+	name[k] = '\0';
+}
+
+int ntfsmac_leaf_probe(int dirfd, const char *base)
+{
+	char name[NTFSMAC_LEAF_SIZE];
+	struct stat st;
+	size_t blen;
+	unsigned n;
+
+	if (base == NULL || !ntfsmac_label_part_ok(base, blen = strlen(base))) {
+		errno = EINVAL;
+		return -1;
+	}
+	memcpy(name, base, blen + 1);
+	for (n = 1; n <= NTFSMAC_LEAF_SUFFIX_MAX; n++) {
+		nth_name(name, blen, n);
+		if (fstatat(dirfd, name, &st, AT_SYMLINK_NOFOLLOW) != 0)
+			return errno == ENOENT ? 0 : -1;
+	}
+	errno = EEXIST;
+	return -1;
+}
+
 int ntfsmac_leaf_create(int dirfd, const char *base, mode_t mode, char *leaf, size_t cap,
 			dev_t *dev, ino_t *ino)
 {
@@ -42,15 +77,7 @@ int ntfsmac_leaf_create(int dirfd, const char *base, mode_t mode, char *leaf, si
 	}
 	memcpy(name, base, blen + 1);
 	for (n = 1; n <= NTFSMAC_LEAF_SUFFIX_MAX; n++) {
-		if (n >= NTFSMAC_LEAF_SUFFIX_MIN) {
-			size_t k = blen;
-
-			name[k++] = ' ';
-			if (n >= 10)
-				name[k++] = (char)('0' + n / 10);
-			name[k++] = (char)('0' + n % 10);
-			name[k] = '\0';
-		}
+		nth_name(name, blen, n);
 		if (mkdirat(dirfd, name, mode) == 0) {
 			struct stat st;
 

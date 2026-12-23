@@ -104,6 +104,14 @@ size_t ntfsmac_path_display(const char *path, size_t len, char *out, size_t cap)
 int ntfsmac_leaf_create(int dirfd, const char *base, mode_t mode, char *leaf, size_t cap,
 			dev_t *dev, ino_t *ino);
 
+/*
+ * Looks up the names that ntfsmac_leaf_create() would try, in the same order and up to the first free one, and
+ * makes nothing. 0: that name is free now. -1: errno as above, or that of fstatat(). A look-up of a name can
+ * wait in the kernel as long as mkdirat() would, so the daemon makes this call in a child process with a
+ * time limit first (T-M7-138). Async-signal-safe.
+ */
+int ntfsmac_leaf_probe(int dirfd, const char *base);
+
 #ifdef __cplusplus
 }
 #endif

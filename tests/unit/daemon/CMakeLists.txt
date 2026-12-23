@@ -75,6 +75,13 @@ add_executable(options_parse_test options_parse_test.c)
 target_link_libraries(options_parse_test PRIVATE ntfsmac_daemon ntfsmac_options)
 add_test(NAME daemon.options_parse COMMAND options_parse_test)
 
+# U-DMN-CW-01, -02 (T-M7-91): the watch for a user at the console; a program has one, so each case is a start.
+add_executable(consolewatch_test consolewatch_test.c)
+target_link_libraries(consolewatch_test PRIVATE ntfsmac_daemon ntfsmac_options)
+foreach(t source poll)
+  add_test(NAME daemon.consolewatch_${t} COMMAND consolewatch_test ${t})
+endforeach()
+
 # T-M7-16: what a volume record keeps of one disk; the status reply built from it.
 add_executable(volrec_test volrec_test.c)
 target_include_directories(volrec_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

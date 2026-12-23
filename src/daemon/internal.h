@@ -1389,13 +1389,28 @@ typedef struct ntfsmac_session_decision {
 } ntfsmac_session_decision;
 
 /*
- * Section 4.1 step 5: look up the entry for the verdict's serial (ntfsmac_journal_get), let
+ * The journal entry of a volume, and what an entry means that is corrupt or cannot be read (section
+ * 3.5, T-M7-103). The decision, `journal_clear`, `repair` and `status` all ask here, so none of them
+ * takes such an entry for "no entry".
+ */
+typedef enum ntfsmac_entry_found {
+	NTFSMAC_ENTRY_NONE = 0,  /* the volume has no entry; `*e` is not to be used */
+	NTFSMAC_ENTRY_READ,      /* `*e` is the entry */
+	NTFSMAC_ENTRY_UNREADABLE /* `*e` stands in for it: marker `failed`, state `write_error`, no session, no times */
+} ntfsmac_entry_found;
+/*
+ * The entry of the volume (serial and total_sectors, T-M7-13): an entry of another volume with the same
+ * serial is not looked at; a format-1 entry of the serial has no identity and applies.
+ */
+ntfsmac_entry_found ntfsmac_session_entry(ntfsmac_journal *j, uint64_t serial, uint64_t total_sectors,
+					  ntfsmac_journal_entry *e);
+
+/*
+ * Section 4.1 step 5: look up the entry of the volume (ntfsmac_session_entry()), let
  * ntfsmac_policy_decide() decide, and apply the journal action `remove` (rule 2, evidence of an
  * external check) through ntfsmac_journal_remove_if(), unless `session_live` (may be NULL) says
- * the entry's session is live. A missing entry is no entry; an entry that
- * is corrupt or cannot be read stands in as an entry with marker `failed` and state
- * `write_error`, so that it blocks rw and rule 2 (section 3.5). A removal that fails leaves the
- * entry in place. The decision is never rw while an entry exists.
+ * the entry's session is live. The stand-in for an entry that cannot be read blocks rw and rule 2.
+ * A removal that fails leaves the entry in place. The decision is never rw while an entry exists.
  */
 /*
  * "same_serial" when the entry that led to the decision belongs to a live session (another attached disk
@@ -2265,11 +2280,14 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *priv, const ntfsmac_ctl_peer *peer,
  *   "journal":{"marker":"set","state":"write_error","warning":"write_error","left_open":"2026-11-17T08:00:00Z"}
  * `warning` is none, write_error or lost_flush (ntfsmac_policy_journal_clear_warning(), with the
  * last probe of the volume, which may be NULL); `left_open` is the creation time of the entry in
- * UTC. Fixed words and a formatted time only. Returns the number of bytes written (without the
- * NUL), or 0 if `e` is NULL or `cap` is too small.
+ * UTC. With `unreadable`, `e` is the stand-in of ntfsmac_session_entry(). Its marker, state and time
+ * are not those of the entry, so the member says only this (T-M7-103):
+ *   "journal":{"state":"unreadable","warning":"unreadable"}
+ * Fixed words and a formatted time only. Returns the number of bytes written (without the NUL), or 0
+ * if `e` is NULL or `cap` is too small.
  */
-size_t ntfsmac_priv_journal_member(const ntfsmac_journal_entry *e, const ntfsmac_probe_verdict *last,
-				   char *buf, size_t cap);
+size_t ntfsmac_priv_journal_member(const ntfsmac_journal_entry *e, bool unreadable,
+				   const ntfsmac_probe_verdict *last, char *buf, size_t cap);
 
 /*
  * The `name_check` member of the reply to a repair that was made (T-M7-81), with the comma before it:

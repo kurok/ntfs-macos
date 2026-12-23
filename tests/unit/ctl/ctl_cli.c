@@ -1598,16 +1598,22 @@ static void pf_reset(const char *reply)
 	g_pf.reply = reply;
 }
 
-static int run_priv(cap *c, ntfsmac_cli_priv_hooks *hk, FILE *in, int argc, char **argv)
+static int run_priv_reply(cap *c, ntfsmac_cli_priv_hooks *hk, FILE *in, int argc, char **argv,
+			  const char *reply)
 {
 	int rc;
 
-	pf_reset(priv_ok_reply);
+	pf_reset(reply);
 	hk->in = in;
 	cap_open(c);
 	rc = ntfsmac_cli_main_hooks(argc, argv, c->ctx.out, c->ctx.err, hk);
 	cap_close(c);
 	return rc;
+}
+
+static int run_priv(cap *c, ntfsmac_cli_priv_hooks *hk, FILE *in, int argc, char **argv)
+{
+	return run_priv_reply(c, hk, in, argc, argv, priv_ok_reply);
 }
 
 static void test_privileged(void)
@@ -1948,6 +1954,42 @@ static void test_privileged(void)
 		CHECK(strstr(c.err, "nothing shows") < strstr(c.err, "Type the volume label"));
 		cap_free(&c);
 		fclose(in);
+
+		/*
+		 * U-CTL-CLI-14 (T-M7-103): an entry that the daemon could not read. The same place, a text of
+		 * its own, and no date. The reply to journal-clear has the word for a write error, for an older
+		 * ntfsmac: nobody knows that the session ended with one, so the user is not told so.
+		 */
+		for (int i = 0; i < 2; i++) {
+			char *r[] = {"ntfsmac", "repair", "--clear-dirty", "disk4s1"};
+			static const char *const reply[] = {
+				"{\"ok\":true,\"result\":\"cleared\",\"warning\":\"write_error\"}",
+				"{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"removed\","
+				"\"warning\":\"journal_entry\"}",
+			};
+
+			g_status_reply = "{\"ok\":true,\"journal\":{\"state\":\"unreadable\","
+					 "\"warning\":\"unreadable\"}}";
+			in = tmpfile();
+			fputs("L\n12345678\n", in);
+			rewind(in);
+			rc = run_priv_reply(&c, &hk, in, i == 0 ? 3 : 4, i == 0 ? a : r, reply[i]);
+			CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_OK);
+			warn = strstr(c.err, "journal entry for this volume could not be read");
+			conf = strstr(c.err, "Type the volume label");
+			CHECK(warn != NULL && conf != NULL && warn < conf);
+			CHECK(strstr(c.err, "left the volume open on") == NULL && strstr(c.err, "1970") == NULL);
+			CHECK(strstr(c.err, "write error") == NULL && strstr(c.out, "write_error") == NULL);
+			if (i == 0) {
+				CHECK(strcmp(c.out, "result: cleared\nwarning: unreadable\n") == 0);
+				CHECK(conf != NULL && strstr(conf, ntfsmac_cli_warning_text(
+								       NTFSMAC_CTL_WARNING_UNREADABLE)) != NULL);
+			} else {
+				CHECK(strstr(c.out, "warning: journal_entry\n") != NULL);
+			}
+			cap_free(&c);
+			fclose(in);
+		}
 
 		/* no entry, or no answer: nothing special is said, the request goes on */
 		g_status_reply = "{\"ok\":true,\"volume\":{}}";

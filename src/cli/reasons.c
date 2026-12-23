@@ -298,6 +298,10 @@ const char *ntfsmac_cli_warning_text(const char *word)
 		{NTFSMAC_CTL_WARNING_JOURNAL_ENTRY,
 		 "Warning: this Mac left the volume open earlier; files written in that session may be "
 		 "incomplete or damaged. Windows chkdsk is strongly preferred."},
+		{NTFSMAC_CTL_WARNING_UNREADABLE,
+		 "Warning: the session journal entry for this volume could not be read, so it is not known "
+		 "when this Mac left the volume open and how that session ended. Files written in it may be "
+		 "damaged. Run Windows chkdsk before you rely on this volume."},
 	};
 	size_t i;
 

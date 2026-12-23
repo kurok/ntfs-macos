@@ -701,17 +701,74 @@ static void test_journal_member(void)
 	e.created = 1700000000;
 	e.logfile_lsn_at_start = 0x1234;
 	e.marker = NTFSMAC_JOURNAL_MARKER_SET;
-	CHECK(ntfsmac_priv_journal_member(&e, &v, buf, sizeof buf) > 0);
+	CHECK(ntfsmac_priv_journal_member(&e, false, &v, buf, sizeof buf) > 0);
 	CHECK(strstr(buf, "\"marker\":\"set\"") && strstr(buf, "\"warning\":\"lost_flush\"") &&
 	      strstr(buf, "\"left_open\":\"2023-11-14T22:13:20Z\""));
 	e.state = NTFSMAC_JOURNAL_STATE_WRITE_ERROR;
-	CHECK(ntfsmac_priv_journal_member(&e, &v, buf, sizeof buf) > 0 && strstr(buf, "\"warning\":\"write_error\""));
+	CHECK(ntfsmac_priv_journal_member(&e, false, &v, buf, sizeof buf) > 0 && strstr(buf, "\"warning\":\"write_error\""));
 	e.state = NTFSMAC_JOURNAL_STATE_OPEN;
 	v.logfile_lsn = 0x9999;
-	CHECK(ntfsmac_priv_journal_member(&e, &v, buf, sizeof buf) > 0 && strstr(buf, "\"warning\":\"none\""));
-	CHECK(ntfsmac_priv_journal_member(&e, NULL, buf, sizeof buf) > 0);
-	CHECK_EQ_INT(ntfsmac_priv_journal_member(NULL, &v, buf, sizeof buf), 0);
-	CHECK_EQ_INT(ntfsmac_priv_journal_member(&e, &v, buf, 10), 0);
+	CHECK(ntfsmac_priv_journal_member(&e, false, &v, buf, sizeof buf) > 0 && strstr(buf, "\"warning\":\"none\""));
+	CHECK(ntfsmac_priv_journal_member(&e, false, NULL, buf, sizeof buf) > 0);
+	CHECK_EQ_INT(ntfsmac_priv_journal_member(NULL, false, &v, buf, sizeof buf), 0);
+	CHECK_EQ_INT(ntfsmac_priv_journal_member(&e, false, &v, buf, 10), 0);
+}
+
+/*
+ * U-DMN-PRV-12 (T-M7-103): what `status` says about an entry that is there but corrupt or not readable.
+ * It must not look like "no entry", and it has no marker and no time.
+ */
+static void test_entry_unreadable(void)
+{
+	static const char only[] = "\"journal\":{\"state\":\"unreadable\",\"warning\":\"unreadable\"}";
+	ntfsmac_probe_verdict v = clean_verdict();
+	ntfsmac_session_decision d;
+	ntfsmac_session_config cfg;
+	ntfsmac_journal_entry e;
+	char buf[256], path[300];
+	FILE *fp;
+	rig r;
+
+	rig_init(&r);
+	CHECK_EQ_INT(ntfsmac_session_entry(r.j, SERIAL, v.total_sectors, &e), NTFSMAC_ENTRY_NONE);
+
+	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
+	CHECK_EQ_INT(ntfsmac_session_entry(r.j, SERIAL, v.total_sectors, &e), NTFSMAC_ENTRY_READ);
+	CHECK_EQ_INT(e.session_id, 9);
+	CHECK(ntfsmac_priv_journal_member(&e, false, &v, buf, sizeof buf) > 0);
+	CHECK(strstr(buf, "\"left_open\":\"") != NULL && strstr(buf, "unreadable") == NULL);
+
+	/* garbage in the file, then a file that cannot be opened: one answer for both */
+	CHECK_EQ_INT(jc(&r, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	snprintf(path, sizeof path, "%s/%016llX", r.jdir, (unsigned long long)SERIAL);
+	fp = fopen(path, "w");
+	CHECK(fp != NULL);
+	if (fp != NULL) {
+		fputs("not an entry", fp);
+		fclose(fp);
+	}
+	for (int i = 0; i < 2; i++) {
+		CHECK_EQ_INT(chmod(path, i == 0 ? 0600 : 0), 0);
+		memset(&e, 0xA5, sizeof e);
+		CHECK_EQ_INT(ntfsmac_session_entry(r.j, SERIAL, v.total_sectors, &e),
+			     NTFSMAC_ENTRY_UNREADABLE);
+		CHECK(e.serial == SERIAL && e.total_sectors == v.total_sectors);
+		CHECK_EQ_INT(e.marker, NTFSMAC_JOURNAL_MARKER_FAILED);
+		CHECK_EQ_INT(e.state, NTFSMAC_JOURNAL_STATE_WRITE_ERROR);
+		CHECK_EQ_INT(e.session_id, 0);
+		CHECK_EQ_INT(ntfsmac_priv_journal_member(&e, true, &v, buf, sizeof buf), strlen(only));
+		CHECK_STR(buf, only);
+		/* the rules see the stand-in as before: read-only, and nothing removes the file */
+		memset(&cfg, 0, sizeof cfg);
+		cfg.evidence_rule_enabled = true;
+		CHECK_EQ_INT(ntfsmac_session_decide(&cfg, r.j, &v, true, false, 1700000000, NULL, NULL, &d),
+			     NTFSMAC_DMN_OK);
+		CHECK_EQ_INT(d.policy.decision, NTFSMAC_POLICY_RO);
+		CHECK(d.entry_corrupt && !d.evidence_removed && access(path, F_OK) == 0);
+	}
+	CHECK_EQ_INT(ntfsmac_priv_journal_member(&e, true, &v, buf, sizeof only - 1), 0); /* no room for the NUL */
+	CHECK_EQ_INT(ntfsmac_priv_journal_member(NULL, true, &v, buf, sizeof buf), 0);
+	rig_done(&r);
 }
 
 /* ---------------- 06, 07, 08 ---------------- */
@@ -1524,12 +1581,12 @@ static void test_wire(void)
 				 "\"journal\":{\"marker\":\"%s\",\"state\":\"%s\",\"warning\":\"%s\","
 				 "\"left_open\":\"2023-11-14T22:13:20Z\"}",
 				 marker[m], state[s], s == 1 ? "write_error" : "none");
-			CHECK_EQ_INT(ntfsmac_priv_journal_member(&e, &v, buf, sizeof buf), strlen(want));
+			CHECK_EQ_INT(ntfsmac_priv_journal_member(&e, false, &v, buf, sizeof buf), strlen(want));
 			CHECK_STR(buf, want);
 		}
 	/* a time that is no date */
 	e.created = INT64_MAX;
-	CHECK(ntfsmac_priv_journal_member(&e, &v, buf, sizeof buf) > 0);
+	CHECK(ntfsmac_priv_journal_member(&e, false, &v, buf, sizeof buf) > 0);
 	CHECK_STR(buf, "\"journal\":{\"marker\":\"none\",\"state\":\"write_error\",\"warning\":\"write_error\","
 		       "\"left_open\":\"unknown\"}");
 }
@@ -1557,6 +1614,7 @@ int main(void)
 	test_confirmation();
 	test_names_and_args();
 	test_journal_member();
+	test_entry_unreadable();
 	test_wire();
 	rm_tree(g_dir);
 	if (g_failures != 0) {

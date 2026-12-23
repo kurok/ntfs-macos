@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../common/utf8_hex.h"
 #include "json.h"
 
 struct json_doc {
@@ -35,17 +36,6 @@ static json_node *new_node(parser *ps, json_type t)
 	return n;
 }
 
-static int hexv(unsigned char c)
-{
-	if (c >= '0' && c <= '9')
-		return c - '0';
-	if (c >= 'a' && c <= 'f')
-		return c - 'a' + 10;
-	if (c >= 'A' && c <= 'F')
-		return c - 'A' + 10;
-	return -1;
-}
-
 static bool hex4(parser *ps, unsigned *out)
 {
 	unsigned v = 0;
@@ -54,7 +44,7 @@ static bool hex4(parser *ps, unsigned *out)
 	if (ps->end - ps->p < 4)
 		return false;
 	for (i = 0; i < 4; i++) {
-		int h = hexv(ps->p[i]);
+		int h = ntfsmac_hex_digit(ps->p[i]);
 
 		if (h < 0)
 			return false;
@@ -120,21 +110,7 @@ static const char *read_string(parser *ps)
 			}
 			if (cp == 0)
 				return NULL;
-			if (cp < 0x80) {
-				start[n++] = (char)cp;
-			} else if (cp < 0x800) {
-				start[n++] = (char)(0xC0 | (cp >> 6));
-				start[n++] = (char)(0x80 | (cp & 0x3F));
-			} else if (cp < 0x10000) {
-				start[n++] = (char)(0xE0 | (cp >> 12));
-				start[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
-				start[n++] = (char)(0x80 | (cp & 0x3F));
-			} else {
-				start[n++] = (char)(0xF0 | (cp >> 18));
-				start[n++] = (char)(0x80 | ((cp >> 12) & 0x3F));
-				start[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
-				start[n++] = (char)(0x80 | (cp & 0x3F));
-			}
+			n += ntfsmac_utf8_encode(cp, start + n);
 			break;
 		}
 		default:

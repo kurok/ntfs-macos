@@ -26,6 +26,7 @@
 
 #include <string.h>
 
+#include "../common/utf8_hex.h"
 #include "sanitize.h"
 
 /* Nesting: the object is depth 1, an array depth 2; a container inside an array is depth 3. */
@@ -241,17 +242,6 @@ static status type_mismatch(parser *ps)
 	return NTFSMAC_PROBE_ERR_SYNTAX;
 }
 
-static int hex_digit(unsigned char c)
-{
-	if (c >= '0' && c <= '9')
-		return c - '0';
-	if (c >= 'a' && c <= 'f')
-		return c - 'a' + 10;
-	if (c >= 'A' && c <= 'F')
-		return c - 'A' + 10;
-	return -1;
-}
-
 /* Four hex digits of a \u escape at ps->p. */
 static bool read_hex4(parser *ps, uint32_t *v)
 {
@@ -261,7 +251,7 @@ static bool read_hex4(parser *ps, uint32_t *v)
 	if ((size_t)(ps->end - ps->p) < 4)
 		return false;
 	for (i = 0; i < 4; i++) {
-		int d = hex_digit(ps->p[i]);
+		int d = ntfsmac_hex_digit(ps->p[i]);
 
 		if (d < 0)
 			return false;
@@ -282,30 +272,12 @@ static status put_byte(char *buf, size_t cap, size_t *n, unsigned char b)
 
 static status put_cp(char *buf, size_t cap, size_t *n, uint32_t cp)
 {
-	unsigned char u[4];
-	size_t len, i;
+	char u[4];
+	size_t len = ntfsmac_utf8_encode(cp, u);
+	size_t i;
 
-	if (cp < 0x80) {
-		u[0] = (unsigned char)cp;
-		len = 1;
-	} else if (cp < 0x800) {
-		u[0] = (unsigned char)(0xC0 | (cp >> 6));
-		u[1] = (unsigned char)(0x80 | (cp & 0x3F));
-		len = 2;
-	} else if (cp < 0x10000) {
-		u[0] = (unsigned char)(0xE0 | (cp >> 12));
-		u[1] = (unsigned char)(0x80 | ((cp >> 6) & 0x3F));
-		u[2] = (unsigned char)(0x80 | (cp & 0x3F));
-		len = 3;
-	} else {
-		u[0] = (unsigned char)(0xF0 | (cp >> 18));
-		u[1] = (unsigned char)(0x80 | ((cp >> 12) & 0x3F));
-		u[2] = (unsigned char)(0x80 | ((cp >> 6) & 0x3F));
-		u[3] = (unsigned char)(0x80 | (cp & 0x3F));
-		len = 4;
-	}
 	for (i = 0; i < len; i++) {
-		status st = put_byte(buf, cap, n, u[i]);
+		status st = put_byte(buf, cap, n, (unsigned char)u[i]);
 
 		if (st != OK)
 			return st;

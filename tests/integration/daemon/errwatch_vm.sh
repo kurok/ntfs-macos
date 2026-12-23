@@ -78,7 +78,7 @@ echo "errwatch_vm: copying the sources of the modules and the driver" >&2
 	src/daemon/spawn_holder.c src/daemon/spawn_holder.h src/daemon/usermap.c src/daemon/usermap.h \
 	src/daemon/usermap_file.c src/daemon/usermap_file.h src/daemon/status.c src/daemon/errwatch.c src/daemon/errwatch_io.c \
 	src/options src/sanitize \
-	src/common/label_cp.c src/common/label_cp_data.h src/common/log.c src/policy tests/integration/daemon/errwatch_vm.c) |
+	src/common/label_cp.c src/common/label_cp_data.h src/common/utf8_hex.h src/common/log.c src/policy tests/integration/daemon/errwatch_vm.c) |
 	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/errwatch && mkdir -p ~/ntfsmac/errwatch && tar -xf - -C ~/ntfsmac/errwatch'
 
 # The guest script: build, make the image, run. Quoted so that nothing expands on the host.

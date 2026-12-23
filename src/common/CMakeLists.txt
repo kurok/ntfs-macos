@@ -38,3 +38,10 @@ target_link_libraries(ntfsmac_state_rank PRIVATE ntfsmac_options)
 add_library(ntfsmac_label_cp STATIC label_cp.c)
 target_include_directories(ntfsmac_label_cp PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(ntfsmac_label_cp PRIVATE ntfsmac_options)
+
+# T-M7-115: utf8_hex.h, the UTF-8 encoder and the hex digit of the parsers and the probe (a header only,
+# as devread.h), and the decoder of label_cp.c.
+add_executable(test_utf8_hex test_utf8_hex.c)
+target_include_directories(test_utf8_hex PRIVATE ${PROJECT_SOURCE_DIR}/tests/common)
+target_link_libraries(test_utf8_hex PRIVATE ntfsmac_label_cp ntfsmac_options)
+add_test(NAME common.utf8_hex COMMAND test_utf8_hex)

@@ -942,6 +942,33 @@ static void test_render(void)
 			deep[100 + i] = ']';
 		CHECK(json_parse(deep, 200) == NULL);
 	}
+
+	/* escapes of characters of 2, 3 and 4 bytes, each with text behind it: the exact bytes */
+	{
+		static const char reply[] = "{\"ok\":true,\"label\":\"a\\u00e9b\\u20ACc\\ud83d\\uDE00d\"}";
+		json_doc *d = json_parse(reply, strlen(reply));
+		const char *label;
+
+		REQUIRE(d != NULL);
+		label = json_member_str(json_root(d), "label");
+		CHECK(label != NULL && strcmp(label, "a\xc3\xa9" "b\xe2\x82\xac" "c\xf0\x9f\x98\x80" "d") == 0);
+		json_free(d);
+	}
+
+	/* a byte that is no hex digit, at each place of an escape: no reply */
+	{
+		static const char *const bad[] = {"\\ug0e9", "\\u0ge9", "\\u00g9", "\\u00eg", "\\ud83d\\uDE0g"};
+		size_t i;
+
+		for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+			char reply[64];
+			int n = snprintf(reply, sizeof reply, "{\"ok\":true,\"label\":\"%s\"}", bad[i]);
+			json_doc *d = json_parse(reply, (size_t)n);
+
+			CHECK(d == NULL);
+			json_free(d);
+		}
+	}
 }
 
 /* ---------------- 09 ---------------- */

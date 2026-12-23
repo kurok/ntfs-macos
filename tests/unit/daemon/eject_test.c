@@ -416,6 +416,7 @@ static void test_real_registry(void)
 	printf("U-DMN-EJ-07: %s has the mounted %s; the rule names %s\n", disk, medium, about);
 }
 
+#if defined(NTFSMAC_TEST_SEAMS) /* the sink for the notices is a test seam */
 static struct {
 	unsigned n;
 	ntfsmac_notify_kind kind;
@@ -494,6 +495,7 @@ static void test_run(void)
 	dispatch_release(q);
 }
 #endif
+#endif
 
 int main(void)
 {
@@ -503,6 +505,8 @@ int main(void)
 	test_notice();
 #if defined(__APPLE__)
 	test_real_registry();
+#endif
+#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
 	test_run();
 #endif
 	return g_failures != 0;

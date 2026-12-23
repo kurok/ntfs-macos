@@ -470,6 +470,25 @@ static void worker_forget(vol *v)
 }
 
 /*
+ * Forget what the record knows of its disk. This is the one list of these fields: a new field that says something
+ * about the disk, and not about the name or a session, goes here. It is called when a disk appears, when it goes,
+ * and when the record is taken over for another name; what one of these does besides has its reason there.
+ * Caller holds g_mu.
+ */
+static void disk_facts_forget_locked(vol *v)
+{
+	v->label[0] = '\0';
+	v->reason_token[0] = '\0';
+	v->apple_mounted = false;
+	v->dissent = false;
+	memset(&v->keep, 0, sizeof v->keep);
+	ntfsmac_volrec_reset(&v->rec);          /* the last probe was of another disk (T-M7-16) */
+	ntfsmac_devbusy_reset(&v->device_busy);
+	v->volmark_held = false;                /* T-M7-30: the hold of a volmark ends with its disk */
+	memset(&v->console_ask, 0, sizeof v->console_ask); /* the next disk gets the automatic attach */
+}
+
+/*
  * Take over a Gone record for `bsd` when the table is full (T-M7-15; ntfsmac_vol_reuse_pick()).
  * The memory is reused in place and never freed, so a pointer that a block or a request still
  * holds stays valid. A record is taken only when nothing can act on it any more (no live worker,
@@ -506,23 +525,19 @@ static vol *vol_reuse_locked(const char *bsd)
 		return NULL;
 	v = recs[k];
 	NTFSMAC_LOGI("%s: the volume table is full; the record of %s (gone) is reused", bsd, v->bsd);
+	disk_facts_forget_locked(v);
+	/* the new name; appeared_run() makes it the record's own */
 	copy_str(v->next_bsd, sizeof v->next_bsd, bsd);
-	ntfsmac_volume_init(&v->sm);
-	v->sm.state = NTFSMAC_VOL_GONE; /* until the first appearance */
-	v->label[0] = '\0';
-	v->mountpoint[0] = '\0';
-	session_forget(v);
-	v->reason_token[0] = '\0';
-	ntfsmac_volrec_reset(&v->rec); /* the last probe was of another disk (T-M7-16) */
-	v->gone_not_ntfs = false;
-	ntfsmac_devbusy_reset(&v->device_busy);
-	v->volmark_held = false; /* T-M7-30: another disk */
-	worker_forget(v);
-	v->apple_mounted = false;
-	v->dissent = false;
-	memset(&v->keep, 0, sizeof v->keep);
-	ntfsmac_uev_reset(&v->uev);
 	v->recycled = true;
+	/* Gone until the first appearance under that name */
+	ntfsmac_volume_init(&v->sm);
+	v->sm.state = NTFSMAC_VOL_GONE;
+	v->gone_not_ntfs = false; /* what the disk that went was: the choice above used it */
+	/* the last session of the old name and its worker; a record with a mount point is not taken (above) */
+	session_forget(v);
+	ntfsmac_uev_reset(&v->uev);
+	worker_forget(v);
+	v->mountpoint[0] = '\0';
 	return v;
 }
 
@@ -3680,16 +3695,12 @@ static void disk_gone_run(void *arg)
 	}
 	pthread_mutex_lock(&g_mu);
 	if (v->sm.state == NTFSMAC_VOL_GONE) {
-		v->label[0] = '\0';
-		v->reason_token[0] = '\0';
-		v->dissent = false;
-		memset(&v->keep, 0, sizeof v->keep);
-		/* the disk is gone: its device is never checked again (T-M7-33) */
+		disk_facts_forget_locked(v);
+		/*
+		 * Its device is never checked again (T-M7-33). The worker handle itself stays until the next disk: no
+		 * check reads it in state Gone. A session that ran was ended, and forgotten, by the teardown above.
+		 */
 		ntfsmac_unreaped_reset(&v->unreaped);
-		v->apple_mounted = false;
-		ntfsmac_volrec_reset(&v->rec);
-		ntfsmac_devbusy_reset(&v->device_busy); /* the disk is gone */
-		v->volmark_held = false;                /* T-M7-30: and the volmark's hold with it */
 	}
 	pthread_mutex_unlock(&g_mu);
 	if (vol_state(v) == NTFSMAC_VOL_GONE)
@@ -4208,28 +4219,23 @@ typedef struct appeared_arg {
 
 /*
  * A disk appeared under the name of this record: it is a new disk, whatever the name had before
- * (T-M7-16). Every field that describes a disk is reset here, in one place. Caller holds g_mu.
+ * (T-M7-16), so everything that describes a disk is forgotten first. Caller holds g_mu.
  */
 static void vol_reset_for_appearance(vol *v, const appeared_arg *ap)
 {
-	ntfsmac_volume_init(&v->sm);
-	v->label[0] = '\0';
+	disk_facts_forget_locked(v);
+	/* what Disk Arbitration says of the new disk */
+	v->apple_mounted = ap->has_volume_path;
+	v->dissent = ap->dissent;
+	ntfsmac_volrec_set_kind(&v->rec, ap->volume_kind);
+	ntfsmac_volume_init(&v->sm); /* Appeared */
 	/* T-M7-27: a mount point kept because its mount outlived the teardown stays, with its identity */
 	if (!v->mp_valid) {
 		v->mountpoint[0] = '\0';
 		v->mnt_has_id = false;
 	}
-	v->reason_token[0] = '\0';
-	session_forget(v);
-	v->apple_mounted = ap->has_volume_path;
-	v->dissent = ap->dissent;
-	memset(&v->keep, 0, sizeof v->keep);
-	ntfsmac_volrec_reset(&v->rec);
-	ntfsmac_volrec_set_kind(&v->rec, ap->volume_kind);
-	ntfsmac_devbusy_reset(&v->device_busy); /* a new disk: nothing of the old device */
-	v->volmark_held = false;
-	memset(&v->console_ask, 0, sizeof v->console_ask); /* a new disk: the automatic attach */
-	worker_forget(v);
+	session_forget(v); /* none runs on a new disk: the gates of repair and journal_clear are open */
+	worker_forget(v);  /* its device was that of the old disk */
 }
 
 /* On the volume's queue, so that it runs after the handling of an earlier disappearance. */

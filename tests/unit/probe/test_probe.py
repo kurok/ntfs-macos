@@ -1081,7 +1081,9 @@ class Probe(unittest.TestCase):
             self.slow_scan(img, 60000, 0)
             counts.append(self.names_seen)
         root, before = counts
-        files = ["f-%03d-with-a-long-name-to-fill-the-index-block.txt" % i for i in range(300)]
+        with open(os.path.join(LISTS["names-bitmap"], "names-bitmap.all"), encoding="utf-8") as f:
+            files = sorted(ln.rstrip("\n")[len("/big/"):] for ln in f if ln.startswith("/big/f-"))
+        self.assertEqual(len(files), 300)
         at_clock = 256 - root
         self.assertIn(at_clock - before, range(100, 300), "the 256th entry is not in the middle of /big")
 
@@ -1118,7 +1120,7 @@ class Probe(unittest.TestCase):
                     if len(late) == 4:
                         break
             self.assertGreater(len(late), 0, "no budget that ends inside /big")
-            for tag in ("entry",) if split else ("entry", "dos-directory", "directory"):
+            for tag in ("entry", "dos-directory", "directory"):
                 with self.subTest(split=split, fault=tag):
                     self.repairable("names-bitmap", img, split)
                     if tag == "entry":

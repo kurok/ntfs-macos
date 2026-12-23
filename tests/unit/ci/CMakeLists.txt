@@ -143,6 +143,9 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
     add_test(NAME ci.guest_link
       COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_guest_link.py ${PROJECT_SOURCE_DIR})
     set_tests_properties(ci.guest_link PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS ci)
+    # scripts/lib/coverage.py on small C programs, with the tools of Xcode (T-M7-120)
+    add_test(NAME ci.coverage COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/test_coverage.py)
+    set_tests_properties(ci.coverage PROPERTIES TIMEOUT 120 LABELS ci)
   endif()
 
   option(NTFSMAC_CI_BUILD_TESTS "Also register ci.local_build: ci-local.sh --quick on copies (about 2 minutes)" OFF)

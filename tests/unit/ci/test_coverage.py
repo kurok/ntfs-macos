@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""test_coverage.py - scripts/lib/coverage.py on small C programs (T-M7-120).
+
+Usage: test_coverage.py [unittest options]
+Each test makes a source tree and a "build" with cc in a temporary directory, and measures it. macOS only.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+TOOL = os.path.join(ROOT, "scripts", "lib", "coverage.py")
+FORK = os.path.join(ROOT, "cmake", "coverage_fork.c")
+FLAGS = ["-fprofile-instr-generate", "-fcoverage-mapping", "-fprofile-update=atomic"]  # as in NtfsmacFlags.cmake
+
+# in_child() runs only in a child that ends by a signal, which it sends to itself
+FORK_C = """#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+static volatile int sink;
+static void runs(void) { sink = 1; }
+static void in_child(void) { sink = 2; }
+void never(void);
+void never(void) { sink = 3; }
+int main(void)
+{
+	int st = 0;
+	pid_t p;
+	runs();
+	p = fork();
+	if (p == 0) {
+		in_child();
+		raise(SIGKILL);
+	}
+	return p > 0 && waitpid(p, &st, 0) == p && WIFSIGNALED(st) ? 0 : 1;
+}
+"""
+
+# after the fork both processes go on. The lines of the parent have no counter of their own: their count is that of main()
+# less that of the child. In both() the count of the else part is that of the function less that of the first part.
+GO_ON_C = """#include <sys/wait.h>
+#include <unistd.h>
+static volatile int sink;
+static void both(int x)
+{
+	if (x)
+		sink = 1;
+	else
+		sink = 2; /* never */
+}
+int main(int argc, char **argv)
+{
+	int st = 0;
+	pid_t p, q;
+	(void)argv;
+	p = fork();
+	if (p == 0) {
+		sink = 3; /* child */
+		q = fork();
+		if (q == 0) {
+			sink = 4; /* grandchild */
+			_exit(5);
+		}
+		if (q < 0 || waitpid(q, &st, 0) != q || WEXITSTATUS(st) != 5)
+			_exit(1); /* never */
+		sink = 5; /* child */
+		both(1);
+		_exit(7);
+	}
+	sink = 6; /* parent */
+	if (p < 0) {
+		sink = 7; /* never */
+		return 1;
+	}
+	both(1);
+	if (argc > 5)
+		sink = 8; /* never */
+	return waitpid(p, &st, 0) == p && WEXITSTATUS(st) == 7 ? 0 : 1; /* parent */
+}
+"""
+
+# fork() inside a block: the child counts the first part once more, so the else part gets 1 - 2
+BELOW_ZERO_C = """#include <sys/wait.h>
+#include <unistd.h>
+static volatile int sink;
+int main(void)
+{
+	int st = 0;
+	pid_t p = fork();
+	if (p >= 0)
+		sink = 1;
+	else
+		sink = 2; /* never */
+	if (p == 0)
+		_exit(0);
+	return waitpid(p, &st, 0) == p ? 0 : 1;
+}
+"""
+
+# one source, two programs: pick() is in both, with the same shape and another line
+TWICE_C = """static volatile int sink;
+#if defined(HOOKS)
+void hook(void);
+void hook(void) { sink = 9; }
+#endif
+int pick(int x);
+int pick(int x)
+{
+	if (x == 7)
+		return 7;
+#if defined(HOOKS)
+	hook();
+	sink = 1;
+#else
+	sink = 2;
+#endif
+	return x;
+}
+int main(int argc, char **argv)
+{
+	(void)argv;
+	return pick(argc) == argc ? 0 : 1;
+}
+"""
+
+
+class CoverageTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="ntfsmac-coverage-test.")
+        self.addCleanup(tmp.cleanup)
+        self.d = os.path.realpath(tmp.name)
+        self.build = os.path.join(self.d, "build")
+        self.out = os.path.join(self.d, "out")
+        self.commands = []
+        for sub in ("src", "build"):
+            os.mkdir(os.path.join(self.d, sub))
+
+    def source(self, name, text):
+        with open(os.path.join(self.d, "src", name), "w") as f:
+            f.write(text)
+
+    def compile(self, src, obj, *flags):
+        path = os.path.join(self.d, "src", src)
+        subprocess.run(["cc", *FLAGS, *flags, "-c", path, "-o", obj], cwd=self.build, check=True)
+        self.commands.append({"directory": self.build, "file": path, "output": obj})
+
+    def program(self, name, src, *flags, own_counters=True):
+        self.compile(src, name + ".o", *flags)
+        extra = []
+        if own_counters:  # what the option NTFSMAC_COVERAGE links into each program
+            extra = [name + "-fork.o"]
+            subprocess.run(["cc", "-c", FORK, "-o", extra[0]], cwd=self.build, check=True)
+        subprocess.run(["cc", FLAGS[0], name + ".o", *extra, "-o", name], cwd=self.build, check=True)
+        return os.path.join(self.build, name)
+
+    def measure(self, *cmd):
+        with open(os.path.join(self.build, "compile_commands.json"), "w") as f:
+            json.dump(self.commands, f)
+        r = subprocess.run([sys.executable, "-I", "-B", TOOL, "--root", self.d, "--build", self.build, "--out", self.out,
+                            "--", *cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100)
+        return r.returncode, r.stdout.decode()
+
+    def never_run(self):
+        with open(os.path.join(self.out, "never-run.txt")) as f:
+            return [line.split()[1] for line in f]
+
+    def lines(self, src):
+        """{line: count} of one file"""
+        found = {}
+        with open(os.path.join(self.out, "coverage.lcov")) as f:
+            for line in f:
+                key, _, rest = line.strip().partition(":")
+                if key == "SF":
+                    name = rest
+                elif key == "DA" and name == "src/" + src:
+                    found.setdefault(int(rest.split(",")[0]), int(rest.split(",")[1]))
+        return found
+
+    @staticmethod
+    def line_of(text, what):
+        return next(n for n, line in enumerate(text.splitlines(), 1) if what in line)
+
+    def test_a_child_that_ends_by_a_signal_is_counted(self):
+        self.source("fork.c", FORK_C)
+        rc, text = self.measure(self.program("fork", "fork.c"))
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(self.never_run(), ["never"], text)
+        self.assertEqual(self.lines("fork.c")[self.line_of(FORK_C, "sink = 2")], 1)
+        self.assertEqual(self.lines("fork.c")[self.line_of(FORK_C, "sink = 3")], 0)
+        self.assertRegex(text, r"src/fork\.c .* 3 of +4 +75\.0%\n")
+
+    def test_the_lines_of_a_parent_and_its_children_are_right(self):
+        self.source("go_on.c", GO_ON_C)
+        rc, text = self.measure(self.program("go_on", "go_on.c"))
+        self.assertEqual(rc, 0, text)
+        got = self.lines("go_on.c")
+        for n, line in enumerate(GO_ON_C.splitlines(), 1):
+            for what in ("/* never */", "/* child */", "/* grandchild */", "/* parent */"):
+                if what in line:
+                    self.assertEqual(got[n] > 0, what != "/* never */", "line %d: %s" % (n, line))
+        self.assertGreater(got[self.line_of(GO_ON_C, "sink = 1;")], 0)
+        self.assertNotIn("below zero", text)
+
+    def test_a_count_below_zero_is_not_a_run(self):
+        self.source("below.c", BELOW_ZERO_C)
+        never = self.line_of(BELOW_ZERO_C, "/* never */")
+        rc, text = self.measure(self.program("below", "below.c", own_counters=False))
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(self.lines("below.c")[never], 0)
+        self.assertRegex(text, r"\n\d+ counts below zero taken as 0")
+        rc, text = self.measure(self.program("below", "below.c"))
+        self.assertEqual(self.lines("below.c")[never], 0)
+        self.assertNotIn("below zero", text)
+
+    def test_a_source_in_two_programs_has_the_lines_of_both(self):
+        self.source("twice.c", TWICE_C)
+        plain, hooks = self.program("plain", "twice.c"), self.program("hooks", "twice.c", "-DHOOKS")
+        first, second = self.line_of(TWICE_C, "sink = 1"), self.line_of(TWICE_C, "sink = 2")
+        rc, text = self.measure("sh", "-c", '"$0" && "$1"', plain, hooks)
+        self.assertEqual(rc, 0, text)
+        got = self.lines("twice.c")
+        self.assertEqual((got[first], got[second], got[self.line_of(TWICE_C, "return x;")]), (1, 1, 2), text)
+        self.assertEqual(got[self.line_of(TWICE_C, "return 7;")], 0)
+        self.assertEqual(self.never_run(), [])
+        # only one of the two runs: its counters are not those of the other
+        for prog, want in ((plain, (0, 1)), (hooks, (1, 0))):
+            rc, text = self.measure(prog)
+            self.assertEqual(rc, 0, text)
+            got = self.lines("twice.c")
+            self.assertEqual((got[first], got[second]), want, text)
+            self.assertIn("2 programs, 1 of them started", text)
+
+    def test_a_source_that_did_not_run_is_shown(self):
+        self.source("fork.c", FORK_C)
+        self.source("alone.c", "int alone(void);\nint alone(void) { return 1; }\n")
+        self.source("other.c", "int other;\n")
+        self.source("test_x.c", "int test_x(void);\nint test_x(void) { return 1; }\n")
+        self.compile("alone.c", "alone.o")  # compiled, in no program
+        self.compile("test_x.c", "test_x.o")
+        rc, text = self.measure(self.program("fork", "fork.c"))
+        self.assertEqual(rc, 0, text)
+        self.assertRegex(text, r"src/alone\.c +0 of +1 +0\.0% ")
+        self.assertRegex(text, r"\ntotal .* 3 of +5 +60\.0%\n")
+        self.assertIn("alone", self.never_run())
+        self.assertTrue(text.split("not in the totals:\n")[1].startswith("  src/other.c\nfunctions"), text)  # by name
+        self.assertNotIn("test_x", text)  # a test is not the code that is measured
+
+    def test_programs_that_cannot_be_told_apart_are_refused(self):
+        self.source("fork.c", FORK_C)
+        self.program("one", "fork.c")
+        rc, text = self.measure(self.program("two", "fork.c", "-DOTHER"))
+        self.assertEqual(rc, 1, text)
+        self.assertIn("have the same functions", text)
+
+    def test_a_failed_command_is_reported(self):
+        self.source("fork.c", FORK_C)
+        prog = self.program("fork", "fork.c")
+        rc, text = self.measure("sh", "-c", '"$0"; exit 3', prog)
+        self.assertEqual(rc, 1, text)
+        self.assertIn("the command failed (status 3): the numbers may be too low", text)
+        self.assertEqual(self.never_run(), ["never"])
+
+
+if __name__ == "__main__":
+    unittest.main()

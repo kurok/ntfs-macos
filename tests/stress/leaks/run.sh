@@ -38,6 +38,8 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
+# shellcheck source=../../../scripts/lib/deps.sh
+. "$root/scripts/lib/deps.sh"
 py=${PYTHON:-python3}
 out=
 fx=
@@ -101,7 +103,7 @@ lim() {
 }
 
 # the patched-line map needs only the pinned tarball and the patches (host side, nothing is built)
-tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
+tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
 [ -n "$tarball" ] || { echo "leaks: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }
 [ -f "$root/third_party/cache/$tarball" ] ||
 	{ echo "leaks: $root/third_party/cache/$tarball is missing; copy it from the main checkout or run scripts/fetch-deps.sh ntfs-3g" >&2; exit 2; }

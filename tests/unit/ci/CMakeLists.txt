@@ -44,6 +44,10 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   # ci.vm_slots, ci.dmn_all and ci.local_full start many short processes and need up to 90 s beside other tests
   # (T-M7-84). Their limit only stops a test that hangs, so it is well above that.
   set_tests_properties(ci.vm_slots PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS ci)
+  # the small shared functions of the CI and VM scripts in scripts/lib (T-M7-128)
+  add_test(NAME ci.libs
+    COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_libs.sh)
+  set_tests_properties(ci.libs PROPERTIES TIMEOUT 60 LABELS ci)
   # dmn_all.sh guest sharing and its second guest (CI speedup step 5): stub drivers and a stub tart.sh, no VM
   add_test(NAME ci.dmn_all
     COMMAND ${_ci_env} ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/test_dmn_all.py)

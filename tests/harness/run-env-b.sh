@@ -22,6 +22,8 @@ root=$(CDPATH='' cd -- "$here/../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
+# shellcheck source=../../scripts/lib/deps.sh
+. "$root/scripts/lib/deps.sh"
 name=ntfsmac-harness-$$
 
 cleanup() {
@@ -30,7 +32,7 @@ cleanup() {
 guest_traps cleanup
 
 # The pinned NTFS-3G tarball, verified by fetch-deps.sh (only a download if it is missing).
-tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
+tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
 [ -n "$tarball" ] || { echo "run-env-b: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }
 [ -f "$root/third_party/cache/$tarball" ] || sh "$root/scripts/fetch-deps.sh" ntfs-3g >&2
 

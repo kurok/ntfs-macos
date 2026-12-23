@@ -29,6 +29,8 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
+# shellcheck source=../../../scripts/lib/deps.sh
+. "$root/scripts/lib/deps.sh"
 name=ntfsmac-spawn-$$
 shared=0 # 1: --guest, a running guest of dmn_all.sh shared with other drivers (not cloned, not deleted here)
 out=
@@ -50,7 +52,7 @@ cleanup() {
 }
 guest_traps cleanup
 
-tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
+tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
 [ -n "$tarball" ] || { echo "spawn_vm: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }
 [ -f "$root/third_party/cache/$tarball" ] || { echo "spawn_vm: $root/third_party/cache/$tarball is missing; run scripts/fetch-deps.sh ntfs-3g" >&2; exit 2; }
 

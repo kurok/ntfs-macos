@@ -182,7 +182,8 @@ class LeaksRunTest(unittest.TestCase):
             put(os.path.join(self.repo, rel), read(rel))
         if os.path.exists(SUPERVISE):
             put(os.path.join(self.repo, "scripts", "lib", "supervise.pl"), read("scripts", "lib", "supervise.pl"))
-        put(os.path.join(self.repo, "scripts", "lib", "guest.sh"), read("scripts", "lib", "guest.sh"))
+        for f in ("guest.sh", "deps.sh"):
+            put(os.path.join(self.repo, "scripts", "lib", f), read("scripts", "lib", f))
         tarball = re.search(r"^ntfs-3g\s+\S+\s+\S*/(\S+)", read("third_party", "deps.lock"), re.M).group(1)
         put(os.path.join(self.repo, "third_party", "cache", tarball), "")
         for rel in ("third_party/patches/x", "src/probe/x", "scripts/build-ntfs3g.sh", "scripts/fetch-deps.sh"):

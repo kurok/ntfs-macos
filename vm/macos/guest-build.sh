@@ -23,6 +23,8 @@ root=$(CDPATH='' cd -- "$here/../.." && pwd)
 tart_sh=$here/tart.sh
 # shellcheck source=../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
+# shellcheck source=../../scripts/lib/deps.sh
+. "$root/scripts/lib/deps.sh"
 py=${PYTHON:-python3}
 name=ntfsmac-gbuild-$$
 
@@ -51,7 +53,7 @@ cleanup() {
 }
 guest_traps cleanup
 
-tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
+tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
 [ -n "$tarball" ] || die "no ntfs-3g entry in third_party/deps.lock"
 [ -f "$root/third_party/cache/$tarball" ] || die "$root/third_party/cache/$tarball is missing; run scripts/fetch-deps.sh ntfs-3g"
 

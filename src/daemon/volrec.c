@@ -22,6 +22,7 @@ void ntfsmac_volrec_reset(ntfsmac_volrec *r)
 		return;
 	free(r->verdict);
 	r->verdict = NULL;
+	r->codes = 0;
 	r->kind[0] = '\0';
 	r->we_unmounted = false;
 }
@@ -45,12 +46,24 @@ ntfsmac_dmn_status ntfsmac_volrec_set_verdict(ntfsmac_volrec *r, const ntfsmac_p
 {
 	if (r == NULL || pv == NULL)
 		return NTFSMAC_DMN_E_INVAL;
+	/* A walk that ran out of time takes nothing back (T-M7-81); any other verdict stands alone. */
+	if ((pv->reason_codes & NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT)) == 0)
+		r->codes = 0;
+	(void)ntfsmac_volrec_add_codes(r, pv->reason_codes);
 	if (r->verdict == NULL)
 		r->verdict = malloc(sizeof *r->verdict);
 	if (r->verdict == NULL)
 		return NTFSMAC_DMN_E_IO;
 	memcpy(r->verdict, pv, sizeof *pv);
 	return NTFSMAC_DMN_OK;
+}
+
+uint32_t ntfsmac_volrec_add_codes(ntfsmac_volrec *r, uint32_t codes)
+{
+	if (r == NULL)
+		return 0;
+	r->codes |= codes;
+	return r->codes;
 }
 
 const ntfsmac_probe_verdict *ntfsmac_volrec_verdict(const ntfsmac_volrec *r)

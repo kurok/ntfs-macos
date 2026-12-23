@@ -306,6 +306,13 @@ const char *ntfsmac_vol_result_name(ntfsmac_vol_result r);
 
 typedef struct ntfsmac_volrec {
 	ntfsmac_probe_verdict *verdict; /* the last probe of this disk; NULL: no verdict yet */
+	/*
+	 * T-M7-81: the reason codes that the probes of this disk have given, for the repairs
+	 * (ntfsmac_policy_earlier_finding()). A stored verdict replaces them, but one with
+	 * NAMES_TIMED_OUT only adds: its walk did not come to what an earlier one found. The probes
+	 * of the privileged requests only add as well.
+	 */
+	uint32_t codes;
 	char kind[NTFSMAC_DISK_KIND_SIZE]; /* DAVolumeKind as ntfsmac_disk_info.volume_kind */
 	bool we_unmounted;              /* this daemon removed another driver's mount of it */
 } ntfsmac_volrec;
@@ -314,6 +321,8 @@ typedef struct ntfsmac_volrec {
 void ntfsmac_volrec_reset(ntfsmac_volrec *r);
 /* Keep a copy of `pv`, the verdict of a probe of this disk. E_IO: no memory (no verdict kept). */
 ntfsmac_dmn_status ntfsmac_volrec_set_verdict(ntfsmac_volrec *r, const ntfsmac_probe_verdict *pv);
+/* Add the codes of a probe whose verdict is not stored (T-M7-81), and get all that are known. */
+uint32_t ntfsmac_volrec_add_codes(ntfsmac_volrec *r, uint32_t codes);
 /* The stored verdict, or NULL when this disk has none yet (never a zeroed verdict). */
 const ntfsmac_probe_verdict *ntfsmac_volrec_verdict(const ntfsmac_volrec *r);
 /* Note the DAVolumeKind of the disk (from Disk Arbitration; "" or NULL: none). A kind that does
@@ -2109,6 +2118,14 @@ typedef struct ntfsmac_priv_sys {
 	 */
 	ntfsmac_dmn_status (*probe_fresh)(void *ctx, const char *bsd, ntfsmac_probe_verdict *out,
 					  ntfsmac_priv_bind *bind);
+	/*
+	 * T-M7-81: tell the registry the reason codes of a fresh probe of `bsd`, and get the codes of
+	 * all probes of this attached disk (ntfsmac_volrec_add_codes()); 0 if it has no such volume. It
+	 * is asked after the probe, so that an attach that ended in the meantime counts. This request
+	 * is not on the volume's queue: if another disk took the name since the probe, that disk gets
+	 * the codes too, which can only refuse a repair. NULL: nothing is known of earlier probes.
+	 */
+	uint32_t (*known_codes)(void *ctx, const char *bsd, uint32_t fresh);
 	/* Close the descriptor in `bind` and set it to -1 (every path that does not write). May be NULL. */
 	void (*bind_release)(void *ctx, ntfsmac_priv_bind *bind);
 	/* Is a volume, on any BSD name, Mounting or Mounted with this journal session id? */
@@ -2191,6 +2208,12 @@ ntfsmac_dmn_status ntfsmac_priv_failed(char *reply, size_t cap, ntfsmac_dmn_stat
 bool ntfsmac_priv_confirmation_ok(const ntfsmac_probe_verdict *v, const char *label,
 				  const char *serial);
 void ntfsmac_priv_release_bind(const ntfsmac_priv *p, ntfsmac_priv_bind *bind);
+/*
+ * probe_fresh, and known_codes after a probe that gave a verdict: what one request finds is known to
+ * the next one. `*known` (may be NULL) is for ntfsmac_policy_repair_input.earlier_codes.
+ */
+ntfsmac_dmn_status ntfsmac_priv_probe(const ntfsmac_priv *p, const char *bsd, ntfsmac_probe_verdict *v,
+				      ntfsmac_priv_bind *bind, uint32_t *known);
 /* M7-F06: after a repair write, tell the registry of a volmark that may still hold the device. */
 void ntfsmac_priv_note_write(const ntfsmac_priv *p, const char *bsd, ntfsmac_dmn_status ws, int vexit);
 /*
@@ -2212,6 +2235,8 @@ typedef struct ntfsmac_priv_sys_real {
 	void *registry_ctx;
 	/* M7-F06: the registry's side of ntfsmac_priv_sys.volmark_held; NULL after init, set by the caller. */
 	void (*volmark_held)(void *ctx, const char *bsd);
+	/* T-M7-81: the same for ntfsmac_priv_sys.known_codes. */
+	uint32_t (*known_codes)(void *ctx, const char *bsd, uint32_t fresh);
 } ntfsmac_priv_sys_real;
 void ntfsmac_priv_sys_real_init(ntfsmac_priv_sys_real *r, const ntfsmac_session_sys *ss,
 				bool (*volume)(void *, const char *, ntfsmac_priv_volume *),

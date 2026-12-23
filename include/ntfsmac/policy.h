@@ -145,8 +145,10 @@ typedef enum ntfsmac_policy_gate {
 	NTFSMAC_GATE_MOUNTED,           /* repair: volume is mounted (any mode) */
 	NTFSMAC_GATE_PEER,              /* peer checks 1 to 4 of section 3.4 failed */
 	NTFSMAC_GATE_CONFIRMATION,      /* typed label or serial does not match */
-	NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT /* repair --sync-mirror: state is not exactly mirror_split
-					       with MFTMIRR_STALE */
+	NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT, /* repair --sync-mirror: state is not exactly mirror_split
+						with MFTMIRR_STALE */
+	NTFSMAC_GATE_EARLIER_FINDING    /* repair: this probe ran out of time, and an earlier one of the
+					   same attached disk found what no repair accepts */
 } ntfsmac_policy_gate;
 
 /*
@@ -180,11 +182,15 @@ ntfsmac_policy_gate ntfsmac_policy_gate_journal_clear(const ntfsmac_policy_journ
  * NAMES_TIMED_OUT, the name walk that only the time limit ended (ADR-023
  * amendment of 2026-12-22): the part of the volume that was not read may hold
  * damage, and the CLI says so. Any other code (CHECK_FAILED, VERSION_UNKNOWN,
- * ...) gives NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG.
+ * ...) gives NTFSMAC_GATE_PROBE_NOT_DIRTY_FLAG. With NAMES_TIMED_OUT, what an
+ * earlier probe found counts too (ntfsmac_policy_earlier_finding() below,
+ * NTFSMAC_GATE_EARLIER_FINDING).
  * The `repair --sync-mirror` gate (T-M4-16) uses the same pattern.
  */
 typedef struct ntfsmac_policy_repair_input {
 	const ntfsmac_probe_verdict *probe;  /* probe run for this request */
+	uint32_t earlier_codes;              /* reason codes that the daemon knows from earlier probes of
+						this attached disk; 0: there was none */
 	bool mounted;                        /* mounted in any mode */
 	bool peer_authorised;
 	bool confirmation_ok;
@@ -193,14 +199,29 @@ typedef struct ntfsmac_policy_repair_input {
 ntfsmac_policy_gate ntfsmac_policy_gate_repair(const ntfsmac_policy_repair_input *in);
 
 /*
+ * T-M7-81: would a repair forget known damage? A name walk that ran out of time says nothing about
+ * the part that it did not reach, and an earlier probe of the same attached disk may have found the
+ * damage there: how far a walk comes in its time is not the same twice. True when `fresh` (the codes
+ * of the probe run for the request) holds NAMES_TIMED_OUT and `earlier` holds a code that no repair
+ * accepts; both repair gates refuse then. Without NAMES_TIMED_OUT the fresh probe is complete, or
+ * holds such a code itself, and decides alone.
+ *
+ * FLAG_DIRTY and MFTMIRR_STALE do not count, for either gate: the checks that give them come before
+ * the walk and are complete in every probe, so when they are not in `fresh`, the volume does not have
+ * them any more (`repair --sync-mirror`, then `repair --clear-dirty`). Pure.
+ */
+bool ntfsmac_policy_earlier_finding(uint32_t fresh, uint32_t earlier);
+
+/*
  * `repair --sync-mirror` gate (section 3.2, ADR-021, T-M4-16). Same input as the gate above.
  * Allowed only when the probe state is exactly `mirror_split`, the reason codes hold
  * MFTMIRR_STALE and otherwise at most FLAG_DIRTY (a split of record 3 carries the flag),
  * NAMES_NOT_NFC and NAMES_TIMED_OUT (as for the gate above); any other code (LOG_UNCLEAN,
- * HIBER_SIGNATURE, CHECK_FAILED, ...) gives NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT. Then `logfile`
- * clean, `hiberfile` absent or inactive, the volume not mounted in any mode, the peer checks passed
- * and the confirmation matching. A journal entry is neither required nor looked at. The checks run in this
- * order and the first failure is returned. Gate only: the rule M1 to M6 itself is volmark's.
+ * HIBER_SIGNATURE, CHECK_FAILED, ...) gives NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT. Then
+ * ntfsmac_policy_earlier_finding(), `logfile` clean, `hiberfile` absent or inactive, the volume not
+ * mounted in any mode, the peer checks passed and the confirmation matching. A journal entry is
+ * neither required nor looked at. The checks run in this order and the first failure is returned.
+ * Gate only: the rule M1 to M6 itself is volmark's.
  */
 ntfsmac_policy_gate ntfsmac_policy_gate_sync_mirror(const ntfsmac_policy_repair_input *in);
 

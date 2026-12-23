@@ -57,7 +57,20 @@ typedef struct fake {
 	/* M7-F06: volmark_held calls */
 	int held_calls;
 	char held_bsd[32];
+	/* T-M7-81: the registry's record of the disk (the real one) and the calls for its codes */
+	ntfsmac_volrec rec;
+	int known_calls;
+	char known_bsd[32];
 } fake;
+
+static uint32_t f_known(void *ctx, const char *bsd, uint32_t fresh)
+{
+	fake *f = ctx;
+
+	f->known_calls++;
+	snprintf(f->known_bsd, sizeof f->known_bsd, "%s", bsd);
+	return ntfsmac_volrec_add_codes(&f->rec, fresh);
+}
 
 static void f_held(void *ctx, const char *bsd)
 {
@@ -229,12 +242,14 @@ static void rig_init(rig *r)
 	r->sys.sync_mirror = f_sync;
 	r->sys.now = f_now;
 	r->sys.volmark_held = f_held;
+	r->sys.known_codes = f_known;
 	r->priv.sys = &r->sys;
 	r->priv.journal = r->j;
 }
 
 static void rig_done(rig *r)
 {
+	ntfsmac_volrec_reset(&r->f.rec);
 	ntfsmac_journal_close(r->j);
 }
 
@@ -697,6 +712,112 @@ static ntfsmac_probe_verdict split_verdict(void)
 }
 
 /*
+ * U-DMN-PRV-10 (T-M7-81): the probe at the attach found damage; the one made for the repair is slower
+ * and runs out of time before it comes there. Both repairs are refused, and nothing is written.
+ */
+static void test_earlier_finding(void)
+{
+	const uint32_t late = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT);
+	const uint32_t failed = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_CHECK_FAILED);
+	const char *const act[2] = {"clear_dirty", "sync_mirror"};
+	rig r;
+	int i;
+
+	for (i = 0; i < 2; i++) {
+		const ntfsmac_probe_verdict show = i ? split_verdict() : dirty_verdict();
+		ntfsmac_probe_verdict seen = show;
+
+		rig_init(&r);
+		r.f.after_set = true;
+		r.f.after_verdict = clean_verdict();
+		/* the attach: damage; the repair: out of time */
+		seen.reason_codes |= failed;
+		CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&r.f.rec, &seen), NTFSMAC_DMN_OK);
+		r.f.verdict = show;
+		r.f.verdict.reason_codes |= late;
+		refused(&r, rp(&r, act[i], GOOD_LABEL, GOOD_SERIAL), "earlier_finding");
+		CHECK_EQ_INT(r.f.known_calls, 1);
+		CHECK(strcmp(r.f.known_bsd, "disk4s1") == 0);
+		/* ... and with a mount in between, whose probe ran out of time too */
+		seen = r.f.verdict;
+		CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&r.f.rec, &seen), NTFSMAC_DMN_OK);
+		refused(&r, rp(&r, act[i], GOOD_LABEL, GOOD_SERIAL), "earlier_finding");
+		CHECK_EQ_INT(r.f.clears + r.f.syncs, 0);
+		/* the probe of this request is complete: it decides alone, as before */
+		r.f.verdict = show;
+		CHECK_EQ_INT(rp(&r, act[i], GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+		CHECK_EQ_INT(r.f.clears + r.f.syncs, 1);
+		rig_done(&r);
+
+		/* damage that only the probe of a refused repair met: the next request knows it */
+		rig_init(&r);
+		r.f.after_set = true;
+		r.f.after_verdict = clean_verdict();
+		CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&r.f.rec, &show), NTFSMAC_DMN_OK);
+		r.f.verdict = show;
+		r.f.verdict.reason_codes |= failed;
+		refused(&r, rp(&r, act[i], GOOD_LABEL, GOOD_SERIAL),
+			i ? "probe_not_mirror_split" : "probe_not_dirty_flag");
+		r.f.verdict = show;
+		r.f.verdict.reason_codes |= late;
+		refused(&r, rp(&r, act[i], GOOD_LABEL, GOOD_SERIAL), "earlier_finding");
+		CHECK_EQ_INT(r.f.clears + r.f.syncs, 0);
+		rig_done(&r);
+
+		/* the disk was unplugged in between: nothing is known (a stated remaining risk) */
+		rig_init(&r);
+		r.f.after_set = true;
+		r.f.after_verdict = clean_verdict();
+		CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&r.f.rec, &seen), NTFSMAC_DMN_OK);
+		(void)ntfsmac_volrec_add_codes(&r.f.rec, failed);
+		ntfsmac_volrec_reset(&r.f.rec);
+		r.f.verdict = show;
+		r.f.verdict.reason_codes |= late;
+		CHECK_EQ_INT(rp(&r, act[i], GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+		rig_done(&r);
+
+		/* a daemon without the callback: as an unknown disk */
+		rig_init(&r);
+		r.f.after_set = true;
+		r.f.after_verdict = clean_verdict();
+		r.sys.known_codes = NULL;
+		r.f.verdict = show;
+		r.f.verdict.reason_codes |= late;
+		CHECK_EQ_INT(rp(&r, act[i], GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+		rig_done(&r);
+	}
+
+	/* A split that was repaired is no reason against the second repair of a slow volume ... */
+	rig_init(&r);
+	r.f.verdict = split_verdict();
+	r.f.verdict.reason_codes |= late;
+	CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&r.f.rec, &r.f.verdict), NTFSMAC_DMN_OK);
+	r.f.after_set = true;
+	r.f.after_verdict = dirty_verdict();
+	r.f.after_verdict.reason_codes |= late;
+	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.f.clears, 1);
+	rig_done(&r);
+	/* ... but damage that the probe after the first repair met is */
+	rig_init(&r);
+	r.f.verdict = split_verdict();
+	r.f.after_set = true;
+	r.f.after_verdict = dirty_verdict();
+	r.f.after_verdict.reason_codes |= failed;
+	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	r.f.after_verdict = dirty_verdict();
+	r.f.after_verdict.reason_codes |= late;
+	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "earlier_finding");
+	/* a probe that gave no verdict adds nothing */
+	r.f.known_calls = 0;
+	r.f.probe_fails = true;
+	refused(&r, rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), "probe_failed");
+	CHECK_EQ_INT(r.f.known_calls, 0);
+	rig_done(&r);
+}
+
+/*
  * U-DMN-PRV-09 (T-M7-81): the name walk of the fresh probe ran out of time. Both repairs are made,
  * through the real gates, and the reply says so (`name_check`), which is what the CLI warns about.
  * With CHECK_FAILED (a read error or damage, also when the time ran out as well), or with the code
@@ -990,11 +1111,13 @@ static void test_names_and_args(void)
 	int g;
 	ntfsmac_ctl_peer p = peer();
 
-	for (g = 0; g <= (int)NTFSMAC_GATE_PROBE_NOT_MIRROR_SPLIT; g++) {
+	for (g = 0; g <= (int)NTFSMAC_GATE_EARLIER_FINDING; g++) {
 		const char *n = ntfsmac_priv_gate_name((ntfsmac_policy_gate)g);
 		int k;
 
 		CHECK(n != NULL && n[0] != '\0');
+		/* the user reads a sentence, not the word */
+		CHECK(g == (int)NTFSMAC_GATE_ALLOWED || ntfsmac_cli_gate_text(n) != NULL);
 		for (k = 0; k < g; k++)
 			CHECK(strcmp(n, ntfsmac_priv_gate_name((ntfsmac_policy_gate)k)) != 0);
 	}
@@ -1237,6 +1360,7 @@ int main(void)
 	test_repair();
 	test_sync_mirror();
 	test_name_check_timed_out();
+	test_earlier_finding();
 	test_volmark_table();
 	test_held();
 	test_begun_session();

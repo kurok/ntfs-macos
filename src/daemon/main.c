@@ -4331,6 +4331,21 @@ static bool priv_volume_cb(void *ctx, const char *bsd, ntfsmac_priv_volume *out)
 	return found;
 }
 
+/* T-M7-81: a probe of a privileged request gave `fresh`; what do all probes of this disk say? */
+static uint32_t priv_known_codes_cb(void *ctx, const char *bsd, uint32_t fresh)
+{
+	uint32_t known = 0;
+	vol *v;
+
+	(void)ctx;
+	pthread_mutex_lock(&g_mu);
+	v = vol_find_locked(bsd);
+	if (v != NULL && v->sm.state != NTFSMAC_VOL_GONE)
+		known = ntfsmac_volrec_add_codes(&v->rec, fresh);
+	pthread_mutex_unlock(&g_mu);
+	return known;
+}
+
 /*
  * M7-F06: the repair's own volmark was killed and not reaped (E_BUSY, -4). As after a session's
  * volmark (T-M7-30), the record keeps `volmark_held` until the disk goes: no attach and no repair
@@ -5570,6 +5585,7 @@ int main(int argc, char **argv)
 	g_real.sys.describe = da_describe_sys;
 	ntfsmac_priv_sys_real_init(&g_priv_real, &g_real.sys, priv_volume_cb, session_live_cb, NULL);
 	g_priv_real.volmark_held = priv_volmark_held_cb;
+	g_priv_real.known_codes = priv_known_codes_cb;
 	g_priv.sys = &g_priv_real.sys;
 	g_priv.journal = g_journal;
 	(void)ntfsmac_conflict_detect(&g_conflict);

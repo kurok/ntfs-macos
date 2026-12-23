@@ -176,6 +176,11 @@ static const struct {
 	 "The volume does not show only the interrupted $MFT and $MFTMirr update that this tool can "
 	 "repair (another finding is present, or it was already repaired). Nothing was changed. Run "
 	 "Windows chkdsk, or shut Windows down fully."},
+	{"earlier_finding",
+	 "An earlier check of this volume, since the disk was attached, found a problem that cannot be "
+	 "repaired here, or could not be made. The check just now ran out of time before it had read "
+	 "everything, so it does not show that the problem is gone. Nothing was changed. Run Windows "
+	 "chkdsk."},
 	{"log_not_clean", "The log of the volume is not clean. Run Windows chkdsk."},
 	{"hiberfile", "The volume holds an active Windows hibernation file. Shut Windows down fully."},
 	{"flags",

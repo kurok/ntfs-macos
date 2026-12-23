@@ -129,6 +129,9 @@ def build_cases(d, reps, targets, control, log_name, section_files, driver_rc=0)
         problems.append("the guest printed no RUN line")
     elif run[0] != "PASS":
         problems.append(run[1])
+    ctl_ok = not control or all(d["controls"].get(c, ("",))[0] == "PASS" for c in CONTROLS)
+    if driver_rc == 1 and not problems and ctl_ok and all(c["status"] == "pass" for c in cases):
+        problems.append("the driver ended with status 1, but the output shows no failure")
     cases.append({"id": "S-KILL-RUN" + sfx, "status": "fail" if problems else "pass", "duration_s": 0.0, "evidence": [log_name],
                   "note": (("; ".join(problems)) if problems else "no failure outside the repetitions; the guest run finished")
                   + "; " + params})
@@ -234,7 +237,10 @@ def selftest():
     assert bc(d5, 2, ["worker"], False)["S-KILL-RUN"]["status"] == "fail"
     assert bc(d, 2, ["worker"], False, 124)["S-KILL-RUN"]["status"] == "fail"
     assert bc(d, 2, ["worker"], False, 255)["S-KILL-RUN"]["status"] == "fail"
-    assert bc(d, 2, ["worker"], False, 1)["S-KILL-RUN"]["status"] == "pass"
+    # status 1 is that of a failed check: with a failed case it adds nothing, with only passes the run case fails
+    assert bc(d, 2, ["worker", "daemon"], True, 1)["S-KILL-RUN"]["status"] == "pass"
+    assert bc(d2, 2, ["worker"], True, 1)["S-KILL-RUN"]["status"] == "pass"
+    assert bc(d, 2, ["worker"], True, 1)["S-KILL-RUN"]["status"] == "fail"
     # M5-F04/F10: plain ids only for 20 or more repetitions of all four targets, with the controls and a driver status of 0 or 1
     allt = ["worker", "daemon", "module", "detach"]
     for reps, targets, control, rc, plain in ((20, allt, True, 0, True), (25, allt, True, 1, True), (19, allt, True, 0, False),

@@ -30,7 +30,7 @@ delay_max=60 # NTFSMAC_TEST_WORKER_DELAY_MAX of spawn_config.h
 fails=0
 cases=0
 
-# The test options of main.c: CALL OPTION NAME-OF-THE-VALUE GOOD-VALUE, in the order of the usage line. An option that is
+# The test options of options.c: CALL OPTION NAME-OF-THE-VALUE GOOD-VALUE, in the order of the usage line. An option that is
 # in the usage line and not here fails the test, so a new one is also tried on the product build.
 each_test_option() {
 	"$1" --socket PATH "$work/cwd/socket"

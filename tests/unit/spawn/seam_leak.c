@@ -6,6 +6,7 @@
  */
 #include "internal.h"
 #include "mounts.h"
+#include "options.h"
 #include "spawn_config.h"
 #include "unmount_impl.h"
 #include "unreaped.h"

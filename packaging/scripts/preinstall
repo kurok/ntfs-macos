@@ -795,7 +795,7 @@ var_real() {
 
 # keep_automount PLIST STATEDIR ROOT (T-M7-22): the migration of the read-only automount setting.
 # The entries of ProgramArguments of PLIST after the program path are read with plutil (at most 64;
-# a final newline stays part of an entry). As in the daemon's parse_args, the last automount entry
+# a final newline stays part of an entry). As in the daemon's ntfsmac_options_parse, the last automount entry
 # counts: when it is exactly --automount-mode=ro, the fixed text "ro" is written into
 # STATEDIR/automount-mode, only when that file is not there yet and STATEDIR (at its real path,
 # var_real STATEDIR ROOT) passes root_only_dir: a new file made by mktemp in that directory, mode

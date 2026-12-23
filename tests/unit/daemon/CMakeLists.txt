@@ -69,6 +69,11 @@ if(TARGET ntfsmacd)
   set_tests_properties(daemon.options PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()
 
+# U-DMN-OPT-03 (T-M7-91): the options as options.c reads them.
+add_executable(options_parse_test options_parse_test.c)
+target_link_libraries(options_parse_test PRIVATE ntfsmac_daemon ntfsmac_options)
+add_test(NAME daemon.options_parse COMMAND options_parse_test)
+
 # T-M7-16: what a volume record keeps of one disk; the status reply built from it.
 add_executable(volrec_test volrec_test.c)
 target_include_directories(volrec_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

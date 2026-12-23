@@ -40,6 +40,10 @@ for f in sandbox_dir sandbox_exec_path sandbox_owner usermapping_path usermappin
 	seam "((ntfsmac_spawn_config *)0)->$f"
 done
 seam "((ntfsmac_session_config *)0)->marker_disabled"
+for f in socket_path journal_dir child_log marker_disabled has_console_uid console_uid console_uid_file fail_fu_file \
+	worker_delay_s stall_pu_file prespawn_delay_s decided_delay_s fail_ml_file; do
+	seam "((ntfsmac_options *)0)->$f"
+done
 for f in NTFSMAC_TEST_WORKER_DELAY_ENV NTFSMAC_TEST_WORKER_DELAY_MAX ntfsmac_session_test_set_marker \
 	ntfsmac_preflight_ext_forget ntfsmac_notify_set_sink ntfsmac_test_reap_set ntfsmac_mounts_set_getfsstat \
 	ntfsmac_mw_set_unmount_hooks; do

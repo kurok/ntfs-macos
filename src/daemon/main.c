@@ -58,6 +58,7 @@
 #include "ctl_priv.h"
 #include "helper.h"
 #include "mountwatch.h"
+#include "options.h"
 #include "qbounded.h"
 #include "ntfsmac/ctl_proto.h"
 #include "ntfsmac/log.h"
@@ -99,46 +100,7 @@
 /* Options                                                             */
 /* ------------------------------------------------------------------ */
 
-/*
- * Only what narrows or locates. There is no option and no file that changes check 4 of ADR-019
- * (env.authz comes from ntfsmac_ctl_default_authz() alone), and nothing here turns a refusal of
- * the policy into a mount.
- */
-static struct {
-	bool automount_ro;       /* --automount-mode=ro: attaches are read-only (section 3.6) */
-	bool automount_given;    /* --automount-mode= was given: the file of section 3.6 is not read */
-#if defined(NTFSMAC_TEST_SEAMS)
-	const char *socket_path; /* --socket PATH */
-	const char *journal_dir; /* --journal-dir DIR */
-	const char *child_log;   /* --child-log FILE: stderr of the probe, volmark and worker */
-	bool marker_disabled;    /* --no-marker */
-	bool has_console_uid;    /* --console-uid UID: when no one is logged in at the console */
-	uid_t console_uid;
-	const char *console_uid_file; /* --console-uid-file PATH: the console uid, read at every look
-				       * and watched like /dev/console (T-M7-23); empty, missing or
-				       * 0 is "no user" */
-	const char *fail_fu_file; /* --fail-forced-unmount-file PATH: read at every forced unmount of a
-				   * volume's mount point; when it holds that volume's BSD name, the
-				   * forced unmount reports a failure and unmounts nothing (T-M7-27,
-				   * I-DMN-30) */
-	unsigned worker_delay_s;  /* --worker-mount-delay SECONDS (1..60): each worker's program starts
-				   * this late, so its mount appears late (T-M7-43, I-DMN-15 c) */
-	const char *stall_pu_file; /* --stall-plain-unmount-file PATH: read at every plain unmount of a
-				    * volume's mount point; when it holds that volume's BSD name, a plain
-				    * unmount that worked is reported as a time-out, as after heavy writes
-				    * on macFUSE 5.5.0 (the mount is gone, the call did not answer in time;
-				    * T-M7-60, I-DMN-34) */
-	unsigned prespawn_delay_s; /* --prespawn-delay SECONDS (1..60): an attach whose session began
-				    * waits this long before its last look and the worker's spawn
-				    * (T-M7-62, I-DMN-35) */
-	unsigned decided_delay_s; /* --decided-delay SECONDS (1..60): an attach whose session began waits
-				   * this long before it applies DECIDED (M7-D03, I-DMN-36) */
-	const char *fail_ml_file; /* --fail-mount-look-file PATH: read at every look of mount_look()
-				   * and force_unmount_look(); when it holds that volume's BSD name, the
-				   * look reports a mount table that cannot be read (-1); the mount-table
-				   * watcher still reads the real table (T-M7-67, I-DMN-30b) */
-#endif
-} g_opt;
+static ntfsmac_options g_opt; /* options.h */
 
 #if defined(NTFSMAC_TEST_SEAMS)
 #define SOCKET_PATH (g_opt.socket_path != NULL ? g_opt.socket_path : NTFSMAC_CTL_SOCKET_PATH)
@@ -5789,82 +5751,6 @@ static void on_term(void *arg)
 	exit(0);
 }
 
-static void usage(void)
-{
-	fputs("usage: ntfsmacd [--automount-mode=ro|auto]"
-#if defined(NTFSMAC_TEST_SEAMS)
-	      " [--socket PATH] [--journal-dir DIR] [--child-log FILE] [--no-marker] [--console-uid UID]"
-	      " [--console-uid-file PATH] [--fail-forced-unmount-file PATH] [--worker-mount-delay SECONDS]"
-	      " [--stall-plain-unmount-file PATH] [--prespawn-delay SECONDS] [--fail-mount-look-file PATH]"
-	      " [--decided-delay SECONDS]"
-#endif
-	      "\n",
-	      stderr);
-}
-
-static bool parse_args(int argc, char **argv)
-{
-	int i;
-
-	for (i = 1; i < argc; i++) {
-		const char *a = argv[i];
-
-		if (strcmp(a, "--automount-mode=ro") == 0) {
-			g_opt.automount_ro = true;
-			g_opt.automount_given = true;
-		} else if (strcmp(a, "--automount-mode=auto") == 0) {
-			g_opt.automount_ro = false;
-			g_opt.automount_given = true;
-		}
-#if defined(NTFSMAC_TEST_SEAMS)
-		else if (strcmp(a, "--socket") == 0 && i + 1 < argc)
-			g_opt.socket_path = argv[++i];
-		else if (strcmp(a, "--journal-dir") == 0 && i + 1 < argc)
-			g_opt.journal_dir = argv[++i];
-		else if (strcmp(a, "--child-log") == 0 && i + 1 < argc)
-			g_opt.child_log = argv[++i];
-		else if (strcmp(a, "--no-marker") == 0)
-			g_opt.marker_disabled = true;
-		else if (strcmp(a, "--console-uid") == 0 && i + 1 < argc) {
-			g_opt.console_uid = (uid_t)strtoul(argv[++i], NULL, 10);
-			g_opt.has_console_uid = true;
-		} else if (strcmp(a, "--console-uid-file") == 0 && i + 1 < argc)
-			g_opt.console_uid_file = argv[++i];
-		else if (strcmp(a, "--fail-forced-unmount-file") == 0 && i + 1 < argc)
-			g_opt.fail_fu_file = argv[++i];
-		else if (strcmp(a, "--stall-plain-unmount-file") == 0 && i + 1 < argc)
-			g_opt.stall_pu_file = argv[++i];
-		else if (strcmp(a, "--fail-mount-look-file") == 0 && i + 1 < argc)
-			g_opt.fail_ml_file = argv[++i];
-		else if (strcmp(a, "--worker-mount-delay") == 0 && i + 1 < argc) {
-			char *end;
-			unsigned long ds = strtoul(argv[++i], &end, 10);
-
-			if (*end != '\0' || ds == 0 || ds > NTFSMAC_TEST_WORKER_DELAY_MAX)
-				return false;
-			g_opt.worker_delay_s = (unsigned)ds;
-		} else if (strcmp(a, "--prespawn-delay") == 0 && i + 1 < argc) {
-			char *end;
-			unsigned long ds = strtoul(argv[++i], &end, 10);
-
-			if (*end != '\0' || ds == 0 || ds > NTFSMAC_TEST_WORKER_DELAY_MAX)
-				return false;
-			g_opt.prespawn_delay_s = (unsigned)ds;
-		} else if (strcmp(a, "--decided-delay") == 0 && i + 1 < argc) {
-			char *end;
-			unsigned long ds = strtoul(argv[++i], &end, 10);
-
-			if (*end != '\0' || ds == 0 || ds > NTFSMAC_TEST_WORKER_DELAY_MAX)
-				return false;
-			g_opt.decided_delay_s = (unsigned)ds;
-		}
-#endif
-		else
-			return false;
-	}
-	return true;
-}
-
 int main(int argc, char **argv)
 {
 	ntfsmac_spawn_config cfg;
@@ -5877,8 +5763,8 @@ int main(int argc, char **argv)
 	/* The worker's start goes through here once, inside the console user's session (spawn.c). */
 	if (argc >= 2 && strcmp(argv[1], NTFSMAC_EXEC_AS_FLAG) == 0)
 		return ntfsmac_spawn_exec_as(argc, argv);
-	if (!parse_args(argc, argv)) {
-		usage();
+	if (!ntfsmac_options_parse(&g_opt, argc, argv)) {
+		ntfsmac_options_usage();
 		return 2;
 	}
 	if (geteuid() != 0) {

@@ -952,7 +952,7 @@ if [ -x /usr/bin/plutil ] && [ -x /usr/bin/readlink ]; then
 			grep -q 'that is not a string' "$tmp/keep.log" && grep -q '"a?b?c"; it is not kept$' "$tmp/keep.log"; then :; else
 			bad "keep_automount does not name the other entries: $(tr '\n' '|' <"$tmp/keep.log")"; am=1
 		fi
-		# the last automount entry counts, as in the daemon's parse_args
+		# the last automount entry counts, as in the daemon's ntfsmac_options_parse
 		ka_case "auto then ro" written "$sdir" --automount-mode=auto --automount-mode=ro
 		ka_case "ro then auto" none "$sdir" --automount-mode=ro --automount-mode=auto
 		grep -q 'followed by --automount-mode=auto; the last one counts' "$tmp/keep.log" || { bad "keep_automount ro then auto: no log line"; am=1; }

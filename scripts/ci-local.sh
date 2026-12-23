@@ -21,6 +21,10 @@
 #                                        /usr/local/opt/llvm/bin; the stage note names the one used and the
 #                                        directories searched; CI_LOCAL_LLVM_DIRS overrides them for tests only)
 #                                        (-Wall -Wextra -Werror is part of every build, cmake/NtfsmacFlags.cmake)
+#                      coverage          scripts/coverage.sh --all: which lines the unit tests run, on the host and in the
+#                                        container. Its last line has the totals, the table is in build/coverage-all.
+#                                        No number is too low: it fails only when a build, a test or a tool does.
+#                                        Then the run exits 1, but no result file has this stage and no gate asks for it
 #                      A                 scripts/test-all.sh --env A    (container: Linux suites, crash sweep)
 #                      linux-build-test  project build and ctest in the container (presets linux and asan)
 #                      fuzz-short        tests/fuzz/{image,sanitize}/run.sh --known-ok, --fuzz-seconds each (default 300).
@@ -101,7 +105,7 @@
 #                    order: every driver its own fresh guest, one after the other
 #   --serial         (full mode) no concurrency between the Docker stages (A, linux-build-test, fuzz-short) and
 #                    the VM stages (package, B): every stage runs alone, in the order above, with its output on
-#                    the console. Default: after bootstrap, host, tsan and static-analysis the two groups run at
+#                    the console. Default: after bootstrap, host, tsan, static-analysis and coverage the two groups run at
 #                    the same time, each group in the order above, one log per stage, and the Docker stages are
 #                    capped at CI_LOCAL_DOCKER_CPUS CPUs per container (default 4, 0: no cap) so that the guests
 #                    keep their cores. The results are the same (docs/TEST_STRATEGY.md). Use --serial to debug
@@ -714,8 +718,8 @@ VEOF
 fi
 
 # ---- full mode (TEST_STRATEGY.md section 9) ---------------------------------------------------
-all_stages="bootstrap host tsan static-analysis A linux-build-test fuzz-short package B"
-# environment each stage's result is recorded under
+all_stages="bootstrap host tsan static-analysis coverage A linux-build-test fuzz-short package B"
+# environment each stage's result is recorded under (coverage: none, it is in no result file)
 stage_env() {
 	case $1 in
 	host | A | B) echo "$1" ;;
@@ -742,7 +746,7 @@ if [ "$quick" -eq 0 ]; then
 		printf '%s' "$_so"
 	}
 	# the stages that run before the two groups (local builds, CPU heavy), the Docker group and the VM group
-	grp_pre=$(sel_of bootstrap host tsan static-analysis)
+	grp_pre=$(sel_of bootstrap host tsan static-analysis coverage)
 	grp_d=$(sel_of A linux-build-test fuzz-short)
 	grp_v=$(sel_of package B)
 	concurrent=0
@@ -801,6 +805,7 @@ if [ "$quick" -eq 0 ]; then
 			host | A | B) _d="scripts/test-all.sh --env $_s" ;;
 			tsan) _d="tsan preset: cmake --preset tsan, build, ctest -R ^tsan. (U-TSAN-*), recorded in env host" ;;
 			static-analysis) _d="shellcheck (-S error), clang-tidy, cppcheck on project code, on the host, recorded in env host" ;;
+			coverage) _d="scripts/coverage.sh --all: the lines that the tests run, host and container, no limit, in no result file" ;;
 			linux-build-test) _d="project build and ctest in the container (presets linux, asan), recorded in env A" ;;
 			fuzz-short) _d="tests/fuzz/{image,sanitize}/run.sh --known-ok --skip-security --seconds $fuzz_seconds (container), recorded in env A" ;;
 			package) _d="scripts/release-local.sh --no-ci --unsigned in golden-VM clones (VM slot), recorded in env B" ;;
@@ -818,7 +823,7 @@ if [ "$quick" -eq 0 ]; then
 		else
 			printf 'concurrency: none, the selection has only one of the two groups\n'
 		fi
-		printf 'then: --verify-result --pre-commit on every result file against HEAD, --require-env %s\n' "$need_envs"
+		[ -z "$need_envs" ] || printf 'then: --verify-result --pre-commit on every result file against HEAD, --require-env %s\n' "$need_envs"
 		printf 'dry run: nothing was run, no result was written\n'
 		exit 0
 	fi
@@ -833,7 +838,7 @@ if [ "$quick" -eq 0 ]; then
 	fi
 	mkdir -p "$results_dir" || die "cannot create $results_dir"
 	work=$(mktemp -d "${TMPDIR:-/tmp}/ntfsmac-ci-local.XXXXXX") || die "cannot create a work directory"
-	for _e in host A B; do
+	for _e in host A B none; do # none: the stages that are in no result file
 		mkdir -p "$work/$_e/logs"
 		: >"$work/$_e/stages.tsv"
 	done
@@ -897,7 +902,8 @@ if [ "$quick" -eq 0 ]; then
 		if [ "$_rc" -eq 0 ]; then note_result "$_env" ok "$((_t1 - _t0))"; else note_result "$_env" FAIL "$((_t1 - _t0))"; fi
 	}
 
-	# own_stage ENV NAME CMD...: a stage ci-local runs itself; recorded like a test-all stage. The note is
+	# own_stage ENV NAME CMD...: a stage ci-local runs itself; recorded like a test-all stage (ENV none:
+	# only in the summary and the exit status). The note is
 	# the last line "NOTE: ..." of its output (the last line on failure). fuzz-short records its budget at the
 	# start of the note ("params: fuzz-seconds=N; "), and a budget below fuzz_seconds_gate is recorded as the
 	# stage fuzz-short-short (case STAGE-A-FUZZ-SHORT-SHORT), which the gate rejects; the summary line and the
@@ -1049,6 +1055,13 @@ CLEAN
 		_why=$(image_ready ci-local) || { echo "$1: $_why"; return 1; }
 	}
 
+	# a measurement: it fails when a build, a test or a tool fails, never because of a number
+	coverage_stage() {
+		container_ready coverage || return 1
+		sh "$here/coverage.sh" --all --out "$root/build/coverage-all" || return 1
+		echo "NOTE: lines, branches, functions: $(awk '/^total of / { $1 = $1; printf "%s%s", s, $0; s = "; " }' "$root/build/coverage-all/coverage.txt"); table in build/coverage-all"
+	}
+
 	# project build and unit tests in the container; the repo is mounted read-only, so build under /tmp.
 	# nproc in the container does not see the cap of --cpus, so the cap goes with the command. It is not put into the
 	# environment of the container: ci.local_full runs there too, and it checks which stages get NTFS_LINUX_CPUS.
@@ -1148,6 +1161,7 @@ CLEAN
 		host) run_test_all host ;;
 		tsan) own_stage host tsan tsan_stage ;;
 		static-analysis) own_stage host static-analysis static_analysis ;;
+		coverage) own_stage none coverage coverage_stage ;;
 		A) run_test_all A ;;
 		linux-build-test) own_stage A linux-build-test linux_build_test ;;
 		fuzz-short) own_stage A fuzz-short fuzz_short ;;

@@ -3,6 +3,7 @@
 """coverage.py - which lines, branches and functions of the source a test command runs (scripts/coverage.sh).
 
 Usage: coverage.py --root ROOT --build BUILD --out OUT [--gcov] [--files PREFIX]... -- CMD [ARG...]
+       coverage.py --root ROOT --join HOST LINUX --out OUT
 ROOT holds src/ and include/; BUILD is a CMake build of it with the option NTFSMAC_COVERAGE. Runs CMD, reads the counters that the programs of BUILD wrote, and writes to OUT:
   coverage.txt    lines, branches and functions of each file, the totals, and the source files that BUILD does not
                   compile: they have no number and are not in the totals
@@ -10,6 +11,10 @@ ROOT holds src/ and include/; BUILD is a CMake build of it with the option NTFSM
   coverage.lcov   the sums, for other tools
 --files PREFIX: only the files whose path below ROOT starts with it. --gcov: BUILD is a build of gcc with the C flag
 --coverage; its counters are read with gcov (Environment A, coverage.sh --linux).
+--join HOST LINUX: one table of two results of the same source, HOST from a build of clang and LINUX from one with --gcov
+(coverage.sh --all). Runs nothing. A file that LINUX has is taken from there, whole: its tests are there, and the numbers
+of two compilers for one file cannot be added. Every other file is taken from HOST. The table says where each file is
+from, has a total for each side and one for both, and lists the source files that neither build compiles.
 Exit: 0, or 1 when CMD failed (the numbers are written, and may be too low) or a tool did, 2 usage error.
 
 Three things make a simple measurement wrong:
@@ -30,7 +35,8 @@ calls, the rest of the block counts as run too. The tests themselves (test_*.c, 
 
 With --gcov each object file has its own counters, so rules two and three hold without more work. Rule one does not: gcc
 keeps the counters over fork() and exec, but a process that ends by _exit() or a signal loses them. gcc also counts other
-branches than clang: do not compare the two numbers.
+branches than clang, and only the lines that have a statement (clang: each line of a block, also an empty one): do not
+compare the two numbers.
 """
 import argparse
 import collections
@@ -125,7 +131,7 @@ def add_lcov(text, root, total):
     for line in text.splitlines():
         key, _, rest = line.partition(":")
         if key == "SF":
-            rel = os.path.relpath(os.path.realpath(rest), root)
+            rel = os.path.relpath(os.path.realpath(os.path.join(root, rest)), root)
             src = total.setdefault(rel, Source()) if is_source(rel) else None
             names = {}
         elif src is None:
@@ -227,26 +233,64 @@ def share(counts):
     return "%5d of %5d %6s" % (run, n, "%.1f%%" % (100.0 * run / n) if n else "-")
 
 
-def write(root, total, out, note):
+def read_result(path, root):
+    """The counts of an earlier run, from the coverage.lcov in the directory PATH."""
+    total = {}
+    try:
+        with open(os.path.join(path, "coverage.lcov")) as f:
+            add_lcov(f.read(), root, total)
+    except OSError as e:
+        sys.exit("coverage: no result in %s: %s" % (path, e.strerror))
+    return total
+
+
+def join(root, host, linux):
+    """(the counts of both results, {file: its side}, the note)"""
+    host, linux = read_result(host, root), read_result(linux, root)
+    lost = sum(1 for p in linux if p in host for n, runs in host[p].lines.items() if runs and linux[p].lines.get(n) == 0)
+    note = ("host: clang on macOS; A: gcc in Environment A. Measured on both sides and taken from A: %d.\n"
+            "The two compilers count lines and branches in different ways, so \"total of both\" is a sum over different\n"
+            "files: do not compare it with the total of one side." % len(set(host) & set(linux)))
+    if lost:
+        note += "\nlines of the files from A that show 0 here but ran on the host: %d" % lost
+    return {**host, **linux}, {**dict.fromkeys(host, "host"), **dict.fromkeys(linux, "A")}, note
+
+
+def write(root, total, out, note, sides=None):
+    """Writes the three files. SIDES, only for --join: {file: the side that it is from}. Returns the table."""
     built = sorted(total)
     missing = []
     for dirpath, dirnames, filenames in os.walk(os.path.join(root, "src")):
         dirnames.sort()
         missing += [os.path.relpath(os.path.join(dirpath, n), root) for n in sorted(filenames) if n.endswith(".c")]
     missing = [m for m in missing if is_source(m) and m not in total]
-    width = max(len(p) for p in built)
-    row = "%-" + str(width) + "s  %s  %s  %s"
-    text = [row % ("file", "lines run".ljust(21), "branches run".ljust(21), "functions run")]
-    everything = Source()
+    width = max(len(p) for p in [*built, "total of both"])
+    row = "%-" + str(width) + "s  %s  %s  %s  %s"
+
+    def add_row(name, s, side=""):
+        text.append((row % (name, share(s.lines), share(s.branches), share(s.funcs), side)).rstrip())
+
+    def add_total(name, files):
+        everything = Source()
+        for p in files:
+            for kind in ("lines", "branches", "funcs"):
+                getattr(everything, kind).update({(p, k): v for k, v in getattr(total[p], kind).items()})
+        add_row(name, everything)
+
+    text = [(row % ("file", "lines run".ljust(21), "branches run".ljust(21), "functions run".ljust(21),
+                    "measured by" if sides else "")).rstrip()]
     for p in built:
-        s = total[p]
-        text.append((row % (p, share(s.lines), share(s.branches), share(s.funcs))).rstrip())
-        for kind in ("lines", "branches", "funcs"):
-            getattr(everything, kind).update({(p, k): v for k, v in getattr(s, kind).items()})
-    text.append(row % ("total", share(everything.lines), share(everything.branches), share(everything.funcs)))
+        add_row(p, total[p], sides[p] if sides else "")
+    if sides:
+        for side in ("host", "A"):
+            add_total("total of " + side, [p for p in built if sides[p] == side])
+    add_total("total of both" if sides else "total", built)
     text.append("")
     text.append(note)
-    if missing:
+    if sides:
+        text.append("source files that neither build compiles, so not measured and not in the totals:%s" % ("" if missing else " none"))
+        text += ["  " + m for m in missing]
+    elif missing:
         text.append("not compiled by this build, so not measured and not in the totals:")
         text += ["  " + m for m in missing]
     with open(os.path.join(out, "coverage.txt"), "w") as f:
@@ -266,13 +310,24 @@ def write(root, total, out, note):
 
 
 def main():
-    ap = argparse.ArgumentParser(usage=re.search(r"Usage: (.*)", __doc__).group(1))
-    for name in ("--root", "--build", "--out"):
+    ap = argparse.ArgumentParser(usage=re.search(r"Usage: (.*\n.*)", __doc__).group(1))
+    for name in ("--root", "--out"):
         ap.add_argument(name, required=True, type=os.path.realpath)
+    ap.add_argument("--build", type=os.path.realpath)
+    ap.add_argument("--join", nargs=2)
     ap.add_argument("--gcov", action="store_true")
     ap.add_argument("--files", action="append")
-    ap.add_argument("cmd", nargs="+")
+    ap.add_argument("cmd", nargs="*")
     a = ap.parse_args()
+    if a.join:
+        if a.build or a.gcov or a.files or a.cmd:
+            ap.error("--join takes only --root and --out")
+        total, sides, note = join(a.root, *a.join)
+        os.makedirs(a.out, exist_ok=True)
+        print(write(a.root, total, a.out, note, sides))
+        return 0
+    if not a.build or not a.cmd:
+        ap.error("--build and a command are needed, or --join")
     FILES[:] = a.files or FILES
     raw = os.path.join(a.out, "profraw")
     os.makedirs(raw, exist_ok=True)

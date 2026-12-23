@@ -527,7 +527,7 @@ expect "F01: a quick file given together with full files still rejects the set" 
 ci --verify-result "$stubres/2026-11-20-$n7-host.json" --pre-commit --require-env host
 expect "F02: --require-env host without the -ci file is rejected" 1 'lacks the stage case.*STAGE-HOST-BOOTSTRAP, STAGE-HOST-TSAN, STAGE-HOST-STATIC-ANALYSIS'
 ci --verify-result "$stubres/2026-11-20-$n7-A.json" --pre-commit --require-env A
-expect "F02: --require-env A without the -ci file is rejected" 1 'lacks the stage case.*STAGE-A-LINUX-BUILD-TEST, STAGE-A-FUZZ-SHORT'
+expect "F02: --require-env A without the -ci file is rejected" 1 'lacks the stage case.*: STAGE-A-LINUX-BUILD-TEST, STAGE-A-FUZZ-SHORT'
 ci --verify-result "$stubres/2026-11-20-$n7-B.json" --pre-commit --require-env B
 expect "F02: --require-env B without the -ci file is rejected" 1 'lacks the stage case.*STAGE-B-PACKAGE'
 mk "$pc" "$head" false host -ci STAGE-HOST-TSAN:pass
@@ -751,7 +751,7 @@ nfiles() { set -- "$1"/*"$2"; if [ -e "$1" ]; then echo $#; else echo 0; fi; }
 
 full --dry-run
 expect "--dry-run lists every stage of section 9 and exits 0" 0 'static-analysis .*clang-tidy'
-if grep -q 'fuzz-short' "$work/out" && grep -q 'linux-build-test' "$work/out" && grep -q ' package ' "$work/out" && grep -q ' tsan ' "$work/out" &&
+if grep -q 'fuzz-short' "$work/out" && grep -q 'linux-build-test' "$work/out" && grep -q ' package ' "$work/out" && grep -q ' tsan ' "$work/out" && grep -q ' coverage .*in no result file' "$work/out" &&
 	grep -q 'preflight .*something' "$work/out" && [ ! -s "$STUB_LOG" ] && grep -q 'require-env host,A,B' "$work/out"; then r=0; else r=1; fi
 check "--dry-run shows each stage, each test-all plan, the demanded envs and runs nothing" "$r"
 
@@ -776,6 +776,7 @@ for e, cs in want.items():
     for c in cs:
         assert c in ids[e] and ids[e][c]["status"] == "pass", (e, c)
 assert ids["A"]["STAGE-A-FUZZ-SHORT"]["note"] == "params: fuzz-seconds=300; stub stage fuzz-short", ids["A"]["STAGE-A-FUZZ-SHORT"]
+assert not [c for cs in ids.values() for c in cs if "COVERAGE" in c], ids
 PY
 check "the -ci files hold the right STAGE cases per environment, with the stage note" "$r"
 python3 -B - "$work/resall" <<'PY' && r=0 || r=1
@@ -869,6 +870,15 @@ check "SEAM5: the marker is not in the source tree" "$r"
 CI_LOCAL_TEST_OWN_FAIL=fuzz-short full --results-dir "$work/resfz"
 expect "a failing own stage fails the run and verify-result rejects its -ci file" 1 'REJECTED .*A-ci.json: .*failed or errored: STAGE-A-FUZZ-SHORT'
 
+# coverage is a measurement: a failure fails the run, but no result file, so no gate, has the stage (T-M7-120)
+CI_LOCAL_TEST_OWN_FAIL=coverage full --results-dir "$work/rescov"
+if [ "$rc" -eq 1 ] && grep -q '^coverage  *FAIL ' "$work/out" && grep -q '^B  *ok ' "$work/out" && grep -q '^verify-result: PASSED' "$work/out" &&
+	grep -q '^ci-local: FAILED' "$work/out" && [ "$(nfiles "$work/rescov" .json)" -eq 6 ] && ! grep -q 'COVERAGE' "$work/rescov"/*.json; then r=0; else r=1; sed 's/^/    | /' "$work/out" | tail -25; fi
+check "a failing coverage stage fails the run, the other stages run, and the result files stay valid without it" "$r"
+full --only coverage --results-dir "$work/rescov1"
+if [ "$rc" -eq 0 ] && grep -q '^coverage  *ok ' "$work/out" && [ "$(nfiles "$work/rescov1" .json)" -eq 0 ]; then r=0; else r=1; sed 's/^/    | /' "$work/out" | tail -15; fi
+check "--only coverage passes when the measurement worked, and writes no result file" "$r"
+
 CI_LOCAL_TEST_OWN_FAIL=bootstrap full --only bootstrap,host --results-dir "$work/resbs"
 expect "M5-F12: a failing bootstrap fails the run and the host -ci file records STAGE-HOST-BOOTSTRAP as failed" 1 'REJECTED .*host-ci.json: .*failed or errored: STAGE-HOST-BOOTSTRAP'
 
@@ -923,7 +933,7 @@ if lt "$eA" "$sL" && lt "$eL" "$sF" && lt "$eP" "$sB"; then r=0; else r=1; fi
 check "G2: inside a group the stages are sequential (A, linux-build-test, fuzz-short; package, then B: never together)" "$r"
 # fuzz-short (3 s) ends after B starts; package ended long before: completion order differs from plan order
 sed -n '/== summary ==/,/== verify-result/p' "$work/out" | awk 'NF >= 3 && $2 ~ /^(ok|FAIL|NOTRUN)$/ { printf "%s ", $1 }' >"$work/sumorder"
-if [ "$(cat "$work/sumorder")" = "bootstrap host tsan static-analysis A linux-build-test fuzz-short package B " ]; then r=0; else r=1; cat "$work/sumorder"; fi
+if [ "$(cat "$work/sumorder")" = "bootstrap host tsan static-analysis coverage A linux-build-test fuzz-short package B " ]; then r=0; else r=1; cat "$work/sumorder"; fi
 check "G3: the summary lists every stage once, in plan order" "$r"
 if [ "$(nfiles "$work/rescc" .json)" -eq 6 ] && [ "$(nfiles "$work/rescc" -ci.json)" -eq 3 ]; then r=0; else r=1; fi
 check "G3: the same six result files as a serial run" "$r"
@@ -963,7 +973,7 @@ unset STUB_SLEEP STUB_EVENTS CI_LOCAL_TEST_OWN_SLEEP CI_LOCAL_TEST_OWN_EVENTS
 full --dry-run --serial
 expect "G6: --dry-run --serial says that nothing runs concurrently" 0 'concurrency: none (--serial)'
 full --dry-run
-expect "G6: --dry-run names the concurrent groups" 0 'concurrency: after bootstrap host tsan static-analysis, the Docker stages (A linux-build-test fuzz-short) run next to the VM stages (package B)'
+expect "G6: --dry-run names the concurrent groups" 0 'concurrency: after bootstrap host tsan static-analysis coverage, the Docker stages (A linux-build-test fuzz-short) run next to the VM stages (package B)'
 full --dry-run --only host,A
 expect "G6: a selection with one group only runs without concurrency" 0 'concurrency: none, the selection has only one of the two groups'
 ci --serial --quick
@@ -978,7 +988,7 @@ unset CI_LOCAL_DOCKER_CPUS
 : >"$ev"
 export CI_LOCAL_TEST_OWN_EVENTS=$ev
 full --results-dir "$work/rescpu"
-if grep -qx 'cpus linux-build-test 4' "$ev" && grep -qx 'cpus fuzz-short 4' "$ev" && grep -qx 'cpus package none' "$ev" && grep -qx 'cpus tsan none' "$ev"; then r=0; else r=1; cat "$ev" | tr '\n' ';'; fi
+if grep -qx 'cpus linux-build-test 4' "$ev" && grep -qx 'cpus fuzz-short 4' "$ev" && grep -qx 'cpus package none' "$ev" && grep -qx 'cpus tsan none' "$ev" && grep -qx 'cpus coverage none' "$ev"; then r=0; else r=1; cat "$ev" | tr '\n' ';'; fi
 check "G8: the Docker group runs with NTFS_LINUX_CPUS=4 (default), the VM group and the stages before them without a cap" "$r"
 : >"$ev"
 export CI_LOCAL_TEST_OWN_EVENTS=$ev CI_LOCAL_DOCKER_CPUS=0

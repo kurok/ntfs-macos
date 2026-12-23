@@ -1082,7 +1082,8 @@ typedef struct recheck_job {
 	vol *v;
 	pid_t pid;    /* the record's `unreaped.pid` when the job was queued */
 	unsigned gen; /* and its `unreaped.gen`: the same number may be a later worker */
-	bool again;   /* the last check gave no answer (`relook`, T-M7-149) */
+	bool again;   /* the last check gave no whole answer (`relook`, T-M7-149) */
+	pid_t look;   /* its `relook.pid`: another one since then is of a newer check, with a time of its own */
 } recheck_job;
 
 static void devbusy_recheck_run(void *p);
@@ -1141,6 +1142,7 @@ static void devbusy_recheck_queue(void)
 		j->pid = reaped ? pids[i] : 0;
 		j->gen = gens[i];
 		j->again = again;
+		j->look = looks[i].pid;
 		dispatch_async_f(vs[i]->q, j, devbusy_recheck_run);
 	}
 }
@@ -3118,13 +3120,13 @@ static void devbusy_revise(vol *v, const char *why, bool again)
 	ntfsmac_relook_note(&v->relook, dc, v->worker.look_pid, again, ntfsmac_mono_ms());
 	if (v->relook.wanted)
 		mw_timer_set(true);
-	last = dc == NTFSMAC_DMN_E_TIMEOUT && !v->relook.wanted;
+	last = ntfsmac_relook_undecided(dc) && !v->relook.wanted;
 	busy = v->device_busy;
 	pthread_mutex_unlock(&g_mu);
 	NTFSMAC_LOGI("%s: %s; the device check says %s%s%s", v->bsd, why, ntfsmac_dmn_status_name(dc),
 		     mount_left ? ", the mount may still be there" : "", busy ? ": not proven free" : ": free");
 	if (last)
-		NTFSMAC_LOGE("%s: no check of the device had an answer for more than 2 minutes: it counts as busy until "
+		NTFSMAC_LOGE("%s: no check of the device had a whole answer for more than 2 minutes: it counts as busy until "
 			     "the disk goes, a repair is asked for or a later session ends", v->bsd);
 	if (killed > 0)
 		NTFSMAC_LOGW("%s: %u process(es) that held the device were killed", v->bsd, killed);
@@ -3210,13 +3212,14 @@ static void devbusy_recheck_run(void *p)
 	mine = j->pid > 1 && v->unreaped.pid == j->pid && v->unreaped.gen == j->gen;
 	if (mine)
 		v->unreaped.pid = 0; /* reaped: it holds nothing any more */
-	again = j->again && v->relook.wanted; /* a check since then has decided it */
+	/* not when a check since then has decided it, or its own look still waits (T-M7-153) */
+	again = j->again && v->relook.wanted && v->relook.pid == j->look;
 	if (again)
 		v->relook.wanted = false; /* the check that follows says whether there is one more */
 	pthread_mutex_unlock(&g_mu);
 	if (mine || again) {
 		devbusy_revise(v, mine ? "the worker that was not reaped in time is gone"
-				       : "the last check of the device had no answer", again);
+				       : "the last check of the device had no whole answer", again);
 		kept_claim_release(v);
 	}
 	pthread_mutex_lock(&g_mu);

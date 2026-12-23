@@ -987,7 +987,7 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 				sh -c 'printf "%s\n" "$1" | grep -q "$2.*: pid [0-9][0-9]*, name ."' _ "$(new38)" "$mute"
 			check "I-DMN-38 h: the device then counts as not proven free" has_line "$bsd: the device is not proven free (timeout)"
 			check "I-DMN-38 h: the daemon looks again once macOS has ended the unmount, and the device is free" \
-				wait_for 150 has_line "$bsd: the last check of the device had no answer; the device check says ok: free"
+				wait_for 150 has_line "$bsd: the last check of the device had no whole answer; the device check says ok: free"
 			echo "EVIDENCE I-DMN-38 h: that was $(($(now_ms) - t0)) ms after the kill"
 		fi
 		h_end

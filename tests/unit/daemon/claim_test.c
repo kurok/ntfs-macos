@@ -322,15 +322,15 @@ static void *other_thread(void *p)
 }
 
 /*
- * U-DMN-CLM-18 (T-M7-149): when a device whose check gave no answer (E_TIMEOUT) is checked again. Not while the
+ * U-DMN-CLM-18 (T-M7-149): when a device whose check gave no answer (E_TIMEOUT), or could not inspect a process
+ * (E_IO, T-M7-153), is checked again. Not while the
  * child of that look is still held in the kernel, then once, and at most NTFSMAC_RELOOKS_MAX times in a row; any
  * other answer, and the first check of a new clean-up, start the count anew. Until an OK the device stays busy.
  * A child that never ends: the same end after the same time, and not a silent wait.
  */
 static void test_relook(void)
 {
-	static const ntfsmac_dmn_status answers[] = { NTFSMAC_DMN_OK, NTFSMAC_DMN_E_BUSY, NTFSMAC_DMN_E_IO,
-						      NTFSMAC_DMN_E_STATE };
+	static const ntfsmac_dmn_status answers[] = { NTFSMAC_DMN_OK, NTFSMAC_DMN_E_BUSY, NTFSMAC_DMN_E_STATE };
 	ntfsmac_relook r;
 	uint64_t now = 5000, gap = 0, all;
 	bool busy = false;
@@ -342,6 +342,28 @@ static void test_relook(void)
 		ntfsmac_relook_note(&r, answers[i], 0, false, now);
 		CHECK(!ntfsmac_relook_due(&r, false, now));
 	}
+
+	/* a process that cannot be inspected: the same number of tries, and busy until an OK (T-M7-153) */
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_IO, 0, false, now);
+	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_E_IO, false);
+	CHECK(ntfsmac_relook_due(&r, false, now));
+	for (i = 0; r.wanted && i < 100; i++) {
+		CHECK(busy);
+		ntfsmac_relook_note(&r, NTFSMAC_DMN_E_IO, 0, true, now);
+		ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_E_IO, false);
+	}
+	CHECK_EQ_INT(i, NTFSMAC_RELOOKS_MAX);
+	CHECK(busy && !ntfsmac_relook_due(&r, false, UINT64_MAX));
+	/* it can be inspected now, and nobody holds the device: free, and no more tries */
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_IO, 0, false, now);
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_OK, 0, true, now);
+	ntfsmac_devbusy_note(&busy, NTFSMAC_DMN_OK, false);
+	CHECK(!busy && !ntfsmac_relook_due(&r, false, UINT64_MAX));
+
+	/* the child of an earlier look is reaped, and the next check cannot even begin a look: no "stuck" child */
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_TIMEOUT, 4242, false, now);
+	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_IO, 4242, true, now);
+	CHECK(r.wanted && r.pid == 0);
 
 	/* no answer; the child is held, then reaped */
 	ntfsmac_relook_note(&r, NTFSMAC_DMN_E_TIMEOUT, 4242, false, now);

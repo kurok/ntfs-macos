@@ -4,10 +4,8 @@
 
 #include "cli.h"
 
-/* mount waits up to 30 s for the mount after a 20 s probe (section 4.1). */
-#define EXCHANGE_TIMEOUT_MS 120000
-
-static void usage(FILE *f)
+/* `root_only`: how this build's daemon takes the two privileged commands, ntfsmac_cli_ctx_root_only(). */
+static void usage(FILE *f, bool root_only)
 {
 	fputs("usage: ntfsmac [--socket PATH] <command>\n"
 	      "\n"
@@ -28,10 +26,14 @@ static void usage(FILE *f)
 	      "still in progress or has not begun yet (result: started; `ntfsmac list` shows the final\n"
 	      "state). It exits 1 when the mount failed or could not start, and prints the reason and the\n"
 	      "volume on stderr.\n"
-	      "\n"
-	      "journal-clear and repair ask for the label shown by `list` and the last 8 hex digits\n"
-	      "of the serial, then for an administrator password in a system dialog. They use the\n"
-	      "built-in service and refuse --socket.\n",
+	      "\n",
+	      f);
+	fputs(root_only ? "journal-clear and repair need administrator rights: run them with `sudo`. They ask for\n"
+			  "the label shown by `list` and the last 8 hex digits of the serial. They use the\n"
+			  "built-in service and refuse --socket.\n"
+			: "journal-clear and repair ask for the label shown by `list` and the last 8 hex digits\n"
+			  "of the serial, then for an administrator password in a system dialog. They use the\n"
+			  "built-in service and refuse --socket.\n",
 	      f);
 }
 
@@ -45,8 +47,8 @@ int ntfsmac_cli_run_request(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd,
 		fputs("ntfsmac: the request is too long.\n", ctx->err);
 		return NTFSMAC_CLI_EXIT_USAGE;
 	}
-	if (ntfsmac_cli_exchange(ctx->socket_path, req->buf, EXCHANGE_TIMEOUT_MS, reply,
-				 sizeof reply, why, sizeof why) != 0) {
+	if (ntfsmac_cli_exchange(ctx->socket_path, req->buf, NTFSMAC_CLI_SOCKET_TIMEOUT_MS,
+				 reply, sizeof reply, why, sizeof why) != 0) {
 		fprintf(ctx->err, "ntfsmac: %s.\n", why);
 		return NTFSMAC_CLI_EXIT_UNAVAILABLE;
 	}
@@ -56,7 +58,7 @@ int ntfsmac_cli_run_request(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd,
 static int bad_usage(const ntfsmac_cli_ctx *ctx, const char *msg)
 {
 	fprintf(ctx->err, "ntfsmac: %s\n", msg);
-	usage(ctx->err);
+	usage(ctx->err, ntfsmac_cli_ctx_root_only(ctx));
 	return NTFSMAC_CLI_EXIT_USAGE;
 }
 
@@ -98,7 +100,7 @@ int ntfsmac_cli_main_hooks(int argc, char **argv, FILE *out, FILE *err,
 		return bad_usage(&ctx, "no command given");
 	if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0 ||
 	    strcmp(argv[i], "help") == 0) {
-		usage(out);
+		usage(out, ntfsmac_cli_ctx_root_only(&ctx));
 		return NTFSMAC_CLI_EXIT_OK;
 	}
 	cmd = argv[i++];

@@ -170,6 +170,17 @@ int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const ch
 /* ------------------------------------------------------------------ */
 
 /*
+ * The time for one exchange on the socket, from the connect to the reply; every caller uses this one
+ * (T-M7-104). A live daemon answers or closes a connection within NTFSMAC_CTL_CONN_HOLD_MAX_MS (10 s)
+ * of its accept, and before that a busy one can refuse the connect for as long as it is tried again.
+ * The rest is a margin, also for an `unmount` that ends some seconds after its bound. A daemon that
+ * hangs is given up after this time. tests/unit/ctl/ctl_cli.c asserts at compile time that it is
+ * longer than the two together.
+ */
+#define NTFSMAC_CLI_CONNECT_RETRY_MS 2000
+#define NTFSMAC_CLI_SOCKET_TIMEOUT_MS 20000
+
+/*
  * Send one request line and read one reply line into `reply` (NUL
  * terminated, no newline). `timeout_ms` bounds the whole exchange.
  * Returns 0, or -1 with a text for the user in `err_text`. A connect that is
@@ -262,6 +273,8 @@ int ntfsmac_cli_privileged_exchange(const char *service, const char *line, int t
  * check, so the product is built with NTFSMAC_AUTHZ_FALLBACK_ROOT (ARCHITECTURE section 3.4).
  */
 int ntfsmac_cli_root_only(void);
+/* The same for one run: the hook of a test (ntfsmac_cli_priv_hooks.root_only) comes first. */
+bool ntfsmac_cli_ctx_root_only(const ntfsmac_cli_ctx *ctx);
 
 int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const char *action,
 			 int argc, char **argv);

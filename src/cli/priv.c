@@ -35,6 +35,13 @@ int ntfsmac_cli_root_only(void)
 #endif
 }
 
+bool ntfsmac_cli_ctx_root_only(const ntfsmac_cli_ctx *ctx)
+{
+	const ntfsmac_cli_priv_hooks *h = ctx->hooks;
+
+	return h != NULL && h->root_only != NULL ? h->root_only() != 0 : ntfsmac_cli_root_only() != 0;
+}
+
 static size_t digits_at(const char *s, size_t *i)
 {
 	size_t n = 0;
@@ -169,7 +176,8 @@ static json_doc *ask_status(const ntfsmac_cli_ctx *ctx, const ntfsmac_cli_priv_h
 	ntfsmac_cli_req_begin(&req, NTFSMAC_CTL_CMD_STATUS);
 	ntfsmac_cli_req_str(&req, "bsd", bsd);
 	if (ntfsmac_cli_req_end(&req) != 0 ||
-	    xchg(ctx->socket_path, req.buf, 10000, reply, sizeof reply, why, sizeof why) != 0)
+	    xchg(ctx->socket_path, req.buf, NTFSMAC_CLI_SOCKET_TIMEOUT_MS, reply, sizeof reply, why,
+		 sizeof why) != 0)
 		return NULL;
 	return json_parse(reply, strlen(reply));
 }
@@ -252,8 +260,7 @@ int ntfsmac_cli_priv_run(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const 
 	ntfsmac_cli_authz *az = NULL;
 	FILE *in = (h != NULL && h->in != NULL) ? h->in : stdin;
 	bool root = h != NULL && h->is_root != NULL ? h->is_root() != 0 : geteuid() == 0;
-	bool root_only = h != NULL && h->root_only != NULL ? h->root_only() != 0
-							   : ntfsmac_cli_root_only() != 0;
+	bool root_only = ntfsmac_cli_ctx_root_only(ctx);
 	int rc, i;
 
 	for (i = 0; i < argc; i++) {

@@ -753,8 +753,9 @@ ntfsmac_dmn_status ntfsmac_session_note_mount(ntfsmac_session *s, uint32_t owner
 
 /*
  * The clean path of section 4.5 step 3 once the proof holds (or no worker ever ran, T-M7-21):
- * device sync, `volmark clear` (marker=set only), entry removal. The first that fails stops it;
- * the entry and the marker stay. `saw_w`: the channel carried a `W` record.
+ * device sync, `volmark clear` (marker=set only), entry removal. The first that fails stops it, and
+ * what it did not reach stays (for a failed removal see below). `saw_w`: the channel carried a `W`
+ * record.
  */
 static ntfsmac_dmn_status end_settle(ntfsmac_session *s, bool saw_w, ntfsmac_session_end_result *res)
 {
@@ -791,7 +792,12 @@ static ntfsmac_dmn_status end_settle(ntfsmac_session *s, bool saw_w, ntfsmac_ses
 	}
 	if (ntfsmac_journal_remove_if(s->j, &s->entry, NTFSMAC_JOURNAL_REMOVE_CLEAN_SESSION,
 				      s->sys->now(s->sys->ctx)) != NTFSMAC_JOURNAL_OK) {
-		/* flag clear, entry present: next attach is ro until journal-clear (section 3.6 step 4) */
+		/*
+		 * The flag is clear. The entry is still there, so the next attach is ro until journal-clear
+		 * (section 3.6 step 4); or, when only a sync after its rename failed (journal.h, ERR_IO), it
+		 * is in cleared/ and the next attach is rw, unless a power cut brings the entry back. The
+		 * report is "not clean" for both: the end of the session is not proven to be on the disk.
+		 */
 		res->report = NTFSMAC_SREPORT_UNCLEAN;
 		sess_close(s);
 		return NTFSMAC_DMN_OK;

@@ -12,3 +12,9 @@ add_test(NAME journal.unit COMMAND test_journal)
 add_executable(test_journal_crash test_journal_crash.c)
 target_link_libraries(test_journal_crash PRIVATE ntfsmac_journal_testhooks ntfsmac_options)
 add_test(NAME journal.crash COMMAND test_journal_crash)
+
+# T-M7-117: the calls inside a write and a removal that return an error (U-JRN-ERR-*). The same
+# variant of the library: its second hook makes a sync fail.
+add_executable(test_journal_errors test_journal_errors.c)
+target_link_libraries(test_journal_errors PRIVATE ntfsmac_journal_testhooks ntfsmac_options)
+add_test(NAME journal.errors COMMAND test_journal_errors)

@@ -1197,7 +1197,7 @@ static ntfsmac_journal_status write_entry(ntfsmac_journal *j,
 	if (fchmod(fd, 0600) != 0 || write_all(fd, buf, len) != 0)
 		goto fail;
 	JRN_POINT("write.tmp_written");
-	if (full_fsync(fd) != 0)
+	if (JRN_SYNC(fd, "write.tmp_synced") != 0)
 		goto fail;
 	JRN_POINT("write.tmp_synced");
 	if (close(fd) != 0) {
@@ -1217,8 +1217,8 @@ static ntfsmac_journal_status write_entry(ntfsmac_journal *j,
 						  : NTFSMAC_JOURNAL_ERR_IO;
 	}
 	JRN_POINT("write.renamed");
-	if (full_fsync(j->dirfd) != 0)
-		return NTFSMAC_JOURNAL_ERR_IO;
+	if (JRN_SYNC(j->dirfd, "write.dir_synced") != 0)
+		return NTFSMAC_JOURNAL_ERR_IO; /* the entry has its new state (journal.h) */
 	JRN_POINT("write.dir_synced");
 	return NTFSMAC_JOURNAL_OK;
 
@@ -1351,7 +1351,7 @@ static void prune_tombstones(ntfsmac_journal *j, uint64_t new_serial,
 		JRN_POINT("remove.pruned");
 	}
 	free(v.v);
-	if (full_fsync(j->clrfd) != 0)
+	if (JRN_SYNC(j->clrfd, "remove.prune_synced") != 0)
 		NTFSMAC_LOGW("journal: sync of cleared/ after pruning failed");
 	JRN_POINT("remove.prune_synced");
 }
@@ -1410,10 +1410,11 @@ ntfsmac_journal_status ntfsmac_journal_remove(ntfsmac_journal *j, uint64_t seria
 				       : NTFSMAC_JOURNAL_ERR_IO;
 	}
 	JRN_POINT("remove.renamed");
-	if (full_fsync(j->clrfd) != 0)
+	/* A failure from here on: the entry is in cleared/ already (journal.h). */
+	if (JRN_SYNC(j->clrfd, "remove.cleared_synced") != 0)
 		return NTFSMAC_JOURNAL_ERR_IO;
 	JRN_POINT("remove.cleared_synced");
-	if (full_fsync(j->dirfd) != 0)
+	if (JRN_SYNC(j->dirfd, "remove.dir_synced") != 0)
 		return NTFSMAC_JOURNAL_ERR_IO;
 	JRN_POINT("remove.dir_synced");
 	NTFSMAC_LOGI("journal: entry %s removed by path %d (%s), tombstone %s",
@@ -1502,4 +1503,5 @@ ntfsmac_journal_status ntfsmac_journal_list_tombstones(ntfsmac_journal *j,
 
 #if defined(NTFSMAC_JOURNAL_TESTHOOKS)
 void (*ntfsmac_journal_testhook)(const char *point);
+int (*ntfsmac_journal_synchook)(const char *point);
 #endif

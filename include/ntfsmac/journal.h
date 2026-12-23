@@ -124,8 +124,24 @@ typedef enum ntfsmac_journal_status {
 	NTFSMAC_JOURNAL_ERR_IMMUTABLE,      /* update changed an immutable field */
 	NTFSMAC_JOURNAL_ERR_PATH_CONDITION, /* removal path precondition not met */
 	NTFSMAC_JOURNAL_ERR_CORRUPT,        /* stored entry fails its own grammar */
-	NTFSMAC_JOURNAL_ERR_IO              /* open, write, fsync or rename failed */
+	NTFSMAC_JOURNAL_ERR_IO              /* open, write, fsync or rename failed; see below */
 } ntfsmac_journal_status;
+
+/*
+ * ERR_IO of create, update and remove does not say which state is stored. Each of them changes the
+ * journal in one rename, and syncs directories after it:
+ *   - a failure before the rename, or of the rename: nothing changed. A temporary file that could not
+ *     be removed may be left; the next write of this entry or the next ntfsmac_journal_open() removes it.
+ *   - a failed directory sync after the rename: the change is made and every later call sees it, but
+ *     a power cut may bring back the state before it.
+ *       create  The entry is there although the caller does not own a session: every later attach
+ *               of the volume is read-only until journal-clear, also when nothing was written.
+ *       update  The entry has the new marker and state.
+ *       remove  The entry is in cleared/ and get gives NOT_FOUND. At the end of a session the report
+ *               is "not clean", although the flag on the volume is clear and the next attach may be
+ *               read/write. If a power cut brings the entry back, that attach is read-only.
+ * So ERR_IO never means "done", and a caller that must know the state reads the entry again.
+ */
 
 /* The four ways an entry leaves the journal (section 3.5, "How an entry is removed"). */
 typedef enum ntfsmac_journal_removal {
@@ -203,10 +219,12 @@ void ntfsmac_journal_close(ntfsmac_journal *j);
  * Create the entry for the volume (e->serial, e->total_sectors), in format 2
  * (e->legacy must be false). Fails with ERR_EXISTS rather than replacing, also
  * when a format-1 entry of the serial exists (it applies to this volume too). Write protocol: temporary file created
- * with O_NOFOLLOW | O_EXCL, mode 0600, written, F_FULLFSYNC, renameat to the
- * entry name, directory fsync. Returns OK only after the directory sync; a
- * kill at any earlier step leaves no entry, or the previous state, and never
- * a partial entry under the final name.
+ * with O_NOFOLLOW | O_EXCL, mode 0600, written, flushed with F_FULLFSYNC,
+ * renamed to the entry name, and then the directory is flushed with F_FULLFSYNC
+ * too (with fsync only where that call is not supported; any other error is a
+ * failure). Returns OK only after the flush of the directory; a kill at any
+ * earlier step leaves no entry, or the previous state, and never a partial entry
+ * under the final name. ERR_IO: see ntfsmac_journal_status.
  */
 ntfsmac_journal_status ntfsmac_journal_create(ntfsmac_journal *j,
 					      const ntfsmac_journal_entry *e);
@@ -237,9 +255,10 @@ ntfsmac_journal_status ntfsmac_journal_update(ntfsmac_journal *j,
 /*
  * Remove the entry that ntfsmac_journal_get(j, serial, total_sectors) finds by
  * renaming it to cleared/<serial>-<UTC time>
- * (a tombstone; nothing is unlinked except by the retention rule), then keep
- * at most NTFSMAC_JOURNAL_MAX_TOMBSTONES of them (oldest by name time go
- * first), fsync both directories, and log which path removed it. Time and
+ * (a tombstone; nothing is unlinked except by the retention rule), flush both
+ * directories with F_FULLFSYNC (with fsync only where that call is not supported;
+ * any other error is a failure), log which path removed it, and then keep at most
+ * NTFSMAC_JOURNAL_MAX_TOMBSTONES of them (oldest by name time go first). Time and
  * count never remove an entry by themselves.
  *
  * Preconditions the library can see (ERR_PATH_CONDITION otherwise):
@@ -250,6 +269,8 @@ ntfsmac_journal_status ntfsmac_journal_update(ntfsmac_journal *j,
  * The conditions on probe, peer and sessions (sections 3.2 to 3.5) are the
  * caller's: policy gates and the daemon. If a tombstone with the same name
  * exists (same second) the removal fails with ERR_EXISTS and the entry stays.
+ * After ERR_IO the entry may be gone: see ntfsmac_journal_status. A failure of
+ * the retention rule is only logged.
  */
 ntfsmac_journal_status ntfsmac_journal_remove(ntfsmac_journal *j, uint64_t serial,
 					      uint64_t total_sectors,

@@ -55,8 +55,7 @@ cleanup() {
 		echo "readdir_vm: guest $name kept (--keep): delete it with vm/macos/tart.sh delete $name" >&2
 	fi
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 # every setup step below exits 2 when it fails (a failed check is 1)
 "$tart_sh" clone "$name" --from golden >&2 || die2 "clone failed"

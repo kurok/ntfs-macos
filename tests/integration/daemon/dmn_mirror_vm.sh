@@ -55,14 +55,12 @@ case "$case_name" in
 esac
 
 cleanup() {
-	trap '' INT TERM HUP # a second signal (dmn_all.sh sends one) must not stop the delete of the guest
 	if [ -n "${vm_started:-}" ]; then
 		[ "$shared" -eq 1 ] || guest_delete dmn_mirror_vm "$name"
 	fi
 	[ -z "$tmpimg" ] || rm -rf "$tmpimg"
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
 [ -n "$tarball" ] || { echo "dmn_mirror_vm: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }

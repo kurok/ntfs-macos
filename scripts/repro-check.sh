@@ -419,7 +419,6 @@ git -c tar.umask=022 -c core.autocrlf=false -c core.eol=lf archive --format=tar 
 slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}
 case $slot_dir in /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
 slot=
-terminating=0
 pid_gone() {
 	case $1 in '' | *[!0-9]*) return 0 ;; esac
 	kill -0 "$1" 2>/dev/null && return 1
@@ -497,7 +496,6 @@ take_slot() {
 			if grab_slot "$ts_s"; then slot=$ts_s; break; fi
 		done
 		[ -n "$slot" ] || sleep "${NTFSMAC_SLOT_WAIT:-30}"
-		[ "$terminating" -eq 0 ] || exit 130
 	done
 	echo "repro-check: holding slot-$slot in $slot_dir" >&2
 }
@@ -505,13 +503,11 @@ take_slot() {
 vms=
 cleanup() {
 	for vm in $vms; do
-		tart list --quiet 2>/dev/null | grep -qx "$vm" || continue
 		guest_delete repro-check "$vm" /dev/null
 	done
 	release_slot
 }
-trap cleanup EXIT
-trap 'terminating=1; exit 130' INT TERM HUP
+guest_traps cleanup
 
 gexec() { # vm command-string: run in the guest with Homebrew on PATH
 	tart exec "$1" /bin/sh -c "export PATH=/opt/homebrew/bin:/usr/local/bin:\$PATH; $2"

@@ -101,8 +101,7 @@ cleanup() {
 	guest_delete kill "$name" /dev/null
 	rm -rf "$tmp"
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 if [ -z "$fx" ]; then
 	fx=$tmp/fixtures
 	echo "kill: generating clean-64m-4k in Environment A" >&2
@@ -134,7 +133,7 @@ interrupted=0
 trap 'interrupted=1; kill -TERM "$sup" 2>/dev/null' INT TERM HUP
 wait "$sup" || rc=$?
 while kill -0 "$sup" 2>/dev/null; do wait "$sup" || rc=$?; done
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 [ "$interrupted" -eq 0 ] || exit 130
 tail -n 3 "$out/driver.log" >&2 || true
 if [ "$rc" -eq 124 ]; then

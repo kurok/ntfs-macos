@@ -69,8 +69,7 @@ cleanup() {
 	guest_delete pkg_preflight_vm "$name"
 	rm -rf "$tmp"
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 mkdir -p "$tmp/pkg" "$tmp/oldpkg"
 cp "$pkg" "$tmp/pkg/"

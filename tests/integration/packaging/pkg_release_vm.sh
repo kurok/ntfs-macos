@@ -54,8 +54,7 @@ cleanup() {
 	guest_delete pkg_release_vm "$name"
 	rm -rf "$tmp"
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 cp "$fx/clean-64m-4k.img" "$tmp/clean-64m-4k.img"
 mkdir -p "$tmp/pkg"

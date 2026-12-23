@@ -188,12 +188,10 @@ cleanup() {
 	rm -rf "${rl_tmp:?}"
 	[ "$keep_vm" -eq 1 ] && { echo "release-local: kept $build_vm $verify_vm (delete with $tart_sh delete NAME)" >&2; return; }
 	for vm in "$build_vm" "$verify_vm"; do
-		tart list --quiet 2>/dev/null | grep -qx "$vm" || continue
 		guest_delete release-local "$vm" /dev/null
 	done
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 gexec() { # vm command-string: run in the guest with Homebrew on PATH
 	tart exec "$1" /bin/sh -c "export PATH=/opt/homebrew/bin:/usr/local/bin:\$PATH; $2"

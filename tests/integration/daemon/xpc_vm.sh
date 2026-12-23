@@ -36,11 +36,9 @@ while [ $# -gt 0 ]; do
 done
 
 cleanup() {
-	trap '' INT TERM HUP # a second signal (dmn_all.sh sends one) must not stop the delete of the guest
 	guest_delete xpc_vm "$name"
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 "$tart_sh" clone "$name" --from golden >&2
 "$tart_sh" run "$name" >&2

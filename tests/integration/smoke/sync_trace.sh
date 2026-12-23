@@ -288,8 +288,7 @@ cleanup() {
 		guest_delete sync_trace "$vm"
 	fi
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
 [ -n "$tarball" ] || { echo "sync_trace: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }

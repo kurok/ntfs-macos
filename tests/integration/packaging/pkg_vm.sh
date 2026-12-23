@@ -39,11 +39,11 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
+# shellcheck disable=SC2329 # called by the EXIT trap
 cleanup() {
 	guest_delete pkg_vm "$name"
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
 [ -n "$tarball" ] || { echo "pkg_vm: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }

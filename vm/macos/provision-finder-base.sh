@@ -19,6 +19,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 tart_sh=$here/tart.sh
+# shellcheck source=../../scripts/lib/guest.sh
+. "$here/../../scripts/lib/guest.sh"
 SRC=golden
 VM=golden-finder
 TRIES=${NTFSMAC_FINDER_TRIES:-5}
@@ -39,10 +41,12 @@ if tart list --quiet | grep -qx "ntfsmac-$VM"; then
 	[ "$rebuild" = 1 ] || die "ntfsmac-$VM exists; pass --rebuild to make it again"
 	"$tart_sh" delete "$VM"
 fi
-"$tart_sh" clone "$VM" --from "$SRC"
 ok=0
-cleanup() { [ "$ok" = 1 ] || { log "not approved: deleting ntfsmac-$VM"; "$tart_sh" delete "$VM" || true; }; }
-trap cleanup EXIT
+cleanup() {
+	[ "$ok" = 1 ] || { log "not approved: deleting ntfsmac-$VM"; guest_delete provision-finder-base "ntfsmac-$VM"; }
+}
+guest_traps cleanup
+"$tart_sh" clone "$VM" --from "$SRC"
 "$tart_sh" run "$VM" --graphics >/dev/null
 
 # shellcheck disable=SC2016 # expanded in the guest, not here

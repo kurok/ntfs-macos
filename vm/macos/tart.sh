@@ -305,12 +305,15 @@ cmd_selftest() {
     local vm="${VM_PREFIX}selftest-$$"
     local d1=$STATE/$vm-rw.img d2=$STATE/$vm-ro.img
     NTFSMAC_GUEST_RUN=selftest-$$-$(date +%s)
+    export NTFSMAC_GUEST_RUN
     cleanup() {
         set +e
-        cmd_delete --own "$vm" >/dev/null 2>&1
+        perl -e 'alarm shift; exec @ARGV or exit 127' 240 "$here/tart.sh" delete --own "$vm" >/dev/null 2>&1
         rm -f "$d1" "$d2"
     }
-    trap cleanup EXIT
+    # as guest_traps of scripts/lib/guest.sh: a second signal does not stop the delete, which has a limit
+    trap 'trap "" INT TERM HUP; cleanup' EXIT
+    trap 'trap "" INT TERM HUP; cleanup; trap - EXIT; exit 130' INT TERM HUP
     local fail=0
     chk() { if [ "$1" = 0 ]; then echo "PASS: $2"; else echo "FAIL: $2"; fail=1; fi; }
     # check DESC CMD...: record PASS/FAIL without tripping set -e.

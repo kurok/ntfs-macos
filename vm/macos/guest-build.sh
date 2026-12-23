@@ -49,8 +49,7 @@ cleanup() {
 	guest_delete guest-build "$name"
 	rm -rf "$tmp"
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
 [ -n "$tarball" ] || die "no ntfs-3g entry in third_party/deps.lock"

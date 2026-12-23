@@ -27,8 +27,7 @@ name=ntfsmac-harness-$$
 cleanup() {
 	guest_delete run-env-b "$name"
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+guest_traps cleanup
 
 # The pinned NTFS-3G tarball, verified by fetch-deps.sh (only a download if it is missing).
 tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")

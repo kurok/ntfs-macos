@@ -506,7 +506,7 @@ maybe_lane2() {
 			: >"$state/lane2.done"
 		}
 		trap lane2_exit EXIT
-		trap 'exit 130' INT TERM HUP
+		trap 'trap "" INT TERM HUP; exit 130' INT TERM HUP
 		run_lane 2
 	) &
 	lane2_pid=$!
@@ -530,7 +530,7 @@ on_exit() {
 	exit "$oe_rc"
 }
 trap on_exit EXIT
-trap 'exit 130' INT TERM HUP
+trap 'trap "" INT TERM HUP; exit 130' INT TERM HUP
 
 t_start=$(date +%s)
 if [ "$share" -eq 0 ]; then

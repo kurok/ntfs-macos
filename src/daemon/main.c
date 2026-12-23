@@ -44,11 +44,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <libproc.h>
-#include <poll.h>
 #include <pthread.h>
 #include <pwd.h>
 #include <signal.h>
-#include <spawn.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,6 +62,7 @@
 
 #include "attach_rules.h"
 #include "ctl_priv.h"
+#include "helper.h"
 #include "mountwatch.h"
 #include "qbounded.h"
 #include "ntfsmac/ctl_proto.h"
@@ -5004,138 +5003,30 @@ static uint64_t ext_now_ms(void)
 
 /*
  * The macFUSE extension state (doctor.c asks for a hook; ARCHITECTURE.md section 8.4). The election
- * of an FSKit module is per user, so the query runs as the user at the console, in their session:
- * `launchctl asuser UID sudo -n -u #UID pluginkit -m -v -i <id>`, as notify.c starts osascript.
- * Fixed paths and arguments, a fixed environment, no shell; the output is read through a pipe up
- * to NTFSMAC_EXT_OUT_MAX bytes and the child group is killed after EXT_QUERY_WAIT_MS. Nobody at
- * the console, a failed start, a timeout, a non-zero exit or too much output: unknown. `ctx` NULL
- * asks for the user at the console now; otherwise it points to the uid_t to ask for (the attach
- * pre-flight passes the user its worker would run as).
+ * of an FSKit module is per user, so the query runs as the user at the console, in their session
+ * (`pluginkit -m -v -i <id>`, helper.h). The end of its output must come within EXT_QUERY_WAIT_MS.
+ * Nobody at the console, a failed start, a timeout, a non-zero exit, a lost status or more than
+ * NTFSMAC_EXT_OUT_MAX bytes of output: unknown. `ctx` NULL asks for the user at the console now;
+ * otherwise it points to the uid_t to ask for (the attach pre-flight passes the user its worker would
+ * run as).
  */
 static ntfsmac_doctor_ext_state ext_state_cb(void *ctx)
 {
+	char *tool[] = {(char *)"/usr/bin/pluginkit", (char *)"-m", (char *)"-v", (char *)"-i",
+			(char *)NTFSMAC_EXT_MODULE_ID, NULL};
+	char out[NTFSMAC_EXT_OUT_MAX];
+	ntfsmac_helper_end end;
 	uid_t uid;
 	gid_t gid;
-	char uidtxt[16], who[24];
-	char out[NTFSMAC_EXT_OUT_MAX + 1];
-	size_t got = 0;
-	int p[2], st = 0;
-	bool ok = true, reaped = false;
-	pid_t pid = -1;
-	posix_spawn_file_actions_t fa;
-	posix_spawnattr_t at;
-	char *envp[] = {(char *)"PATH=/usr/bin:/bin:/usr/sbin:/sbin", NULL};
-	char *argv[] = {(char *)"/bin/launchctl", (char *)"asuser", uidtxt, (char *)"/usr/bin/sudo",
-			(char *)"-n", (char *)"-u", who, (char *)"/usr/bin/pluginkit",
-			(char *)"-m", (char *)"-v", (char *)"-i",
-			(char *)NTFSMAC_EXT_MODULE_ID, NULL};
-	uint64_t deadline;
 
-	if (ctx != NULL) {
+	if (ctx != NULL)
 		uid = *(const uid_t *)ctx;
-		if (uid == 0)
-			return NTFSMAC_EXT_UNKNOWN;
-	} else if (!console_ids(&uid, &gid)) {
+	else if (!console_ids(&uid, &gid))
 		return NTFSMAC_EXT_UNKNOWN;
-	}
-	snprintf(uidtxt, sizeof uidtxt, "%u", (unsigned)uid);
-	snprintf(who, sizeof who, "#%u", (unsigned)uid);
-	if (pipe(p) != 0)
+	ntfsmac_helper_run_as(uid, tool, EXT_QUERY_WAIT_MS, out, sizeof out, &end); /* never as root */
+	if (!end.output_ok || !end.reaped || !WIFEXITED(end.wst) || WEXITSTATUS(end.wst) != 0)
 		return NTFSMAC_EXT_UNKNOWN;
-	(void)fcntl(p[0], F_SETFD, FD_CLOEXEC);
-	(void)fcntl(p[1], F_SETFD, FD_CLOEXEC);
-	(void)fcntl(p[0], F_SETFL, O_NONBLOCK);
-	if (posix_spawn_file_actions_init(&fa) != 0) {
-		close(p[0]);
-		close(p[1]);
-		return NTFSMAC_EXT_UNKNOWN;
-	}
-	if (posix_spawnattr_init(&at) != 0) {
-		posix_spawn_file_actions_destroy(&fa);
-		close(p[0]);
-		close(p[1]);
-		return NTFSMAC_EXT_UNKNOWN;
-	}
-	/* Fail closed (M7-F04 review): without every step the child could get the daemon's descriptors. */
-	if (posix_spawnattr_setpgroup(&at, 0) != 0 ||
-	    posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETPGROUP) != 0 ||
-	    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0) != 0 ||
-	    posix_spawn_file_actions_adddup2(&fa, p[1], 1) != 0 ||
-	    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0) != 0 ||
-	    posix_spawn(&pid, argv[0], &fa, &at, argv, envp) != 0) {
-		ok = false;
-		pid = -1;
-	}
-	posix_spawn_file_actions_destroy(&fa);
-	posix_spawnattr_destroy(&at);
-	close(p[1]);
-	if (ok) {
-		deadline = ext_now_ms() + EXT_QUERY_WAIT_MS;
-		for (;;) {
-			struct pollfd pf = {p[0], POLLIN, 0};
-			uint64_t now = ext_now_ms();
-			ssize_t r;
-
-			if (now >= deadline) {
-				ok = false;
-				break;
-			}
-			r = poll(&pf, 1, (int)(deadline - now));
-			if (r < 0 && errno == EINTR)
-				continue;
-			if (r <= 0) {
-				ok = false;
-				break;
-			}
-			r = read(p[0], out + got, sizeof out - got);
-			if (r < 0 && (errno == EINTR || errno == EAGAIN))
-				continue;
-			if (r < 0) {
-				ok = false;
-				break;
-			}
-			if (r == 0)
-				break; /* end of output */
-			got += (size_t)r;
-			if (got > NTFSMAC_EXT_OUT_MAX) {
-				ok = false;
-				break;
-			}
-		}
-	}
-	close(p[0]);
-	if (pid > 0) {
-		if (ok) {
-			/* the pipe is closed by the child's exit; the status follows at once */
-			uint64_t until = ext_now_ms() + 1000u;
-
-			for (;;) {
-				pid_t w = waitpid(pid, &st, WNOHANG);
-
-				if (w == pid) {
-					reaped = true;
-					break;
-				}
-				if (w < 0 && errno != EINTR)
-					break;
-				if (ext_now_ms() >= until)
-					break;
-				{
-					struct timespec ts = {0, 10 * 1000000L};
-
-					nanosleep(&ts, NULL);
-				}
-			}
-			if (!reaped || !WIFEXITED(st) || WEXITSTATUS(st) != 0)
-				ok = false;
-		}
-		if (!reaped) {
-			(void)killpg(pid, SIGKILL);
-			(void)kill(pid, SIGKILL);
-			(void)waitpid(pid, &st, 0);
-		}
-	}
-	return ok ? ntfsmac_doctor_ext_parse(out, got) : NTFSMAC_EXT_UNKNOWN;
+	return ntfsmac_doctor_ext_parse(out, end.len);
 }
 
 static ntfsmac_dmn_status op_doctor(void *ctx, char *reply, size_t cap)

@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-NT-01..12: notification texts (src/daemon/notify.c; ARCHITECTURE.md sections 3.2, 3.6, 3.7,
+ * U-DMN-NT-01..13: notification texts (src/daemon/notify.c; ARCHITECTURE.md sections 3.2, 3.6, 3.7,
  * 4.1 step 9, 4.5 step 3, 7). The texts are pure; delivery goes to a sink here, so a unit test never
- * shows a banner. U-DMN-NT-11 starts the banner's helper through a test seam with a shell in place of
- * launchctl (macOS only).
+ * shows a banner. U-DMN-NT-11 and -13 run the code that starts the banner's helper (src/daemon/helper.c)
+ * with a shell in place of launchctl (macOS only).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -15,8 +15,10 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "helper.h"
 #include "kill_guard.h"
 #include "internal.h"
+#include "unreaped.h"
 
 static char g_last[600];
 static ntfsmac_notify_kind g_kind;
@@ -170,7 +172,7 @@ static int child_status(int code)
 	return st;
 }
 
-/* U-DMN-NT-08: wait status -> status and "our SIGKILL ended it", with real statuses. */
+/* U-DMN-NT-08: wait status -> status, with real statuses; "our SIGKILL ended it" is the runner's (13). */
 static void test_banner_status(void)
 {
 	int s0 = child_status(0), s1 = child_status(1), s77 = child_status(77);
@@ -182,20 +184,13 @@ static void test_banner_status(void)
 	CHECK_EQ_INT(ntfsmac_banner_status(true, sterm), 128 + SIGTERM);
 	CHECK_EQ_INT(ntfsmac_banner_status(true, skill), 128 + SIGKILL);
 	CHECK_EQ_INT(ntfsmac_banner_status(false, s0), -1); /* the wait failed: the status is garbage */
-	CHECK(!ntfsmac_banner_killed(true, s0));
-	CHECK(!ntfsmac_banner_killed(true, s1));
-	CHECK(!ntfsmac_banner_killed(true, sterm)); /* died of another signal: not our timeout */
-	CHECK(ntfsmac_banner_killed(true, skill));
-	CHECK(!ntfsmac_banner_killed(false, skill));
 	/* a child that died of SIGTERM while we were killing it keeps its real status */
 	{
-		ntfsmac_banner_outcome o = ntfsmac_banner_classify(
-			true, ntfsmac_banner_killed(true, sterm), ntfsmac_banner_status(true, sterm));
+		ntfsmac_banner_outcome o = ntfsmac_banner_classify(true, false, ntfsmac_banner_status(true, sterm));
 
 		CHECK_EQ_INT(o.state, NTFSMAC_BANNER_NONZERO_EXIT);
 		CHECK_EQ_INT(o.exit_code, 128 + SIGTERM);
-		o = ntfsmac_banner_classify(true, ntfsmac_banner_killed(true, skill),
-					    ntfsmac_banner_status(true, skill));
+		o = ntfsmac_banner_classify(true, true, ntfsmac_banner_status(true, skill));
 		CHECK_EQ_INT(o.state, NTFSMAC_BANNER_TIMEOUT);
 	}
 }
@@ -305,7 +300,7 @@ static void test_banner_store(void)
 
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
 /*
- * U-DMN-NT-11 (M7-F04, T-M7-64): the helper of the banner gets no descriptor of the daemon but its
+ * U-DMN-NT-11 (M7-F04, T-M7-64): a helper of the console user (the banner, the extension query) gets no descriptor of the daemon but its
  * three standard streams (POSIX_SPAWN_CLOEXEC_DEFAULT), and a helper that outlives its wait is
  * killed with its whole process group. The test opens descriptors without FD_CLOEXEC, as a
  * pipe() or accept() of another thread would be between the call and its fcntl(); the helper
@@ -329,21 +324,20 @@ static void test_helper_spawn(void)
 	char pidfile[256], script[400];
 	char *argv_grp[] = {(char *)"/bin/sh", (char *)"-c", script, NULL};
 	const char *tmp = getenv("TMPDIR");
-	bool started = false, timed_out = true;
-	int status = -1, leak, leak_hi, p[2];
+	ntfsmac_helper_end end;
+	int leak, leak_hi, p[2];
 	FILE *f;
 	long bg = -1;
-	uint64_t end;
+	uint64_t until;
 
 	leak = open("/dev/null", O_RDONLY); /* no O_CLOEXEC */
 	leak_hi = leak >= 0 ? fcntl(leak, F_DUPFD, 40) : -1; /* F_DUPFD: FD_CLOEXEC is clear */
 	CHECK(leak >= 3 && leak_hi >= 40);
 	CHECK(pipe(p) == 0);
 	CHECK((fcntl(leak, F_GETFD) & FD_CLOEXEC) == 0 && (fcntl(p[1], F_GETFD) & FD_CLOEXEC) == 0);
-	ntfsmac_notify_test_run_helper(argv_fds, 5000u, &started, &timed_out, &status);
-	CHECK(started);
-	CHECK(!timed_out);
-	CHECK_EQ_INT(status, 0); /* 1: a descriptor above 2 reached the helper */
+	ntfsmac_helper_run(argv_fds, 5000u, NULL, 0, &end);
+	CHECK(end.started && end.reaped && !end.timed_out);
+	CHECK_EQ_INT(ntfsmac_banner_status(end.reaped, end.wst), 0); /* 1: a descriptor above 2 reached the helper */
 	close(p[0]);
 	close(p[1]);
 	close(leak);
@@ -354,9 +348,8 @@ static void test_helper_spawn(void)
 	snprintf(pidfile, sizeof pidfile, "%s/nt11-%ld.pid", tmp, (long)getpid());
 	(void)unlink(pidfile);
 	snprintf(script, sizeof script, "sleep 30 & echo $! > '%s'; wait", pidfile);
-	ntfsmac_notify_test_run_helper(argv_grp, 1000u, &started, &timed_out, &status);
-	CHECK(started);
-	CHECK(timed_out);
+	ntfsmac_helper_run(argv_grp, 1000u, NULL, 0, &end);
+	CHECK(end.started && end.reaped && end.timed_out);
 	f = fopen(pidfile, "r");
 	CHECK(f != NULL);
 	if (f != NULL) {
@@ -368,13 +361,126 @@ static void test_helper_spawn(void)
 	CHECK(bg > 1);
 	if (bg > 1) {
 		/* the orphan is reaped by launchd: wait until it is gone, at most 3 s */
-		end = nt_now_ms() + 3000u;
-		while (test_kill((pid_t)bg, 0) == 0 && nt_now_ms() < end)
+		until = nt_now_ms() + 3000u;
+		while (test_kill((pid_t)bg, 0) == 0 && nt_now_ms() < until)
 			usleep(20000);
 		errno = 0;
 		CHECK(test_kill((pid_t)bg, 0) == -1 && errno == ESRCH); /* the group got the SIGKILL */
 		(void)test_kill((pid_t)bg, SIGKILL); /* old code: do not leave it behind */
 	}
+}
+
+static pid_t g_stuck = -1;
+
+static ntfsmac_reap reap_never(pid_t pid, unsigned ms, int *status)
+{
+	(void)ms;
+	(void)status;
+	g_stuck = pid;
+	return NTFSMAC_REAP_RUNNING;
+}
+
+static ntfsmac_helper_end run_sh(const char *script, unsigned wait_ms, char *out, size_t cap)
+{
+	char *argv[] = {(char *)"/bin/sh", (char *)"-c", (char *)script, NULL};
+	ntfsmac_helper_end end;
+
+	memset(&end, 0xff, sizeof end); /* every field must be set */
+	ntfsmac_helper_run(argv, wait_ms, out, cap, &end);
+	return end;
+}
+
+/*
+ * U-DMN-NT-13 (T-M7-96): the output of a helper, and each way a run ends. No run waits for its `sleep 60`; where
+ * a run must end before its limit, the limit is 20 s, so that a slow machine is no failure.
+ */
+static void test_helper_ends(void)
+{
+	char *none[] = {(char *)"/nonexistent-ntfsmac-test", NULL};
+	char *trueargv[] = {(char *)"/usr/bin/true", NULL};
+	char *longargv[24];
+	char out[8];
+	ntfsmac_helper_end end;
+	uint64_t t0;
+	long bg = -1;
+	int i;
+
+	end = run_sh("printf abc; exit 3", 20000u, out, sizeof out);
+	CHECK(end.started && end.reaped && !end.timed_out && end.output_ok);
+	CHECK(end.len == 3 && memcmp(out, "abc", 3) == 0);
+	CHECK(WIFEXITED(end.wst) && WEXITSTATUS(end.wst) == 3);
+
+	/* as many bytes as there is room for; then one more, from a helper that would run on */
+	end = run_sh("printf abcd", 20000u, out, 4);
+	CHECK(end.output_ok && end.len == 4 && memcmp(out, "abcd", 4) == 0);
+	out[4] = '#';
+	t0 = nt_now_ms();
+	end = run_sh("printf abcde; exec sleep 60", 20000u, out, 4);
+	CHECK(end.started && end.reaped && !end.output_ok && !end.timed_out);
+	CHECK_EQ_INT(out[4], '#');
+	CHECK(nt_now_ms() - t0 < 20000u);
+
+	/* the output ends, the helper does not: it has 1 s for its exit */
+	t0 = nt_now_ms();
+	end = run_sh("printf ab; exec sleep 60 >&-", 20000u, out, sizeof out);
+	CHECK(end.output_ok && end.len == 2);
+	CHECK(end.timed_out && end.reaped && WIFSIGNALED(end.wst) && WTERMSIG(end.wst) == SIGKILL);
+	CHECK(nt_now_ms() - t0 < 20000u);
+
+	/* the helper exits, its child keeps the pipe: the output never ends, and the child is killed */
+	end = run_sh("sleep 60 & echo $!", 1000u, out, sizeof out);
+	CHECK(end.started && end.reaped && !end.output_ok);
+	CHECK(end.len > 1 && end.len < sizeof out);
+	if (end.len > 1 && end.len < sizeof out) {
+		out[end.len] = '\0';
+		bg = strtol(out, NULL, 10);
+	}
+	CHECK(bg > 1);
+	if (bg > 1) {
+		uint64_t until = nt_now_ms() + 3000u;
+
+		while (test_kill((pid_t)bg, 0) == 0 && nt_now_ms() < until)
+			usleep(20000);
+		CHECK(test_kill((pid_t)bg, 0) == -1 && errno == ESRCH);
+	}
+
+	/* no output in time; another signal than ours is not a time-out */
+	end = run_sh("exec sleep 60", 300u, out, sizeof out);
+	CHECK(end.timed_out && end.reaped && !end.output_ok && end.len == 0);
+	end = run_sh("kill -TERM $$", 20000u, NULL, 0); /* kill-ok: the shell ends itself */
+	CHECK(end.reaped && !end.timed_out && WIFSIGNALED(end.wst) && WTERMSIG(end.wst) == SIGTERM);
+
+	/* killed and not gone after 1 s: the call returns, and the process is on the list */
+	(void)ntfsmac_mw_take_handed_over();
+	ntfsmac_test_reap_set(reap_never);
+	end = run_sh("exec sleep 60", 300u, NULL, 0);
+	ntfsmac_test_reap_set(NULL);
+	CHECK(end.started && end.timed_out && !end.reaped);
+	CHECK(g_stuck > 1 && ntfsmac_mw_take_handed_over() == g_stuck);
+	for (i = 0; i < 500 && ntfsmac_mw_reap_pending() != 0; i++)
+		usleep(10000);
+	CHECK(!ntfsmac_mw_pending_has(g_stuck));
+
+	/* the status is lost (no one else waits for a child of the daemon today): not a success, no signal to
+	 * the pid (kill_guard.c would refuse it), nothing on the list */
+	signal(SIGCHLD, SIG_IGN);
+	end = run_sh("printf ab", 20000u, out, sizeof out);
+	CHECK(end.started && !end.reaped && !end.timed_out);
+	end = run_sh("exec sleep 60", 300u, NULL, 0);
+	CHECK(end.started && !end.reaped && !end.timed_out);
+	signal(SIGCHLD, SIG_DFL);
+	CHECK_EQ_INT(ntfsmac_mw_take_handed_over(), 0);
+
+	/* nothing runs: no such program, root, too many arguments */
+	ntfsmac_helper_run(none, 1000u, out, sizeof out, &end);
+	CHECK(!end.started && !end.reaped && !end.output_ok);
+	ntfsmac_helper_run_as(0, trueargv, 1000u, NULL, 0, &end);
+	CHECK(!end.started && !end.reaped);
+	for (i = 0; i < 23; i++)
+		longargv[i] = trueargv[0];
+	longargv[23] = NULL;
+	ntfsmac_helper_run_as(getuid() != 0 ? getuid() : 501, longargv, 1000u, NULL, 0, &end);
+	CHECK(!end.started && !end.reaped);
 }
 #endif
 
@@ -440,6 +546,7 @@ int main(void)
 	test_refused_kind();
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
 	test_helper_spawn();
+	test_helper_ends();
 	CHECK(g_kill_sent > 0);
 #endif
 	CHECK_EQ_INT(g_kill_refused, 0);

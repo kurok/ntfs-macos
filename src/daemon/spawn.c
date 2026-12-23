@@ -238,96 +238,21 @@ static int wait_readable(int fd, uint64_t ms)
 	return r;
 }
 
-static void trace_step(const ntfsmac_spawn_config *cfg, pid_t pid, char step)
+/*
+ * Wait until `deadline` (now_ms()) for the exit of a child that ends by itself; a deadline that has passed is one
+ * look. Its group is killed before the reap (ntfsmac_reap_exited()), so nothing of it is left.
+ */
+static ntfsmac_reap reap_exit(const ntfsmac_spawn_config *cfg, pid_t pid, uint64_t deadline, int *status)
 {
+	uint64_t now = now_ms();
+	ntfsmac_reap_step_fn step = NULL;
+
 #if defined(NTFSMAC_TEST_SEAMS)
-	if (cfg->reap_trace != NULL)
-		cfg->reap_trace(pid, step);
-#else
-	(void)cfg;
-	(void)pid;
-	(void)step;
-#endif
-}
-
-/*
- * Has `pid` exited or been killed? The one rule for this in the file. Looks without reaping, so
- * that the leader stays a zombie and the group id stays reserved while the caller kills the group.
- * 1 when it has ended, 0 when not, -1 when the look failed (errno). A stopped child has not ended:
- * macOS reports it here too (CLD_STOPPED), although WSTOPPED is not asked for (T-M7-138).
- */
-static int child_ended(pid_t pid)
-{
-	siginfo_t si;
-
-	memset(&si, 0, sizeof(si));
-	if (waitid(P_PID, (id_t)pid, &si, WEXITED | WNOHANG | WNOWAIT) != 0)
-		return -1;
-	return si.si_pid == pid
-	       && (si.si_code == CLD_EXITED || si.si_code == CLD_KILLED || si.si_code == CLD_DUMPED);
-}
-
-/*
- * The end of a child that exited by itself. The rule (T-M7-19): no kill(-pid, ...) may follow a
- * wait call that reaped `pid`, because the reap frees the pid and the group id, and another
- * process could take them. So: look without reaping (the leader stays a zombie and keeps the
- * group id reserved), kill the group while it is reserved, then reap. Returns 1 when the child had
- * exited (the group was killed and the child reaped; `*status` is its wait status), 0 while it
- * still runs or is stopped, and -1 when `pid` is not a child of this process.
- */
-static int reap_after_group_kill(const ntfsmac_spawn_config *cfg, pid_t pid, int *status)
-{
-	pid_t r;
-	int e;
-
-	if (pid <= 1)
-		return -1;
-	e = child_ended(pid);
-	if (e < 0)
-		return errno == EINTR ? 0 : -1;
-	if (e == 0)
-		return 0;
-	trace_step(cfg, pid, 'p');
-	(void)kill(-pid, SIGKILL);
-	trace_step(cfg, pid, 'k');
-	do
-		r = waitpid(pid, status, 0); /* a zombie: this returns at once */
-	while (r < 0 && errno == EINTR);
-	trace_step(cfg, pid, 'r');
-	return r == pid ? 1 : -1;
-}
-
-/* Reap `pid` within `ms`. True if it was reaped; `*status` is the wait status. */
-static bool reap_bounded(pid_t pid, int *status, unsigned ms)
-{
-	uint64_t end = now_ms() + ms;
-
-	for (;;) {
-		pid_t r = waitpid(pid, status, WNOHANG);
-
-		if (r == pid)
-			return true;
-		if (r < 0 && errno != EINTR)
-			return false; /* not our child, or already reaped */
-		if (now_ms() >= end)
-			return false;
-		sleep_ms(5);
-	}
-}
-
-/*
- * The bounded reap of a worker or volmark that just got SIGKILL. With the test seams, a test may
- * replace it (cfg->reap) to make a child that is not reaped in time (T-M7-33).
- */
-static bool reap_killed(const ntfsmac_spawn_config *cfg, pid_t pid, int *status)
-{
-#if defined(NTFSMAC_TEST_SEAMS)
-	if (cfg->reap != NULL)
-		return cfg->reap(pid, status, REAP_WAIT_MS);
+	step = cfg->reap_trace;
 #else
 	(void)cfg;
 #endif
-	return reap_bounded(pid, status, REAP_WAIT_MS);
+	return ntfsmac_reap_exited(pid, deadline > now ? (unsigned)(deadline - now) : 0, status, step);
 }
 
 /* ------------------------------------------------------------------ */
@@ -653,12 +578,19 @@ static void kill_tree(pid_t root)
  * SIGKILL to the whole group of `pid` (the child is the group leader) and to
  * the child itself, in case the group could not be set up, and to every descendant of the child
  * (kill_tree). Never kills pid 0 or 1, nor a negative number: `kill(-1)` would hit every process.
+ * Nothing is sent, and the answer is false, when `pid` is not certainly the child that was started at `born`
+ * (ntfsmac_reap_ours()): its pid and its group id can belong to others then (T-M7-96).
  */
-static void kill_group_of(pid_t pid)
+static bool kill_group_of(pid_t pid, uint64_t born)
 {
 	if (pid <= 1)
-		return;
+		return false;
+	if (!ntfsmac_reap_ours(pid, born)) {
+		NTFSMAC_LOGW("no signal to pid %d: it is not known to be the child of the daemon", (int)pid);
+		return false;
+	}
 	kill_tree(pid);
+	return true;
 }
 
 /*
@@ -1209,14 +1141,14 @@ int ntfsmac_spawn_exec_as(int argc, char **argv)
 /*
  * A child killed during its start or after it: SIGKILL to its group, then the bounded reap. A child
  * that is not reaped in time is handed to the list of unreaped children, never dropped (M7-F05,
- * T-M7-65). 0 when it was reaped; else its pid, or -1 when the list was full and did not take it.
+ * T-M7-65). 0 when it has ended; else its pid, or -1 when the list was full and did not take it.
  */
-static pid_t kill_and_reap(const ntfsmac_spawn_config *cfg, pid_t pid)
+static pid_t kill_and_reap(pid_t pid, uint64_t born)
 {
 	int st;
 
-	kill_group_of(pid);
-	if (reap_killed(cfg, pid, &st))
+	(void)kill_group_of(pid, born);
+	if (ntfsmac_reap_within(pid, REAP_WAIT_MS, &st, NULL) != NTFSMAC_REAP_RUNNING)
 		return 0;
 	return ntfsmac_mw_track_unreaped(pid) ? pid : -1;
 }
@@ -1233,6 +1165,7 @@ static ntfsmac_dmn_status launch(const launch_spec *s, const ntfsmac_spawn_confi
 {
 	int devnull = -1, outp[2] = { -1, -1 }, stp[2] = { -1, -1 };
 	int err_fd = -1;
+	uint64_t born;
 	pid_t pid;
 	size_t i;
 	int e = 0;
@@ -1250,6 +1183,7 @@ static ntfsmac_dmn_status launch(const launch_spec *s, const ntfsmac_spawn_confi
 	int max_fd;
 #endif
 
+	(void)cfg; /* read by the test seams only */
 	*pid_out = -1;
 	*unreaped = 0;
 	if (capture_rd != NULL)
@@ -1369,6 +1303,7 @@ child_fail:
 
 	/* The child set the group itself; do it here too so that it exists at once. */
 	(void)setpgid(pid, pid);
+	born = ntfsmac_proc_born(pid);
 
 	/* The pipe closes at a good exec; a number arrives when anything failed. */
 	{
@@ -1388,7 +1323,7 @@ child_fail:
 			 * No status in time: the exec may have happened (a copy of the write end that
 			 * another spawn took, or the bound itself), so the program may have run.
 			 */
-			*unreaped = kill_and_reap(cfg, pid);
+			*unreaped = kill_and_reap(pid, born);
 			close_fd(&stp[0]);
 			close_fd(&outp[0]);
 			return NTFSMAC_DMN_E_TIMEOUT;
@@ -1405,7 +1340,7 @@ child_fail:
 		 * A number: the child did not become the program, nothing ran. A read error: as for
 		 * no status, the program may have run.
 		 */
-		*unreaped = kill_and_reap(cfg, pid);
+		*unreaped = kill_and_reap(pid, born);
 		close_fd(&outp[0]);
 		return n > 0 ? NTFSMAC_DMN_E_IO : NTFSMAC_DMN_E_TIMEOUT;
 	}
@@ -1493,9 +1428,11 @@ ntfsmac_dmn_status ntfsmac_spawn_probe(const ntfsmac_probe_run *run,
 	char fdarg[16];
 	char *argv[4];
 	int keep[1];
+	uint64_t born;
 	pid_t pid;
 	int rfd, rc, wst = 0;
-	bool drop = false, exited;
+	bool drop = false;
+	ntfsmac_reap r;
 	pid_t unreaped;
 	uint64_t deadline;
 	size_t len;
@@ -1534,10 +1471,11 @@ ntfsmac_dmn_status ntfsmac_spawn_probe(const ntfsmac_probe_run *run,
 	st = launch(&ls, &cfg, &pid, &rfd, &unreaped);
 	if (st != NTFSMAC_DMN_OK)
 		return st; /* a killed child that is not reaped is in the list (M7-F05) */
+	born = ntfsmac_proc_born(pid);
 
 	buf = malloc(NTFSMAC_PROBE_MAX_JSON_BYTES);
 	if (buf == NULL) {
-		(void)kill_and_reap(&cfg, pid);
+		(void)kill_and_reap(pid, born);
 		close(rfd);
 		return NTFSMAC_DMN_E_IO;
 	}
@@ -1545,35 +1483,23 @@ ntfsmac_dmn_status ntfsmac_spawn_probe(const ntfsmac_probe_run *run,
 	rc = read_output(rfd, buf, NTFSMAC_PROBE_MAX_JSON_BYTES, &len, &deadline, NULL, NULL);
 	close(rfd);
 	if (rc == 2) {
-		(void)kill_and_reap(&cfg, pid);
+		(void)kill_and_reap(pid, born);
 		free(buf);
 		return NTFSMAC_DMN_E_TIMEOUT;
 	}
 	if (rc != 0) { /* overflow or read error */
-		(void)kill_and_reap(&cfg, pid);
+		(void)kill_and_reap(pid, born);
 		free(buf);
 		return NTFSMAC_DMN_E_IO;
 	}
-	/* End of output: the probe is about to exit. Wait for it within the deadline. Nothing may
-	 * outlive the probe: its group is killed before the reap (reap_after_group_kill). */
-	exited = false;
-	while (!exited) {
-		int e = reap_after_group_kill(&cfg, pid, &wst);
-
-		if (e == 1) {
-			exited = true;
-		} else if (e < 0) {
-			free(buf);
-			return NTFSMAC_DMN_E_IO;
-		} else if (now_ms() >= deadline) {
-			(void)kill_and_reap(&cfg, pid);
-			free(buf);
-			return NTFSMAC_DMN_E_TIMEOUT;
-		} else {
-			sleep_ms(5);
-		}
+	/* End of output: the probe is about to exit. Wait for it within the deadline. */
+	r = reap_exit(&cfg, pid, deadline, &wst);
+	if (r == NTFSMAC_REAP_RUNNING) {
+		(void)kill_and_reap(pid, born);
+		free(buf);
+		return NTFSMAC_DMN_E_TIMEOUT;
 	}
-	if (!WIFEXITED(wst) || WEXITSTATUS(wst) != 0) {
+	if (r == NTFSMAC_REAP_LOST || !WIFEXITED(wst) || WEXITSTATUS(wst) != 0) {
 		free(buf);
 		return NTFSMAC_DMN_E_IO;
 	}
@@ -1671,9 +1597,11 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	char fdarg[16], gofdarg[16], serial[24], sectors[24];
 	char *argv[11];
 	int keep[2], gop[2] = { -1, -1 };
+	uint64_t born;
 	pid_t pid;
 	int rfd, rc, wst = 0;
 	bool drop = false;
+	ntfsmac_reap r;
 	pid_t unreaped;
 	uint64_t deadline;
 	size_t len;
@@ -1761,6 +1689,7 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	}
 	if (st != NTFSMAC_DMN_OK)
 		return st; /* nothing ran: -3 */
+	born = ntfsmac_proc_born(pid);
 
 	memset(&w, 0, sizeof(w));
 	w.write_wait_s = cfg.volmark_write_wait_s;
@@ -1775,37 +1704,30 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark_op(const ntfsmac_volmark_run *run,
 	close(rfd);
 	if (rc == 0) {
 		/* End of output: wait for the exit within the same deadline. */
-		for (;;) {
-			int e = reap_after_group_kill(&cfg, pid, &wst);
-
-			if (e == 1) {
-				close_fd(&w.go_fd);
-				/* The log keeps the real code: the result may be -1 or -2 in its place. */
-				*exit_code = ntfsmac_volmark_result(exit_code_of(wst), w.go_sent);
-				if (WIFSIGNALED(wst))
-					NTFSMAC_LOGW("volmark died by signal %d %s the go byte", WTERMSIG(wst),
-						     w.go_sent ? "after" : "before");
-				else if (*exit_code != 0)
-					NTFSMAC_LOGW("volmark exited with status %d %s the go byte", WEXITSTATUS(wst),
-						     w.go_sent ? "after" : "before");
-				return *exit_code == 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
-			}
-			if (e < 0) {
-				close_fd(&w.go_fd);
-				*exit_code = w.go_sent ? -2 : -1;
-				return NTFSMAC_DMN_E_IO;
-			}
-			if (now_ms() >= deadline) {
-				rc = 2;
-				break;
-			}
-			sleep_ms(5);
+		r = reap_exit(&cfg, pid, deadline, &wst);
+		if (r == NTFSMAC_REAP_DONE) {
+			close_fd(&w.go_fd);
+			/* The log keeps the real code: the result may be -1 or -2 in its place. */
+			*exit_code = ntfsmac_volmark_result(exit_code_of(wst), w.go_sent);
+			if (WIFSIGNALED(wst))
+				NTFSMAC_LOGW("volmark died by signal %d %s the go byte", WTERMSIG(wst),
+					     w.go_sent ? "after" : "before");
+			else if (*exit_code != 0)
+				NTFSMAC_LOGW("volmark exited with status %d %s the go byte", WEXITSTATUS(wst),
+					     w.go_sent ? "after" : "before");
+			return *exit_code == 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 		}
+		if (r == NTFSMAC_REAP_LOST) {
+			close_fd(&w.go_fd);
+			*exit_code = w.go_sent ? -2 : -1;
+			return NTFSMAC_DMN_E_IO;
+		}
+		rc = 2; /* the deadline has passed */
 	}
 	/* No go byte after this point: a volmark that waits for it reads end of file, then the kill. */
 	close_fd(&w.go_fd);
-	kill_group_of(pid);
-	if (!reap_killed(&cfg, pid, &wst)) {
+	(void)kill_group_of(pid, born);
+	if (ntfsmac_reap_within(pid, REAP_WAIT_MS, &wst, NULL) == NTFSMAC_REAP_RUNNING) {
 		/*
 		 * Still not gone after SIGKILL: a process that may yet write to the device. It is reaped
 		 * later from the list of unreaped children (T-M7-30), so that it does not stay a zombie.
@@ -2198,6 +2120,8 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 	size_t nkeep = 0, i;
 	const char *leaf = NULL;
 	pid_t pid;
+	ntfsmac_reap r;
+	int wst = 0;
 	bool drop = false;
 	pid_t unreaped;
 	uint64_t deadline;
@@ -2348,6 +2272,7 @@ rebuild:
 	child->start_unreaped_pid = unreaped != 0 ? unreaped : -1;
 	if (st != NTFSMAC_DMN_OK)
 		return st;
+	child->born = ntfsmac_proc_born(pid);
 
 	/*
 	 * Wait for the mount. The worker runs in the foreground and does not
@@ -2363,12 +2288,10 @@ rebuild:
 		if (cfg.mount_lookup(run->mount_point, rows, NTFSMAC_MOUNT_ROWS_MAX, &nrows) == NTFSMAC_DMN_OK &&
 		    nrows > 0) {
 			if (!mount_is_workers(rows, nrows, run->console_uid, before, nbefore)) {
-				int wst;
-
 				NTFSMAC_LOGE("%s: %zu mount(s) at the mount point, not one new FUSE mount of uid %u: "
 					     "the worker is stopped", run->mount_point, nrows, (unsigned)run->console_uid);
-				kill_group_of(pid);
-				if (!reap_killed(&cfg, pid, &wst))
+				(void)kill_group_of(pid, child->born);
+				if (ntfsmac_reap_within(pid, REAP_WAIT_MS, &wst, NULL) == NTFSMAC_REAP_RUNNING)
 					child->pid = pid; /* stuck: the caller hands it to the unreaped list */
 				else
 					worker_gone(child, -1);
@@ -2382,29 +2305,24 @@ rebuild:
 				return NTFSMAC_DMN_OK;
 			}
 		}
-		/* Has the worker exited? Peek without reaping, so that the group is
-		 * still named by a live (zombie) leader when the kill goes out. */
-		if (child_ended(pid) == 1) {
-			int wst = 0;
-			bool reaped;
-
-			kill_group_of(pid);
-			reaped = reap_killed(&cfg, pid, &wst);
-			worker_gone(child, reaped ? -1 : pid);
-			if (reaped)
+		/*
+		 * Has the worker exited? One look. LOST: it is gone, but nobody knows how it ended, and no
+		 * signal goes to its pid (T-M7-96). A worker that a debugger has is RUNNING, and the wait goes
+		 * on. E_IO leaves no pid in the handle.
+		 */
+		r = reap_exit(&cfg, pid, 0, &wst);
+		if (r != NTFSMAC_REAP_RUNNING) {
+			worker_gone(child, -1);
+			if (r == NTFSMAC_REAP_DONE)
 				child_note_exit(child, wst);
-			else
-				ntfsmac_mw_track_unreaped(pid); /* T-M7-33: E_IO leaves no pid in the handle */
 			return NTFSMAC_DMN_E_IO;
 		}
 		if (now_ms() >= deadline) {
-			int wst;
-
-			kill_group_of(pid);
-			if (!reap_killed(&cfg, pid, &wst))
+			(void)kill_group_of(pid, child->born);
+			if (ntfsmac_reap_within(pid, REAP_WAIT_MS, &wst, NULL) == NTFSMAC_REAP_RUNNING)
 				child->pid = pid; /* stuck: the caller hands it to the unreaped list (T-M7-33) */
 			else
-				worker_gone(child, -1); /* reaped: its pid may be reused */
+				worker_gone(child, -1); /* its pid may be reused */
 			return NTFSMAC_DMN_E_TIMEOUT;
 		}
 		sleep_ms(cfg.mount_poll_ms);
@@ -2418,7 +2336,7 @@ rebuild:
 ntfsmac_dmn_status ntfsmac_child_poll(ntfsmac_child *child, bool *exited, int *exit_status)
 {
 	ntfsmac_spawn_config cfg;
-	int wst = 0, e;
+	int wst = 0;
 
 	if (child == NULL || exited == NULL || exit_status == NULL)
 		return NTFSMAC_DMN_E_INVAL;
@@ -2426,23 +2344,18 @@ ntfsmac_dmn_status ntfsmac_child_poll(ntfsmac_child *child, bool *exited, int *e
 	if (child->pid <= 1)
 		return NTFSMAC_DMN_E_STATE;
 	/*
-	 * When the leader has exited it is a zombie and its group id is still reserved: the group is
-	 * cleared, then the leader reaped (reap_after_group_kill). A descendant that left the group
-	 * is an orphan now and cannot be found through the tree; it is found by the descriptor it
-	 * still holds on the device.
+	 * When the leader has exited its group is cleared, then the leader reaped. A descendant that
+	 * left the group is an orphan now and cannot be found through the tree; it is found by the
+	 * descriptor it still holds on the device.
 	 */
 	config_get(&cfg);
-	e = reap_after_group_kill(&cfg, child->pid, &wst);
-	if (e == 0) {
-		/* Still running, or stopped; a pid that is not our child is an error. */
-		if (kill(child->pid, 0) != 0 && errno == ESRCH)
-			return NTFSMAC_DMN_E_IO;
-		return NTFSMAC_DMN_OK;
-	}
-	if (e < 0) {
-		if (kill(child->pid, 0) != 0 && errno == ESRCH)
-			return NTFSMAC_DMN_E_IO;
-		return NTFSMAC_DMN_OK; /* as before: a failed look is not an exit */
+	switch (reap_exit(&cfg, child->pid, 0, &wst)) {
+	case NTFSMAC_REAP_RUNNING:
+		return NTFSMAC_DMN_OK; /* or stopped, or a debugger has it: it can still have data to write */
+	case NTFSMAC_REAP_LOST:
+		return NTFSMAC_DMN_E_IO; /* gone, and its pid can be given to another: no signal, no list (T-M7-96) */
+	case NTFSMAC_REAP_DONE:
+		break;
 	}
 	*exited = true;
 	*exit_status = exit_code_of(wst);
@@ -2455,13 +2368,8 @@ ntfsmac_dmn_status ntfsmac_child_kill_group(ntfsmac_child *child)
 {
 	if (child == NULL)
 		return NTFSMAC_DMN_E_INVAL;
-	if (child->pid <= 1)
-		return NTFSMAC_DMN_E_STATE;
-	kill_tree(child->pid);
-	/* kill_tree() has sent the kill already; a group that is only a zombie now answers ESRCH or EPERM. */
-	if (kill(-child->pid, SIGKILL) != 0 && errno != ESRCH && errno != EPERM)
-		return NTFSMAC_DMN_E_IO;
-	return NTFSMAC_DMN_OK;
+	/* One look and one round of signals: after it the pid and the group id can be free (T-M7-96). */
+	return kill_group_of(child->pid, child->born) ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_STATE;
 }
 
 bool ntfsmac_child_abandon(ntfsmac_child *child)

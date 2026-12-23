@@ -22,6 +22,7 @@
 #include "kill_guard.h"
 #include "mountwatch.h"
 #include "spawn_config.h"
+#include "wait_hook.h"
 
 #define UID_A 501u
 #define UID_B 502u
@@ -249,6 +250,7 @@ static int fn_fail(void *a)
 static int fn_hang(void *a)
 {
 	(void)a;
+	alarm(60); /* one that is not killed ends by itself: ctest waits for it (it has the test's stderr) */
 	for (;;)
 		pause();
 	return 0;
@@ -315,6 +317,32 @@ static void test_child_fds_and_reap(void)
 		usleep(10000);
 	CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 0);
 	CHECK(waitpid(c, &st, WNOHANG) == -1 && errno == ECHILD);
+
+	/*
+	 * T-M7-96: a child whose status is lost is an error, not "done" (it was exit code 0), and it does not go on
+	 * the list, also when it was killed. With SIGCHLD ignored the system reaps each child itself.
+	 */
+	(void)ntfsmac_mw_take_handed_over();
+	signal(SIGCHLD, SIG_IGN);
+	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_fail, NULL, 5000), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_ok, NULL, 5000), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_hang, NULL, 200), NTFSMAC_DMN_E_TIMEOUT);
+	signal(SIGCHLD, SIG_DFL);
+	CHECK_EQ_INT(ntfsmac_mw_take_handed_over(), 0);
+
+	/* U-SPN-62: a debugger has the child, so no wait knows it. It is not gone: its limit, then the list. */
+	g_wait_away = -1;
+	CHECK_EQ_INT(ntfsmac_mw_run_bounded(fn_hang, NULL, 200), NTFSMAC_DMN_E_TIMEOUT);
+	c = ntfsmac_mw_take_handed_over();
+	CHECK(c > 1);
+	CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 1);
+	g_wait_away = 0;
+	if (c > 1)
+		(void)test_kill(c, SIGKILL); /* Linux has no start time to tell the child by, so it was not killed */
+	for (i = 0; i < 200 && ntfsmac_mw_reap_pending() != 0; i++)
+		usleep(10000);
+	CHECK_EQ_INT(ntfsmac_mw_reap_pending(), 0);
+	CHECK(waitpid(-1, &st, WNOHANG) == -1 && errno == ECHILD);
 }
 
 /* U-DMN-MW-08: bad arguments mark nothing; the type name list; the bounded child. */

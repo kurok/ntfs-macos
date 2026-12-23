@@ -647,41 +647,12 @@ ntfsmac_dmn_status ntfsmac_mw_list(ntfsmac_mw_mount **out, size_t *n)
 /* Bounded child                                                       */
 /* ------------------------------------------------------------------ */
 
-static void mw_sleep_ms(unsigned ms)
-{
-	struct timespec ts;
-
-	ts.tv_sec = (time_t)(ms / 1000u);
-	ts.tv_nsec = (long)(ms % 1000u) * 1000000L;
-	while (nanosleep(&ts, &ts) != 0 && errno == EINTR)
-		;
-}
-
 static uint64_t mw_now_ms(void)
 {
 	struct timespec ts;
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
-
-/*
- * Wait for `pid` until `deadline` (ms, monotonic) or, with `stop`, until that says true. 1: reaped, `*st`
- * set. 0: still running.
- */
-static int wait_until(pid_t pid, uint64_t deadline, int *st, bool (*stop)(void))
-{
-	for (;;) {
-		pid_t r = waitpid(pid, st, WNOHANG);
-
-		if (r == pid)
-			return 1;
-		if (r < 0 && errno != EINTR)
-			return 1; /* not our child (any more): nothing to wait for */
-		if (mw_now_ms() >= deadline || (stop != NULL && stop()))
-			return 0;
-		mw_sleep_ms(10);
-	}
 }
 
 /*
@@ -704,6 +675,7 @@ static void close_inherited_fds(int max)
 static ntfsmac_dmn_status run_bounded_code(int (*fn)(void *), void *arg, unsigned timeout_ms, bool (*stop)(void),
 					   int *code)
 {
+	uint64_t born;
 	pid_t pid;
 	int st = 0;
 	long openmax;
@@ -724,14 +696,21 @@ static ntfsmac_dmn_status run_bounded_code(int (*fn)(void *), void *arg, unsigne
 		close_inherited_fds((int)openmax);
 		_exit(fn(arg) & 0xff);
 	}
-	if (wait_until(pid, mw_now_ms() + timeout_ms, &st, stop)) {
+	born = ntfsmac_proc_born(pid);
+	switch (ntfsmac_reap_within(pid, timeout_ms, &st, stop)) {
+	case NTFSMAC_REAP_DONE:
 		if (!WIFEXITED(st))
 			return NTFSMAC_DMN_E_IO;
 		*code = WEXITSTATUS(st);
 		return NTFSMAC_DMN_OK;
+	case NTFSMAC_REAP_LOST:
+		return NTFSMAC_DMN_E_IO; /* nobody knows what the child did: not a success (T-M7-96) */
+	case NTFSMAC_REAP_RUNNING:
+		break;
 	}
-	(void)kill(pid, SIGKILL);
-	if (!wait_until(pid, mw_now_ms() + 1000u, &st, NULL))
+	if (ntfsmac_reap_ours(pid, born))
+		(void)kill(pid, SIGKILL);
+	if (ntfsmac_reap_within(pid, 1000u, &st, NULL) == NTFSMAC_REAP_RUNNING)
 		ntfsmac_mw_track_unreaped(pid);
 	return NTFSMAC_DMN_E_TIMEOUT;
 }

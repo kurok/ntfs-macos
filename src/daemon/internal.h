@@ -560,6 +560,7 @@ typedef struct ntfsmac_holder_told {
 /* Handle of one spawned child (probe, volmark or worker). */
 typedef struct ntfsmac_child {
 	pid_t pid;
+	uint64_t born; /* when the process of `pid` started (ntfsmac_proc_born()); 0: not known (T-M7-96) */
 	/*
 	 * Worker only. The user it runs as and its device (the device and inode numbers of the
 	 * descriptor it was given), kept after the worker is gone so that
@@ -792,14 +793,18 @@ int ntfsmac_spawn_drop_privileges(uid_t uid, gid_t gid);
 /* Passive disk I/O for this process and what it starts (docs/spikes/M5-perf.md). 0 or -1 and errno. */
 int ntfsmac_spawn_io_passive(void);
 
-/* Non-blocking wait on a child. OK with *exited false while it runs. */
+/*
+ * Non-blocking wait on a child. OK with *exited false while it runs, is stopped, or a debugger has it. E_IO: it is
+ * gone, and how it ended is not known.
+ */
 ntfsmac_dmn_status ntfsmac_child_poll(ntfsmac_child *child, bool *exited,
 				      int *exit_status);
 /*
  * SIGKILL to the child's process group and to every descendant of the child, also those that
  * left the group with setpgid() or setsid(). The descendants are found while the child is alive
  * (it and each one found are stopped first, so that none can start another unseen), and the
- * search repeats until a round finds no new one, at most 16 rounds.
+ * search repeats until a round finds no new one, at most 16 rounds. E_STATE, and no signal, when the pid is
+ * not certainly that of the child (ntfsmac_reap_ours()).
  */
 ntfsmac_dmn_status ntfsmac_child_kill_group(ntfsmac_child *child);
 
@@ -2501,8 +2506,6 @@ typedef struct ntfsmac_banner_outcome {
 ntfsmac_banner_outcome ntfsmac_banner_classify(bool started, bool timed_out, int status);
 /* Pure: from a wait status: the exit status, 128 + signal, or -1 when !waited or unreadable. */
 int ntfsmac_banner_status(bool waited, int wst);
-/* Pure: true when the wait status says our SIGKILL ended the child (the timeout). */
-bool ntfsmac_banner_killed(bool waited, int wst);
 /* Pure: whether the outcome (NONZERO_EXIT 1) needs the sudo probe to be told apart. */
 bool ntfsmac_banner_needs_probe(const ntfsmac_banner_outcome *o);
 /* Pure: apply the probe's status (-1: probe not run or not conclusive) to an outcome. */
@@ -2524,15 +2527,6 @@ void ntfsmac_banner_record(const ntfsmac_banner_outcome *o);
 uint64_t ntfsmac_banner_begin(void);
 bool ntfsmac_banner_record_seq(uint64_t seq, const ntfsmac_banner_outcome *o);
 ntfsmac_banner_outcome ntfsmac_banner_last(void);
-#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
-/*
- * Test seam (U-DMN-NT-11, M7-F04): the helper start of the banner, with any argument vector. It
- * starts argv[0] with stdio on /dev/null, no other descriptor and a process group of its own, and
- * kills that group after `wait_ms`; the results are those that ntfsmac_banner_classify() takes.
- */
-void ntfsmac_notify_test_run_helper(char *const argv[], unsigned wait_ms, bool *started,
-				    bool *timed_out, int *status);
-#endif
 
 #ifdef __cplusplus
 }

@@ -112,13 +112,13 @@ probe_run
 if [ "$rc" -eq 0 ] && grep -q 'inner\.sh --tar$' "$CALLS" && ! grep -q -e '--cpus' "$CALLS"; then r=0; else r=1; cat "$CALLS" "$work/out"; fi
 check "probe/run.sh without a cap gives none" "$r"
 # inner.sh writes to fixed paths of the container, so it is read here and not run
-n=$(grep -c 'ctest --test-dir .* -j "\$ctest_jobs" ' "$repo/tests/unit/probe/inner.sh" || true)
+n=$(grep -cE 'ctest --test-dir .* -j "\$ctest_jobs"( |$)' "$repo/tests/unit/probe/inner.sh" || true)
 m=$(grep -c 'ctest --test-dir ' "$repo/tests/unit/probe/inner.sh" || true)
-if [ "$n" -eq 2 ] && [ "$m" -eq 2 ] && grep -q 'ctest_jobs=\$(ntfsmac_ctest_jobs "\$cpus")' "$repo/tests/unit/probe/inner.sh"; then r=0; else r=1; echo "    $n of $m ctest calls"; fi
-check "probe/inner.sh: both ctest calls have the number of jobs" "$r"
+if [ "$n" -eq 3 ] && [ "$m" -eq 3 ] && grep -q 'ctest_jobs=\$(ntfsmac_ctest_jobs "\$cpus")' "$repo/tests/unit/probe/inner.sh"; then r=0; else r=1; echo "    $n of $m ctest calls"; fi
+check "probe/inner.sh: the three ctest calls have the number of jobs" "$r"
 n=$(grep -c 'ctest --test-dir .* -LE scripts ' "$repo/tests/unit/probe/inner.sh" || true)
-if [ "$n" -eq 2 ] && grep -q 'probe tests: PASSED (left out: the label scripts' "$repo/tests/unit/probe/inner.sh"; then r=0; else r=1; echo "    $n ctest calls"; fi
-check "probe/inner.sh: both ctest calls leave the tests of scripts out, and the last line says so" "$r"
+if [ "$n" -eq 3 ] && grep -q 'probe tests: PASSED (left out: the label scripts' "$repo/tests/unit/probe/inner.sh"; then r=0; else r=1; echo "    $n ctest calls"; fi
+check "probe/inner.sh: the three ctest calls leave the tests of scripts out, and the last line says so" "$r"
 
 if [ "$fails" -ne 0 ]; then echo "$fails FAILED"; exit 1; fi
 echo "ALL PASSED"

@@ -265,6 +265,40 @@ class CoverageTest(unittest.TestCase):
         self.assertIn("the command failed (status 3): the numbers may be too low", text)
         self.assertEqual(self.never_run(), ["never"])
 
+    def test_the_counters_of_gcc(self):
+        # a stand-in for gcov, which prints FILE.gcno: the form of gcc 14 and 16 (format_version 2)
+        def obj(name, *files):
+            for end in ("gcno", "gcda")[:1 if name == "idle" else 2]:
+                with open(os.path.join(self.build, name + ".c." + end), "w") as f:
+                    json.dump({"format_version": "2", "current_working_directory": self.build, "files": list(files)}, f)
+
+        def file(path, start, name, runs, *lines):
+            return {"file": path, "functions": [{"name": name, "start_line": start, "execution_count": runs}],
+                    "lines": [{"line_number": n, "count": c, "branches": [{"count": b} for b in br]} for n, c, br in lines]}
+
+        self.source("two.c", "")
+        self.source("other.c", "")
+        two = "../src/two.c"
+        obj("one", file(two, 3, "pick", 1, (3, 1, ()), (4, 1, (1, 0)), (5, 0, ())), file("/usr/include/x.h", 1, "x", 1))
+        obj("two", file(two, 3, "pick", 2, (3, 2, ()), (4, 2, (0, 0)), (9, 0, ())))
+        obj("idle", file(self.d + "/src/idle.c", 7, "idle", 0, (7, 0, ())), file("../src/test_y.c", 1, "y", 0, (1, 0, ())))
+        gcov = os.path.join(self.d, "gcov")
+        with open(gcov, "w") as f:
+            f.write('#!/bin/sh\n[ "$1 $2" = "--json-format --stdout" ] || exit 9\nfor f in "$@"; do :; done\ncat "$f"; echo\n')
+        os.chmod(gcov, 0o755)
+        r = subprocess.run([sys.executable, "-I", "-B", TOOL, "--gcov", "--files", "src/two", "--files", "src/idle", "--root", self.d,
+                            "--build", self.build, "--out", self.out, "--", "true"], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=100, env=dict(os.environ, PATH=self.d + ":" + os.environ["PATH"]))
+        text = r.stdout.decode()
+        self.assertEqual(r.returncode, 0, text)
+        self.assertEqual(self.lines("two.c"), {3: 3, 4: 3, 5: 0, 9: 0})
+        self.assertRegex(text, r"src/two\.c +2 of +4 +50\.0% +1 of +2 +50\.0% +1 of +1 100\.0%\n")
+        self.assertRegex(text, r"\ntotal +2 of +5 ")
+        self.assertEqual(self.never_run(), ["idle"])
+        self.assertIn("3 object files, 2 of them in a program that ran", text)
+        for name in ("test_y", "other.c", "x.h"):
+            self.assertNotIn(name, text)
+
 
 if __name__ == "__main__":
     unittest.main()

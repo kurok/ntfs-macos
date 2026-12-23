@@ -4,10 +4,11 @@
 # run.sh - the probe tests in Environment A (T-M3-02: U-PROBE-*, U-PROBE-MIRROR-*,
 # U-PROBE-NAMES-*, the probe's run time on 1,000,000 entries, ASan).
 #
-# Usage: tests/unit/probe/run.sh [--out DIR] [--big] [--no-asan] [--quick-fixtures]
+# Usage: tests/unit/probe/run.sh [--out DIR] [--big] [--no-asan] [--quick-fixtures] [--coverage]
 #   --out DIR  result directory on the host (default tests/results/evidence/m302/<UTC stamp>)
 #   --big      also make the two 1,000,000-entry volumes and record the probe's run time, and
 #              run U-PROBE-BIG-02 (the directory walk with a read delay, T-M7-39)
+#   --coverage only measure which lines the tests probe.* and volmark.* run: see scripts/coverage.sh --linux
 #
 # Runs through vm/linux/run.sh (container with the pinned NTFS-3G, repo mounted read-only,
 # /dev/fuse and CAP_SYS_ADMIN, nothing on the host): builds libntfs-3g statically (plain and
@@ -25,7 +26,7 @@ args="--tar"
 while [ $# -gt 0 ]; do
 	case $1 in
 	--out) [ $# -ge 2 ] || { echo "run.sh: --out needs a value" >&2; exit 2; }; out=$2; shift 2 ;;
-	--big | --no-asan | --quick-fixtures) args="$args $1"; shift ;;
+	--big | --no-asan | --quick-fixtures | --coverage) args="$args $1"; shift ;;
 	-h | --help) awk 'NR < 4 { next } /^#/ { print; next } { exit }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "run.sh: unknown option: $1" >&2; exit 2 ;;
 	esac

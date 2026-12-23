@@ -1661,6 +1661,8 @@ class Probe(unittest.TestCase):
     def test_syscall_audit(self):
         if os.environ.get("NTFS_ASAN") == "1":
             self.skipTest("valgrind and AddressSanitizer do not run together; the release build is audited")
+        if os.environ.get("NTFSMAC_COVERAGE_BUILD") == "1":
+            self.skipTest("a coverage build opens its own counter files (*.gcda); the release build is audited")
         # A missing valgrind is a failure, not a skip: Environment A has it (vm/linux/Dockerfile).
         self.assertTrue(shutil.which("valgrind"), "valgrind is missing: the syscall audit cannot run")
         img = fx("mirror-split")

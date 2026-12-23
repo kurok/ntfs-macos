@@ -178,8 +178,9 @@ These are recorded in the repository and are not part of the table above.
   not let the daemon look at. Spotlight stays on and the product hides nothing. It writes nothing to the volume
   itself, but Spotlight may still write its own `.Spotlight-V100` index there (to be revisited if a
   desktop session shows it, risk R-26).
-- **Status.** ADR-028 is Proposed (owner decision pending); the text above describes the design in
-  the repository, which may change.
+- **Status.** The wait of ADR-028 is Proposed (owner decision pending); the text above describes the
+  design in the repository, which may change. The answer `busy` when the daemon cannot look at a
+  program is accepted (owner decision of 2026-12-23).
 - **Source.** `docs/TECHNICAL_DECISIONS.md` ADR-028. The hold was seen once in a 30 minute soak run;
   the wait is tested with stand-ins, not reproduced in a guest with a running indexer.
 

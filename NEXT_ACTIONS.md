@@ -30,7 +30,9 @@ current golden VM `ntfsmac-golden`; a rebuilt golden image needs H3 again, `vm/m
 Decisions that are open. None of them stops the M7 work in the list below.
 
 1. **ADR-028 (Spotlight and Quick Look wait at unmount): Proposed.** Code is on main (647c18f); the owner has not
-   accepted it as a product choice. `docs/LIMITATIONS.md` describes it as proposed.
+   accepted it as a product choice. `docs/LIMITATIONS.md` describes it as proposed. Its amendment of 2026-12-22 (how
+   the holders are found) is open too; its amendment of 2026-12-23 (`busy` at once when a look at a process fails) is
+   accepted.
 2. **ADR-002 and ADR-026 amendment for patch 0016 (F9, `INDEX_ROOT.index_block_size`): Proposed.** The patch is on
    main (14241bd) and edits index code, which the scope sentence of ADR-002 excludes unless amended.
 3. **Release key fingerprint:** where to publish it at a place that the GitHub account does not control

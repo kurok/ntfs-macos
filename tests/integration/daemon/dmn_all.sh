@@ -86,6 +86,8 @@ tart_sh=$root/vm/macos/tart.sh
 vm_slot_who=dmn_all
 # shellcheck source=../../../scripts/lib/vm-slot.sh
 . "$root/scripts/lib/vm-slot.sh"
+# shellcheck source=../../../scripts/lib/proctree.sh
+. "$root/scripts/lib/proctree.sh"
 fx=
 deps_tar=
 outdir=
@@ -211,21 +213,13 @@ write_summary() {
 	done
 	mv "$ws_t" "$summary"
 }
-# kill_tree PID: TERM to PID and all its descendants (a driver waits for its own foreground command before its trap runs;
-# its commands get TERM as well, as from vm/macos/run-suite.sh stop_stages, and the driver's trap deletes its guest)
+# kill_tree PID: TERM to PID and all its descendants but the output filters (a driver waits for its own foreground command
+# before its trap runs; its commands get TERM as well, as from vm/macos/run-suite.sh stop_stages, and the driver's trap
+# deletes its guest). Without a list of processes PID alone gets it.
 kill_tree() {
-	kt_all=$1
-	kt_new=$1
-	while [ -n "$kt_new" ]; do
-		kt_next=
-		for kt_p in $kt_new; do
-			kt_next="$kt_next $(ps -axo pid=,ppid= | awk -v p="$kt_p" '$2 == p { print $1 }')"
-		done
-		kt_new=$(echo $kt_next)
-		kt_all="$kt_all $kt_new"
-	done
+	kt_all=$(proc_list 2>/dev/null | proc_tree stop "$1") || kt_all=
 	# shellcheck disable=SC2086
-	kill -TERM $kt_all 2>/dev/null || true
+	kill -TERM ${kt_all:-$1} 2>/dev/null || true
 }
 # res_line DRIVER EXIT PASS FAIL NOTRUN: the summary line of a driver. NOTRUN counts the cases that this guest could not run
 # (Finder without the permission for Apple events): neither passed nor failed.

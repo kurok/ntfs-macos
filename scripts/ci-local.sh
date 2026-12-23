@@ -762,6 +762,8 @@ if [ "$quick" -eq 0 ]; then
 	. "$here/lib/preflight.sh"
 	# shellcheck source=lib/deps.sh
 	. "$here/lib/deps.sh"
+	# shellcheck source=lib/proctree.sh
+	. "$here/lib/proctree.sh"
 	[ -n "$slot_dir" ] || slot_dir=$(vm_slot_default) ||
 		{ usage; die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or pass --slot-dir DIR"; }
 	case $slot_dir in /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
@@ -1173,22 +1175,6 @@ CLEAN
 		fi
 	}
 
-	# tree_of PID: PID and its descendants, the top first, without the output filters of the pipelines
-	# (tee, sed, ...): a stage that is stopped writes its output through them while it cleans up, and a
-	# filter killed with it would turn that into a SIGPIPE that cuts the cleanup short
-	tree_of() {
-		ps -A -o pid= -o ppid= -o comm= | awk -v root="$1" '
-			function base(c) { sub(/.*\//, "", c); return c }
-			{ kid[$2] = kid[$2] " " $1; name[$1] = base($3) }
-			END {
-				n = 0; q[n++] = root
-				for (i = 0; i < n; i++) {
-					if (!(name[q[i]] in skip)) print q[i]
-					m = split(kid[q[i]], a, " "); for (j = 1; j <= m; j++) q[n++] = a[j]
-				}
-			}
-			BEGIN { split("tee sed awk cat tail head grep tr cut sort", f, " "); for (k in f) skip[f[k]] = 1 }'
-	}
 	# stamp PID: the start time of a process, so that a pid that was reused is not taken for the old process
 	stamp() { ps -o lstart= -p "$1" 2>/dev/null | tr ' ' '_'; }
 	children_of() { ps -A -o pid= -o ppid= | awk -v p="$1" '$2 == p { print $1 }'; }
@@ -1217,7 +1203,10 @@ CLEAN
 				for _c in $_top; do
 					case " $_seen " in *" $_c@"*) continue ;; esac
 					_seen="$_seen $_c@$(stamp "$_c")"
-					for _p in $(tree_of "$_c"); do
+					# not the output filters; without a list of processes $_c alone, or it would never get TERM
+					_l=$(proc_list 2>/dev/null) || :
+					if [ -n "$_l" ]; then _l=$(printf '%s\n' "$_l" | proc_tree stop "$_c") || _l=; else _l=$_c; fi
+					for _p in $_l; do
 						case " $_seen " in *" $_p@"*) ;; *) _seen="$_seen $_p@$(stamp "$_p")" ;; esac
 						kill -TERM "$_p" 2>/dev/null || true
 					done

@@ -3,6 +3,8 @@
 # Tests the small shared functions of the CI and VM scripts in scripts/lib (T-M7-128), with stand-ins only: no VM, no
 # container, nothing is built. The question whether a VM exists is tested in test_vm_slots.sh.
 #   - deps.sh: the fields and the file name of an entry of deps.lock; no other script has the expression for the file name.
+#   - proctree.sh: the processes below a process, with and without the output filters, never from 0 or 1; the stop functions
+#     use it.
 # Registered with CTest as ci.libs (tests/unit/ci/CMakeLists.txt).
 # Usage: tests/unit/ci/test_libs.sh   (exit 0 = all pass)
 set -eu
@@ -61,6 +63,84 @@ all_scripts | while IFS= read -r f; do
 done >"$work/unread"
 if [ ! -s "$work/unread" ] && [ "$(wc -l <"$work/users")" -ge 17 ]; then r=0; else r=1; cat "$work/unread"; fi
 check "every script that calls deps_get reads scripts/lib/deps.sh" $r
+
+# ---- proctree.sh: on a table that is given, so nothing is signalled and no process is looked at ----------------------
+# shellcheck source=../../../scripts/lib/proctree.sh
+. "$repo/scripts/lib/proctree.sh"
+table() {
+	cat <<'EOS'
+    1     0 /sbin/launchd
+   30    12 sleep
+   10     1 sh
+   11    10 /usr/bin/tee
+   12    10 /bin/bash
+   13    12 /usr/bin/awk
+   14    13 /opt/some where/tool
+   15    12 grep
+   20     1 tee
+   21    20 sh
+   40     1 /Applications/My tee
+    0     0 kernel_task
+EOS
+}
+tree() { table | proc_tree "$@" | tr '\n' ' '; } # tree WHICH ID...: the output in one line
+is "proc_tree all: the process and all below it, the top first" "$(tree all 10)" "10 11 12 30 13 15 14 "
+is "proc_tree stop: no output filter, but what a filter started" "$(tree stop 10)" "10 12 30 14 "
+is "proc_tree stop: a filter that is named itself" "$(tree stop 20)" "21 "
+is "proc_tree: two processes, one below the other: each once" "$(tree all 12 10)" "12 10 30 13 15 11 14 "
+is "proc_tree: a process that is not there" "$(tree all 99)" ""
+# 0 and 1 are above every process of the user, so a tree that starts there is no answer but an error, and so is a start that is
+# no number; a wrong start among good ones spoils the whole call. No ID at all is an empty tree (run-suite.sh: a stage that has
+# ended).
+r=0
+for w in all stop; do
+	for i in 0 1 '' ' ' 00 01 -1 -10 +10 abc 10x '10 1' 1@Jan1 @Jan1 '*'; do
+		for more in no yes; do
+			set -- "$i"
+			[ "$more" = no ] || set -- 10 "$i"
+			rc=0
+			table | proc_tree "$w" "$@" >"$work/out" 2>"$work/err" || rc=$?
+			if [ "$rc" -eq 0 ] || [ -s "$work/out" ] || [ ! -s "$work/err" ]; then
+				r=1
+				echo "  proc_tree $w with '$i' (after a good one: $more): exit $rc, $(wc -l <"$work/out") lines, error: $(cat "$work/err")"
+			fi
+		done
+	done
+done
+check "proc_tree: 0, 1, an empty start and one that is no number are refused with an error and an empty list" $r
+rc=0
+table | proc_tree stop >"$work/out" 2>&1 || rc=$?
+if [ "$rc" -eq 0 ] && [ ! -s "$work/out" ]; then r=0; else r=1; cat "$work/out"; fi
+check "proc_tree: no ID, an empty tree" $r
+is "proc_tree: 0 and 1 are not in a tree, whatever the list says" \
+	"$(printf '%s\n' '50 1 sh' '1 50 launchd' '0 50 kernel' '51 50 sleep' '60 1 other' '61 0 other' | proc_tree all 50 | tr '\n' ' ')" "50 51 "
+r=0
+for f in tee sed awk cat tail head grep tr cut sort; do
+	[ -z "$(printf '5 1 /usr/bin/%s\n' "$f" | proc_tree stop 5)" ] || { echo "  $f is stopped"; r=1; }
+done
+check "proc_tree stop: every filter of the list" $r
+ids() { printf '%s\n' '50@Jan1_10:00:00_2026 1 sh' '51@Jan1_10:00:01_2026 50 tee' '52@Jan1_10:00:02_2026 50 sleep' | proc_tree "$@" | tr '\n' ' '; }
+is "proc_tree: ids with a start time" "$(ids stop 50@Jan1_10:00:00_2026)" "50@Jan1_10:00:00_2026 52@Jan1_10:00:02_2026 "
+is "proc_tree: another process with the same number" "$(ids all 50@Jan1_09:00:00_2026)" ""
+
+# the real list of processes: this shell and a child of it
+if command -v ps >/dev/null 2>&1; then
+	sleep 30 & child=$!
+	t=$(proc_list | proc_tree stop $$ | tr '\n' ' ')
+	case $child in '' | *[!0-9]* | 0 | 1) ;; *) kill -TERM "$child" 2>/dev/null || true ;; esac
+	wait "$child" 2>/dev/null || true
+	r=0
+	for p in $$ "$child"; do case " $t" in *" $p "*) ;; *) r=1; echo "  no $p in: $t" ;; esac; done
+	check "proc_list: a child of this shell is in its tree" $r
+fi
+
+# no script but these has a walk over the parents of the processes, and every signal of a stop function goes to `stop`
+r=0
+for f in scripts/ci-local.sh vm/macos/run-suite.sh tests/integration/daemon/dmn_all.sh; do
+	grep -qE '^[^#]*\. "\$(here|root/scripts)/lib/proctree\.sh"$' "$repo/$f" || { echo "  $f does not read scripts/lib/proctree.sh"; r=1; }
+	grep -qE '^[^#]*proc_tree stop ' "$repo/$f" || { echo "  $f does not call proc_tree stop"; r=1; }
+done
+check "the three stop functions use proc_tree" $r
 
 if [ "$fails" -ne 0 ]; then echo "$fails FAILED"; exit 1; fi
 echo "ALL PASSED"

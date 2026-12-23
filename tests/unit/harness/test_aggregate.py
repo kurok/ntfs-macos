@@ -861,7 +861,7 @@ class RunSuiteTest(unittest.TestCase):
         d = self.tmp.name
         self.fake = os.path.join(d, "repo")
         for rel in ("vm/macos/run-suite.sh", "vm/macos/tart.sh", "vm/macos/versions.env", "scripts/test-all.sh",
-                    "scripts/lib/deps.sh", "scripts/lib/preflight.sh", "scripts/lib/vm-slot.sh"):
+                    "scripts/lib/deps.sh", "scripts/lib/preflight.sh", "scripts/lib/proctree.sh", "scripts/lib/vm-slot.sh"):
             os.makedirs(os.path.dirname(os.path.join(self.fake, rel)), exist_ok=True)
             shutil.copy(os.path.join(REPO, rel), os.path.join(self.fake, rel))
         put(os.path.join(self.fake, "tests", "harness", "run-env-b.sh"),
@@ -1072,6 +1072,15 @@ rc=$(val "${STUB_RC:-}" "$name")
 exit "${rc:-0}"
 '''
 
+# a stage that writes through a filter, and does a second of clean-up when it is stopped; the main shell waits for the pipeline
+FILTER_STAGE = r'''trap 'exit 143' TERM
+{
+	trap 'i=0; while [ $i -lt 20 ]; do echo "clean-up $i"; sleep 0.05; i=$((i + 1)); done; echo "clean-up done"; exit 143' TERM
+	echo x >"$STUB_DIR/ready"
+	i=0; while [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+} 2>&1 | tee "$STUB_DIR/tee.txt"
+'''
+
 PLAN = ["guest-build", "integration", "compat", "daemon", "stress-disconnect", "stress-kill", "stress-leaks",
         "stress-parallel", "stress-soak"]
 
@@ -1096,7 +1105,7 @@ class RunSuiteLanesTest(unittest.TestCase):
         self.sd = os.path.join(d, "stub")  # events, counts and the fake guests
         os.makedirs(self.sd)
         for rel in ("vm/macos/run-suite.sh", "scripts/test-all.sh", "scripts/lib/deps.sh", "scripts/lib/preflight.sh",
-                    "scripts/lib/vm-slot.sh"):
+                    "scripts/lib/proctree.sh", "scripts/lib/vm-slot.sh"):
             os.makedirs(os.path.dirname(os.path.join(self.fake, rel)), exist_ok=True)
             shutil.copy(os.path.join(REPO, rel), os.path.join(self.fake, rel))
         put(os.path.join(self.fake, "vm", "macos", "stage.sh"), STAGE_STUB)
@@ -1482,6 +1491,32 @@ class RunSuiteLanesTest(unittest.TestCase):
         self.assertEqual(self.lines("deleted"), [])  # the stage's own trap deleted its guest
         self.assertIn("stage integration did not end in its time limit of 2 s", r.stderr.decode())
         self.assert_nothing_left()
+
+    def test_the_clean_up_of_a_stage_that_writes_through_a_filter_arrives_whole(self):
+        # as dmn_vm.sh: the stage writes through `tee`. A TERM to the filter would end the clean-up with a SIGPIPE (T-M7-128)
+        put(os.path.join(self.fake, "tests", "integration", "daemon", "dmn_all.sh"), FILTER_STAGE)
+        want = ["clean-up %d" % i for i in range(20)] + ["clean-up done"]
+        for how in ("limit", "signal"):
+            with self.subTest(how=how):
+                shutil.rmtree(self.work, ignore_errors=True)
+                if os.path.exists(os.path.join(self.sd, "ready")):
+                    os.remove(os.path.join(self.sd, "ready"))
+                limit = "daemon=2" if how == "limit" else "daemon=100"
+                p = subprocess.Popen(self.argv("--lanes", "1"), env=self.env(NTFSMAC_STAGE_LIMITS=limit, NTFSMAC_TERM_WAIT="30"),
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.addCleanup(p.wait)
+                self.addCleanup(p.kill)
+                if how == "signal":
+                    self.assertEqual(self.wait_lines("ready"), ["x"])
+                    p.send_signal(signal.SIGTERM)
+                _out, err = p.communicate(timeout=90)
+                self.assertEqual(p.returncode, 1 if how == "limit" else 130, err.decode())
+                for path in (os.path.join(self.sd, "tee.txt"), os.path.join(self.work, "logs", "daemon.log")):
+                    with open(path) as f:
+                        self.assertEqual([x for x in f.read().splitlines() if x.startswith("clean-up")], want, path)
+                self.assertNotIn("killing it", err.decode())  # the filter ended by itself, with the clean-up
+                self.assertEqual({x[0]: x[1] for x in self.stages()}["daemon"], "fail")
+                self.assert_nothing_left()
 
     def test_a_stage_that_ignores_term_is_killed_and_its_guest_and_slot_are_removed(self):
         # one lane: slot-2 is free, and the stage takes it, as dmn_all.sh does for its second guest

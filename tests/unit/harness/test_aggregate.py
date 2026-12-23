@@ -669,6 +669,18 @@ class TestAllStubbedTest(unittest.TestCase):
                 calls = f.read().splitlines()
             self.assertEqual(calls, ["--preset release -j " + jobs, "--preset asan -j " + jobs])
 
+    def test_product_build_makes_the_programs(self):
+        """T-M7-124: the stage builds the daemon program and the CLI. The library ntfsmac_daemon leaves main.c out."""
+        log = os.path.join(self.d, "cmake.log")
+        r = self.run_all(dict(HOST_STUBS, cmake='echo "$*" >>"%s"' % log), "--env", "host", "--quick",
+                         "--out", os.path.join(self.d, "r.json"))
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        with open(log) as f:
+            calls = f.read().splitlines()
+        self.assertIn("--build --preset product --target ntfsmacd ntfsmac", calls)
+        _doc, by = self.result()
+        self.assertEqual(by["STAGE-HOST-PRODUCT-BUILD"]["status"], "pass")
+
     def test_mode_record_full_quick_cases(self):
         """STAGE-HOST-MODE says which kind of run wrote the file (ci-local --verify-result accepts only full)."""
         for name, args, want in (("full.json", (), "full"), ("quick.json", ("--quick",), "quick"),

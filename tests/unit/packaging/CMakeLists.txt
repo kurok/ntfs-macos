@@ -41,6 +41,10 @@ if(NTFSMAC_SH)
   add_test(NAME packaging.postinstall_fail
            COMMAND ${NTFSMAC_SH} ${CMAKE_CURRENT_SOURCE_DIR}/postinstall_fail_test.sh ${PROJECT_SOURCE_DIR})
   set_tests_properties(packaging.postinstall_fail PROPERTIES SKIP_RETURN_CODE 77)
+  # U-PKG-16 (T-M7-127): the macFUSE check, the warning about another NTFS driver and the stop of the
+  # running daemon, cut out of dev-install.sh and run with stand-ins (dev-install.sh itself is not run).
+  add_test(NAME packaging.dev_install
+           COMMAND ${NTFSMAC_SH} ${CMAKE_CURRENT_SOURCE_DIR}/dev_install_test.sh ${PROJECT_SOURCE_DIR})
   # U-PKG-09 (audit M6-F07): bom-check.sh compares the owners and modes of a built component's Bom
   # with the manifest (small packages made by pkgbuild here; nothing is installed). macOS only:
   # pkgbuild and lsbom exist nowhere else.
@@ -93,7 +97,7 @@ if(NTFSMAC_SHELLCHECK)
                    packaging/uninstall.sh packaging/dev-install.sh
                    packaging/payload-check.sh packaging/faultio-check.sh tests/unit/packaging/payload_lint.sh
                    packaging/bom-check.sh tests/unit/packaging/bom_check_test.sh tests/unit/packaging/root_only_test.sh
-                   tests/unit/packaging/postinstall_fail_test.sh
+                   tests/unit/packaging/postinstall_fail_test.sh tests/unit/packaging/dev_install_test.sh
                    packaging/sign-and-notarize.sh tests/unit/packaging/sign_and_notarize_test.sh
                    scripts/make-source-release.sh scripts/lib/guest.sh scripts/lib/label.sh scripts/lib/tree.sh scripts/release-local.sh tests/unit/packaging/source_release_test.sh
                    scripts/repro-check.sh tests/unit/packaging/repro_check_test.sh

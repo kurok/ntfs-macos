@@ -12,17 +12,19 @@
 # the install steps call sudo. Run it only on a Mac you mean to install on (this changes
 # /usr/local, /Library and the launchd system domain). It installs over an earlier install: the
 # NTFS volumes that the job's workers serve are unmounted (a volume in use stops the install with
-# nothing changed; T-M7-26), the job is booted out and the files are replaced.
+# nothing changed; T-M7-26), the job is booted out (a job that is still there after 70 s stops the
+# install) and the files are replaced.
 #
 # The CLI is signed ad hoc with the hardened runtime, and the daemon accepts the privileged
 # requests only from that exact build: the file /Library/Application Support/ntfs-macos/
 # cli-requirement holds `cdhash H"<hash>"`. Installing a rebuilt CLI by hand without recording its
 # new hash makes `journal-clear` and `repair` fail; run this script again instead.
 #
-# Prerequisites: macOS 27 on arm64, macFUSE 5.5.0 or newer (the worker links its libfuse, which only
-# root may be able to replace: refused otherwise, T-M7-50), cmake,
-# a C compiler. Ninja is used if present (the preset needs it); otherwise the same options are
-# given to the Unix Makefiles generator.
+# Prerequisites: macOS 27 on arm64, macFUSE 5.5.0 or newer (the version is checked before anything is
+# built, T-M7-127; the worker links its libfuse, which only root may be able to replace: refused
+# otherwise, T-M7-50), cmake, a C compiler. Ninja is used if present (the preset needs it); otherwise
+# the same options are given to the Unix Makefiles generator. Another NTFS driver gives a warning here,
+# while the package refuses to install next to it.
 #
 # Usage: packaging/dev-install.sh [--deps DIR] [--build-dir DIR] [--jobs N] [--no-build] [--no-load]
 #                                 [--job-arg ARG]... [--allow-seams] [--allow-downgrade]
@@ -107,6 +109,43 @@ trap 'exit 130' INT TERM HUP
 [ "$(uname -m)" = arm64 ] || die "the product target is arm64 (ARCHITECTURE.md section 10)"
 major=$(sw_vers -productVersion | sed 's/\..*//')
 [ "$major" -ge 27 ] 2>/dev/null || die "macOS 27 or newer is required (this is $(sw_vers -productVersion))"
+# macFUSE: the check of step 2 of the package's preinstall, the same text (U-PKG-03 keeps both equal)
+refuse() { die "$1"; }
+fs_dir=/Library/Filesystems
+macfuse=$fs_dir/macfuse.fs
+# NTFSMAC_MACFUSE_MIN_* of src/daemon/internal.h (U-PKG-03 keeps them equal)
+min_major=5
+min_minor=5
+min_patch=0
+if [ -L "$macfuse" ] || [ ! -d "$macfuse" ]; then
+	refuse "macFUSE is not installed ($macfuse is missing). Install macFUSE $min_major.$min_minor.$min_patch or newer from https://macfuse.github.io and turn its file system extension on in System Settings, then run this installer again. ntfs-macos does not include macFUSE."
+fi
+fv=$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$macfuse/Contents/Info.plist" 2>/dev/null) ||
+	fv=$(/usr/bin/plutil -extract CFBundleVersion raw -o - "$macfuse/Contents/Info.plist" 2>/dev/null) || fv=
+# "5.5.0", "5.5" or "5.5.1-beta" as the daemon reads it: the text after the digits is ignored
+fv_num=$(/usr/bin/printf '%s\n' "$fv" | /usr/bin/sed -n 's/^\([0-9][0-9]*\(\.[0-9][0-9]*\)\{0,2\}\).*/\1/p')
+[ -n "$fv_num" ] || refuse "cannot read the version of macFUSE ($macfuse/Contents/Info.plist); reinstall macFUSE $min_major.$min_minor.$min_patch or newer"
+if ! /usr/bin/printf '%s\n' "$fv_num" | /usr/bin/awk -F. -v a="$min_major" -v b="$min_minor" -v c="$min_patch" \
+	'{ x = $1 * 1000000 + $2 * 1000 + $3; exit (x >= a * 1000000 + b * 1000 + c) ? 0 : 1 }'; then
+	refuse "macFUSE $fv is too old; ntfs-macos needs macFUSE $min_major.$min_minor.$min_patch or newer. Update macFUSE, then run this installer again."
+fi
+# Another NTFS driver: a warning, not the refusal of preinstall, because a developer can have a reason.
+# conflict NAME: the kind of driver a bundle name in /Library/Filesystems is, empty when it is none; the
+# same text as in preinstall
+conflict() {
+	_n=$(/usr/bin/printf '%s' "$1" | /usr/bin/tr '[:upper:]' '[:lower:]')
+	case $_n in
+	'') ;;
+	ufsd_ntfs.fs) /usr/bin/printf 'Paragon NTFS' ;;
+	tuxera_ntfs.fs) /usr/bin/printf 'Tuxera NTFS' ;;
+	ntfs.fs | ntfsmac*) ;;
+	*ntfs*.fs) /usr/bin/printf 'another NTFS driver' ;;
+	esac
+}
+for e in "$fs_dir"/*; do
+	k=$(conflict "${e##*/}")
+	[ -z "$k" ] || log "WARNING: $k is installed ($e). The ntfs-macos daemon stays passive while it is there and mounts no NTFS volume by itself. Remove it with its own uninstaller to use ntfs-macos."
+done
 for t in codesign install launchctl security plutil pkgutil sudo awk sed strings stat env mktemp; do
 	command -v "$t" >/dev/null 2>&1 || die "missing tool: $t"
 done
@@ -628,7 +667,7 @@ done <"$manifest"
 # The worker loads macFUSE's library for every NTFS volume, so only root may be able to replace it
 # (T-M7-50, the check of step 2 of the package's preinstall).
 libfuse=/usr/local/lib/libfuse.2.dylib
-[ -f "$libfuse" ] || die "macFUSE's library $libfuse is missing; install macFUSE 5.5.0 or newer"
+[ -f "$libfuse" ] || die "macFUSE $fv is installed but its library $libfuse is missing; reinstall macFUSE"
 if ! lib_root_only "$libfuse"; then
 	die "the macFUSE library $(ro_show "$libfuse") is not root-only: $(ro_show "$ro_bad") $ro_why. The ntfs-macos worker loads this library for every NTFS volume, so the library and every directory above it must be owned by root and not writable by group or others, with no symbolic link on the way (the library itself may be a link to an absolute path or to a name in its own directory, whose directory and file pass the same test); otherwise another user could replace the code that runs for every NTFS volume. Give the directory to root and remove the write permission of group and others, or reinstall macFUSE, then run this again."
 fi
@@ -922,7 +961,19 @@ if launchctl print "system/$job" >/dev/null 2>&1; then
 	[ "$vm_rc" -eq 0 ] || die "$(vm_why) Nothing was installed or removed and the daemon is still running."
 	[ -z "$vm_freed" ] || log "unmounted the idle NTFS volumes $(vm_show "$vm_freed")"
 	log "booting out the loaded job $job"
-	priv launchctl bootout "system/$job" || die "could not boot out $job"
+	# The time stamp of sudo can end during the build. A refused sudo is not an error of bootout.
+	priv true || die "sudo is needed to stop the daemon $job. It was not asked to stop, and no file was installed or removed."
+	# The rule of preinstall, postinstall and uninstall.sh: the status of bootout does not decide (it can
+	# be an error while the daemon still ends its work, up to 60 s); the job must be gone.
+	priv launchctl bootout "system/$job" || log "launchctl bootout reported an error; waiting for the job to end"
+	i=0
+	while launchctl print "system/$job" >/dev/null 2>&1 && [ "$i" -lt 70 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	if launchctl print "system/$job" >/dev/null 2>&1; then
+		die "the running daemon $job was asked to stop but did not stop within 70 s; no file was installed or removed. It may still be stopping or may be stopped now. Unmount the NTFS volumes and run this again; to restart the earlier daemon instead: sudo launchctl bootstrap system $plist"
+	fi
 fi
 
 # Paths of the earlier layout (the CLI as a file in /usr/local/bin, the documents in

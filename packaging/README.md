@@ -571,7 +571,12 @@ that runs as root); the uninstaller refuses in the same case (see "Uninstall"). 
 same text in `preinstall`, `postinstall`, `uninstall.sh` and `dev-install.sh` (a package script
 cannot source a repository file), and the unit test U-PKG-08 (`packaging.root_only`) keeps the four
 copies equal. It
-needs macOS 27 on arm64, macFUSE 5.5.0 or newer and cmake. It builds NTFS-3G (into
+needs macOS 27 on arm64, macFUSE 5.5.0 or newer and cmake, and checks this before it builds or changes
+anything (the macFUSE check is the one of `preinstall`, T-M7-127). Another NTFS driver in
+`/Library/Filesystems` gives a warning with its name, not the refusal of the package: the daemon stays
+passive while it is there. The running daemon of an earlier install is stopped by the rule of the
+package: the job must be gone within 70 s, whatever `launchctl bootout` reports, or nothing is
+installed and the message names the command that starts the earlier daemon again. The script builds NTFS-3G (into
 `build/deps`) and the product with the CMake preset `product` (no test seams; check 4 of ADR-019 is
 the root-peer fallback, so `journal-clear` and `repair` are run with `sudo`), then installs every
 path of [manifest.txt](manifest.txt) with the owner and mode the manifest gives (root:wheel; the

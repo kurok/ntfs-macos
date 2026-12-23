@@ -240,6 +240,11 @@ uint64_t ntfsmac_mw_now_ms(void)
 	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
 }
 
+bool ntfsmac_mw_timer_needed(const ntfsmac_mw_timer_in *in)
+{
+	return in == NULL || in->live || in->kept || in->unreaped || in->recheck;
+}
+
 static void prune_baseline(ntfsmac_mw_watch *s, const ntfsmac_mw_mount *m, size_t n)
 {
 	size_t i, j, keep = 0;

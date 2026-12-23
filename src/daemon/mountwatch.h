@@ -8,8 +8,8 @@
  * A hijacked worker runs as the console user and may ask macFUSE to mount a second file system
  * on any directory that user owns (I-SBX-09 shows it on macOS 27.2). The sandbox cannot stop
  * that. The daemon therefore looks at the mount table (getfsstat(MNT_NOWAIT): the kernel's
- * cached table, no call into any file system) on every mount-table notification and on a slow
- * poll, and acts on this rule:
+ * cached table, no call into any file system) on every mount-table notification and, while there is
+ * something to watch (ntfsmac_mw_timer_needed), on a slow poll, and acts on this rule:
  *
  *   A FUSE mount that is owned by the uid of a live worker, that is not the recorded mount of
  *   a volume of the daemon (live, being torn down, or kept because its mount outlived the
@@ -295,6 +295,20 @@ ntfsmac_mw_identity ntfsmac_mw_identity_at(const ntfsmac_mw_mount *m, size_t n, 
 
 /* Monotonic milliseconds, the clock of ntfsmac_mw_step(). */
 uint64_t ntfsmac_mw_now_ms(void);
+
+/*
+ * T-M7-92: what gives the watcher's timer (the safety net behind the mount events) something to do. Without any
+ * of these the timer is off, and the daemon of a Mac without an NTFS disk is not woken 43,200 times a day.
+ */
+typedef struct ntfsmac_mw_timer_in {
+	bool live;     /* a worker is live: only then can a mount be stray */
+	bool kept;     /* a mount point outlived its teardown: is its mount still in the table? (T-M7-138) */
+	bool unreaped; /* the list of unreaped children is not empty: the check reaps it (T-M7-33) */
+	bool recheck;  /* a volume still waits for the end of such a child, to look at its device again */
+} ntfsmac_mw_timer_in;
+
+/* Must the timer run? The rule is the same when the system gives no mount events. NULL: it must. */
+bool ntfsmac_mw_timer_needed(const ntfsmac_mw_timer_in *in);
 
 /*
  * Platform lister: the rows of ntfsmac_mounts_read() (mounts.h), reduced, in a new array that the

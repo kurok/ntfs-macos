@@ -15,6 +15,10 @@
 # stays. Nothing of the daemon holds the device, and the disk can be ejected without force. Then, with
 # the real worker, a fresh image mounts rw (c).
 #
+# I-DMN-43 (T-M7-92) comes after it, with a new start of the daemon and the real worker: when does the watcher
+# read the mount table on its timer? The daemon counts those looks and writes the count when the timer starts and
+# when it stops. Looks for a mount event are not counted.
+#
 # Negative control: the same suite with a daemon from before T-M7-78 (dmn_vm.sh --daemon-from) must
 # fail in part a: the reason is `spawn`, and the mount on `victim` stays.
 [ "$(/usr/sbin/sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo "$0: guest only" >&2; exit 2; }
@@ -170,6 +174,38 @@ i=0
 while [ "$(ls -A /Volumes)" != "$vols0" ] && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
 eq "I-SBX-13: /Volumes is as before (no mount point directory left)" "$(ls -A /Volumes)" "$vols0"
 check "I-SBX-13: no macFUSE mount is left" sh -c "! mount | grep -q macfuse"
+
+echo "== I-DMN-43 (T-M7-92): the timer of the mount table watcher runs only while there is something to watch"
+start_daemon # a new log
+# timer_said runs|stops: the count in the last such line of the log; empty when there is none
+timer_said() { logcat | sed -n "s/.*the mount table timer $1.*(\([0-9]*\) looks by it.*/\1/p" | tail -1; }
+said_n() { [ "$(logcat | grep -cF "the mount table timer $1")" -ge "$2" ]; }
+sleep 12
+eq "I-DMN-43: no look by the timer in 12 s without a volume" "$(logcat | grep -cF 'the mount table timer')" 0
+img=$(fresh_image clean-64m-4k)
+bsd=$(attach_image "$img")
+wait_for 120 has_state "$bsd" Mounted || true
+mount_diag "$bsd"
+eq "I-DMN-43: the volume mounts rw" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
+check "I-DMN-43: the timer runs with a live worker" wait_for 10 said_n runs 1
+eq "I-DMN-43: and it had made no look before" "$(timer_said runs)" 0
+sleep 8
+check "I-DMN-43: it does not stop while the volume is mounted" lacks "$(logcat)" "the mount table timer stops"
+"$CLI" unmount "$bsd" 2>&1
+check "I-DMN-43: the volume is unmounted" wait_for 90 has_state "$bsd" Appeared
+check "I-DMN-43: the timer stops after the unmount" wait_for 30 said_n stops 1
+n43=$(timer_said stops)
+check "I-DMN-43: it looked at least 4 times while the volume was mounted (${n43:-none})" [ "${n43:-0}" -ge 4 ]
+sleep 12
+"$CLI" mount "$bsd" 2>&1
+check "I-DMN-43: the volume is mounted again" wait_for 120 has_state "$bsd" Mounted
+check "I-DMN-43: the timer runs again" wait_for 10 said_n runs 2
+eq "I-DMN-43: and it made no look in the 12 s between" "$(timer_said runs)" "$n43"
+logcat | grep -F 'the mount table timer' | sed 's/^/EVIDENCE I-DMN-43 log: /'
+"$CLI" unmount "$bsd" >/dev/null 2>&1
+check "I-DMN-43: and unmounts" wait_for 90 has_state "$bsd" Appeared
+detach_image "$bsd"
+rm -f "$img"
 
 echo "-- children log"
 sudo -n tail -n 20 "$CLOG" 2>/dev/null || true

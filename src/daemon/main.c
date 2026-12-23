@@ -20,8 +20,8 @@
  *     requirement; the entry removals are compare-and-remove besides).
  *   - the control socket and the XPC listener have threads of their own; list and status read the
  *     registry under one short mutex and never wait for a volume queue.
- *   - the mount-table watcher (H1 of the T-M4-06 review) has a queue of its own: a 2 s timer and a
- *     kqueue VFS event wake it.
+ *   - the mount-table watcher (H1 of the T-M4-06 review) has a queue of its own: a kqueue VFS event
+ *     wakes it, and a 2 s timer while there is something to watch (T-M7-92).
  *   - SIGTERM runs on_term() on the main queue: ntfsmac_daemon_stop_order() (stop_order.c,
  *     T-M7-28) sets g_stopping, stops the listeners, settles the volumes and only then stops Disk
  *     Arbitration (da_close) and closes the journal. The Disk Arbitration object is used only
@@ -1285,11 +1285,74 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 	return ok;
 }
 
+/*
+ * T-M7-92: the 2 s timer is the safety net behind the mount events, and it runs only while it has something to
+ * do (ntfsmac_mw_timer_needed()). It is started in the critical section that makes the reason true, so a worker
+ * is never live without it, and stopped only by mw_timer_update(), at one of its own turns. The rule is the same
+ * when the system gives no mount events ("polling only", mw_start()): without a live worker there is nothing to
+ * judge, and every attach reads the table for its baseline before its worker is live. That read must work, so a
+ * run of failed reads (g_mw.fail_streak) from before the pause ends there.
+ */
+static dispatch_source_t g_mw_timer; /* (m) */
+static bool g_mw_timer_on;           /* (m) */
+static bool g_mw_timer_said;         /* g_mw_q only: the log says that the timer runs */
+static unsigned long g_mw_looks;     /* g_mw_q only: the looks that the timer made, for the log */
+
+/* Caller holds g_mu. */
+static void mw_timer_set(bool on)
+{
+	if (g_mw_timer == NULL || on == g_mw_timer_on)
+		return;
+	g_mw_timer_on = on;
+	if (on)
+		dispatch_source_set_timer(g_mw_timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)MW_POLL_S * NSEC_PER_SEC),
+					  (uint64_t)MW_POLL_S * NSEC_PER_SEC, NSEC_PER_SEC / 4);
+	else
+		dispatch_source_set_timer(g_mw_timer, DISPATCH_TIME_FOREVER, 0, 0);
+}
+
+/* On g_mw_q. A child that joins the list after it is counted here queues another call (mw_unreaped_fn()). */
+static void mw_timer_update(void *p)
+{
+	ntfsmac_mw_timer_in in;
+	bool on;
+	vol *v;
+
+	(void)p;
+	memset(&in, 0, sizeof in);
+	in.unreaped = ntfsmac_mw_reap_pending() > 0; /* outside g_mu: the list has a mutex of its own */
+	pthread_mutex_lock(&g_mu);
+	for (v = g_vols; v != NULL; v = v->next) {
+		in.live = in.live || v->wk_live;
+		in.kept = in.kept || v->mp_kept;
+		in.recheck = in.recheck || v->unreaped.pid > 1 || v->recheck_queued;
+	}
+	on = ntfsmac_mw_timer_needed(&in);
+	mw_timer_set(on);
+	pthread_mutex_unlock(&g_mu);
+	if (!on && g_mw_timer_said) {
+		g_mw_timer_said = false;
+		NTFSMAC_LOGI("the mount table timer stops: nothing to watch (%lu looks by it)", g_mw_looks);
+	}
+}
+
 static void mw_timer_fn(void *p)
 {
-	(void)p;
-	if (!stopping())
-		(void)mw_check(-1, NULL, NULL);
+	if (stopping())
+		return;
+	if (!g_mw_timer_said) {
+		g_mw_timer_said = true;
+		NTFSMAC_LOGI("the mount table timer runs (%lu looks by it before)", g_mw_looks);
+	}
+	g_mw_looks++;
+	(void)mw_check(-1, NULL, NULL);
+	mw_timer_update(p);
+}
+
+/* The list of unreaped children got one: mw_check() must come to reap it, also when no volume is mounted. */
+static void mw_unreaped_fn(void)
+{
+	dispatch_async_f(g_mw_q, NULL, mw_timer_update);
 }
 
 static int g_kq = -1;
@@ -1313,10 +1376,14 @@ static void mw_start(void)
 
 	g_mw_q = dispatch_queue_create("org.ntfs-macos.mountwatch", DISPATCH_QUEUE_SERIAL);
 	t = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, g_mw_q);
-	dispatch_source_set_timer(t, dispatch_time(DISPATCH_TIME_NOW, (int64_t)MW_POLL_S * NSEC_PER_SEC),
-				  (uint64_t)MW_POLL_S * NSEC_PER_SEC, NSEC_PER_SEC / 4);
+	dispatch_source_set_timer(t, DISPATCH_TIME_FOREVER, 0, 0); /* until there is something to watch */
 	dispatch_source_set_event_handler_f(t, mw_timer_fn);
 	dispatch_resume(t);
+	pthread_mutex_lock(&g_mu);
+	g_mw_timer = t;
+	pthread_mutex_unlock(&g_mu);
+	ntfsmac_mw_on_unreaped(mw_unreaped_fn);
+	mw_unreaped_fn(); /* the reconciliation can have left a child */
 
 	/* A mount or unmount anywhere wakes the watcher at once; the timer is the safety net. */
 	g_kq = kqueue();
@@ -1628,6 +1695,7 @@ static void keep_schedule(vol *v);
 static void mp_keep(vol *v)
 {
 	pthread_mutex_lock(&g_mu);
+	mw_timer_set(true); /* T-M7-92: the watcher looks whether the mount leaves the table */
 	v->mp_kept = true;
 	pthread_mutex_unlock(&g_mu);
 	v->keep_tries = 0;
@@ -2001,6 +2069,8 @@ static bool worker_abandon(vol *v, ntfsmac_child *child)
 		pthread_mutex_unlock(&g_mu);
 		earlier_pending = earlier > 1 && ntfsmac_mw_pending_has(earlier);
 		pthread_mutex_lock(&g_mu);
+		if (pid > 1)
+			mw_timer_set(true); /* T-M7-92: the watcher queues the re-check */
 		ntfsmac_unreaped_hand_over(&v->unreaped, pid, earlier_pending);
 		pthread_mutex_unlock(&g_mu);
 		if (pid > 1)
@@ -3483,6 +3553,7 @@ static void attach_run(void *arg)
 	copy_str(v->mountpoint, sizeof v->mountpoint, mp.path);
 	v->wk_uid = cuid;
 	v->wk_gid = cgid;
+	mw_timer_set(true); /* T-M7-92: before the worker counts as live */
 	v->wk_live = true;
 	ntfsmac_uev_begin(&v->uev, v->session_id);
 	pthread_mutex_unlock(&g_mu);

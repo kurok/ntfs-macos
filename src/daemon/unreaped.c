@@ -30,17 +30,29 @@
 static pthread_mutex_t g_pend_mu = PTHREAD_MUTEX_INITIALIZER;
 static pid_t g_pend[MW_PENDING_MAX];
 static unsigned g_npend;
+static void (*g_on_unreaped)(void); /* under g_pend_mu; called outside it */
 static _Thread_local pid_t t_handed; /* ntfsmac_mw_take_handed_over() */
+
+void ntfsmac_mw_on_unreaped(void (*fn)(void))
+{
+	pthread_mutex_lock(&g_pend_mu);
+	g_on_unreaped = fn;
+	pthread_mutex_unlock(&g_pend_mu);
+}
 
 bool ntfsmac_mw_track_unreaped(pid_t pid)
 {
+	void (*told)(void);
 	bool taken;
 
 	pthread_mutex_lock(&g_pend_mu);
 	taken = g_npend < MW_PENDING_MAX;
 	if (taken)
 		g_pend[g_npend++] = pid;
+	told = g_on_unreaped;
 	pthread_mutex_unlock(&g_pend_mu);
+	if (taken && told != NULL)
+		told();
 	t_handed = taken ? pid : -1;
 	/* A full list means 64 children stuck at once: the 65th stays unreaped, the daemon goes on. */
 	if (!taken)

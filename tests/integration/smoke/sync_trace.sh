@@ -261,8 +261,9 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
-# shellcheck source=../../../scripts/lib/deps.sh
-. "$root/scripts/lib/deps.sh"
+vmd_who=sync_trace
+# shellcheck source=../../../scripts/lib/vm-driver.sh
+. "$root/scripts/lib/vm-driver.sh"
 out=$root/tests/results/evidence/m206
 runs=5
 vm=
@@ -282,7 +283,7 @@ if [ -z "$vm" ]; then
 	vm=m206-$$
 	own_vm=1
 fi
-vmfull=ntfsmac-${vm#ntfsmac-}
+name=ntfsmac-${vm#ntfsmac-}
 
 # shellcheck disable=SC2329 # runs from the EXIT trap
 cleanup() {
@@ -292,9 +293,8 @@ cleanup() {
 }
 guest_traps cleanup
 
-tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
-[ -n "$tarball" ] || { echo "sync_trace: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }
-[ -f "$root/third_party/cache/$tarball" ] || sh "$root/scripts/fetch-deps.sh" ntfs-3g >&2
+vmd_tarball_name
+[ -f "$root/third_party/cache/$vmd_tarball" ] || sh "$root/scripts/fetch-deps.sh" ntfs-3g >&2
 
 if [ "$own_vm" = 1 ]; then
 	"$tart_sh" clone "$vm" --from golden >&2
@@ -302,12 +302,9 @@ if [ "$own_vm" = 1 ]; then
 fi
 
 echo "sync_trace: building NTFS-3G and the probe in the guest" >&2
-(cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock \
-	third_party/patches src/probe "third_party/cache/$tarball" tests/integration/smoke/sync_probe.c \
-	tests/integration/smoke/sync_trace.sh) |
-	tart exec -i "$vmfull" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree'
+vmd_ntfs3g_inputs tests/integration/smoke/sync_probe.c tests/integration/smoke/sync_trace.sh | vmd_unpack tree
 "$tart_sh" exec "$vm" -- \
-	'cd ~/ntfsmac/tree && sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build 2>&1 | tail -2 && cc -Wall -Wextra -Werror -o ~/ntfsmac/sync_probe tests/integration/smoke/sync_probe.c' >&2 ||
+	"$(vmd_ntfs3g_cmd) 2>&1 | tail -2 && cc -Wall -Wextra -Werror -o ~/ntfsmac/sync_probe tests/integration/smoke/sync_probe.c" >&2 ||
 	{ echo "sync_trace: guest build failed" >&2; exit 2; }
 
 mkdir -p "$out"

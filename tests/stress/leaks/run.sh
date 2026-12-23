@@ -38,8 +38,9 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
-# shellcheck source=../../../scripts/lib/deps.sh
-. "$root/scripts/lib/deps.sh"
+vmd_who=leaks
+# shellcheck source=../../../scripts/lib/vm-driver.sh
+. "$root/scripts/lib/vm-driver.sh"
 py=${PYTHON:-python3}
 out=
 fx=
@@ -103,17 +104,16 @@ lim() {
 }
 
 # the patched-line map needs only the pinned tarball and the patches (host side, nothing is built)
-tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
-[ -n "$tarball" ] || { echo "leaks: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }
-[ -f "$root/third_party/cache/$tarball" ] ||
-	{ echo "leaks: $root/third_party/cache/$tarball is missing; copy it from the main checkout or run scripts/fetch-deps.sh ntfs-3g" >&2; exit 2; }
+vmd_tarball_name
+[ -f "$root/third_party/cache/$vmd_tarball" ] ||
+	{ echo "leaks: $root/third_party/cache/$vmd_tarball is missing; copy it from the main checkout or run scripts/fetch-deps.sh ntfs-3g" >&2; exit 2; }
 # the option string the guest part copies must still be the one the daemon builds
 opt='backend=fskit,local,norecover,noatime,windows_names,'
 grep -q "$opt\"" "$root/src/options/options.c" && grep -q 'nocompression,no_detach,streams_interface=openxattr' "$root/src/options/options.c" &&
 	grep -q "backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,streams_interface=openxattr" "$here/leaks_guest.sh" ||
 	{ echo "leaks: the option string of leaks_guest.sh no longer matches src/options/options.c" >&2; exit 2; }
 "$py" -B "$here/classify.py" selftest >&2 || { echo "leaks: classifier selftest failed" >&2; exit 2; }
-"$py" -B "$here/classify.py" patched-map --tarball "$root/third_party/cache/$tarball" \
+"$py" -B "$here/classify.py" patched-map --tarball "$root/third_party/cache/$vmd_tarball" \
 	--patches "$root/third_party/patches/ntfs-3g" --out "$out/patched-map.json" >"$out/patched-map.txt" ||
 	{ echo "leaks: could not build the patched-line map" >&2; exit 2; }
 
@@ -142,10 +142,9 @@ else
 	saved=0
 fi
 echo "leaks: build-ntfs3g.sh in the guest (a no-op when the seed is current)" >&2
-(cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock \
-	third_party/patches src/probe "third_party/cache/$tarball") |
-	lim 120 "copying the build inputs" tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree'
-lim 600 "the NTFS-3G build in the guest" "$tart_sh" exec "$name" -- 'cd ~/ntfsmac/tree && sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build 2>&1' >&2 ||
+vmd_ntfs3g_inputs |
+	lim 120 "copying the build inputs" tart exec -i "$name" /bin/sh -c "$(vmd_unpack_cmd tree)"
+lim 600 "the NTFS-3G build in the guest" "$tart_sh" exec "$name" -- "$(vmd_ntfs3g_cmd) 2>&1" >&2 ||
 	{ echo "leaks: guest build failed" >&2; exit 2; }
 if [ -n "$deps_tar" ]; then
 	lim 300 "saving $deps_tar" tart exec "$name" /bin/sh -c 'cd ~/ntfsmac && tar -cf - deps build' >"$tmp/deps.tar" &&

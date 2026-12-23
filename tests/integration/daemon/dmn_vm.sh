@@ -89,8 +89,9 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
-# shellcheck source=../../../scripts/lib/deps.sh
-. "$root/scripts/lib/deps.sh"
+vmd_who=dmn_vm
+# shellcheck source=../../../scripts/lib/vm-driver.sh
+. "$root/scripts/lib/vm-driver.sh"
 name=ntfsmac-dmn-$$
 build=$root/build/release
 daemon_build=
@@ -211,10 +212,7 @@ if [ "$keep" -eq 1 ]; then
 fi
 guest_traps cleanup
 
-tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
-[ -n "$tarball" ] || { echo "dmn_vm: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }
-[ -f "$root/third_party/cache/$tarball" ] || { [ -n "$deps_tar" ] && [ -f "$deps_tar" ]; } ||
-	{ echo "dmn_vm: $root/third_party/cache/$tarball is missing; run scripts/fetch-deps.sh ntfs-3g" >&2; exit 2; }
+vmd_need_tarball "$deps_tar"
 
 "$tart_sh" clone "$name" --from "$base" >&2
 if [ "$graphics" -eq 1 ]; then "$tart_sh" run "$name" --graphics >&2; else "$tart_sh" run "$name" >&2; fi
@@ -223,12 +221,7 @@ if [ -n "$deps_tar" ] && [ -f "$deps_tar" ]; then
 	echo "dmn_vm: NTFS-3G from $deps_tar (no build)" >&2
 	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/deps && mkdir -p ~/ntfsmac && tar -xf - -C ~/ntfsmac' <"$deps_tar"
 else
-	echo "dmn_vm: building NTFS-3G in the guest" >&2
-	(cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock \
-		third_party/patches src/probe "third_party/cache/$tarball") |
-		tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree'
-	"$tart_sh" exec "$name" -- 'cd ~/ntfsmac/tree && env -u CFLAGS -u LDFLAGS sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build 2>&1' >&2 ||
-		{ echo "dmn_vm: guest build failed" >&2; exit 2; }
+	vmd_ntfs3g
 	if [ -n "$deps_tar" ]; then
 		# the key of this checkout goes into the tar, so that a later run can tell whether it is current (M5-F07)
 		{ tart exec "$name" /bin/sh -c 'cd ~/ntfsmac && tar -cf - deps' >"$deps_tar" &&
@@ -243,7 +236,7 @@ cp "$daemon_build/src/daemon/ntfsmacd" "$build/src/cli/ntfsmac" "$tmp/bin/"
 [ -z "$asan_rt" ] || cp "$asan_rt" "$tmp/bin/"
 (cd "$root" && tar -cf - include integration src/probe src/volmark src/common src/cli src/daemon src/journal \
 	src/policy src/options src/sanitize tests/integration/daemon tests/integration/finder tests/stress/kill tests/perf tests/tools) |
-	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/dmn && mkdir -p ~/ntfsmac/dmn && tar -xf - -C ~/ntfsmac/dmn'
+	vmd_unpack dmn
 (cd "$tmp" && tar -cf - bin) | tart exec -i "$name" /bin/sh -c 'tar -xf - -C ~/ntfsmac/dmn'
 if [ -n "$need" ]; then
 	for f in $need; do

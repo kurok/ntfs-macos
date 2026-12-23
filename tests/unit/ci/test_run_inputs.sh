@@ -306,7 +306,7 @@ v=$work/vt
 mkdir -p "$v/tests/integration/daemon" "$v/vm/macos" "$v/scripts/lib" "$v/third_party/cache" "$v/bld/src/daemon" "$v/bld/src/cli" "$v/fx"
 cp "$repo/tests/integration/daemon/dmn_vm.sh" "$v/tests/integration/daemon/"
 cp "$repo/scripts/run-inputs.sh" "$v/scripts/"
-cp "$repo/scripts/lib/deps.sh" "$repo/scripts/lib/guest.sh" "$v/scripts/lib/"
+cp "$repo/scripts/lib/deps.sh" "$repo/scripts/lib/guest.sh" "$repo/scripts/lib/vm-driver.sh" "$v/scripts/lib/"
 printf '#!/bin/sh\necho "tart.sh $*" >>"%s/tart.log"\nexit 3\n' "$work" >"$v/vm/macos/tart.sh"
 echo 'ntfs-3g v http://example.invalid/f.tgz 00' >"$v/third_party/deps.lock"
 chmod +x "$v/vm/macos/tart.sh"
@@ -358,7 +358,8 @@ grep -q 'layout pkg' "$repo/tests/integration/packaging/pkg_vm.sh" && grep -q 'l
 check "pkg_vm.sh and dmn_vm.sh use different layouts" "$r"
 for f in tests/integration/daemon/dmn_vm.sh tests/integration/daemon/attach_vm.sh; do
 	grep -q 'run-inputs.sh" fixtures-check' "$repo/$f" && r=0 || r=1; check "$f checks the fixtures stamp" "$r"
-	grep -q 'env -u CFLAGS -u LDFLAGS sh scripts/build-ntfs3g.sh' "$repo/$f" && r=0 || r=1; check "$f builds with CFLAGS and LDFLAGS unset (as the key assumes)" "$r"
+	grep -qE '^[[:space:]]*vmd_ntfs3g$' "$repo/$f" && grep -q 'env -u CFLAGS -u LDFLAGS sh scripts/build-ntfs3g.sh' "$repo/scripts/lib/vm-driver.sh" && r=0 || r=1
+	check "$f builds with CFLAGS and LDFLAGS unset (as the key assumes), through scripts/lib/vm-driver.sh" "$r"
 done
 for f in tests/stress/soak/mix_host.sh tests/stress/disconnect/run.sh tests/stress/kill/run.sh tests/stress/leaks/run.sh tests/perf/run.sh; do
 	grep -q 'run-inputs.sh" record' "$repo/$f" && r=0 || r=1; check "$f records inputs.txt" "$r"

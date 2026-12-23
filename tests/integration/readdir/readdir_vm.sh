@@ -20,8 +20,9 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
-# shellcheck source=../../../scripts/lib/deps.sh
-. "$root/scripts/lib/deps.sh"
+vmd_who=readdir_vm
+# shellcheck source=../../../scripts/lib/vm-driver.sh
+. "$root/scripts/lib/vm-driver.sh"
 name=ntfsmac-rdir-$$
 deps_tar= sizes="1000 10000" reps=3 out= keep=0 strict= tmo=5400
 die2() { echo "readdir_vm: $*" >&2; exit 2; }
@@ -46,9 +47,7 @@ if [ -n "$deps_tar" ]; then
 	sh "$root/scripts/run-inputs.sh" deps-check "$deps_tar" --key "$(sh "$root/scripts/run-inputs.sh" deps-key)" --layout dmn ||
 		{ echo "readdir_vm: --deps-tar refused" >&2; exit 2; }
 fi
-tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
-[ -n "$deps_tar" ] || [ -f "$root/third_party/cache/$tarball" ] ||
-	{ echo "readdir_vm: $root/third_party/cache/$tarball is missing; run scripts/fetch-deps.sh ntfs-3g" >&2; exit 2; }
+vmd_need_tarball "$deps_tar"
 
 cleanup() {
 	if [ "$keep" -eq 0 ]; then
@@ -67,15 +66,13 @@ if [ -n "$deps_tar" ]; then
 		die2 "could not unpack $deps_tar in the guest"
 else
 	echo "readdir_vm: building NTFS-3G in the guest" >&2
-	(cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock third_party/patches src/probe \
-		"third_party/cache/$tarball") |
-		tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree' ||
+	vmd_ntfs3g_inputs | vmd_unpack tree ||
 		die2 "could not copy the NTFS-3G sources into the guest"
-	"$tart_sh" exec "$name" -- 'cd ~/ntfsmac/tree && env -u CFLAGS -u LDFLAGS sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build >~/ntfsmac/build.log 2>&1 || { tail -20 ~/ntfsmac/build.log; exit 1; }' >&2 ||
+	"$tart_sh" exec "$name" -- "$(vmd_ntfs3g_cmd) >~/ntfsmac/build.log 2>&1 || { tail -20 ~/ntfsmac/build.log; exit 1; }" >&2 ||
 		{ echo "readdir_vm: guest build failed" >&2; exit 2; }
 fi
 (cd "$root" && tar -cf - tests/integration/readdir) |
-	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/rdir && mkdir -p ~/ntfsmac/rdir && tar -xf - -C ~/ntfsmac/rdir' ||
+	vmd_unpack rdir ||
 	die2 "could not copy the test into the guest"
 "$tart_sh" exec "$name" -- 'cd ~/ntfsmac/rdir/tests/integration/readdir && cc -O2 -Wall -Wno-deprecated-declarations -o dirtests dirtests.c' >&2 ||
 	{ echo "readdir_vm: dirtests build failed" >&2; exit 2; }

@@ -29,7 +29,8 @@
 #   slow      the mount_timeout regression: a probe that answers 12 s late; I-DMN-31 (T-M7-28, a stop
 #             during the probe); I-DMN-35 (T-M7-62, a stop after the session began: no worker)
 #   stray     I-SBX-13 (T-M7-78): a hijacked worker that mounts on a directory of the user and never mounts its own
-#             volume: the failed start removes that mount (the stand-in of I-SBX-09 as the daemon's worker)
+#             volume: the failed start removes that mount (the stand-in of I-SBX-09 as the daemon's worker);
+#             I-DMN-43 (T-M7-92): the timer of the mount table watcher is off while there is nothing to watch
 #   u15       U15: does Apple's ntfs.fs mount the vmk-split and mirror-split images (no daemon)
 #   stress-kill   tests/stress/kill/kill_guest.sh (T-M5-05, S-KILL-*): repeated SIGKILL of the worker, the daemon
 #             and the macFUSE module process and the yank of the image, KILL_REPS (default 2) times each, with

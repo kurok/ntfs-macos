@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-MW-01..24: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
+ * U-DMN-MW-01..26: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
  * The decision is a pure function over lists; the bounded child runs real processes but touches
  * no mount. The real mount table and the force-unmount are covered by the VM driver.
  */
@@ -1484,6 +1484,70 @@ static void test_spawn_gate(void)
 	CHECK_EQ_INT(g_gate_calls, 0);
 }
 
+/*
+ * U-DMN-MW-25 (T-M7-92): when the watcher needs its timer. Each input alone keeps it on, so every one of the 16
+ * rows but the first is true: a rule that forgot one input would fail in the row that has only that one.
+ */
+static void test_timer_needed(void)
+{
+	unsigned row;
+
+	for (row = 0; row < 16; row++) {
+		ntfsmac_mw_timer_in in = {
+			.live = (row & 1u) != 0,
+			.kept = (row & 2u) != 0,
+			.unreaped = (row & 4u) != 0,
+			.recheck = (row & 8u) != 0,
+		};
+
+		if (ntfsmac_mw_timer_needed(&in) != (row != 0)) {
+			fprintf(stderr, "U-DMN-MW-25: row %u\n", row);
+			CHECK_EQ_INT(ntfsmac_mw_timer_needed(&in), row != 0);
+		}
+	}
+	/* nothing known about the state: the safety net stays */
+	CHECK(ntfsmac_mw_timer_needed(NULL));
+}
+
+static unsigned g_tracked_calls;
+
+static void tracked_fn(void)
+{
+	g_tracked_calls++;
+}
+
+/*
+ * U-DMN-MW-26 (T-M7-92): a child that joins the list of unreaped children wakes the watcher, whose timer may be
+ * off. The child ends by itself here, so nothing is signalled.
+ */
+static void test_unreaped_wakes(void)
+{
+	pid_t pid;
+	int i;
+
+	ntfsmac_mw_on_unreaped(tracked_fn);
+	g_tracked_calls = 0;
+	pid = fork();
+	if (pid == 0)
+		_exit(0);
+	CHECK(pid > 1);
+	if (pid <= 1) {
+		ntfsmac_mw_on_unreaped(NULL);
+		return;
+	}
+	CHECK(ntfsmac_mw_track_unreaped(pid));
+	CHECK_EQ_INT(g_tracked_calls, 1);
+	for (i = 0; i < 500 && ntfsmac_mw_pending_has(pid); i++) {
+		struct timespec ts = { 0, 10000000L };
+
+		(void)ntfsmac_mw_reap_pending();
+		nanosleep(&ts, NULL);
+	}
+	CHECK(!ntfsmac_mw_pending_has(pid));
+	CHECK_EQ_INT(g_tracked_calls, 1); /* a child that leaves the list wakes nobody */
+	ntfsmac_mw_on_unreaped(NULL);
+}
+
 int main(void)
 {
 	test_basic();
@@ -1515,6 +1579,8 @@ int main(void)
 	test_spawn_gate();
 	test_shared_reader();
 	test_lookup_reader();
+	test_timer_needed();
+	test_unreaped_wakes();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

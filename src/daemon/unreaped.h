@@ -24,6 +24,13 @@ extern "C" {
 bool ntfsmac_mw_track_unreaped(pid_t pid);
 
 /*
+ * T-M7-92: `fn` is called after each child that joined the list, on the thread that handed it over. The watcher
+ * reaps the list on a timer that runs only when it is needed, so it must hear of a new child. The caller of
+ * ntfsmac_mw_track_unreaped() can hold a lock: `fn` must not block and must take none. NULL: nobody is told.
+ */
+void ntfsmac_mw_on_unreaped(void (*fn)(void));
+
+/*
  * T-M7-147: the child that the calling thread handed over last, since it last asked: its pid, 0 when there was
  * none, -1 when the full list did not take it. A bounded run hands its child over on the thread of its caller,
  * so a caller that asks before the run (to forget an older one) and after it knows the child that it left.

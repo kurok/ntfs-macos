@@ -46,7 +46,7 @@
 #   NTFSMAC_STAGE_LIMITS="daemon=10000,stress-soak=6000"   (stage=seconds, comma-separated)
 #
 # Usage: vm/macos/run-suite.sh --work DIR [--quick] [--cases GLOB] [--fixtures DIR] [--lanes 1|2]
-#                              [--deps-tar FILE] [--no-guest-build] [--slot-dir DIR] [--dry-run]
+#                              [--no-guest-build] [--slot-dir DIR] [--dry-run]
 #   --work DIR      work directory: stages.tsv, logs/, results/ (harness result files and evidence),
 #                   artifacts/<stage>/, and suite.rc (this script's exit status)
 #   --quick         only the harness cases of env B (default I-INT-*); no compat, daemon or stress
@@ -54,8 +54,6 @@
 #                   and stress stages are then skipped
 #   --fixtures DIR  the image files for the daemon suites (tests/fixtures/gen/*.sh --export DIR);
 #                   without it the daemon stage is skipped
-#   --deps-tar FILE a tar of the guest's NTFS-3G build, passed to the daemon suites (they save it
-#                   there when it does not exist)
 #   --slot-dir DIR  directory of the VM slot locks: slot-N is taken with mkdir for the whole run
 #                   (a `pid` file names the holder; a lock whose holder is gone is removed). The
 #                   slots are those of NTFSMAC_VM_SLOTS (default "1 2"). Default directory:
@@ -84,7 +82,6 @@ work=
 quick=0
 cases=
 fixtures=
-deps_tar=
 guest_build=1
 slot_dir=
 dry=0
@@ -95,7 +92,6 @@ while [ $# -gt 0 ]; do
 	--quick) quick=1 ;;
 	--cases) [ $# -ge 2 ] || die "--cases needs a pattern"; cases=$2; shift ;;
 	--fixtures) [ $# -ge 2 ] || die "--fixtures needs a directory"; fixtures=$2; shift ;;
-	--deps-tar) [ $# -ge 2 ] || die "--deps-tar needs a file"; deps_tar=$2; shift ;;
 	--slot-dir) [ $# -ge 2 ] || die "--slot-dir needs a directory"; slot_dir=$2; shift ;;
 	--lanes) [ $# -ge 2 ] || die "--lanes needs 1 or 2"; lanes=$2; shift ;;
 	--no-guest-build) guest_build=0 ;;
@@ -109,7 +105,6 @@ case $lanes in 1 | 2) ;; *) die "--lanes (or NTFSMAC_LANES) must be 1 or 2, not 
 [ "$dry" -eq 1 ] || [ -n "$work" ] || die "--work is required"
 case $work in '' | /*) ;; *) work=$(pwd)/$work ;; esac
 case $fixtures in '' | /*) ;; *) fixtures=$(pwd)/$fixtures ;; esac
-case $deps_tar in '' | /*) ;; *) deps_tar=$(pwd)/$deps_tar ;; esac
 if [ -z "$slot_dir" ]; then
 	[ -n "${NTFSMAC_VM_SLOT_DIR:-}${NTFSMAC_STATE:-}${HOME:-}" ] || die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or pass --slot-dir DIR"
 	slot_dir=${NTFSMAC_VM_SLOT_DIR:-${NTFSMAC_STATE:-$HOME/.cache/ntfsmac-vm}/slots}
@@ -816,7 +811,6 @@ st_daemon() {
 		# this run holds the first slot; dmn_all.sh runs a second guest only when another slot of slot_dir is free (with two
 		# lanes both are held by this run in phase 2, so it then shares guests in one; NTFSMAC_DMN_SHARE=0: the old order)
 		set -- --fixtures "$fixtures" --out-dir "$work/artifacts/daemon"
-		[ -z "$deps_tar" ] || set -- "$@" --deps-tar "$deps_tar"
 		if [ "$lanes" -ge 2 ]; then set -- "$@" --lane-slot-dir "$slot_dir"; else set -- "$@" --lanes 1; fi
 		stage daemon "tests/integration/daemon/dmn_all.sh --fixtures DIR (every I-DMN driver; module-level drivers share a guest)" \
 			sh "$root/tests/integration/daemon/dmn_all.sh" "$@"

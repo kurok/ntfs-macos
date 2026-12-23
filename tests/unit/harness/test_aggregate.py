@@ -860,6 +860,12 @@ class RunSuiteTest(unittest.TestCase):
         self.assertEqual(st["stress"], ("skip", "none registered"))
         self.assertEqual(os.listdir(self.slots), [])  # the slot lock is released
 
+    def test_no_option_for_a_deps_tar(self):
+        # nothing is saved or shared between the guests of a suite run (T-M7-129)
+        r = self.run_suite("--deps-tar", "deps.tar", "--dry-run")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("unknown option: --deps-tar", r.stderr.decode())
+
     def test_guest_build_runs_first_in_a_full_run_and_a_failure_skips_the_rest(self):
         r = self.run_suite()
         self.assertEqual(r.returncode, 0, r.stderr.decode())

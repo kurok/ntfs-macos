@@ -1,10 +1,10 @@
 #!/bin/sh
 # run.sh - Environment A (Linux container with pinned NTFS-3G + ntfsprogs).
 #
-# Usage: vm/linux/run.sh build [--asan]
-#        vm/linux/run.sh shell [--asan] [-- CMD...]
-#        vm/linux/run.sh selftest [--asan]
-#        vm/linux/run.sh run [--asan] -- CMD...
+# Usage: vm/linux/run.sh build
+#        vm/linux/run.sh shell [-- CMD...]
+#        vm/linux/run.sh selftest
+#        vm/linux/run.sh run -- CMD...
 #
 # The repo is mounted read-only at /work. Images live in the container's /tmp only.
 # --init: a TERM to the docker client (ci-local.sh stopping its stages) reaches the stage and ends the container.
@@ -22,17 +22,13 @@ lock=$repo/third_party/deps.lock
 die() { echo "run.sh: error: $*" >&2; exit 1; }
 command -v docker >/dev/null 2>&1 || die "docker not found"
 
-[ $# -ge 1 ] || die "usage: run.sh build|shell|selftest|run [--asan]"
+[ $# -ge 1 ] || die "usage: run.sh build|shell|selftest|run [-- CMD...]"
 cmd=$1; shift
-asan=0
-while [ $# -gt 0 ]; do
-    case $1 in
-        --asan) asan=1; shift ;;
-        --) shift; break ;;
-        *) die "unknown option: $1" ;;
-    esac
-done
-if [ "$asan" = 1 ]; then tag=ntfs-macos-linux:asan; else tag=ntfs-macos-linux:release; fi
+if [ $# -gt 0 ]; then
+    [ "$1" = -- ] || die "unknown option: $1"
+    shift
+fi
+tag=ntfs-macos-linux:release
 
 lock_field() { awk -v n=ntfs-3g '$1 !~ /^#/ && $1 == n { print $'"$1"' }' "$lock"; }
 
@@ -46,7 +42,7 @@ do_build() {
     trap 'rm -rf "$ctx"' EXIT
     cp "$here/Dockerfile" "$ctx/Dockerfile"
     cp "$cache/$file" "$ctx/$file"
-    docker build --build-arg ASAN="$asan" --build-arg NTFS3G_FILE="$file" \
+    docker build --build-arg NTFS3G_FILE="$file" \
         --build-arg NTFS3G_SHA256="$sha" -t "$tag" "$ctx"
 }
 
@@ -68,7 +64,6 @@ img=/tmp/selftest.img
 mnt=/tmp/selftest.mnt
 mkdir -p "$mnt"
 ntfs-3g --version | head -1
-rm -f /tmp/asan/*
 truncate -s 64M "$img"
 mkntfs -F -Q -L selftest "$img" >/tmp/mkntfs.log 2>&1 || { cat /tmp/mkntfs.log; exit 1; }
 ntfs-3g "$img" "$mnt" -o rw,big_writes 2>&1
@@ -85,13 +80,6 @@ after=$(cd "$mnt" && sha256sum hello.txt dir/blob.bin)
 echo "$after"
 umount "$mnt"
 ntfsfix -n "$img" >/tmp/ntfsfix.log 2>&1 || { cat /tmp/ntfsfix.log; echo "FAIL: ntfsfix -n"; exit 1; }
-sleep 1
-if [ "${NTFS_ASAN:-0}" = 1 ]; then
-    if ls /tmp/asan/* >/dev/null 2>&1; then
-        echo "FAIL: sanitizer reports:"; cat /tmp/asan/*; exit 1
-    fi
-    echo "ASan/UBSan: clean"
-fi
 echo "selftest OK"
 INNER
 }

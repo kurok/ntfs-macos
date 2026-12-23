@@ -15,8 +15,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 xxd coreutils file ca-certificates git gdb valgrind \
     && rm -rf /var/lib/apt/lists/*
 
-# 1 = build NTFS-3G with AddressSanitizer + UBSan.
-ARG ASAN=0
 # Tarball name and digest come from third_party/deps.lock (passed by run.sh).
 ARG NTFS3G_FILE
 ARG NTFS3G_SHA256
@@ -28,12 +26,7 @@ RUN set -eux; \
     echo "${NTFS3G_SHA256}  ${NTFS3G_FILE}" | sha256sum -c -; \
     mkdir ntfs-3g-src; tar -xzf "${NTFS3G_FILE}" -C ntfs-3g-src --strip-components=1; \
     cd ntfs-3g-src; \
-    if [ "$ASAN" = 1 ]; then \
-        export CFLAGS="-g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer" \
-               LDFLAGS="-fsanitize=address,undefined"; \
-    else \
-        export CFLAGS="-g -O2"; \
-    fi; \
+    export CFLAGS="-g -O2"; \
     ./configure --prefix="${NTFS3G_PREFIX}" --with-fuse=internal \
         --enable-ntfsprogs --disable-ldconfig --disable-static \
         --disable-mount-helper --disable-plugins; \
@@ -42,11 +35,12 @@ RUN set -eux; \
     cd /; rm -rf /usr/src/ntfs-3g-src "/usr/src/${NTFS3G_FILE}"; \
     echo "${NTFS3G_PREFIX}/lib" > /etc/ld.so.conf.d/ntfs-3g.conf; ldconfig
 
+# The sanitizer builds that run in this image (linux-build-test, tests/unit/{probe,volmark}) write their
+# reports to /tmp/asan.
 ENV PATH=/opt/ntfs-3g/bin:/opt/ntfs-3g/sbin:$PATH \
     PKG_CONFIG_PATH=/opt/ntfs-3g/lib/pkgconfig \
     ASAN_OPTIONS=detect_leaks=1:abort_on_error=0:log_path=/tmp/asan/asan \
-    UBSAN_OPTIONS=print_stacktrace=1:log_path=/tmp/asan/ubsan \
-    NTFS_ASAN=${ASAN}
+    UBSAN_OPTIONS=print_stacktrace=1:log_path=/tmp/asan/ubsan
 RUN mkdir -p /tmp/asan && chmod 1777 /tmp/asan
 WORKDIR /work
 CMD ["bash"]

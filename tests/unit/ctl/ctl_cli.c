@@ -2,6 +2,7 @@
 /*
  * U-CTL-CLI-01..05: the `ntfsmac` CLI library. U-CTL-CLI-08 (T-M7-60): `unmount_running`.
  * U-CTL-CLI-09 (T-M7-77): every volume reason has a sentence in a failed `mount` and in `status`.
+ * U-CTL-CLI-11 (T-M7-141): docs/REASONS.md has every reason word of the code, and no other.
  *   01 reason, refusal and error text tables cover every code
  *   02 request builder: escaping and the size limit
  *   03 safe printing of strings that are not trustworthy
@@ -575,12 +576,12 @@ static void test_render(void)
 		CHECK(ntfsmac_cli_vreason_text("", buf, sizeof buf) == NULL);
 		CHECK(ntfsmac_cli_vreason_text("nope", buf, sizeof buf) == NULL);
 	}
-	/* the reasons that `list` explains under its table: a wait, no action */
-	CHECK(ntfsmac_report_reason_waits("no_console_user") && ntfsmac_report_reason_waits("unmount_running"));
-	CHECK(ntfsmac_report_reason_waits("stopping")); /* T-M7-28 */
-	CHECK(!ntfsmac_report_reason_waits("passive_mode")); /* promises nothing at login */
-	CHECK(!ntfsmac_report_reason_waits("probe_failed") && !ntfsmac_report_reason_waits("macfuse"));
-	CHECK(!ntfsmac_report_reason_waits(NULL) && !ntfsmac_report_reason_waits("nope"));
+	/* the reasons that `list` explains under its table: a wait and no action, or a repair by ntfsmac */
+	CHECK(ntfsmac_report_reason_noted("no_console_user") && ntfsmac_report_reason_noted("unmount_running"));
+	CHECK(ntfsmac_report_reason_noted("stopping")); /* T-M7-28 */
+	CHECK(!ntfsmac_report_reason_noted("passive_mode")); /* promises nothing at login */
+	CHECK(!ntfsmac_report_reason_noted("probe_failed") && !ntfsmac_report_reason_noted("macfuse"));
+	CHECK(!ntfsmac_report_reason_noted(NULL) && !ntfsmac_report_reason_noted("nope"));
 
 	/* T-M7-23 review: list keeps its columns and adds one note per such reason, under the table */
 	cap_open(&c);
@@ -601,6 +602,21 @@ static void test_render(void)
 		CHECK(n != NULL && strstr(n, "disk") == NULL); /* the notes are the last lines */
 	}
 	CHECK(strstr(c.out, "macfuse:") == NULL);
+	cap_free(&c);
+
+	/* T-M7-141: and for the two that ntfsmac itself can repair, with the repair */
+	CHECK(ntfsmac_report_reason_noted("mirror_split") && ntfsmac_report_reason_noted("marker_interrupted"));
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_LIST,
+		"{\"ok\":true,\"volumes\":[{\"bsd\":\"disk4s1\",\"label\":\"A\",\"state\":\"Failed\","
+		"\"reason\":\"mirror_split\"},{\"bsd\":\"disk5s1\",\"label\":\"B\",\"state\":\"Mounted\","
+		"\"mount\":\"ro\",\"reason\":\"marker_interrupted\"}]}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, 0);
+	CHECK(strstr(c.out, "\nmirror_split: An update of the volume's file table was interrupted; run `ntfsmac repair "
+			    "--sync-mirror`, or chkdsk on Windows.\n") != NULL);
+	CHECK(strstr(c.out, "\nmarker_interrupted: Marking the volume was interrupted; mounted read-only. If it "
+			    "does not mount again, run `ntfsmac repair --sync-mirror`") != NULL);
 	cap_free(&c);
 
 	/*
@@ -881,16 +897,17 @@ static void test_render(void)
 /* ---------------- 09 ---------------- */
 
 /*
- * U-CTL-CLI-09 (T-M7-77): walk the reasons of a Failed volume. The first line of a failed `mount`
+ * U-CTL-CLI-09 (T-M7-77; T-M7-141: also the words of a volume that is mounted read-only or was
+ * refused): walk the reasons of a volume. The first line of a failed `mount`
  * is a sentence that tells the reason, then the token in brackets; `status` has the token, a colon
  * and a sentence. A new reason without a text fails here.
  */
 static void test_vreasons(void)
 {
-	int i;
+	const char *t;
+	size_t i;
 
-	for (i = 1; i < (int)NTFSMAC_VREASON_COUNT_; i++) {
-		const char *t = ntfsmac_report_vreason_token((ntfsmac_vol_reason)i);
+	for (i = 0; (t = ntfsmac_report_reason_word(i)) != NULL; i++) {
 		char reply[256], tail[80], head[80];
 		const char *nl, *at;
 		cap c;
@@ -929,6 +946,107 @@ static void test_vreasons(void)
 		CHECK(c.outlen > 2 && strcmp(c.out + c.outlen - 2, ".\n") == 0);
 		cap_free(&c);
 	}
+	CHECK(i > (size_t)NTFSMAC_VREASON_COUNT_); /* report_test.c: each token of the enums is in the table */
+}
+
+/* ---------------- 11 ---------------- */
+
+/* Is `w` in the first column of a table row under the heading `head` of the document? How many times? */
+static int doc_has(const char *doc, const char *head, const char *w)
+{
+	const char *at = strstr(doc, head), *end;
+	char row[80];
+	int n = 0;
+
+	if (at == NULL)
+		return 0;
+	end = strstr(at + strlen(head), "\n## ");
+	snprintf(row, sizeof row, "\n| `%s` |", w);
+	while ((at = strstr(at, row)) != NULL && (end == NULL || at < end)) {
+		n++;
+		at++;
+	}
+	return n;
+}
+
+static int doc_rows(const char *doc, const char *head)
+{
+	const char *at = strstr(doc, head), *end;
+	int n = 0;
+
+	if (at == NULL)
+		return 0;
+	end = strstr(at + strlen(head), "\n## ");
+	while ((at = strstr(at, "\n|")) != NULL && (end == NULL || at < end)) {
+		n++;
+		at++;
+	}
+	return n - 2; /* without the two lines of the head; every other row counts, also one without a word */
+}
+
+static void doc_want(const char *doc, const char *head, const char *w)
+{
+	int n = doc_has(doc, head, w);
+
+	if (n != 1)
+		fprintf(stderr, "docs/REASONS.md: %d rows for `%s` under \"%s\", want 1\n", n, w, head + 1);
+	CHECK_EQ_INT(n, 1);
+}
+
+/*
+ * U-CTL-CLI-11 (T-M7-141): each word of the code has one row in its table of docs/REASONS.md, and the
+ * tables have no other row.
+ */
+static void test_reasons_doc(void)
+{
+	static const char vol[] = "\n## Reasons of a volume\n", cmd[] = "\n## Reasons of a refused command\n";
+	static const char *const op[] = {
+#define X(member, word, c) word,
+		NTFSMAC_CTL_OP_WORD_LIST(X)
+#undef X
+	};
+	FILE *f = fopen(NTFSMAC_REASONS_DOC, "r");
+	static char doc[65536];
+	const char *w;
+	size_t i, k, len;
+	int rows;
+
+	CHECK(f != NULL);
+	if (f == NULL)
+		return;
+	len = fread(doc, 1, sizeof doc - 1, f);
+	fclose(f);
+	CHECK(len > 0 && len < sizeof doc - 1);
+	doc[len] = '\0';
+
+	for (i = 0; (w = ntfsmac_report_reason_word(i)) != NULL; i++)
+		doc_want(doc, vol, w);
+	CHECK_EQ_INT(doc_rows(doc, vol), (int)i);
+
+	for (i = 0; (w = ntfsmac_cli_gate_word(i)) != NULL; i++)
+		doc_want(doc, cmd, w);
+	rows = (int)i;
+	/* the words that the daemon makes from an enum: each has a text here, and so a row */
+	for (i = 1; i < 64; i++) {
+		const char *g = ntfsmac_priv_gate_name((ntfsmac_policy_gate)i);
+		const char *e = ntfsmac_priv_write_reason((ntfsmac_volmark_effect)(i - 1)); /* from 0 */
+
+		if (ntfsmac_cli_gate_text(g) == NULL || (e != NULL && ntfsmac_cli_gate_text(e) == NULL))
+			fprintf(stderr, "no text for %s or %s\n", g, e != NULL ? e : "-");
+		CHECK(ntfsmac_cli_gate_text(g) != NULL && (e == NULL || ntfsmac_cli_gate_text(e) != NULL));
+	}
+	for (i = 0; i < NTFSMAC_CTL_REFUSE_COUNT_; i++, rows++)
+		doc_want(doc, cmd, ntfsmac_ctl_refusal_name((ntfsmac_ctl_refusal)i));
+	for (i = 0; i < sizeof op / sizeof op[0]; i++) {
+		bool counted = ntfsmac_cli_gate_text(op[i]) != NULL;
+
+		for (k = 0; k < i && !counted; k++) /* a word is in the list once per command */
+			counted = strcmp(op[k], op[i]) == 0;
+		doc_want(doc, cmd, op[i]);
+		if (!counted)
+			rows++;
+	}
+	CHECK_EQ_INT(doc_rows(doc, cmd), rows);
 }
 
 /* ---------------- 05 ---------------- */
@@ -1855,6 +1973,7 @@ int main(void)
 	test_safe();
 	test_render();
 	test_vreasons();
+	test_reasons_doc();
 	test_end_to_end();
 	test_server_uid();
 	test_privileged();

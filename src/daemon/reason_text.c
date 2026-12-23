@@ -9,7 +9,7 @@
 
 static const struct reason_row {
 	const char *token;
-	bool waits;
+	bool noted;
 	const char *text;
 } rows[] = {
 	{"probe_failed", false, "the volume could not be checked"},
@@ -43,11 +43,13 @@ static const struct reason_row {
 	{"unclean_log", false, "the NTFS journal shows an unclean shutdown; run chkdsk on Windows"},
 	{"hibernated", false, "Windows hibernation or fast startup is on; boot Windows, run powercfg /h off, shut down fully"},
 	{"unknown", false, "the safety check could not finish"},
+	{"mirror_split", true, "an update of the volume's file table was interrupted; run `ntfsmac repair --sync-mirror`, or chkdsk on Windows"},
 	{"names_not_nfc", false, "the volume holds names this Mac cannot handle safely (not in NFC, or with characters this version does not know); rename them on Windows or Linux"},
 	{"refused", false, "the volume is damaged or not supported"},
 	{"other_driver", false, "another driver has the volume mounted"},
 	{"journal", false, "the session journal could not be written"},
 	{"marker_failed", false, "could not mark the volume; mounted read-only"},
+	{"marker_interrupted", true, "marking the volume was interrupted; mounted read-only. If it does not mount again, run `ntfsmac repair --sync-mirror`, or chkdsk on Windows"},
 	{"binding_after_mark", false, "the disk changed while it was being marked"},
 	{"engine_ro", false, "the engine mounted read-only"},
 };
@@ -71,9 +73,14 @@ const char *ntfsmac_report_reason_text(const char *token)
 	return r != NULL ? r->text : "";
 }
 
-bool ntfsmac_report_reason_waits(const char *token)
+const char *ntfsmac_report_reason_word(size_t i)
+{
+	return i < sizeof rows / sizeof rows[0] ? rows[i].token : NULL;
+}
+
+bool ntfsmac_report_reason_noted(const char *token)
 {
 	const struct reason_row *r = find(token);
 
-	return r != NULL && r->waits;
+	return r != NULL && r->noted;
 }

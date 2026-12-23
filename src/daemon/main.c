@@ -3626,11 +3626,14 @@ static void attach_run(void *arg)
 	if (!ro_final) {
 		notify(v, NTFSMAC_NOTIFY_MOUNTED_RW, NULL);
 	} else {
-		if (ba.res.reason == NTFSMAC_SREASON_MARKER_INTERRUPTED)
+		if (ba.res.reason == NTFSMAC_SREASON_MARKER_INTERRUPTED) {
 			notify(v, NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED,
 			       "The volume is mounted read-only. If it does not mount again, run "
 			       "ntfsmac repair --sync-mirror or Windows chkdsk.");
-		notify_token(v, NTFSMAC_NOTIFY_MOUNTED_RO, ro_token);
+			notify(v, NTFSMAC_NOTIFY_MOUNTED_RO, NULL); /* the reason was just said */
+		} else {
+			notify_token(v, NTFSMAC_NOTIFY_MOUNTED_RO, ro_token);
+		}
 	}
 	(void)mw_check(-1, NULL, NULL); /* a hijack during the mount wait is seen before the first tick */
 	goto out;

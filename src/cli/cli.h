@@ -80,6 +80,9 @@ int ntfsmac_cli_req_end(ntfsmac_cli_req *r);
 const char *ntfsmac_cli_reason_text(const char *code);
 /* Text for a refusal id such as "not_admin", or NULL. */
 const char *ntfsmac_cli_refusal_text(const char *id);
+/* The word of row `i` of the gate texts, NULL after the last one: for the test that compares docs/REASONS.md. */
+const char *ntfsmac_cli_gate_word(size_t i);
+
 /* Text for the reason of a refused journal_clear or repair ("probe_not_clean"), or NULL. */
 const char *ntfsmac_cli_gate_text(const char *id);
 /*
@@ -101,7 +104,7 @@ const char *ntfsmac_cli_status_text(ntfsmac_ctl_cmd cmd, const char *status);
 /*
  * The reason of a volume as a sentence, written to `buf`, from the table that the notifications use
  * (src/daemon/reason_text.h, T-M7-77), or NULL if the token has no text. `list` prints it only for
- * a reason that needs a wait (ntfsmac_report_reason_waits(), "no_console_user", T-M7-23).
+ * a reason with a note (ntfsmac_report_reason_noted(), "no_console_user", T-M7-23).
  */
 const char *ntfsmac_cli_vreason_text(const char *token, char *buf, size_t cap);
 /* Text for an error code such as "bad_json", or NULL. */

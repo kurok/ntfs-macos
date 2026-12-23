@@ -211,6 +211,11 @@ static const struct {
 	 "and unplug the disk, attach it again, then try again."},
 };
 
+const char *ntfsmac_cli_gate_word(size_t i)
+{
+	return i < sizeof gate_text / sizeof gate_text[0] ? gate_text[i].id : NULL;
+}
+
 const char *ntfsmac_cli_gate_text(const char *id)
 {
 	size_t i;

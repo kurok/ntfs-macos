@@ -63,6 +63,9 @@ worker_pids() { ps -axo pid=,comm= | awk -v c="$INSTALL/ntfsmac-worker" '$2 == c
 worker_ppids() { ps -axo ppid=,comm= | awk -v c="$INSTALL/ntfsmac-worker" '$2 == c { print $1 }'; }
 workers() { worker_pids | wc -l | tr -d ' '; }
 daemon_pid() { sudo -n launchctl print system/$LABEL | sed -n 's/^[[:space:]]*pid = //p'; }
+job_gone() { ! sudo -n launchctl print system/$LABEL >/dev/null 2>&1; }
+# the job is unloaded and its process $dp, read before the stop, has ended
+daemon_gone() { [ -n "$dp" ] && job_gone && ! ps -p "$dp" >/dev/null 2>&1; }
 # every tracked worker pid is the worker itself and its parent is the daemon (kill-group, the
 # parent walk of ADR-019 check 2 and the exit status depend on it)
 workers_are_children() { dp=$(daemon_pid); [ -n "$dp" ] && [ "$(worker_ppids | grep -vx "$dp" | wc -l | tr -d ' ')" = 0 ] && [ "$(workers)" -ge 1 ]; }
@@ -178,7 +181,14 @@ check "with no journal entry" [ "$(journal_count)" = 0 ]
 echo "== 3. stopping the job unmounts what it serves; starting it attaches again"
 "$CLI" mount "$cb" 2>&1
 wait_for 90 sh -c "[ \"\$($CLI list | awk -v l=$CLEAN '\$2 == l { print \$3 \" \" \$4 }')\" = 'Mounted rw' ]"
+# bootout does not wait for the daemon: it returned after about 15 ms, and the daemon ended after 100 to 190 ms
+# (15 stops, 2026-12-23). So the checks wait for the end of the job and of its process. launchd kills a daemon that
+# hangs after 60 s, so the end alone is not enough: the daemon must also have logged that it stopped.
+dp=$(daemon_pid)
+log3=$(logcat | wc -l | tr -d ' ')
 sudo -n launchctl bootout system/$LABEL
+check "after the stop the daemon (pid ${dp:-none}) has ended" wait_for 70 daemon_gone
+check "it ended by itself (it logged its stop)" contains "$(logcat | sed -n "$((log3 + 1)),\$p")" "ntfsmacd: stopped"
 check "after the stop no macfuse mount is left" wait_for 60 sh -c "[ \"\$(mount | grep -F macfuse | grep -vcF $HOME/pre)\" = 0 ]"
 check "after the stop no worker runs" [ "$(workers)" = 0 ]
 check "the stop settled the rw session (no journal entry)" [ "$(journal_count)" = 0 ]
@@ -193,7 +203,6 @@ check "dirty-flag is Mounted ro again" sh -c "[ \"\$($CLI list | awk -v l=$DIRTY
 # waits for the end of the job and of the worker, not for a fixed time.
 echo "== 3b. I-DMN-32: stopping the job while a program writes to the rw volume"
 b32=$(bsd_of $CLEAN)
-job_gone() { ! sudo -n launchctl print system/$LABEL >/dev/null 2>&1; }
 no_worker() { [ "$(workers)" = 0 ]; }
 log0=$(logcat | wc -l | tr -d ' ')
 # one 1 KiB line every 50 ms on a descriptor held open for writing; ends when a write fails

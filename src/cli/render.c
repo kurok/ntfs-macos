@@ -268,7 +268,9 @@ static void list_notes(FILE *f, const json_node *vols)
 		char text[NTFSMAC_CLI_TEXT_MAX];
 		bool seen = false;
 
-		if (!ntfsmac_report_reason_noted(r) || ntfsmac_cli_vreason_text(r, text, sizeof text) == NULL)
+		/* no reason is never noted; the test for NULL is for the analyzer, which does not see the other file */
+		if (r == NULL || !ntfsmac_report_reason_noted(r) ||
+		    ntfsmac_cli_vreason_text(r, text, sizeof text) == NULL)
 			continue;
 		for (u = vols->first; u != v && !seen; u = u->next) {
 			const char *ur = u->type == JSON_OBJECT ? json_member_str(u, "reason") : NULL;

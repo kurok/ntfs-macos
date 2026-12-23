@@ -75,7 +75,6 @@ static int run(const char *fmt, ...)
 
 /* ---------------- the real session facts, with the device node replaced by an image ---------------- */
 
-static ntfsmac_session_sys_real g_real;
 static ntfsmac_session_sys g_sys;
 
 static int vm_open(void *ctx, const char *bsd, bool writable)
@@ -512,11 +511,9 @@ int main(int argc, char **argv)
 	snprintf(g_jdir, sizeof(g_jdir), "%s/journal", g_work);
 	snprintf(path, sizeof(path), "%s/worker.log", g_work);
 	g_log_fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0644);
-	ntfsmac_session_sys_real_init(&g_real, NULL);
-	g_sys = g_real.sys;
+	ntfsmac_session_sys_real_init(&g_sys);
 	g_sys.open_device = vm_open;
 	g_sys.describe = vm_describe;
-	g_sys.ctx = &g_real;
 	spawn_cfg(NULL);
 
 	if (only == NULL || !strcmp(only, "refuse"))

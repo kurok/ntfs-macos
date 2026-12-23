@@ -1405,11 +1405,11 @@ typedef struct ntfsmac_session_sys {
 	uint64_t (*new_session_id)(void *ctx); /* non-zero, unique per read/write session */
 } ntfsmac_session_sys;
 
-typedef struct ntfsmac_session_sys_real {
-	ntfsmac_session_sys sys;
-	ntfsmac_da *da; /* for describe(); NULL: describe fails, so every binding fails closed */
-} ntfsmac_session_sys_real;
-void ntfsmac_session_sys_real_init(ntfsmac_session_sys_real *r, ntfsmac_da *da);
+/*
+ * The real facts; none of them uses `ctx`. The caller sets its own describe() after this call. The one that
+ * is set here answers NTFSMAC_DMN_E_NOTIMPL, so that without it every binding fails closed.
+ */
+void ntfsmac_session_sys_real_init(ntfsmac_session_sys *s);
 
 /* Configuration of the daemon that the session code reads. */
 typedef struct ntfsmac_session_config {
@@ -1911,8 +1911,7 @@ ntfsmac_dmn_status ntfsmac_conflict_scan(const char *fs_dir, ntfsmac_conflict_re
 ntfsmac_dmn_status ntfsmac_conflict_detect(ntfsmac_conflict_report *out);
 
 /* Passive-mode gates (section 8.4); `r` NULL is treated as passive. */
-bool ntfsmac_passive_allows_dissent(const ntfsmac_conflict_report *r);
-bool ntfsmac_passive_allows_automount(const ntfsmac_conflict_report *r);
+bool ntfsmac_passive_allows_claim(const ntfsmac_conflict_report *r); /* the dissent and the automatic attach */
 /*
  * `ntfsmac mount` in passive mode: OK only when no file system has the
  * volume mounted now (`volume_mounted_by_other`, from DAVolumePath);

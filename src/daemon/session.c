@@ -175,13 +175,13 @@ static int real_reset_flags(void *ctx, int fd)
 	return ntfsmac_fd_reset_flags(fd);
 }
 
-static ntfsmac_dmn_status real_describe(void *ctx, const char *bsd, ntfsmac_disk_info *out)
+/* The caller must set its own: a binding without a description fails closed (NTFSMAC_BIND_NO_ANSWER). */
+static ntfsmac_dmn_status describe_not_set(void *ctx, const char *bsd, ntfsmac_disk_info *out)
 {
-	ntfsmac_session_sys_real *r = ctx;
-
-	if (r->da == NULL)
-		return NTFSMAC_DMN_E_NOTIMPL;
-	return ntfsmac_da_describe(r->da, bsd, out);
+	(void)ctx;
+	(void)bsd;
+	(void)out;
+	return NTFSMAC_DMN_E_NOTIMPL;
 }
 
 static ntfsmac_dmn_status real_volmark(void *ctx, const ntfsmac_volmark_run *run,
@@ -236,21 +236,19 @@ static uint64_t real_new_session_id(void *ctx)
 	return id != 0 ? id : (uint64_t)time(NULL) | 1u;
 }
 
-void ntfsmac_session_sys_real_init(ntfsmac_session_sys_real *r, ntfsmac_da *da)
+void ntfsmac_session_sys_real_init(ntfsmac_session_sys *s)
 {
-	memset(r, 0, sizeof *r);
-	r->da = da;
-	r->sys.ctx = r;
-	r->sys.open_device = real_open_device;
-	r->sys.close_fd = real_close_fd;
-	r->sys.dev_identity = real_dev_identity;
-	r->sys.read_block0 = real_read_block0;
-	r->sys.reset_flags = real_reset_flags;
-	r->sys.describe = real_describe;
-	r->sys.volmark = real_volmark;
-	r->sys.sync_device = real_sync_device;
-	r->sys.now = real_now;
-	r->sys.new_session_id = real_new_session_id;
+	memset(s, 0, sizeof *s);
+	s->open_device = real_open_device;
+	s->close_fd = real_close_fd;
+	s->dev_identity = real_dev_identity;
+	s->read_block0 = real_read_block0;
+	s->reset_flags = real_reset_flags;
+	s->describe = describe_not_set;
+	s->volmark = real_volmark;
+	s->sync_device = real_sync_device;
+	s->now = real_now;
+	s->new_session_id = real_new_session_id;
 }
 
 /* ------------------------------------------------------------------ */

@@ -114,12 +114,9 @@ static void test_passive_gates(void)
 	ntfsmac_conflict_report passive = {true, 1, 1u << NTFSMAC_CONFLICT_PARAGON};
 
 	/* U-DMN-CFL-05: passive mode issues no dissent and no automount. */
-	CHECK(ntfsmac_passive_allows_dissent(&active));
-	CHECK(ntfsmac_passive_allows_automount(&active));
-	CHECK(!ntfsmac_passive_allows_dissent(&passive));
-	CHECK(!ntfsmac_passive_allows_automount(&passive));
-	CHECK(!ntfsmac_passive_allows_dissent(NULL));
-	CHECK(!ntfsmac_passive_allows_automount(NULL));
+	CHECK(ntfsmac_passive_allows_claim(&active));
+	CHECK(!ntfsmac_passive_allows_claim(&passive));
+	CHECK(!ntfsmac_passive_allows_claim(NULL));
 
 	/* `ntfsmac mount` in passive mode: only on a volume nobody has mounted. */
 	CHECK_EQ_INT(ntfsmac_passive_check_manual_mount(&passive, false), NTFSMAC_DMN_OK);

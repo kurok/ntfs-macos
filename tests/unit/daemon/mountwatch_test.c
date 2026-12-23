@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-MW-01..22: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
+ * U-DMN-MW-01..23: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
  * The decision is a pure function over lists; the bounded child runs real processes but touches
  * no mount. The real mount table and the force-unmount are covered by the VM driver.
  */
@@ -20,6 +20,7 @@
 
 #include "check.h"
 #include "mountwatch.h"
+#include "spawn_config.h"
 
 #define UID_A 501u
 #define UID_B 502u
@@ -309,6 +310,7 @@ static void test_misc(void)
 
 	CHECK(ntfsmac_mw_fstype_is_fuse("macfuse"));
 	CHECK(ntfsmac_mw_fstype_is_fuse("osxfuse"));
+	CHECK(ntfsmac_mw_fstype_is_fuse("fusefs"));
 	CHECK(!ntfsmac_mw_fstype_is_fuse("apfs"));
 	CHECK(!ntfsmac_mw_fstype_is_fuse("ntfs"));
 	CHECK(!ntfsmac_mw_fstype_is_fuse(NULL));
@@ -1271,6 +1273,93 @@ static void test_shared_reader(void)
 #endif
 }
 
+#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
+/* A table with one mount of each macFUSE type name, a mount of another type, and two at one path. */
+static const struct {
+	const char *path, *type;
+	uint32_t flags;
+} lk_rows[] = {
+	{"/", "apfs", MNT_RDONLY},       {"/Volumes/L1", "macfuse", 0},
+	{"/Volumes/L2", "osxfuse", MNT_RDONLY}, {"/Volumes/L3", "fusefs", 0},
+	{"/Volumes/L4", "apfs", 0},      {"/Volumes/L", "macfuse", 0}, /* L1 to L5 start with its path */
+	{"/Volumes/L5", "apfs", 0},      {"/Volumes/L5", "macfuse", 0},
+};
+#define LK_ROWS ((int)(sizeof lk_rows / sizeof lk_rows[0]))
+
+static int lookup_getfsstat(struct statfs *buf, int bufsize, int flags)
+{
+	int i, cap = bufsize / (int)sizeof *buf;
+
+	CHECK_EQ_INT(flags, MNT_NOWAIT);
+	if (buf == NULL)
+		return LK_ROWS;
+	for (i = 0; i < LK_ROWS && i < cap; i++) {
+		memset(&buf[i], 0, sizeof buf[i]);
+		snprintf(buf[i].f_mntonname, sizeof buf[i].f_mntonname, "%s", lk_rows[i].path);
+		snprintf(buf[i].f_fstypename, sizeof buf[i].f_fstypename, "%s", lk_rows[i].type);
+		buf[i].f_flags = lk_rows[i].flags;
+		buf[i].f_owner = UID_A + (uid_t)i;
+		buf[i].f_fsid.val[0] = 2000 + i;
+	}
+	return i;
+}
+#endif
+
+/*
+ * U-DMN-MW-23 (T-M7-97): the lookup of the mount wait (spawn.c, the default of
+ * ntfsmac_spawn_config.mount_lookup) takes its rows from the one reader. Behind the fake getfsstat
+ * it finds a mount of each macFUSE type name and gives the row's own fields; it counts every row at
+ * the path, also those it has no room for; and a table that cannot be read, or is too large, is an
+ * error with no rows, which starts no worker.
+ */
+static void test_lookup_reader(void)
+{
+#if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
+	ntfsmac_spawn_config c;
+	ntfsmac_mount_row r[2];
+	size_t n = 99;
+	int i;
+
+	ntfsmac_spawn_config_default(&c);
+	ntfsmac_mounts_set_getfsstat(lookup_getfsstat);
+	for (i = 1; i <= 4; i++) {
+		memset(r, 0, sizeof r);
+		CHECK_EQ_INT(c.mount_lookup(lk_rows[i].path, r, 2, &n), NTFSMAC_DMN_OK);
+		CHECK_EQ_INT((int)n, 1);
+		CHECK(r[0].fuse == (i != 4) && r[0].read_only == (i == 2));
+		CHECK(r[0].owner == UID_A + (uid_t)i && r[0].id == 2000u + (uint64_t)i);
+	}
+	CHECK_EQ_INT(c.mount_lookup("/Volumes/L5", r, 2, &n), NTFSMAC_DMN_OK);
+	CHECK(n == 2 && !r[0].fuse && r[1].fuse && r[0].id == 2006 && r[1].id == 2007);
+	memset(r, 0, sizeof r);
+	CHECK_EQ_INT(c.mount_lookup("/Volumes/L5", r, 1, &n), NTFSMAC_DMN_OK);
+	CHECK(n == 2 && r[0].id == 2006 && r[1].id == 0);
+	CHECK_EQ_INT(c.mount_lookup("/Volumes/none", r, 2, &n), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT((int)n, 0);
+
+	/* the last row of a table that grew past the headroom of the first buffer */
+	ntfsmac_mounts_set_getfsstat(fake_getfsstat);
+	fk_reset(3, 40);
+	CHECK_EQ_INT(c.mount_lookup("/Volumes/R42", r, 2, &n), NTFSMAC_DMN_OK);
+	CHECK(n == 1 && r[0].fuse && r[0].id == 1042);
+
+	n = 99;
+	ntfsmac_mounts_set_getfsstat(fail_getfsstat);
+	CHECK_EQ_INT(c.mount_lookup("/", r, 2, &n), NTFSMAC_DMN_E_IO);
+	CHECK_EQ_INT((int)n, 0);
+	n = 99;
+	ntfsmac_mounts_set_getfsstat(huge_getfsstat);
+	CHECK_EQ_INT(c.mount_lookup("/", r, 2, &n), NTFSMAC_DMN_E_RANGE);
+	CHECK_EQ_INT((int)n, 0);
+
+	ntfsmac_mounts_set_getfsstat(NULL);
+	CHECK_EQ_INT(c.mount_lookup("/", r, 2, &n), NTFSMAC_DMN_OK); /* the real table */
+	CHECK(n >= 1 && !r[0].fuse);
+#else
+	fprintf(stderr, "U-DMN-MW-23: NOTE: no test seams or not macOS; skipped\n");
+#endif
+}
+
 /*
  * U-DMN-STOP-03 (T-M7-62, M7-F02): the last look before a worker's spawn (ntfsmac_mw_spawn_gate).
  * Once the daemon is stopping the answer is STOPPING whatever the mount point holds, and the look at
@@ -1365,6 +1454,7 @@ int main(void)
 	test_stray_second_mount();
 	test_spawn_gate();
 	test_shared_reader();
+	test_lookup_reader();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

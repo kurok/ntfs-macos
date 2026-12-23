@@ -130,7 +130,7 @@ cd "$d"
 ntfs="$(pkg-config --cflags libntfs-3g)"
 nlibs="$(pkg-config --libs --static libntfs-3g)"
 cc -std=c17 -Wall -Wextra -Werror -O2 -DNTFSMAC_TEST_SEAMS -I include -I src/daemon -I src/sanitize -I src/journal -I src/probe \
-	-o "$work/dmn_mirror_vm" tests/integration/daemon/dmn_mirror_vm.c src/daemon/spawn.c src/daemon/unreaped.c \
+	-o "$work/dmn_mirror_vm" tests/integration/daemon/dmn_mirror_vm.c src/daemon/spawn.c src/daemon/mounts.c src/daemon/unreaped.c \
 	src/daemon/spawn_holder.c src/daemon/usermap.c src/daemon/usermap_file.c src/daemon/status.c \
 	src/daemon/errwatch.c src/daemon/errwatch_io.c src/daemon/session.c src/daemon/ctl_journal.c src/daemon/ctl_repair_mirror.c \
 	src/daemon/ctl_parse.c src/daemon/da.c src/daemon/da_filter.c src/probe/nfc.c src/probe/nfc_utf8.c \

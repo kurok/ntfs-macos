@@ -51,6 +51,7 @@
 #include <sys/types.h>
 
 #include "internal.h"
+#include "mounts.h"   /* the reader of the table and the macFUSE type names */
 #include "unreaped.h" /* the list of unreaped children that ntfsmac_mw_run_bounded() fills */
 
 #ifdef __cplusplus
@@ -130,12 +131,6 @@ typedef struct ntfsmac_mw_watch {
 	unsigned fail_streak;   /* checks in a row whose table could not be judged */
 	uint64_t fail_since_ms; /* monotonic time of the first of them */
 } ntfsmac_mw_watch;
-
-/*
- * The largest mount table that is read (rows of getfsstat()). A larger table is not a read
- * failure: it cannot be judged, and that fails closed at once (NTFSMAC_MW_READ_TOO_BIG).
- */
-#define NTFSMAC_MW_LIST_ROWS_MAX 65536u
 
 /* What ntfsmac_mw_step() is given: the outcome of ntfsmac_mw_list(). */
 typedef enum ntfsmac_mw_read {
@@ -293,37 +288,13 @@ ntfsmac_mw_identity ntfsmac_mw_identity_at(const ntfsmac_mw_mount *m, size_t n, 
 /* Monotonic milliseconds, the clock of ntfsmac_mw_step(). */
 uint64_t ntfsmac_mw_now_ms(void);
 
-/* True if a file system type name is one of macFUSE's (reconcile.c uses the same list). */
-bool ntfsmac_mw_fstype_is_fuse(const char *fstypename);
-
 /*
- * Platform lister: getfsstat(MNT_NOWAIT) into a new array that the caller frees with free(). The
- * buffer is sized from a first call that counts the mounts and is grown when the table grew in
- * between; a failed call is tried again, at most NTFSMAC_MW_LIST_TRIES times in all, before the
- * lister gives up (E_IO). A table with more than NTFSMAC_MW_LIST_ROWS_MAX rows, counted or read,
- * gives E_RANGE at once (not retried, not a read failure: the caller fails closed). Mounts whose
- * path is longer than the field are skipped. Not implemented off macOS (E_NOTIMPL).
+ * Platform lister: the rows of ntfsmac_mounts_read() (mounts.h), reduced, in a new array that the
+ * caller frees with free(). Its statuses are those of the reader: E_IO for a table that could not be
+ * read, E_RANGE for one with too many rows (the caller fails closed), E_NOTIMPL off macOS. Mounts
+ * whose path is longer than the field are skipped.
  */
-#define NTFSMAC_MW_LIST_TRIES 4u
 ntfsmac_dmn_status ntfsmac_mw_list(ntfsmac_mw_mount **out, size_t *n);
-
-/*
- * The one reader of the mount table (T-M7-43): the getfsstat(MNT_NOWAIT) loop of ntfsmac_mw_list()
- * (tries, headroom, a full buffer read again, the bound NTFSMAC_MW_LIST_ROWS_MAX), giving the raw
- * rows in a new array that the caller frees with free(); `*n` may be 0 (then `*out` is NULL or an
- * empty array, to be freed all the same). OK, E_IO (no read worked), E_RANGE (over the bound), and
- * E_NOTIMPL off macOS. ntfsmac_mw_list() and ntfsmac_reconcile_list_mounts() both build their rows
- * from it, so neither can lose rows when the table grows between the count and the read.
- */
-struct statfs;
-ntfsmac_dmn_status ntfsmac_mounts_read(struct statfs **out, int *n);
-
-/* The getfsstat() that ntfsmac_mounts_read() calls (same arguments and result). */
-typedef int (*ntfsmac_getfsstat_fn)(struct statfs *buf, int bufsize, int flags);
-#if defined(NTFSMAC_TEST_SEAMS)
-/* Test seam: replace getfsstat() for ntfsmac_mounts_read(); NULL is the system's again. No-op off macOS. */
-void ntfsmac_mounts_set_getfsstat(ntfsmac_getfsstat_fn fn);
-#endif
 
 /*
  * Run `fn(arg)` in a child process and wait at most `timeout_ms`. OK: the child exited 0.

@@ -3,7 +3,7 @@
  * Spawn and supervision of the probe, volmark and the worker (T-M4-01).
  * ARCHITECTURE.md sections 3.1, 3.3, 3.6, 4.1 (steps 4, 7, 8), 5 and 6.
  *
- * Plain POSIX plus small macOS parts (getfsstat, the spawn flag
+ * Plain POSIX plus small macOS parts (the mount table, the spawn flag
  * POSIX_SPAWN_CLOEXEC_DEFAULT and libproc for the process tree and the open
  * descriptors of a process; /proc on Linux). No Disk Arbitration and no
  * CoreFoundation.
@@ -35,6 +35,7 @@
 #define _DARWIN_C_SOURCE 1
 #endif
 
+#include "mounts.h"
 #include "spawn_config.h"
 #include "spawn_holder.h"
 #include "unreaped.h"
@@ -1837,64 +1838,33 @@ ntfsmac_dmn_status ntfsmac_spawn_volmark(const ntfsmac_volmark_run *run, bool se
 
 #if defined(__APPLE__)
 
-/*
- * A macFUSE file system type: the list of ntfsmac_mw_fstype_is_fuse() (mountwatch.c) and of
- * reconcile.c. It is repeated here because the guest harnesses build spawn.c without
- * mountwatch.c; U-DMN-MW-08 covers the names.
- */
-static bool fstype_is_fuse(const char *name)
-{
-	static const char *const prefixes[] = {"macfuse", "osxfuse", "fusefs"};
-	size_t i;
-
-	for (i = 0; i < sizeof prefixes / sizeof prefixes[0]; i++)
-		if (strncmp(name, prefixes[i], strlen(prefixes[i])) == 0)
-			return true;
-	return false;
-}
-
-/* getfsstat(MNT_NOWAIT) returns the kernel's cached table; it does not call the file system. */
+/* The rows of the one reader (mounts.h) whose mount point is `mount_point`; no call into a file system. */
 static ntfsmac_dmn_status mount_lookup_system(const char *mount_point, ntfsmac_mount_row *rows,
 					      size_t cap, size_t *nrows)
 {
-	struct statfs *fs;
-	int n, i, tries;
+	struct statfs *fs = NULL;
+	ntfsmac_dmn_status st;
+	int n = 0, i;
 
 	*nrows = 0;
-	for (tries = 0; tries < 3; tries++) {
-		int cnt = getfsstat(NULL, 0, MNT_NOWAIT);
-
-		if (cnt < 0)
-			return NTFSMAC_DMN_E_IO;
-		fs = calloc((size_t)cnt + 8u, sizeof(*fs));
-		if (fs == NULL)
-			return NTFSMAC_DMN_E_IO;
-		n = getfsstat(fs, (int)(((size_t)cnt + 8u) * sizeof(*fs)), MNT_NOWAIT);
-		if (n < 0) {
-			free(fs);
-			return NTFSMAC_DMN_E_IO;
-		}
-		if ((size_t)n > (size_t)cnt + 7u) {
-			free(fs); /* the table grew while we looked; once more */
+	st = ntfsmac_mounts_read(&fs, &n);
+	if (st != NTFSMAC_DMN_OK)
+		return st;
+	for (i = 0; i < n; i++) {
+		if (strcmp(fs[i].f_mntonname, mount_point) != 0)
 			continue;
-		}
-		for (i = 0; i < n; i++) {
-			if (strcmp(fs[i].f_mntonname, mount_point) != 0)
-				continue;
-			if (*nrows < cap) {
-				ntfsmac_mount_row *r = &rows[*nrows];
+		if (*nrows < cap) {
+			ntfsmac_mount_row *r = &rows[*nrows];
 
-				r->fuse = fstype_is_fuse(fs[i].f_fstypename);
-				r->owner = fs[i].f_owner;
-				memcpy(&r->id, &fs[i].f_fsid, sizeof r->id);
-				r->read_only = (fs[i].f_flags & MNT_RDONLY) != 0;
-			}
-			(*nrows)++;
+			r->fuse = ntfsmac_mw_fstype_is_fuse(fs[i].f_fstypename);
+			r->owner = fs[i].f_owner;
+			memcpy(&r->id, &fs[i].f_fsid, sizeof r->id);
+			r->read_only = (fs[i].f_flags & MNT_RDONLY) != 0;
 		}
-		free(fs);
-		return NTFSMAC_DMN_OK;
+		(*nrows)++;
 	}
-	return NTFSMAC_DMN_E_IO;
+	free(fs);
+	return NTFSMAC_DMN_OK;
 }
 
 #else /* Linux: /proc/self/mountinfo, for tests */

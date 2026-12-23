@@ -1756,7 +1756,7 @@ ntfsmac_dmn_status ntfsmac_reconcile_run_live(ntfsmac_journal *j, const ntfsmac_
 					      ntfsmac_reconcile_out *out);
 
 /*
- * Platform lister (macOS: getfsstat(MNT_NOWAIT) through ntfsmac_mounts_read() of mountwatch.c, no
+ * Platform lister (macOS: getfsstat(MNT_NOWAIT) through ntfsmac_mounts_read() of mounts.c, no
  * call into the served file system). Fills a new array; the caller frees it with free(). E_IO when
  * the table could not be read, E_RANGE when it is over NTFSMAC_MW_LIST_ROWS_MAX rows. Not
  * implemented off macOS (E_NOTIMPL).

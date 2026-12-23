@@ -12,7 +12,8 @@
  * never cuts a write (M7-F08, ARCHITECTURE.md section 3.6). Exit statuses are in
  * volmark.h. The process opens no path: the device is descriptor N.
  *
- * The test build (volmark_test) also takes --stop-before-write and --no-alarm.
+ * The test build (volmark_test) also takes --stop-before-write and --no-alarm and, when built with
+ * NTFSMAC_TEST_SEAMS (not the preset `product`), --read-error-at N: a read that holds byte N fails with EIO.
  */
 #include "posix.h"
 #include "volmark.h"

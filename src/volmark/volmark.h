@@ -52,13 +52,19 @@ typedef struct volmark_args {
 	bool stop_before_write;
 	/* test build only: no 20 s alarm of our own */
 	bool no_alarm;
+	/*
+	 * test build with NTFSMAC_TEST_SEAMS only (--read-error-at N): a read that holds byte N fails with
+	 * EIO, as a bad block would. Stored as N + 1; 0 means none.
+	 */
+	uint64_t read_error_at;
 } volmark_args;
 
 /*
  * Parse the command line (args.c, pure):
  *   ntfsmac-volmark set|clear|clear-repair|sync-mirror --fd N --expect-serial <16 hex digits>
  *                   --expect-sectors <decimal> [--go-fd M] [--debug]
- * M must differ from N. `test_opts` also accepts --stop-before-write and --no-alarm. Returns
+ * M must differ from N. `test_opts` also accepts --stop-before-write, --no-alarm and, in a build with
+ * NTFSMAC_TEST_SEAMS, --read-error-at N. Returns
  * VOLMARK_EXIT_OK and fills *a, or VOLMARK_EXIT_USAGE.
  */
 int volmark_parse_args(int argc, char **argv, bool test_opts, volmark_args *a);

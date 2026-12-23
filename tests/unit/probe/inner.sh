@@ -10,7 +10,8 @@
 #   deps-release  static libntfs-3g from the pinned tarball (scripts/build-ntfs3g.sh)
 #   deps-asan     the same with -fsanitize=address,undefined
 #   fixtures      tests/fixtures/gen/{unsafe,clean,names,mirror,vmk}.sh --inner
-#   release       cmake build, ctest (the whole suite: policy, contracts, probe)
+#   release       cmake build, ctest without the label scripts: the tests of scripts do not use libntfs-3g,
+#                 and linux-build-test of ci-local.sh runs them in this image (T-M7-123)
 #   asan          the probe and its tests built with AddressSanitizer and UBSan (libntfs-3g: ASan);
 #                 the journal tests are left out: journal.c:1150 passes NULL to qsort for an empty
 #                 list, which UBSan reports on glibc (not part of T-M3-02)
@@ -82,7 +83,7 @@ finish() {
 	if [ "$do_asan" -eq 1 ]; then _left="ASan stage runs without the journal.* tests"; else _left="ASan stage not run (--no-asan)"; fi
 	[ "$do_big" -eq 1 ] || _left="$_left; no 1,000,000-entry stage"
 	[ "$quick" -eq 0 ] || _left="$_left; clean fixtures other than clean-64m-4k (--quick-fixtures)"
-	echo "probe tests: PASSED (left out: $_left)"
+	echo "probe tests: PASSED (left out: the label scripts; $_left)"
 	exit 0
 }
 
@@ -129,7 +130,7 @@ release() {
 	PKG_CONFIG_PATH=/tmp/deps-rel/lib/pkgconfig cmake -S "$work" -B /tmp/bld-rel -G Ninja \
 		-DCMAKE_BUILD_TYPE=Release "-DNTFSMAC_PROBE_FIXTURES=$fix_dirs" &&
 		cmake --build /tmp/bld-rel &&
-		ctest --test-dir /tmp/bld-rel --output-on-failure -j "$ctest_jobs" --output-junit "$out/ctest-release.xml"
+		ctest --test-dir /tmp/bld-rel -LE scripts --output-on-failure -j "$ctest_jobs" --output-junit "$out/ctest-release.xml"
 }
 stage release release
 if [ "$failed" -ne 0 ]; then finish; fi
@@ -145,7 +146,7 @@ if [ "$do_asan" -eq 1 ]; then
 		PKG_CONFIG_PATH=/tmp/deps-asan/lib/pkgconfig cmake -S "$work" -B /tmp/bld-asan -G Ninja \
 			-DCMAKE_BUILD_TYPE=Debug -DNTFSMAC_SANITIZE=address,undefined "-DNTFSMAC_PROBE_FIXTURES=$fix_dirs" &&
 			cmake --build /tmp/bld-asan &&
-			ctest --test-dir /tmp/bld-asan -E '^journal\.' --output-on-failure -j "$ctest_jobs" --output-junit "$out/ctest-asan.xml" || return 1
+			ctest --test-dir /tmp/bld-asan -E '^journal\.' -LE scripts --output-on-failure -j "$ctest_jobs" --output-junit "$out/ctest-asan.xml" || return 1
 		if ls /tmp/asan/* >/dev/null 2>&1; then
 			echo "sanitizer reports:"
 			cat /tmp/asan/*

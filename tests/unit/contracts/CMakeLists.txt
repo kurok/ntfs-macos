@@ -29,6 +29,7 @@ if(NTFSMAC_PYTHON3)
             --schema ${PROJECT_SOURCE_DIR}/docs/schemas/probe.schema.json
             --header ${PROJECT_SOURCE_DIR}/include/ntfsmac/probe.h
             --architecture ${PROJECT_SOURCE_DIR}/docs/ARCHITECTURE.md)
+  set_tests_properties(contracts.probe_schema PROPERTIES LABELS scripts)
 else()
   message(STATUS "python3 not found: contracts.probe_schema test not registered")
 endif()

@@ -1054,11 +1054,14 @@ CLEAN
 		_skipped=
 		for _p in linux asan; do
 			echo "== linux-build-test: preset $_p"
+			# a sanitizer cannot see a test of a script (T-M7-123): those run with the preset linux only
+			_le=
+			[ "$_p" != asan ] || _le=' -LE scripts'
 			echo "NOTE: fuzz.findings.F1/F3/F4/F8/F9 are not run here: the image of Environment A links pristine NTFS-3G, where these replays fail by design (they pass against the patched library in the A-unit asan stage, tests/unit/probe/inner.sh)"
 			_o=$work/A/linux-$_p.out
 			_prc=0
 			sh "$root/vm/linux/run.sh" run -- bash -c \
-				"set -e; . /work/scripts/lib/jobs.sh; jobs=\$(ntfsmac_ctest_jobs '${NTFS_LINUX_CPUS:-}'); echo \"ctest jobs: \$jobs\"; cmake --preset $_p -S /work -B /tmp/b-$_p -DNTFSMAC_NTFS3G_PATCHED=OFF >/dev/null && cmake --build /tmp/b-$_p && ctest --test-dir /tmp/b-$_p --output-on-failure -V -j \$jobs" \
+				"set -e; . /work/scripts/lib/jobs.sh; jobs=\$(ntfsmac_ctest_jobs '${NTFS_LINUX_CPUS:-}'); echo \"ctest jobs: \$jobs\"; cmake --preset $_p -S /work -B /tmp/b-$_p -DNTFSMAC_NTFS3G_PATCHED=OFF >/dev/null && cmake --build /tmp/b-$_p && ctest --test-dir /tmp/b-$_p --output-on-failure -V$_le -j \$jobs" \
 				>"$_o" 2>&1 || _prc=$?
 			cat "$_o"
 			# a test that skips a branch prints "SKIP: <reason>" (ctest -V shows it); count them (M5-F09)
@@ -1071,7 +1074,7 @@ CLEAN
 				echo "NOTE: linux build or test FAILED with preset $_p: ${_err:-exit $_prc (see the log)}"
 			fi
 		done
-		[ "$_rc" -ne 0 ] || echo "NOTE: skipped tests, counted from SKIP: lines ($_skipped); ctest -j ${_jobs:-unknown}; fuzz.findings.F1/F3/F4/F8/F9 not run here (pristine NTFS-3G, run in A-unit asan)"
+		[ "$_rc" -ne 0 ] || echo "NOTE: skipped tests, counted from SKIP: lines ($_skipped); ctest -j ${_jobs:-unknown}; preset asan without the label scripts; fuzz.findings.F1/F3/F4/F8/F9 not run here (pristine NTFS-3G, run in A-unit asan)"
 		return "$_rc"
 	}
 

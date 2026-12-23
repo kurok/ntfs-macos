@@ -32,6 +32,7 @@ find_program(NTFSMAC_PYTHON3 python3)
 if(NTFSMAC_PYTHON3)
   add_test(NAME fuzz.campaign_tools
     COMMAND ${NTFSMAC_PYTHON3} -I -B ${PROJECT_SOURCE_DIR}/tests/fuzz/campaign/test_campaign.py)
+  set_tests_properties(fuzz.campaign_tools PROPERTIES LABELS scripts)
 else()
   message(STATUS "python3 not found: fuzz.campaign_tools not registered")
 endif()

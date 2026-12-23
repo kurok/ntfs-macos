@@ -77,9 +77,11 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   set_tests_properties(ci.local_full PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS ci)
   set_tests_properties(ci.gate_cases PROPERTIES TIMEOUT 60 LABELS ci)
   # every test script under tests/unit and every selftest of tests/stress and tests/perf is named by a
-  # CMakeLists.txt (T-M7-55), plus the lint's own self-test on a fixture tree
+  # CMakeLists.txt (T-M7-55), and in this build the label `scripts` is on the tests that start no program of the build,
+  # and on no other (T-M7-123); plus the lint's own self-test on fixture trees
   add_test(NAME ci.tests_registered
-    COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_tests_registered.py --self-test ${PROJECT_SOURCE_DIR})
+    COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_tests_registered.py --self-test ${PROJECT_SOURCE_DIR}
+            ${PROJECT_BINARY_DIR})
   set_tests_properties(ci.tests_registered PROPERTIES TIMEOUT 60 LABELS ci)
   # no direct kill() in the C files of tests/unit: test_kill() of check.h refuses a process id of 1 or less, which
   # would send to the whole test run or to every process of the user (T-M7-75); plus the lint's own self-test
@@ -182,6 +184,11 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
       set_tests_properties(${_name} PROPERTIES RUN_SERIAL TRUE)
     endif()
   endforeach()
+
+  # Every test of this directory is a test of scripts: it gets the label `scripts` beside `ci`, and no sanitizer run
+  # repeats it (T-M7-123). ci.tests_registered compares the label with the command of each test of the build.
+  get_property(_tests DIRECTORY PROPERTY TESTS)
+  set_property(TEST ${_tests} APPEND PROPERTY LABELS scripts)
 else()
   message(STATUS "python3 or sh not found: the ci.* and selftest tests are not registered")
 endif()

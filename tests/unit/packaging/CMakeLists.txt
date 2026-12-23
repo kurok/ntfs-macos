@@ -109,3 +109,9 @@ if(NTFSMAC_SHELLCHECK)
                    tests/integration/packaging/pkg_vm.sh tests/integration/packaging/pkg_vm_guest.sh
            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endif()
+
+# Every test of this directory is a test of scripts: no sanitizer run repeats it (T-M7-123).
+get_property(_tests DIRECTORY PROPERTY TESTS)
+if(_tests)
+  set_property(TEST ${_tests} APPEND PROPERTY LABELS scripts)
+endif()

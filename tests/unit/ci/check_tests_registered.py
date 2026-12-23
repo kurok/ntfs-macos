@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Every test script under tests/unit, and every selftest of tests/stress and tests/perf, must be run by ctest.
+"""Every test script under tests/unit, and every selftest of tests/stress and tests/perf, must be run by ctest,
+and the label `scripts` must be on the tests that need no program of the build, and on no other.
 
 A test file that no CMakeLists.txt names is run by no stage: tests/unit/fetch/test_fetch_deps.sh was such a
 file for months (T-M7-55). This lint walks REPO (read only). Only the CMakeLists.txt files that the build
@@ -15,11 +16,20 @@ the including file; a missing DIR is ignored), with their # comments removed. It
   (c) a .py file under tests/stress or tests/perf that handles a `selftest` argument (a quoted "selftest" in
       its text) whose path, relative to REPO, is in none of those CMakeLists.txt files (the _selftests list
       of tests/unit/ci/CMakeLists.txt).
+With BUILD, a CMake build directory, it also reads the CTestTestfile.cmake files that CMake wrote there. The
+sanitizer runs leave out the label `scripts` (ctest -LE scripts, T-M7-123): a sanitizer cannot see a script. A
+compiled test with the label would lose its sanitizer run without a word, and a script test without it would run
+again in each of them. So it reports:
+  (d) a test with the label whose command or environment names a path below BUILD, which is a compiled program or
+      a file of the build. BUILD itself may be named: a lint reads there what CMake wrote;
+  (e) a test without the label that names no path below BUILD, or that is of the groups ci, harness, perf, stress.
+It sees the tests of BUILD only. A test that gets a program of the build in some builds only must have the label in
+the others only (probe.asan_reports).
 Skipped while walking: every dot-directory, build, dist, third_party, __pycache__, and any directory below
 REPO that holds its own .git (another checkout or worktree).
 --self-test runs the lint on a small fixture tree in a temporary directory and checks that exactly the
-fixture's unregistered, comment-only, unreachable and duplicate scripts are reported.
-Usage: check_tests_registered.py [--self-test] [REPO]   (at least one; exit 0 = ok, 1 = finding, 2 = usage)
+fixture's unregistered, comment-only, unreachable and duplicate scripts, and its wrong labels, are reported.
+Usage: check_tests_registered.py [--self-test] [REPO [BUILD]]   (at least one; exit 0 = ok, 1 = finding, 2 = usage)
 """
 import os
 import re
@@ -35,6 +45,12 @@ ALLOW = [
 UNIT_PATTERNS = (re.compile(r"^test_.*\.sh$"), re.compile(r"^.*_test\.sh$"), re.compile(r"^test_.*\.py$"))
 SELFTEST_RE = re.compile(r"""["']selftest["']""")
 DISCOVER_RE = re.compile(r"unittest\s+discover\s+-s\s+\$\{CMAKE_CURRENT_SOURCE_DIR\}")
+SCRIPT_GROUPS = ("ci.", "harness.", "perf.", "stress.")
+# a command of a CTestTestfile.cmake starts at the start of a line; the arguments of add_test can hold line ends
+COMMAND_RE = re.compile(r"^(?=(?:add_test|set_tests_properties|subdirs)\()", re.MULTILINE)
+# add_test("NAME" ...), or add_test([=[NAME]=] ...)
+TEST_RE = re.compile(r'(add_test|set_tests_properties)\((?:"([^"]+)"|\[(=*)\[(.+?)\]\3\])(.*)', re.DOTALL)
+LABELS_RE = re.compile(r'\sLABELS "([^"]*)"')
 SUBDIR_RE = re.compile(r"""\badd_subdirectory\s*\(\s*"?([^\s")]+)""", re.IGNORECASE)
 
 
@@ -136,6 +152,69 @@ def check(root):
     return sorted(bad)
 
 
+def check_labels(build):
+    """Return the sorted list of (test name, reason) findings for the label `scripts` in the build directory."""
+    below = build.rstrip("/") + "/"
+    compiled = {}
+    labels = {}
+    for rel in sorted(os.path.join(d, f) for d, _, names in os.walk(build) for f in names):
+        if os.path.basename(rel) != "CTestTestfile.cmake":
+            continue
+        for part in COMMAND_RE.split(read(rel)):
+            m = TEST_RE.match(part)
+            if not m:
+                continue
+            name = m.group(2) or m.group(4)
+            # what follows is where the test was registered, not what it uses
+            text = m.group(5).split(" _BACKTRACE_TRIPLES ")[0]
+            compiled[name] = compiled.get(name, False) or below in text
+            found = LABELS_RE.search(text) if m.group(1) == "set_tests_properties" else None
+            if found:
+                labels[name] = found.group(1).split(";")
+    if not compiled:
+        return [(build, "no test found in this build directory")]
+    bad = []
+    for name in sorted(compiled):
+        if "scripts" in labels.get(name, []):
+            if compiled[name]:
+                bad.append((name, "has the label scripts, but names a path of the build"))
+        elif name.startswith(SCRIPT_GROUPS) or not compiled[name]:
+            bad.append((name, "is a test of a script without the label scripts"))
+    return bad
+
+
+def self_test_labels():
+    text = ('add_test("a.compiled" "/b/rel/a" "/src/corpus")\n'
+            'set_tests_properties("a.compiled" PROPERTIES  TIMEOUT "9" _BACKTRACE_TRIPLES "/src/x;1;add_test;")\n'
+            'add_test("a.script" "/bin/sh" "/src/x.sh")\n'
+            'set_tests_properties("a.script" PROPERTIES  LABELS "ci;scripts" _BACKTRACE_TRIPLES "/b/rel/x;1;;")\n'
+            'add_test([=[a.bracket]=] "/bin/sh" "-c" [=[echo "x"\nexit 0]=])\n'
+            'set_tests_properties([=[a.bracket]=] PROPERTIES  LABELS "scripts" TIMEOUT "9")\n'
+            'add_test("ci.reads_build" "/bin/sh" "/src/y.sh" "/b/rel")\n'
+            'set_tests_properties("ci.reads_build" PROPERTIES  LABELS "ci;scripts")\n'
+            # the bad ones
+            'add_test("b.compiled_with_label" "/bin/sh" "/src/x.sh" "--tool=/b/rel/tool")\n'
+            'set_tests_properties("b.compiled_with_label" PROPERTIES  LABELS "scripts")\n'
+            'add_test("b.compiled_by_environment" "/bin/sh" "/src/x.sh")\n'
+            'set_tests_properties("b.compiled_by_environment" PROPERTIES  ENVIRONMENT "T=/b/rel/t" LABELS "scripts")\n'
+            'add_test("b.script_without_label" "/bin/sh" "/src/scripts/x.sh" "/b/release/x")\n'
+            'set_tests_properties("b.script_without_label" PROPERTIES  LABELS "ci")\n'
+            'add_test("ci.group_without_label" "/b/rel/tool")\n'
+            'subdirs("sub")\n')
+    want = ["b.compiled_by_environment", "b.compiled_with_label", "b.script_without_label", "ci.group_without_label"]
+    with tempfile.TemporaryDirectory() as tmp:
+        build = os.path.join(tmp, "rel")
+        os.makedirs(os.path.join(build, "sub"))
+        empty = check_labels(build)
+        with open(os.path.join(build, "sub", "CTestTestfile.cmake"), "w", encoding="utf-8") as fh:
+            fh.write(text.replace("/b/rel", build))
+        got = [name for name, _ in check_labels(build)]
+    if got != want or len(empty) != 1:
+        print("check_tests_registered self-test FAILED: labels %r, want %r; no tests: %r" % (got, want, empty))
+        return 1
+    return 0
+
+
 def self_test():
     fixture = {
         "CMakeLists.txt": "add_subdirectory(tests/unit/a)\nadd_subdirectory(tests/unit/h)\n"
@@ -191,6 +270,8 @@ def self_test():
         if got != want:
             print("check_tests_registered self-test FAILED: got %r, want %r" % (got, want))
             return 1
+    if self_test_labels() != 0:
+        return 1
     print("check_tests_registered self-test: ok")
     return 0
 
@@ -199,7 +280,7 @@ def main(argv):
     args = argv[1:]
     selftest = "--self-test" in args
     rest = [a for a in args if a != "--self-test"]
-    if len(rest) > 1 or (not rest and not selftest) or any(a.startswith("-") for a in rest):
+    if len(rest) > 2 or (not rest and not selftest) or any(a.startswith("-") for a in rest):
         print(__doc__.strip().splitlines()[-1], file=sys.stderr)
         return 2
     if selftest and self_test() != 0:
@@ -207,15 +288,22 @@ def main(argv):
     if not rest:
         return 0
     root = rest[0]
-    if not os.path.isdir(root):
-        print("check_tests_registered: not a directory: %s" % root, file=sys.stderr)
-        return 2
+    for path in rest:
+        if not os.path.isdir(path):
+            print("check_tests_registered: not a directory: %s" % path, file=sys.stderr)
+            return 2
     bad = check(root)
     if bad:
         print("check_tests_registered: %d test file(s) run by no ctest test (register them in a "
               "CMakeLists.txt that the build reads, or add them to ALLOW with a reason):" % len(bad))
         for rel, why in bad:
             print("  %s  (%s)" % (rel, why))
+    wrong = check_labels(rest[1]) if len(rest) > 1 else []
+    if wrong:
+        print("check_tests_registered: %d wrong label(s) (LABELS in the CMakeLists.txt of the test):" % len(wrong))
+        for name, why in wrong:
+            print("  %s  %s" % (name, why))
+    if bad or wrong:
         return 1
     print("check_tests_registered: ok")
     return 0

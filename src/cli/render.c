@@ -254,9 +254,10 @@ static const char *cell(const json_node *vol, const char *key)
 }
 
 /*
- * Under the table, one line per reason that needs only a wait (T-M7-23: no_console_user), each
- * reason once. The columns stay as they are: a note line starts with the token and a colon, so it
- * never matches a BSD name or a label in column 1 or 2 of a script that reads the table.
+ * Under the table, one line per reason that needs only a wait (T-M7-23: no_console_user) or that
+ * ntfsmac can repair (T-M7-141: mirror_split), each reason once. The columns stay as they are: a note
+ * line starts with the token and a colon, so it never matches a BSD name or a label in column 1 or 2 of
+ * a script that reads the table.
  */
 static void list_notes(FILE *f, const json_node *vols)
 {
@@ -267,7 +268,7 @@ static void list_notes(FILE *f, const json_node *vols)
 		char text[NTFSMAC_CLI_TEXT_MAX];
 		bool seen = false;
 
-		if (!ntfsmac_report_reason_waits(r) || ntfsmac_cli_vreason_text(r, text, sizeof text) == NULL)
+		if (!ntfsmac_report_reason_noted(r) || ntfsmac_cli_vreason_text(r, text, sizeof text) == NULL)
 			continue;
 		for (u = vols->first; u != v && !seen; u = u->next) {
 			const char *ur = u->type == JSON_OBJECT ? json_member_str(u, "reason") : NULL;

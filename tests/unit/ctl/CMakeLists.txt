@@ -12,6 +12,8 @@ foreach(t parse peer handle fuzz socket cli xpc)
   target_link_libraries(ctl_${t} PRIVATE ntfsmac_cli ntfsmac_options)
   add_test(NAME ctl.${t} COMMAND ctl_${t})
 endforeach()
+# U-CTL-CLI-11 (T-M7-141) compares the tables of this document with the words in the code
+target_compile_definitions(ctl_cli PRIVATE NTFSMAC_REASONS_DOC="${PROJECT_SOURCE_DIR}/docs/REASONS.md")
 set_tests_properties(ctl.socket PROPERTIES TIMEOUT 60)
 set_tests_properties(ctl.fuzz PROPERTIES TIMEOUT 120)
 add_test(NAME ctl.no_fd_passing_lint COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/no_fd_passing_lint.sh ${PROJECT_SOURCE_DIR}/src)

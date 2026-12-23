@@ -10,6 +10,7 @@
  */
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,11 +23,15 @@ extern "C" {
  */
 const char *ntfsmac_report_reason_text(const char *token);
 
+/* The token of row `i` of the table, NULL after the last one: for the test that compares docs/REASONS.md. */
+const char *ntfsmac_report_reason_word(size_t i);
+
 /*
- * True for a reason that needs no action, only a wait: the user must know what happens next, so
- * `list` prints the text under its table. For every other token `list` shows the token alone.
+ * True when `list` prints the text under its table: the user has only to wait and must know what happens
+ * next, or ntfsmac itself can repair the volume (T-M7-141: mirror_split, marker_interrupted). For every
+ * other token `list` shows the token alone.
  */
-bool ntfsmac_report_reason_waits(const char *token);
+bool ntfsmac_report_reason_noted(const char *token);
 
 #ifdef __cplusplus
 }

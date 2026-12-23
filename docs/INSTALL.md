@@ -237,7 +237,7 @@ that the job could not be unloaded, the daemon may run now: run
    | Command | What it does |
    |---|---|
    | `ntfsmac list` | show NTFS volumes |
-   | `ntfsmac status <bsd>` | show one volume and its last check |
+   | `ntfsmac status <bsd>` | show one volume and its last check. [REASONS.md](REASONS.md) explains every reason word |
    | `ntfsmac mount [--ro] <bsd>` | mount a volume (read-only with `--ro`). It waits up to 3 s and exits 0 when the volume is mounted, 1 when this mount failed or could not start (the reason and the volume are printed on stderr), and 0 with `result: started` when the mount is still in progress or has not begun yet; `ntfsmac list` then shows the final state |
    | `ntfsmac unmount [--force] <bsd>` | unmount a volume |
    | `ntfsmac doctor` | check the installation |

@@ -200,25 +200,31 @@ static void test_tokens(void)
 
 		CHECK(t[0] != '\0' && ntfsmac_report_reason_text(t)[0] != '\0');
 	}
-	for (i = 1; i <= (int)NTFSMAC_POLICY_NOTE_NAMES_NOT_NFC; i++) {
+	/* these two enums have no count: past the last value that is known here, a new one with a token needs a text */
+	for (i = 1; i < 64; i++) {
 		const char *t = ntfsmac_report_policy_note_token((ntfsmac_policy_note)i);
+		const char *u = ntfsmac_report_session_reason_token((ntfsmac_session_reason)i);
 
-		/* mirror_split has its own notification, so it has no reason text */
-		if (i == (int)NTFSMAC_POLICY_NOTE_MIRROR_SPLIT)
-			continue;
-		CHECK(t[0] != '\0' && ntfsmac_report_reason_text(t)[0] != '\0');
-	}
-	for (i = 1; i <= (int)NTFSMAC_SREASON_BINDING_AFTER_MARK; i++) {
-		const char *t = ntfsmac_report_session_reason_token((ntfsmac_session_reason)i);
-
-		if (i == (int)NTFSMAC_SREASON_MARKER_INTERRUPTED)
-			continue; /* has its own notification */
-		CHECK(t[0] != '\0' && ntfsmac_report_reason_text(t)[0] != '\0');
+		CHECK(t[0] != '\0' || i > (int)NTFSMAC_POLICY_NOTE_NAMES_NOT_NFC);
+		CHECK(t[0] == '\0' || ntfsmac_report_reason_text(t)[0] != '\0');
+		CHECK(u[0] != '\0' || i > (int)NTFSMAC_SREASON_BINDING_AFTER_MARK);
+		CHECK(u[0] == '\0' || ntfsmac_report_reason_text(u)[0] != '\0');
 	}
 	CHECK(ntfsmac_report_vreason_token(NTFSMAC_VREASON_NONE)[0] == '\0');
 	CHECK(ntfsmac_report_policy_note_token(NTFSMAC_POLICY_NOTE_NONE)[0] == '\0');
 	CHECK(ntfsmac_report_session_reason_token(NTFSMAC_SREASON_NONE)[0] == '\0');
 	CHECK(strstr(ntfsmac_report_reason_text("external_check"), "re-attach") != NULL);
+	/* T-M7-141: the two words that have a notification of their own name the repair that exists for them */
+	CHECK(strstr(ntfsmac_report_reason_text("mirror_split"), "ntfsmac repair --sync-mirror") != NULL);
+	CHECK(strstr(ntfsmac_report_reason_text("marker_interrupted"), "ntfsmac repair --sync-mirror") != NULL);
+	/* a notification holds 159 bytes of reason; unmount_running is in none */
+	for (i = 0; ntfsmac_report_reason_word((size_t)i) != NULL; i++) {
+		const char *t = ntfsmac_report_reason_word((size_t)i);
+
+		if (strcmp(t, "unmount_running") != 0 && strlen(ntfsmac_report_reason_text(t)) > 159)
+			fprintf(stderr, "%s: %zu bytes\n", t, strlen(ntfsmac_report_reason_text(t)));
+		CHECK(strcmp(t, "unmount_running") == 0 || strlen(ntfsmac_report_reason_text(t)) <= 159);
+	}
 	/* T-M7-23: no user at the console has a token of its own, not probe_failed, and a text */
 	CHECK(strcmp(ntfsmac_report_vreason_token(NTFSMAC_VREASON_NO_CONSOLE_USER), "no_console_user") == 0);
 	CHECK(strstr(ntfsmac_report_reason_text("no_console_user"), "logs in") != NULL);

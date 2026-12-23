@@ -98,8 +98,8 @@ fi
 echo "attach_vm: copying the sources and the host-built daemon" >&2
 mkdir -p "$tmp/bin"
 cp "$build/src/daemon/ntfsmacd" "$build/src/cli/ntfsmac" "$tmp/bin/"
-(cd "$root" && tar -cf - include integration/sandbox integration/launchd src/probe src/volmark src/common \
-	tests/integration/daemon/attach_vm_guest.sh) |
+(cd "$root" && tar -cf - include integration/sandbox integration/launchd src/probe src/volmark src/common src/cli src/daemon \
+	tests/integration/daemon tests/tools) |
 	vmd_unpack avm
 (cd "$tmp" && tar -cf - bin) | tart exec -i "$name" /bin/sh -c 'tar -xf - -C ~/ntfsmac/avm'
 

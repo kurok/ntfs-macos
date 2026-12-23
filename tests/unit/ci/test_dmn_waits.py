@@ -12,7 +12,7 @@ prints an error and exits 1, one that hangs, one with an empty list, and some wi
   - Holders: nobody holds a device only when lsof gave a list without it (T-M7-142);
   - Suites: no script that sources dmn_lib.sh has a definition of its own of these helpers, no wait is built on an
     empty answer, I-DMN-14, I-DMN-16 and each S-DISC repetition compare the daemon's process id;
-  - CopyLists: every tar list that sends dmn_lib.sh to a guest sends the helper file too;
+  - CopyLists: every tar list that sends dmn_lib.sh to a guest sends the helper file too, and all that build_tools compiles;
   - KillDaemon: tests/stress/disconnect/run.sh refuses --kill-daemon (the negative proof) in a criterion run;
   - Watch: dmn_watch.pl, which runs beside a wait, shows a late question, and is quiet about one in time.
 Usage: tests/unit/ci/test_dmn_waits.py   (exit 0 = all pass, 77 = no perl)
@@ -661,10 +661,13 @@ class Suites(unittest.TestCase):
             self.assertIn(need, shared)
         found = suites()
         for need in ("tests/stress/disconnect/disc_guest.sh", "tests/stress/kill/kill_guest.sh", "tests/stress/soak/mix_guest.sh",
-                     "tests/integration/daemon/dmn_kill_guest.sh"):
+                     "tests/integration/daemon/dmn_kill_guest.sh", "tests/integration/daemon/attach_vm_guest.sh"):
             self.assertIn(need, found)
         for rel in found:
             self.assertEqual(functions(read(rel)) & shared, set(), "%s defines helpers of %s again" % (rel, WAITS))
+        # it had old copies of 17 functions of the library (T-M7-134); a suite may replace one on purpose (kill_guest.sh: failf)
+        rel = "tests/integration/daemon/attach_vm_guest.sh"
+        self.assertEqual(functions(read(rel)) & functions(read(LIB)), set(), "%s defines functions of %s again" % (rel, LIB))
 
     def test_no_wait_on_an_empty_answer(self):
         for rel in suites():
@@ -754,6 +757,28 @@ class CopyLists(unittest.TestCase):
                             self.assertIn(LIB, names)
                             self.assertIn(WAITS, names)
         self.assertIn("tests/integration/daemon/dmn_vm.sh", senders)
+        self.assertIn("tests/integration/daemon/attach_vm.sh", senders)
+
+    def test_every_list_with_the_library_has_what_it_builds(self):
+        text = read(LIB)
+        ccs = check_guest_sources.parse(text)[2]
+        psrc = re.search(r'psrc="([^"]*)"', text).group(1).split()
+        ccs.append({"srcs": psrc, "incs": ["include", "src/probe", "src/common"]})
+        need = set()
+        for c in ccs:
+            todo = [s for s in c["srcs"] if s.startswith(("src/", "tests/"))]
+            while todo:
+                f = todo.pop()
+                if f in need:
+                    continue
+                need.add(f)
+                self.assertTrue(os.path.isfile(os.path.join(REPO, f)), f)
+                todo += [h for i in check_guest_sources.INC_RE.findall(read(f)) for h in [check_guest_sources.resolve(REPO, i, f, c["incs"])] if h]
+        for f in ("src/probe/devio.c", "src/cli/authz.c", "src/daemon/ctl_parse.c", "tests/tools/setvolflags.c", "include/ntfsmac/ctl_proto.h"):
+            self.assertIn(f, need)
+        for rel in ("tests/integration/daemon/dmn_vm.sh", "tests/integration/daemon/attach_vm.sh"):
+            for t in self.gaps(read(rel))[0]:
+                self.assertEqual([f for f in sorted(need) if not check_guest_sources.covered(f, t)], [], rel)
 
     def test_a_list_without_the_helpers_is_found(self):
         line = '(cd "$root" && tar -cf - include %s src) |\n\ttart exec -i "$name" /bin/sh -c \'tar -xf -\'\n'

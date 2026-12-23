@@ -20,7 +20,6 @@
 
 #include <errno.h>
 #include <limits.h>
-#include <grp.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -626,25 +625,6 @@ ntfsmac_dmn_status ntfsmac_mw_run_bounded(int (*fn)(void *), void *arg, unsigned
 	return code == 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 }
 
-static int do_force_unmount(void *arg)
-{
-	const char *path = arg;
-
-#if defined(__APPLE__)
-	return unmount(path, MNT_FORCE);
-#else
-	(void)path;
-	return -1;
-#endif
-}
-
-ntfsmac_dmn_status ntfsmac_mw_force_unmount(const char *path, unsigned timeout_ms)
-{
-	if (path == NULL || path[0] != '/' || strlen(path) >= NTFSMAC_MW_PATH_MAX)
-		return NTFSMAC_DMN_E_INVAL;
-	return ntfsmac_mw_run_bounded(do_force_unmount, (void *)path, timeout_ms);
-}
-
 /* In the child: only open, fstatat, unlinkat and close. The status is the exit code. */
 static int do_remove_mountpoint(void *arg)
 {
@@ -698,14 +678,14 @@ ntfsmac_dmn_status ntfsmac_mw_probe_mountpoint(const char *parent, const char *l
 
 typedef struct um_arg {
 	const char *path;
-	bool force;
-	unsigned retries;
+	ntfsmac_unmount_opts opts;
 	bool drop;
 	uid_t uid;
 	gid_t gid;
 } um_arg;
 
-enum { UM_OK = 0, UM_STATE = 10, UM_DENIED = 11, UM_BUSY = 12, UM_IO = 13, UM_NODROP = 14,
+/* The exit codes of the child, which the daemon log prints (ntfsmac_mw_um_info). */
+enum { UM_OK = 0, UM_BUSY = 12, UM_IO = 13, UM_NODROP = 14,
        UM_ERRNO = 128 /* UM_ERRNO + errno: any other failure of unmount(2); errno is below 128 */ };
 
 /* The unmount(2) of the child, and the search for a holder in the daemon. Tests replace them. */
@@ -720,40 +700,28 @@ void ntfsmac_mw_set_unmount_hooks(const ntfsmac_unmount_hooks *hooks)
 static const ntfsmac_unmount_hooks *const g_um_hooks = &ntfsmac_unmount_system_hooks;
 #endif
 
-/* In the child. Only unmount(2), nanosleep and the credential calls: no allocation, no search. */
+/* In the child. Only unmount(2), nanosleep and the credential calls: no allocation, no search for a holder. */
 static int do_unmount(void *p)
 {
-	const um_arg *a = p;
-	unsigned attempt;
-
 #if defined(__APPLE__)
-	if (a->drop) {
-		gid_t groups[1];
+	const um_arg *a = p;
+	ntfsmac_unmount_hooks h = *g_um_hooks;
 
-		groups[0] = a->gid;
-		if (setgroups(1, groups) != 0 || setgid(a->gid) != 0 || setuid(a->uid) != 0 ||
-		    getuid() != a->uid || geteuid() != a->uid)
-			return UM_NODROP;
-		if (a->uid != 0 && setuid(0) == 0)
-			return UM_NODROP;
-	}
-	for (attempt = 0;; attempt++) {
-		int e;
-
-		if (g_um_hooks->unmount(g_um_hooks->ctx, a->path, a->force) == 0)
-			return UM_OK;
-		e = errno;
-		if (e == EINTR && attempt < a->retries)
-			continue;
-		if (e != EBUSY)
-			return UM_ERRNO + (e & 0x7f); /* the real errno reaches the log; um_map() classifies it */
-		if (attempt >= a->retries)
-			return UM_BUSY;
-		mw_sleep_ms(NTFSMAC_UNMOUNT_RETRY_DELAY_MS);
+	if (a->drop && ntfsmac_spawn_drop_privileges(a->uid, a->gid) != 0)
+		return UM_NODROP;
+	h.find_busy = NULL; /* the daemon searches, after the child has ended */
+	switch (ntfsmac_unmount_run(a->path, &a->opts, NULL, &h)) {
+	case NTFSMAC_DMN_OK:
+		return UM_OK;
+	case NTFSMAC_DMN_E_BUSY:
+		return UM_BUSY;
+	case NTFSMAC_DMN_E_INVAL: /* the path was refused: no call was made, so there is no errno */
+		return UM_IO;
+	default:
+		return UM_ERRNO + (errno & 0x7f); /* the real errno reaches the log; um_map() classifies it */
 	}
 #else
-	(void)a;
-	(void)attempt;
+	(void)p;
 	return UM_IO;
 #endif
 }
@@ -777,9 +745,6 @@ static ntfsmac_dmn_status um_map(ntfsmac_dmn_status st, int code)
 	switch (code) {
 	case UM_OK:
 		return NTFSMAC_DMN_OK;
-	case UM_STATE:
-		return NTFSMAC_DMN_E_STATE;
-	case UM_DENIED:
 	case UM_NODROP:
 		return NTFSMAC_DMN_E_DENIED;
 	case UM_BUSY:
@@ -806,8 +771,8 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_bounded_ex(const char *path, bool force, u
 		return NTFSMAC_DMN_E_INVAL;
 	memset(&a, 0, sizeof a);
 	a.path = path;
-	a.force = force;
-	a.retries = retries > NTFSMAC_UNMOUNT_RETRIES_MAX ? NTFSMAC_UNMOUNT_RETRIES_MAX : retries;
+	a.opts.force = force;
+	a.opts.retries = retries;
 	rs = run_bounded_code(do_unmount, &a, timeout_ms, NULL, &code);
 	st = um_map(rs, code);
 	if (info != NULL) {
@@ -820,10 +785,9 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_bounded_ex(const char *path, bool force, u
 	return st;
 }
 
-ntfsmac_dmn_status ntfsmac_mw_unmount_bounded(const char *path, bool force, unsigned retries,
-					      unsigned timeout_ms, pid_t *busy_pid)
+ntfsmac_dmn_status ntfsmac_mw_force_unmount(const char *path, unsigned timeout_ms)
 {
-	return ntfsmac_mw_unmount_bounded_ex(path, force, retries, timeout_ms, busy_pid, NULL);
+	return ntfsmac_mw_unmount_bounded_ex(path, true, 0, timeout_ms, NULL, NULL);
 }
 
 ntfsmac_dmn_status ntfsmac_mw_unmount_as_user(const char *path, uid_t uid, gid_t gid, unsigned timeout_ms)
@@ -835,7 +799,8 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_as_user(const char *path, uid_t uid, gid_t
 		return NTFSMAC_DMN_E_INVAL;
 	memset(&a, 0, sizeof a);
 	a.path = path;
-	a.force = true;
+	a.opts.force = true;
+	a.opts.any_path = true;
 	a.drop = true;
 	a.uid = uid;
 	a.gid = gid;

@@ -47,7 +47,7 @@ static int f_unmount(void *ctx, const char *path, bool force)
 static ntfsmac_dmn_status replay(fake *f, ntfsmac_volume *v)
 {
 	ntfsmac_unmount_hooks h = { f_unmount, NULL, NULL, f };
-	ntfsmac_unmount_opts o = { false, 0 };
+	ntfsmac_unmount_opts o = { false, 0, false };
 	ntfsmac_vol_event_arg a = { NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE };
 	ntfsmac_dmn_status st;
 

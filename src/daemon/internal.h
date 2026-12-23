@@ -785,6 +785,11 @@ ntfsmac_dmn_status ntfsmac_spawn_worker_check(const ntfsmac_worker_run *run);
  */
 #define NTFSMAC_EXEC_AS_FLAG "--exec-as"
 int ntfsmac_spawn_exec_as(int argc, char **argv);
+/*
+ * In a child: become `uid` and `gid`, with no other group, and prove that root cannot be regained. 0 or -1. Only
+ * system calls, so it is safe after a fork without an exec. The one way in which the daemon's children drop root.
+ */
+int ntfsmac_spawn_drop_privileges(uid_t uid, gid_t gid);
 /* Passive disk I/O for this process and what it starts (docs/spikes/M5-perf.md). 0 or -1 and errno. */
 int ntfsmac_spawn_io_passive(void);
 
@@ -957,6 +962,7 @@ void ntfsmac_mountpoint_release(ntfsmac_mountpoint *mp);
 typedef struct ntfsmac_unmount_opts {
 	bool force;               /* explicit forced eject or the worker is gone */
 	unsigned retries;         /* plain unmount retries on EBUSY */
+	bool any_path;            /* a path from the mount table, unmounted as its user: `.` and `..` may be in it */
 } ntfsmac_unmount_opts;
 
 /*
@@ -986,8 +992,8 @@ bool ntfsmac_unmount_seen(bool mount_gone, bool daemon_requested, bool da_volume
 bool ntfsmac_unmount_holder_is_indexer(const char *name);
 bool ntfsmac_unmount_pid_is_indexer(pid_t pid);
 size_t ntfsmac_unmount_holders(const char *path, pid_t *pids, size_t cap, size_t *unknown);
-size_t ntfsmac_unmount_classify(const pid_t *pids, size_t n, bool (*is_indexer)(pid_t), pid_t *report,
-				size_t *nindexers);
+size_t ntfsmac_unmount_classify(const pid_t *pids, size_t n, bool (*is_indexer)(void *ctx, pid_t pid), void *ctx,
+				pid_t *report, size_t *nindexers);
 
 typedef enum ntfsmac_umw_action {
 	NTFSMAC_UMW_WAIT = 0,
@@ -1224,11 +1230,6 @@ typedef enum ntfsmac_shutdown_step {
 ntfsmac_shutdown_step ntfsmac_shutdown_next(ntfsmac_dmn_status plain, bool forced_tried,
 					    ntfsmac_dmn_status forced, bool worker_alive,
 					    unsigned waited_ms);
-
-/* On E_BUSY, `busy_pid` is a process that holds the volume, or 0 if unknown. */
-ntfsmac_dmn_status ntfsmac_unmount_path(const char *mount_point,
-					const ntfsmac_unmount_opts *opts,
-					pid_t *busy_pid);
 
 /* ------------------------------------------------------------------ */
 /* Session channel watcher (errwatch.c pure parser, errwatch_io.c pipe) */

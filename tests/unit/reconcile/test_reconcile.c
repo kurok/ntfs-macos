@@ -10,7 +10,7 @@
  *   10  an unreadable entry file and a failed run mark the run incomplete (T-M7-43)
  *   11  the second look: its filter, and a mount that came after the first look (T-M7-43)
  *
- * The CHECK macro of jtest.h stops the test at the first failure.
+ * REQUIRE (check.h) and REQUIRE_ST (jtest.h) stop the test at the first failure.
  */
 #include "jtest.h"
 
@@ -60,51 +60,51 @@ static void test_match(void)
 					   NTFSMAC_JOURNAL_STATE_OPEN);
 	char big[200];
 
-	CHECK(ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA"));
-	CHECK(ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 2"));
-	CHECK(ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 9"));
-	CHECK(ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 10"));
-	CHECK(ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 99"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 1"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 0"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 02"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 100"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 2x"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA "));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA2"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATAX"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DAT"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/data"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA/sub"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 2/sub"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/../DATA"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/tmp/DATA"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "Volumes/DATA"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "//Volumes/DATA"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, ""));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, NULL));
-	CHECK(!ntfsmac_reconcile_name_matches(NULL, "/Volumes/DATA"));
+	REQUIRE(ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA"));
+	REQUIRE(ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 2"));
+	REQUIRE(ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 9"));
+	REQUIRE(ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 10"));
+	REQUIRE(ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 99"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 1"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 0"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 02"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 100"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 2x"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA "));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA2"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATAX"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DAT"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/data"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA/sub"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/DATA 2/sub"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/../DATA"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/tmp/DATA"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "Volumes/DATA"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "//Volumes/DATA"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, ""));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, NULL));
+	REQUIRE(!ntfsmac_reconcile_name_matches(NULL, "/Volumes/DATA"));
 
 	/* A label with a space inside is matched whole. */
 	e = mk_entry(1, "MY DATA", NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN);
-	CHECK(ntfsmac_reconcile_name_matches(&e, "/Volumes/MY DATA"));
-	CHECK(ntfsmac_reconcile_name_matches(&e, "/Volumes/MY DATA 3"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/MY"));
+	REQUIRE(ntfsmac_reconcile_name_matches(&e, "/Volumes/MY DATA"));
+	REQUIRE(ntfsmac_reconcile_name_matches(&e, "/Volumes/MY DATA 3"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/MY"));
 
 	/* An empty label gets the fallback leaf of ADR-016 (last 8 hex digits). */
 	e = mk_entry(0x1122334455667788ull, "", NTFSMAC_JOURNAL_MARKER_SET,
 		     NTFSMAC_JOURNAL_STATE_OPEN);
-	CHECK(ntfsmac_reconcile_name_matches(&e, "/Volumes/NTFS-55667788"));
-	CHECK(ntfsmac_reconcile_name_matches(&e, "/Volumes/NTFS-55667788 2"));
-	CHECK(!ntfsmac_reconcile_name_matches(&e, "/Volumes/NTFS-55667789"));
+	REQUIRE(ntfsmac_reconcile_name_matches(&e, "/Volumes/NTFS-55667788"));
+	REQUIRE(ntfsmac_reconcile_name_matches(&e, "/Volumes/NTFS-55667788 2"));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, "/Volumes/NTFS-55667789"));
 
 	/* A path that is too long for any leaf never matches and never overflows. */
 	memset(big, 'A', sizeof big);
 	memcpy(big, "/Volumes/", 9);
 	big[sizeof big - 1] = '\0';
-	CHECK(!ntfsmac_reconcile_name_matches(&e, big));
+	REQUIRE(!ntfsmac_reconcile_name_matches(&e, big));
 
 	/* A 64-byte label (the cap) with the longest suffix. */
 	{
@@ -114,9 +114,9 @@ static void test_match(void)
 		label[64] = '\0';
 		e = mk_entry(2, label, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN);
 		snprintf(path, sizeof path, "/Volumes/%s 99", label);
-		CHECK(ntfsmac_reconcile_name_matches(&e, path));
+		REQUIRE(ntfsmac_reconcile_name_matches(&e, path));
 		snprintf(path, sizeof path, "/Volumes/%s", label);
-		CHECK(ntfsmac_reconcile_name_matches(&e, path));
+		REQUIRE(ntfsmac_reconcile_name_matches(&e, path));
 	}
 }
 
@@ -177,16 +177,16 @@ static void test_matrix(void)
 					break;
 				}
 				n = ntfsmac_reconcile_plan(&e, 1, &m, nm, items, 4);
-				CHECK(n == 1);
-				CHECK(items[0].entry_index == 0);
-				CHECK(items[0].action == expected(markers[mi], (enum mount_kind)k));
+				REQUIRE(n == 1);
+				REQUIRE(items[0].entry_index == 0);
+				REQUIRE(items[0].action == expected(markers[mi], (enum mount_kind)k));
 				if (items[0].action == NTFSMAC_RECONCILE_KEEP_ENTRY)
-					CHECK(items[0].mount_index == -1);
+					REQUIRE(items[0].mount_index == -1);
 				else
-					CHECK(items[0].mount_index == 0);
+					REQUIRE(items[0].mount_index == 0);
 				cases++;
 			}
-	CHECK(cases == 4 * 2 * 5);
+	REQUIRE(cases == 4 * 2 * 5);
 
 	/* A writable mount of another name never touches the entry. */
 	{
@@ -195,8 +195,8 @@ static void test_matrix(void)
 		ntfsmac_live_mount m = mk_mount("/Volumes/OTHER", false, 4242);
 		ntfsmac_reconcile_item it;
 
-		CHECK(ntfsmac_reconcile_plan(&e, 1, &m, 1, &it, 2) == 1);
-		CHECK(it.action == NTFSMAC_RECONCILE_KEEP_ENTRY);
+		REQUIRE(ntfsmac_reconcile_plan(&e, 1, &m, 1, &it, 2) == 1);
+		REQUIRE(it.action == NTFSMAC_RECONCILE_KEEP_ENTRY);
 	}
 
 	/* No entries: nothing to decide. */
@@ -204,7 +204,7 @@ static void test_matrix(void)
 		ntfsmac_live_mount m = mk_mount("/Volumes/VOL", false, 4242);
 		ntfsmac_reconcile_item it;
 
-		CHECK(ntfsmac_reconcile_plan(NULL, 0, &m, 1, &it, 4) == 0);
+		REQUIRE(ntfsmac_reconcile_plan(NULL, 0, &m, 1, &it, 4) == 0);
 	}
 }
 
@@ -224,11 +224,11 @@ static void test_ambiguity(void)
 		ntfsmac_live_mount m = mk_mount("/Volumes/DATA", false, 100);
 
 		n = ntfsmac_reconcile_plan(e, 2, &m, 1, it, 8);
-		CHECK(n == 2);
-		CHECK(it[0].entry_index == 0 && it[0].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
-		CHECK(it[0].mount_index == 0);
-		CHECK(it[1].entry_index == 1 && it[1].action == NTFSMAC_RECONCILE_KEEP_ENTRY);
-		CHECK(it[1].mount_index == -1);
+		REQUIRE(n == 2);
+		REQUIRE(it[0].entry_index == 0 && it[0].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
+		REQUIRE(it[0].mount_index == 0);
+		REQUIRE(it[1].entry_index == 1 && it[1].action == NTFSMAC_RECONCILE_KEEP_ENTRY);
+		REQUIRE(it[1].mount_index == -1);
 	}
 
 	/* One entry, two writable mounts (DATA and DATA 2), both with workers:
@@ -240,9 +240,9 @@ static void test_ambiguity(void)
 					   mk_mount("/Volumes/DATA 2", false, 101)};
 
 		n = ntfsmac_reconcile_plan(&e, 1, m, 2, it, 8);
-		CHECK(n == 2);
-		CHECK(it[0].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT && it[0].mount_index == 0);
-		CHECK(it[1].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT && it[1].mount_index == 1);
+		REQUIRE(n == 2);
+		REQUIRE(it[0].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT && it[0].mount_index == 0);
+		REQUIRE(it[1].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT && it[1].mount_index == 1);
 	}
 
 	/* One entry, a writable mount and a read-only mount of the same label:
@@ -255,8 +255,8 @@ static void test_ambiguity(void)
 					   mk_mount("/Volumes/DATA 2", false, 101)};
 
 		n = ntfsmac_reconcile_plan(&e, 1, m, 2, it, 8);
-		CHECK(n == 1);
-		CHECK(it[0].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT && it[0].mount_index == 1);
+		REQUIRE(n == 1);
+		REQUIRE(it[0].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT && it[0].mount_index == 1);
 	}
 
 	/* Different labels, each with its own writable mount and worker: both
@@ -270,11 +270,11 @@ static void test_ambiguity(void)
 					   mk_mount("/Volumes/A", false, 200)};
 
 		n = ntfsmac_reconcile_plan(e, 2, m, 2, it, 8);
-		CHECK(n == 2);
-		CHECK(it[0].entry_index == 0 && it[0].action == NTFSMAC_RECONCILE_READOPT &&
-		      it[0].mount_index == 1);
-		CHECK(it[1].entry_index == 1 && it[1].action == NTFSMAC_RECONCILE_READOPT &&
-		      it[1].mount_index == 0);
+		REQUIRE(n == 2);
+		REQUIRE(it[0].entry_index == 0 && it[0].action == NTFSMAC_RECONCILE_READOPT &&
+			it[0].mount_index == 1);
+		REQUIRE(it[1].entry_index == 1 && it[1].action == NTFSMAC_RECONCILE_READOPT &&
+			it[1].mount_index == 0);
 	}
 
 	/* A, "A 2" as a name of its own: label "A" claims "A 2" too, so the
@@ -287,9 +287,9 @@ static void test_ambiguity(void)
 		ntfsmac_live_mount m = mk_mount("/Volumes/A 2", false, 300);
 
 		n = ntfsmac_reconcile_plan(e, 2, &m, 1, it, 8);
-		CHECK(n == 2);
-		CHECK(it[0].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT && it[0].mount_index == 0);
-		CHECK(it[1].action == NTFSMAC_RECONCILE_KEEP_ENTRY);
+		REQUIRE(n == 2);
+		REQUIRE(it[0].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT && it[0].mount_index == 0);
+		REQUIRE(it[1].action == NTFSMAC_RECONCILE_KEEP_ENTRY);
 	}
 
 	/* Every entry appears in the output at least once, in entry order. */
@@ -301,10 +301,10 @@ static void test_ambiguity(void)
 		ntfsmac_live_mount m = mk_mount("/Volumes/Y", false, 9);
 
 		n = ntfsmac_reconcile_plan(e, 3, &m, 1, it, 8);
-		CHECK(n == 3);
-		CHECK(it[0].entry_index == 0 && it[0].action == NTFSMAC_RECONCILE_KEEP_ENTRY);
-		CHECK(it[1].entry_index == 1 && it[1].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
-		CHECK(it[2].entry_index == 2 && it[2].action == NTFSMAC_RECONCILE_KEEP_ENTRY);
+		REQUIRE(n == 3);
+		REQUIRE(it[0].entry_index == 0 && it[0].action == NTFSMAC_RECONCILE_KEEP_ENTRY);
+		REQUIRE(it[1].entry_index == 1 && it[1].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
+		REQUIRE(it[2].entry_index == 2 && it[2].action == NTFSMAC_RECONCILE_KEEP_ENTRY);
 	}
 }
 
@@ -317,16 +317,16 @@ static void test_args(void)
 	ntfsmac_live_mount m = mk_mount("/Volumes/A", false, 5);
 	ntfsmac_reconcile_item it[4];
 
-	CHECK(ntfsmac_reconcile_plan(&e, 1, &m, 1, it, 1) == 0); /* cap below bound 2 */
-	CHECK(ntfsmac_reconcile_plan(&e, 1, &m, 1, NULL, 4) == 0);
-	CHECK(ntfsmac_reconcile_plan(NULL, 1, &m, 1, it, 4) == 0);
-	CHECK(ntfsmac_reconcile_plan(&e, 1, NULL, 1, it, 4) == 0);
-	CHECK(ntfsmac_reconcile_plan(&e, 1, NULL, 0, it, 4) == 1);
-	CHECK(it[0].action == NTFSMAC_RECONCILE_KEEP_ENTRY);
-	CHECK(ntfsmac_reconcile_plan(&e, 1, &m, 1, it, 2) == 1);
+	REQUIRE(ntfsmac_reconcile_plan(&e, 1, &m, 1, it, 1) == 0); /* cap below bound 2 */
+	REQUIRE(ntfsmac_reconcile_plan(&e, 1, &m, 1, NULL, 4) == 0);
+	REQUIRE(ntfsmac_reconcile_plan(NULL, 1, &m, 1, it, 4) == 0);
+	REQUIRE(ntfsmac_reconcile_plan(&e, 1, NULL, 1, it, 4) == 0);
+	REQUIRE(ntfsmac_reconcile_plan(&e, 1, NULL, 0, it, 4) == 1);
+	REQUIRE(it[0].action == NTFSMAC_RECONCILE_KEEP_ENTRY);
+	REQUIRE(ntfsmac_reconcile_plan(&e, 1, &m, 1, it, 2) == 1);
 
-	CHECK(ntfsmac_reconcile_run_with(NULL, &m, 1, NULL, NULL) == NTFSMAC_DMN_E_INVAL);
-	CHECK(ntfsmac_reconcile_run(NULL, NULL, NULL) == NTFSMAC_DMN_E_INVAL);
+	REQUIRE(ntfsmac_reconcile_run_with(NULL, &m, 1, NULL, NULL) == NTFSMAC_DMN_E_INVAL);
+	REQUIRE(ntfsmac_reconcile_run(NULL, NULL, NULL) == NTFSMAC_DMN_E_INVAL);
 }
 
 /* ---- 05 ------------------------------------------------------------ */
@@ -344,7 +344,7 @@ static int record(const ntfsmac_journal_entry *e, ntfsmac_reconcile_action a,
 {
 	seen *s = ctx;
 
-	CHECK(s->n < 8);
+	REQUIRE(s->n < 8);
 	s->serial[s->n] = e->serial;
 	s->action[s->n] = a;
 	if (m != NULL)
@@ -363,9 +363,9 @@ static void put_entry(ntfsmac_journal *j, const ntfsmac_journal_entry *e)
 	c.state = NTFSMAC_JOURNAL_STATE_OPEN;
 	if (c.marker != NTFSMAC_JOURNAL_MARKER_NONE)
 		c.marker = NTFSMAC_JOURNAL_MARKER_PENDING;
-	CHECK_ST(ntfsmac_journal_create(j, &c), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_create(j, &c), NTFSMAC_JOURNAL_OK);
 	if (c.marker != e->marker || c.state != e->state)
-		CHECK_ST(ntfsmac_journal_update(j, e), NTFSMAC_JOURNAL_OK);
+		REQUIRE_ST(ntfsmac_journal_update(j, e), NTFSMAC_JOURNAL_OK);
 }
 
 static unsigned find_serial(const seen *s, uint64_t serial)
@@ -375,7 +375,7 @@ static unsigned find_serial(const seen *s, uint64_t serial)
 	for (i = 0; i < s->n; i++)
 		if (s->serial[i] == serial)
 			return i;
-	CHECK(0);
+	REQUIRE(0);
 	return 0;
 }
 
@@ -389,12 +389,12 @@ static void test_run(void)
 	unsigned i;
 
 	jt_jdir(base, sizeof base, jdir, sizeof jdir);
-	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
 
 	/* Empty journal: OK, no callback. */
 	memset(&s, 0, sizeof s);
-	CHECK(ntfsmac_reconcile_run_with(j, NULL, 0, record, &s) == NTFSMAC_DMN_OK);
-	CHECK(s.n == 0);
+	REQUIRE(ntfsmac_reconcile_run_with(j, NULL, 0, record, &s) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 0);
 
 	e1 = mk_entry(0xA1, "ONE", NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN);
 	e2 = mk_entry(0xA2, "TWO", NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_WRITE_ERROR);
@@ -405,37 +405,37 @@ static void test_run(void)
 
 	/* No live mounts at all: every entry is kept. */
 	memset(&s, 0, sizeof s);
-	CHECK(ntfsmac_reconcile_run_with(j, NULL, 0, record, &s) == NTFSMAC_DMN_OK);
-	CHECK(s.n == 3);
+	REQUIRE(ntfsmac_reconcile_run_with(j, NULL, 0, record, &s) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 3);
 	for (i = 0; i < 3; i++)
-		CHECK(s.action[i] == NTFSMAC_RECONCILE_KEEP_ENTRY && s.mount[i][0] == '\0');
+		REQUIRE(s.action[i] == NTFSMAC_RECONCILE_KEEP_ENTRY && s.mount[i][0] == '\0');
 
 	/* ONE: writable, worker alive: re-adopt. TWO: writable, no worker:
 	 * force unmount. THREE: no mount: kept. */
 	m[0] = mk_mount("/Volumes/ONE", false, 77);
 	m[1] = mk_mount("/Volumes/TWO", false, 0);
 	memset(&s, 0, sizeof s);
-	CHECK(ntfsmac_reconcile_run_with(j, m, 2, record, &s) == NTFSMAC_DMN_OK);
-	CHECK(s.n == 3);
-	CHECK(s.action[find_serial(&s, 0xA1)] == NTFSMAC_RECONCILE_READOPT);
-	CHECK(strcmp(s.mount[find_serial(&s, 0xA1)], "/Volumes/ONE") == 0);
-	CHECK(s.action[find_serial(&s, 0xA2)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
-	CHECK(strcmp(s.mount[find_serial(&s, 0xA2)], "/Volumes/TWO") == 0);
-	CHECK(s.action[find_serial(&s, 0xA3)] == NTFSMAC_RECONCILE_KEEP_ENTRY);
+	REQUIRE(ntfsmac_reconcile_run_with(j, m, 2, record, &s) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 3);
+	REQUIRE(s.action[find_serial(&s, 0xA1)] == NTFSMAC_RECONCILE_READOPT);
+	REQUIRE(strcmp(s.mount[find_serial(&s, 0xA1)], "/Volumes/ONE") == 0);
+	REQUIRE(s.action[find_serial(&s, 0xA2)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
+	REQUIRE(strcmp(s.mount[find_serial(&s, 0xA2)], "/Volumes/TWO") == 0);
+	REQUIRE(s.action[find_serial(&s, 0xA3)] == NTFSMAC_RECONCILE_KEEP_ENTRY);
 
 	/* The callback can stop the run. */
 	memset(&s, 0, sizeof s);
 	s.stop_after = 1;
-	CHECK(ntfsmac_reconcile_run_with(j, m, 2, record, &s) == NTFSMAC_DMN_OK);
-	CHECK(s.n == 1);
+	REQUIRE(ntfsmac_reconcile_run_with(j, m, 2, record, &s) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 1);
 
 	/* The journal is untouched by reconciliation, whatever the actions. */
-	CHECK_ST(ntfsmac_journal_get(j, 0xA1, JT_TS, &g1), NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_get(j, 0xA2, JT_TS, &g2), NTFSMAC_JOURNAL_OK);
-	CHECK_ST(ntfsmac_journal_get(j, 0xA3, JT_TS, &g3), NTFSMAC_JOURNAL_OK);
-	CHECK(jt_entry_eq(&g1, &e1));
-	CHECK(jt_entry_eq(&g2, &e2));
-	CHECK(jt_entry_eq(&g3, &e3));
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xA1, JT_TS, &g1), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xA2, JT_TS, &g2), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xA3, JT_TS, &g3), NTFSMAC_JOURNAL_OK);
+	REQUIRE(jt_entry_eq(&g1, &e1));
+	REQUIRE(jt_entry_eq(&g2, &e2));
+	REQUIRE(jt_entry_eq(&g3, &e3));
 
 	/*
 	 * U-DMN-RC-06 (T-M7-15): more entries than the bound of one listing (2 here): the run still
@@ -445,19 +445,19 @@ static void test_run(void)
 		size_t unlisted = 99;
 
 		memset(&s, 0, sizeof s);
-		CHECK(ntfsmac_reconcile_run_limit(j, m, 2, 2, record, &s, &unlisted, NULL) == NTFSMAC_DMN_OK);
-		CHECK(s.n == 2);
-		CHECK(unlisted == 1);
+		REQUIRE(ntfsmac_reconcile_run_limit(j, m, 2, 2, record, &s, &unlisted, NULL) == NTFSMAC_DMN_OK);
+		REQUIRE(s.n == 2);
+		REQUIRE(unlisted == 1);
 		/* the two lowest serials are read; a cut listing adopts nothing: ONE (writable, worker
 		 * alive, re-adopted with the full listing) is force-unmounted instead */
-		CHECK(s.action[find_serial(&s, 0xA1)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
-		CHECK(s.action[find_serial(&s, 0xA2)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
+		REQUIRE(s.action[find_serial(&s, 0xA1)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
+		REQUIRE(s.action[find_serial(&s, 0xA2)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
 		memset(&s, 0, sizeof s);
-		CHECK(ntfsmac_reconcile_run_limit(j, m, 2, 0, record, &s, &unlisted, NULL) == NTFSMAC_DMN_OK);
-		CHECK(s.n == 3 && unlisted == 0);
-		CHECK(s.action[find_serial(&s, 0xA1)] == NTFSMAC_RECONCILE_READOPT); /* full listing: adopted */
-		CHECK_ST(ntfsmac_journal_get(j, 0xA3, JT_TS, &g3), NTFSMAC_JOURNAL_OK);
-		CHECK(jt_entry_eq(&g3, &e3));
+		REQUIRE(ntfsmac_reconcile_run_limit(j, m, 2, 0, record, &s, &unlisted, NULL) == NTFSMAC_DMN_OK);
+		REQUIRE(s.n == 3 && unlisted == 0);
+		REQUIRE(s.action[find_serial(&s, 0xA1)] == NTFSMAC_RECONCILE_READOPT); /* full listing: adopted */
+		REQUIRE_ST(ntfsmac_journal_get(j, 0xA3, JT_TS, &g3), NTFSMAC_JOURNAL_OK);
+		REQUIRE(jt_entry_eq(&g3, &e3));
 	}
 
 	/* The real lister (macOS) works and finds no mount of these names;
@@ -466,12 +466,12 @@ static void test_run(void)
 	{
 		ntfsmac_dmn_status st = ntfsmac_reconcile_run(j, record, &s);
 #if defined(__APPLE__)
-		CHECK(st == NTFSMAC_DMN_OK);
-		CHECK(s.n == 3);
+		REQUIRE(st == NTFSMAC_DMN_OK);
+		REQUIRE(s.n == 3);
 		for (i = 0; i < 3; i++)
-			CHECK(s.action[i] == NTFSMAC_RECONCILE_KEEP_ENTRY);
+			REQUIRE(s.action[i] == NTFSMAC_RECONCILE_KEEP_ENTRY);
 #else
-		CHECK(st == NTFSMAC_DMN_E_NOTIMPL);
+		REQUIRE(st == NTFSMAC_DMN_E_NOTIMPL);
 #endif
 	}
 
@@ -491,12 +491,12 @@ static void test_identity(void)
 	ntfsmac_reconcile_item it[2];
 	int k;
 
-	CHECK(ntfsmac_reconcile_mount_matches(&e, &ok));
-	CHECK(ntfsmac_reconcile_plan(&e, 1, &ok, 1, it, 2) == 1);
-	CHECK(it[0].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT && it[0].mount_index == 0);
+	REQUIRE(ntfsmac_reconcile_mount_matches(&e, &ok));
+	REQUIRE(ntfsmac_reconcile_plan(&e, 1, &ok, 1, it, 2) == 1);
+	REQUIRE(it[0].action == NTFSMAC_RECONCILE_FORCE_UNMOUNT && it[0].mount_index == 0);
 	ok.worker_pid = 77;
-	CHECK(ntfsmac_reconcile_plan(&e, 1, &ok, 1, it, 2) == 1);
-	CHECK(it[0].action == NTFSMAC_RECONCILE_READOPT);
+	REQUIRE(ntfsmac_reconcile_plan(&e, 1, &ok, 1, it, 2) == 1);
+	REQUIRE(it[0].action == NTFSMAC_RECONCILE_READOPT);
 	ok.worker_pid = 0;
 
 	for (k = 0; k < 7; k++) {
@@ -512,47 +512,47 @@ static void test_identity(void)
 		case 5: x.legacy = true; break;                 /* format 1 */
 		default: snprintf(m[0].mount_point, sizeof m[0].mount_point, "/Volumes/OTHER"); break;
 		}
-		CHECK(!ntfsmac_reconcile_mount_matches(&x, &m[0]));
-		CHECK(ntfsmac_reconcile_plan(&x, 1, m, 1, it, 2) == 1);
-		CHECK(it[0].action == NTFSMAC_RECONCILE_KEEP_ENTRY && it[0].mount_index == -1);
+		REQUIRE(!ntfsmac_reconcile_mount_matches(&x, &m[0]));
+		REQUIRE(ntfsmac_reconcile_plan(&x, 1, m, 1, it, 2) == 1);
+		REQUIRE(it[0].action == NTFSMAC_RECONCILE_KEEP_ENTRY && it[0].mount_index == -1);
 		/* U-DMN-RC-09 (#9): left mounted, and counted, only when it has the entry's name */
-		CHECK(ntfsmac_reconcile_left_alone(&x, 1, &m[0]) == (k != 6));
-		CHECK(ntfsmac_reconcile_count_left(&x, 1, m, 1) == (k != 6 ? 1u : 0u));
+		REQUIRE(ntfsmac_reconcile_left_alone(&x, 1, &m[0]) == (k != 6));
+		REQUIRE(ntfsmac_reconcile_count_left(&x, 1, m, 1) == (k != 6 ? 1u : 0u));
 		m[0].read_only = true; /* a read-only mount is never a warning */
-		CHECK(!ntfsmac_reconcile_left_alone(&x, 1, &m[0]));
+		REQUIRE(!ntfsmac_reconcile_left_alone(&x, 1, &m[0]));
 	}
 	/* U-DMN-RC-09: the session's own mount is acted on, not left; nor when another entry
 	 * without a record has the same name */
-	CHECK(!ntfsmac_reconcile_left_alone(&e, 1, &ok));
+	REQUIRE(!ntfsmac_reconcile_left_alone(&e, 1, &ok));
 	{
 		ntfsmac_journal_entry two[2];
 
 		two[0] = e;
 		two[0].has_mount = false;
 		two[1] = e;
-		CHECK(!ntfsmac_reconcile_left_alone(two, 2, &ok));
-		CHECK(ntfsmac_reconcile_count_left(two, 2, &ok, 1) == 0);
+		REQUIRE(!ntfsmac_reconcile_left_alone(two, 2, &ok));
+		REQUIRE(ntfsmac_reconcile_count_left(two, 2, &ok, 1) == 0);
 	}
-	CHECK(!ntfsmac_reconcile_left_alone(&e, 1, NULL));
-	CHECK(ntfsmac_reconcile_count_left(&e, 1, NULL, 3) == 0);
-	CHECK(!ntfsmac_reconcile_mount_matches(NULL, &ok));
-	CHECK(!ntfsmac_reconcile_mount_matches(&e, NULL));
+	REQUIRE(!ntfsmac_reconcile_left_alone(&e, 1, NULL));
+	REQUIRE(ntfsmac_reconcile_count_left(&e, 1, NULL, 3) == 0);
+	REQUIRE(!ntfsmac_reconcile_mount_matches(NULL, &ok));
+	REQUIRE(!ntfsmac_reconcile_mount_matches(&e, NULL));
 
 	/* the source copy of the lister: printable and short only */
 	{
 		char d[8], src[16];
 
 		ntfsmac_mount_from_copy(d, sizeof d, "abc", 4);
-		CHECK(strcmp(d, "abc") == 0);
+		REQUIRE(strcmp(d, "abc") == 0);
 		ntfsmac_mount_from_copy(d, sizeof d, "abcdefgh", 9); /* does not fit */
-		CHECK(d[0] == '\0');
+		REQUIRE(d[0] == '\0');
 		memcpy(src, "a\tb", 4);
 		ntfsmac_mount_from_copy(d, sizeof d, src, 4);
-		CHECK(d[0] == '\0');
+		REQUIRE(d[0] == '\0');
 		ntfsmac_mount_from_copy(d, sizeof d, "", 1);
-		CHECK(d[0] == '\0');
+		REQUIRE(d[0] == '\0');
 		ntfsmac_mount_from_copy(d, sizeof d, NULL, 0);
-		CHECK(d[0] == '\0');
+		REQUIRE(d[0] == '\0');
 	}
 }
 
@@ -573,17 +573,17 @@ static void test_run_identity(void)
 	FILE *fp;
 
 	jt_jdir(base, sizeof base, jdir, sizeof jdir);
-	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
 	put_entry(j, &e);
-	CHECK_ST(ntfsmac_journal_get(j, 0xB1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(g.has_mount && g.mount_owner == OWNER && g.mount_fsid == FSID && strcmp(g.mount_from, FROM) == 0);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xB1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(g.has_mount && g.mount_owner == OWNER && g.mount_fsid == FSID && strcmp(g.mount_from, FROM) == 0);
 	/* the record cannot be changed once written */
 	g.mount_fsid++;
-	CHECK_ST(ntfsmac_journal_update(j, &g), NTFSMAC_JOURNAL_ERR_IMMUTABLE);
+	REQUIRE_ST(ntfsmac_journal_update(j, &g), NTFSMAC_JOURNAL_ERR_IMMUTABLE);
 
 	snprintf(path, sizeof path, "%s/%016llX", jdir, 0xB2ull);
 	fp = fopen(path, "w");
-	CHECK(fp != NULL);
+	REQUIRE(fp != NULL);
 	if (fp != NULL) {
 		fputs("ntfsmac-journal 1\nserial 00000000000000B2\nlabel 7363616e\ntotal_sectors 2048\n"
 		      "session_id 5\ncreated 1\nupdated 1\nlogfile_lsn_at_start 1\nmarker set\n"
@@ -594,18 +594,18 @@ static void test_run_identity(void)
 	m[0] = mk_mount("/Volumes/scan", false, 0);  /* a FUSE volume of the user named like the label */
 	m[1] = mk_mount("/Volumes/VAULT", false, 0); /* the session's own mount */
 	memset(&s, 0, sizeof s);
-	CHECK(ntfsmac_reconcile_run_with(j, m, 2, record, &s) == NTFSMAC_DMN_OK);
-	CHECK(s.n == 2);
-	CHECK(s.action[find_serial(&s, 0xB2)] == NTFSMAC_RECONCILE_KEEP_ENTRY);
-	CHECK(s.action[find_serial(&s, 0xB1)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
-	CHECK(strcmp(s.mount[find_serial(&s, 0xB1)], "/Volumes/VAULT") == 0);
+	REQUIRE(ntfsmac_reconcile_run_with(j, m, 2, record, &s) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 2);
+	REQUIRE(s.action[find_serial(&s, 0xB2)] == NTFSMAC_RECONCILE_KEEP_ENTRY);
+	REQUIRE(s.action[find_serial(&s, 0xB1)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
+	REQUIRE(strcmp(s.mount[find_serial(&s, 0xB1)], "/Volumes/VAULT") == 0);
 	/* U-DMN-RC-09: the mount of the user is counted for doctor and status; a run without it is 0 */
-	CHECK(ntfsmac_reconcile_left_mounted() == 1);
+	REQUIRE(ntfsmac_reconcile_left_mounted() == 1);
 	memset(&s, 0, sizeof s);
-	CHECK(ntfsmac_reconcile_run_with(j, &m[1], 1, record, &s) == NTFSMAC_DMN_OK);
-	CHECK(ntfsmac_reconcile_left_mounted() == 0);
-	CHECK_ST(ntfsmac_journal_get(j, 0xB2, 4096, &g), NTFSMAC_JOURNAL_OK);
-	CHECK(g.legacy && !g.has_mount);
+	REQUIRE(ntfsmac_reconcile_run_with(j, &m[1], 1, record, &s) == NTFSMAC_DMN_OK);
+	REQUIRE(ntfsmac_reconcile_left_mounted() == 0);
+	REQUIRE_ST(ntfsmac_journal_get(j, 0xB2, 4096, &g), NTFSMAC_JOURNAL_OK);
+	REQUIRE(g.legacy && !g.has_mount);
 	ntfsmac_journal_close(j);
 	jt_rmrf(base);
 }
@@ -641,7 +641,7 @@ static void test_incomplete(void)
 	static const char junk[] = "not a journal entry\n";
 
 	jt_jdir(base, sizeof base, jdir, sizeof jdir);
-	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
 	put_entry(j, &e);
 	/* an entry name (format 1) whose file is not an entry */
 	snprintf(path, sizeof path, "%s/%016llX", jdir, 0xC2ull);
@@ -650,31 +650,31 @@ static void test_incomplete(void)
 
 	ntfsmac_reconcile_set_incomplete(false, 0);
 	memset(&s, 0, sizeof s);
-	CHECK(ntfsmac_reconcile_run_limit(j, m, 1, 0, record, &s, NULL, &skipped) == NTFSMAC_DMN_OK);
-	CHECK(skipped == 1);
-	CHECK(s.n == 1 && s.serial[0] == 0xC1 && s.action[0] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
-	CHECK(ntfsmac_reconcile_incomplete(&sk));
-	CHECK(sk == 1);
-	CHECK(ntfsmac_reconcile_incomplete(NULL));
+	REQUIRE(ntfsmac_reconcile_run_limit(j, m, 1, 0, record, &s, NULL, &skipped) == NTFSMAC_DMN_OK);
+	REQUIRE(skipped == 1);
+	REQUIRE(s.n == 1 && s.serial[0] == 0xC1 && s.action[0] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
+	REQUIRE(ntfsmac_reconcile_incomplete(&sk));
+	REQUIRE(sk == 1);
+	REQUIRE(ntfsmac_reconcile_incomplete(NULL));
 
 	/* every entry read: not incomplete */
-	CHECK(unlink(path) == 0);
+	REQUIRE(unlink(path) == 0);
 	memset(&s, 0, sizeof s);
-	CHECK(ntfsmac_reconcile_run_limit(j, m, 1, 0, record, &s, NULL, &skipped) == NTFSMAC_DMN_OK);
-	CHECK(skipped == 0 && s.n == 1);
-	CHECK(!ntfsmac_reconcile_incomplete(&sk) && sk == 0);
+	REQUIRE(ntfsmac_reconcile_run_limit(j, m, 1, 0, record, &s, NULL, &skipped) == NTFSMAC_DMN_OK);
+	REQUIRE(skipped == 0 && s.n == 1);
+	REQUIRE(!ntfsmac_reconcile_incomplete(&sk) && sk == 0);
 
 	/* a failed run */
 	memset(&s, 0, sizeof s);
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
 	ntfsmac_mounts_set_getfsstat(fail_getfsstat);
-	CHECK(ntfsmac_reconcile_run(j, record, &s) == NTFSMAC_DMN_E_IO);
+	REQUIRE(ntfsmac_reconcile_run(j, record, &s) == NTFSMAC_DMN_E_IO);
 	ntfsmac_mounts_set_getfsstat(NULL);
-	CHECK(s.n == 0);
-	CHECK(ntfsmac_reconcile_incomplete(&sk) && sk == 0);
+	REQUIRE(s.n == 0);
+	REQUIRE(ntfsmac_reconcile_incomplete(&sk) && sk == 0);
 #elif !defined(__APPLE__)
-	CHECK(ntfsmac_reconcile_run(j, record, &s) == NTFSMAC_DMN_E_NOTIMPL);
-	CHECK(ntfsmac_reconcile_incomplete(&sk) && sk == 0);
+	REQUIRE(ntfsmac_reconcile_run(j, record, &s) == NTFSMAC_DMN_E_NOTIMPL);
+	REQUIRE(ntfsmac_reconcile_incomplete(&sk) && sk == 0);
 #else
 	fprintf(stderr, "U-DMN-RC-10: NOTE: no test seams in this build; the failed run is not tested\n");
 #endif
@@ -682,8 +682,8 @@ static void test_incomplete(void)
 	{
 		ntfsmac_journal_entry g;
 
-		CHECK_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
-		CHECK(jt_entry_eq(&g, &e));
+		REQUIRE_ST(ntfsmac_journal_get(j, 0xC1, JT_TS, &g), NTFSMAC_JOURNAL_OK);
+		REQUIRE(jt_entry_eq(&g, &e));
 	}
 	ntfsmac_reconcile_set_incomplete(false, 0);
 	ntfsmac_journal_close(j);
@@ -730,10 +730,10 @@ static void test_second_look(void)
 	mv[2] = mk_mount("/Volumes/OTHER", false, 0);
 	ne = 2;
 	nm = 3;
-	CHECK(ntfsmac_reconcile_drop_live(ev, &ne, mv, &nm, live, 1) == 2);
-	CHECK(ne == 1 && ev[0].serial == 0xD2);
-	CHECK(nm == 2 && strcmp(mv[0].mount_point, "/Volumes/LATE") == 0 &&
-	      strcmp(mv[1].mount_point, "/Volumes/OTHER") == 0);
+	REQUIRE(ntfsmac_reconcile_drop_live(ev, &ne, mv, &nm, live, 1) == 2);
+	REQUIRE(ne == 1 && ev[0].serial == 0xD2);
+	REQUIRE(nm == 2 && strcmp(mv[0].mount_point, "/Volumes/LATE") == 0 &&
+		strcmp(mv[1].mount_point, "/Volumes/OTHER") == 0);
 	/* session id 0 and an empty mount point name nothing */
 	{
 		ntfsmac_reconcile_live none;
@@ -743,39 +743,39 @@ static void test_second_look(void)
 		ev[0].session_id = 0;
 		ne = 1;
 		nm = 2;
-		CHECK(ntfsmac_reconcile_drop_live(ev, &ne, mv, &nm, &none, 1) == 0 && ne == 1 && nm == 2);
+		REQUIRE(ntfsmac_reconcile_drop_live(ev, &ne, mv, &nm, &none, 1) == 0 && ne == 1 && nm == 2);
 	}
 	ne = 1;
-	CHECK(ntfsmac_reconcile_drop_live(ev, &ne, NULL, NULL, NULL, 0) == 0 && ne == 1);
-	CHECK(ntfsmac_reconcile_drop_live(NULL, NULL, mv, &nm, live, 1) == 0 && nm == 2);
+	REQUIRE(ntfsmac_reconcile_drop_live(ev, &ne, NULL, NULL, NULL, 0) == 0 && ne == 1);
+	REQUIRE(ntfsmac_reconcile_drop_live(NULL, NULL, mv, &nm, live, 1) == 0 && nm == 2);
 
 	/* which entries may still get a mount */
-	CHECK(ntfsmac_reconcile_mount_may_come(&late_e));
+	REQUIRE(ntfsmac_reconcile_mount_may_come(&late_e));
 	ev[0] = late_e;
 	ev[0].marker = NTFSMAC_JOURNAL_MARKER_PENDING;
-	CHECK(ntfsmac_reconcile_mount_may_come(&ev[0]));
+	REQUIRE(ntfsmac_reconcile_mount_may_come(&ev[0]));
 	ev[0].marker = NTFSMAC_JOURNAL_MARKER_FAILED;
-	CHECK(!ntfsmac_reconcile_mount_may_come(&ev[0]));
+	REQUIRE(!ntfsmac_reconcile_mount_may_come(&ev[0]));
 	ev[0].marker = NTFSMAC_JOURNAL_MARKER_NONE;
-	CHECK(!ntfsmac_reconcile_mount_may_come(&ev[0]));
-	CHECK(!ntfsmac_reconcile_mount_may_come(&live_e)); /* its mount was recorded */
+	REQUIRE(!ntfsmac_reconcile_mount_may_come(&ev[0]));
+	REQUIRE(!ntfsmac_reconcile_mount_may_come(&live_e)); /* its mount was recorded */
 	ev[0] = live_e;
 	ev[0].legacy = true;
-	CHECK(ntfsmac_reconcile_mount_may_come(&ev[0]));
-	CHECK(!ntfsmac_reconcile_mount_may_come(NULL));
+	REQUIRE(ntfsmac_reconcile_mount_may_come(&ev[0]));
+	REQUIRE(!ntfsmac_reconcile_mount_may_come(NULL));
 
 	/* over a real journal */
 	jt_jdir(base, sizeof base, jdir, sizeof jdir);
-	CHECK_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &j), NTFSMAC_JOURNAL_OK);
 	put_entry(j, &late_e);
 
 	/* the first look: no mount yet, so nothing is left mounted; a mount may still come */
 	ntfsmac_reconcile_set_incomplete(false, 0);
 	memset(&s, 0, sizeof s);
-	CHECK(ntfsmac_reconcile_run_opts(j, NULL, 0, NULL, record, &s, &out) == NTFSMAC_DMN_OK);
-	CHECK(s.n == 1 && s.action[0] == NTFSMAC_RECONCILE_KEEP_ENTRY);
-	CHECK(out.late == 1 && out.left_mounted == 0);
-	CHECK(ntfsmac_reconcile_left_mounted() == 0);
+	REQUIRE(ntfsmac_reconcile_run_opts(j, NULL, 0, NULL, record, &s, &out) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 1 && s.action[0] == NTFSMAC_RECONCILE_KEEP_ENTRY);
+	REQUIRE(out.late == 1 && out.left_mounted == 0);
+	REQUIRE(ntfsmac_reconcile_left_mounted() == 0);
 
 	/* then: this daemon's own rw session (entry and recorded mount), and the late mount */
 	put_entry(j, &live_e);
@@ -786,26 +786,26 @@ static void test_second_look(void)
 	o.n_live = 1;
 	o.second = true;
 	memset(&s, 0, sizeof s);
-	CHECK(ntfsmac_reconcile_run_opts(j, mv, 2, &o, record, &s, &out) == NTFSMAC_DMN_OK);
-	CHECK(s.n == 1 && s.serial[0] == 0xD2 && s.action[0] == NTFSMAC_RECONCILE_KEEP_ENTRY);
-	CHECK(out.left_mounted == 1);
-	CHECK(ntfsmac_reconcile_left_mounted() == 1);
-	CHECK(!ntfsmac_reconcile_incomplete(NULL));
+	REQUIRE(ntfsmac_reconcile_run_opts(j, mv, 2, &o, record, &s, &out) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 1 && s.serial[0] == 0xD2 && s.action[0] == NTFSMAC_RECONCILE_KEEP_ENTRY);
+	REQUIRE(out.left_mounted == 1);
+	REQUIRE(ntfsmac_reconcile_left_mounted() == 1);
+	REQUIRE(!ntfsmac_reconcile_incomplete(NULL));
 
 	/* the second look keeps the larger count and the first look's incomplete mark */
 	ntfsmac_reconcile_set_left_mounted(3);
 	ntfsmac_reconcile_set_incomplete(true, 2);
 	memset(&s, 0, sizeof s);
-	CHECK(ntfsmac_reconcile_run_opts(j, mv, 2, &o, record, &s, &out) == NTFSMAC_DMN_OK);
-	CHECK(out.left_mounted == 1);
-	CHECK(ntfsmac_reconcile_left_mounted() == 3);
-	CHECK(ntfsmac_reconcile_incomplete(&sk) && sk == 2);
+	REQUIRE(ntfsmac_reconcile_run_opts(j, mv, 2, &o, record, &s, &out) == NTFSMAC_DMN_OK);
+	REQUIRE(out.left_mounted == 1);
+	REQUIRE(ntfsmac_reconcile_left_mounted() == 3);
+	REQUIRE(ntfsmac_reconcile_incomplete(&sk) && sk == 2);
 
 	/* without the filter this daemon's own mount would be taken for the earlier daemon's */
 	memset(&s, 0, sizeof s);
-	CHECK(ntfsmac_reconcile_run_opts(j, mv, 2, NULL, record, &s, &out) == NTFSMAC_DMN_OK);
-	CHECK(s.n == 2 && s.action[find_serial(&s, 0xD1)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
-	CHECK(strcmp(s.mount[find_serial(&s, 0xD1)], "/Volumes/LIVE") == 0);
+	REQUIRE(ntfsmac_reconcile_run_opts(j, mv, 2, NULL, record, &s, &out) == NTFSMAC_DMN_OK);
+	REQUIRE(s.n == 2 && s.action[find_serial(&s, 0xD1)] == NTFSMAC_RECONCILE_FORCE_UNMOUNT);
+	REQUIRE(strcmp(s.mount[find_serial(&s, 0xD1)], "/Volumes/LIVE") == 0);
 
 	ntfsmac_reconcile_set_left_mounted(0);
 	ntfsmac_reconcile_set_incomplete(false, 0);

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * JSON replies of `list`, `status`, `mount` and `doctor`, and the fixed reason tokens (T-M4-08).
+ * JSON replies of `list`, `status`, `mount`, `unmount` and `doctor`, and the fixed reason tokens (T-M4-08).
  * See report.h. Pure C, no allocation.
  */
 #include "report.h"
@@ -289,6 +289,37 @@ ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, ntfsmac_m
 	if (mount_line(failed, state, rv, true, buf, cap) == 0 && rv != NULL)
 		(void)mount_line(failed, state, rv, false, buf, cap);
 	return failed != NULL ? NTFSMAC_DMN_E_STATE : NTFSMAC_DMN_OK;
+}
+
+/* ------------------------------------------------------------------ */
+/* Refused requests, unmount                                           */
+/* ------------------------------------------------------------------ */
+
+ntfsmac_dmn_status ntfsmac_report_failed(ntfsmac_dmn_status st, const char *reason, char *buf, size_t cap)
+{
+	snprintf(buf, cap, "{\"ok\":false,\"error\":\"%s\",\"reason\":\"%s\"}",
+		 st == NTFSMAC_DMN_E_DENIED ? "denied" : "failed", reason);
+	return st;
+}
+
+ntfsmac_dmn_status ntfsmac_report_unmount_reply(const ntfsmac_report_unmount *a, char *buf, size_t cap)
+{
+	if (a->st == NTFSMAC_DMN_OK) {
+		snprintf(buf, cap, a->waiting ? "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_STARTED "\"}"
+					      : "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_UNMOUNTING "\"}");
+	} else if (a->st == NTFSMAC_DMN_E_BUSY) {
+		snprintf(buf, cap,
+			 "{\"ok\":false,\"error\":\"failed\",\"status\":\"" NTFSMAC_CTL_STATUS_BUSY
+			 "\",\"busy_pid\":%d}",
+			 (int)a->busy);
+	} else if (a->st == NTFSMAC_DMN_E_STATE) {
+		return ntfsmac_report_failed(a->st, a->stopping ? NTFSMAC_CTL_REASON_STOPPING
+						    : a->running ? NTFSMAC_CTL_REASON_UNMOUNT_RUNNING
+								 : NTFSMAC_CTL_REASON_WRONG_STATE, buf, cap);
+	} else {
+		buf[0] = '\0';
+	}
+	return a->st;
 }
 
 /* ------------------------------------------------------------------ */

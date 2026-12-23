@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-RP-01..06: the replies of `list`, `status`, `doctor` and `mount` and the fixed reason tokens
+ * U-DMN-RP-01..07: the replies of `list`, `status`, `doctor`, `mount` and `unmount` and the fixed reason tokens
  * (src/daemon/report.c, T-M4-08). Every reply is parsed back with the CLI's own reader, so the
  * test shows that the CLI can read what the daemon writes.
  */
@@ -409,6 +409,47 @@ static void test_mount_reply(void)
 	CHECK(buf[0] == '\0');
 }
 
+/* U-DMN-RP-07 (T-M7-91): a refused request, and every answer of `unmount`: the text and the status. */
+static void test_unmount_reply(void)
+{
+	static const struct {
+		ntfsmac_report_unmount a;
+		const char *want;
+	} c[] = {
+		{ { .st = NTFSMAC_DMN_OK }, "{\"ok\":true,\"result\":\"unmounting\"}" },
+		{ { .st = NTFSMAC_DMN_OK, .waiting = true }, "{\"ok\":true,\"result\":\"started\"}" },
+		{ { .st = NTFSMAC_DMN_E_BUSY, .busy = 4711 },
+		  "{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":4711}" },
+		{ { .st = NTFSMAC_DMN_E_BUSY }, "{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"busy_pid\":0}" },
+		{ { .st = NTFSMAC_DMN_E_STATE, .stopping = true },
+		  "{\"ok\":false,\"error\":\"failed\",\"reason\":\"stopping\"}" },
+		{ { .st = NTFSMAC_DMN_E_STATE, .running = true },
+		  "{\"ok\":false,\"error\":\"failed\",\"reason\":\"unmount_running\"}" },
+		{ { .st = NTFSMAC_DMN_E_STATE }, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"wrong_state\"}" },
+		{ { .st = NTFSMAC_DMN_E_TIMEOUT }, "" },
+		{ { .st = NTFSMAC_DMN_E_IO }, "" },
+	};
+	char buf[256];
+	json_doc *d;
+	size_t i;
+
+	for (i = 0; i < sizeof c / sizeof c[0]; i++) {
+		snprintf(buf, sizeof buf, "old");
+		CHECK_EQ_INT(ntfsmac_report_unmount_reply(&c[i].a, buf, sizeof buf), c[i].a.st);
+		if (strcmp(buf, c[i].want) != 0)
+			fprintf(stderr, "case %zu: %s\n", i, buf);
+		CHECK(strcmp(buf, c[i].want) == 0);
+		if (buf[0] == '\0')
+			continue;
+		CHECK(parse(buf, &d) != NULL);
+		json_free(d);
+	}
+	CHECK_EQ_INT(ntfsmac_report_failed(NTFSMAC_DMN_E_INVAL, NTFSMAC_CTL_REASON_NO_VOLUME, buf, sizeof buf), NTFSMAC_DMN_E_INVAL);
+	CHECK(strcmp(buf, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"no_volume\"}") == 0);
+	CHECK_EQ_INT(ntfsmac_report_failed(NTFSMAC_DMN_E_DENIED, NTFSMAC_CTL_REASON_PASSIVE_MODE, buf, sizeof buf), NTFSMAC_DMN_E_DENIED);
+	CHECK(strcmp(buf, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"passive_mode\"}") == 0);
+}
+
 int main(void)
 {
 	test_list();
@@ -417,6 +458,7 @@ int main(void)
 	test_doctor();
 	test_tokens();
 	test_mount_reply();
+	test_unmount_reply();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

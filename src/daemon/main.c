@@ -4871,8 +4871,7 @@ static ntfsmac_dmn_status op_list(void *ctx, char *reply, size_t cap)
 
 static ntfsmac_dmn_status no_volume(char *reply, size_t cap)
 {
-	snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"" NTFSMAC_CTL_REASON_NO_VOLUME "\"}");
-	return NTFSMAC_DMN_E_INVAL;
+	return ntfsmac_report_failed(NTFSMAC_DMN_E_INVAL, NTFSMAC_CTL_REASON_NO_VOLUME, reply, cap);
 }
 
 static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, size_t cap)
@@ -4915,9 +4914,7 @@ static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, siz
 		if (ntfsmac_queue_call_bounded(g_journal_q, &pk, sizeof pk, jq_peek, STATUS_JOURNAL_WAIT_MS) !=
 		    NTFSMAC_QCALL_DONE) {
 			pthread_mutex_unlock(&mu);
-			snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"%s\"}",
-				 NTFSMAC_CTL_REASON_JOURNAL_BUSY);
-			return NTFSMAC_DMN_E_BUSY;
+			return ntfsmac_report_failed(NTFSMAC_DMN_E_BUSY, NTFSMAC_CTL_REASON_JOURNAL_BUSY, reply, cap);
 		}
 		have_entry = pk.found != NTFSMAC_ENTRY_NONE;
 		/*
@@ -4950,8 +4947,7 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 /* The answer to a request that comes, or whose turn comes, once the daemon stops. */
 static ntfsmac_dmn_status stopping_reply(char *reply, size_t cap)
 {
-	snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"" NTFSMAC_CTL_REASON_STOPPING "\"}");
-	return NTFSMAC_DMN_E_STATE;
+	return ntfsmac_report_failed(NTFSMAC_DMN_E_STATE, NTFSMAC_CTL_REASON_STOPPING, reply, cap);
 }
 
 static ntfsmac_dmn_status op_mount(void *ctx, const char *bsd, bool read_only, char *reply, size_t cap)
@@ -4982,14 +4978,10 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 	refusal = ntfsmac_volume_mount_refusal(&v->sm); /* a fixed string */
 	apple = v->apple_mounted;
 	pthread_mutex_unlock(&g_mu);
-	if (refusal != NULL) { /* not_ntfs (T-M7-11) or wrong_state: no unmount, no dissent */
-		snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"%s\"}", refusal);
-		return NTFSMAC_DMN_E_STATE;
-	}
-	if (!passive_mode_allows(true, apple)) {
-		snprintf(reply, cap, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"" NTFSMAC_CTL_REASON_PASSIVE_MODE "\"}");
-		return NTFSMAC_DMN_E_DENIED;
-	}
+	if (refusal != NULL) /* not_ntfs (T-M7-11) or wrong_state: no unmount, no dissent */
+		return ntfsmac_report_failed(NTFSMAC_DMN_E_STATE, refusal, reply, cap);
+	if (!passive_mode_allows(true, apple))
+		return ntfsmac_report_failed(NTFSMAC_DMN_E_DENIED, NTFSMAC_CTL_REASON_PASSIVE_MODE, reply, cap);
 	done = dispatch_semaphore_create(0);
 	rq = done != NULL ? attach_req_new(v, false, read_only, done) : NULL;
 	if (rq == NULL) { /* nothing was claimed yet; the client gets an error */
@@ -5062,7 +5054,7 @@ static ntfsmac_dmn_status op_unmount(void *ctx, const char *bsd, bool force, cha
 static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_t cap)
 {
 	unmount_req u;
-	ntfsmac_dmn_status st;
+	ntfsmac_report_unmount a;
 
 	if (stopping()) /* T-M7-148: at once; the stop waits for the request that the socket serves */
 		return stopping_reply(reply, cap);
@@ -5075,31 +5067,14 @@ static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_
 		break;
 	case NTFSMAC_QCALL_LATE:
 		/* The queue is busy; the request still runs. The result is looked up in `list`. */
-		snprintf(reply, cap, "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_STARTED "\"}");
-		return NTFSMAC_DMN_OK;
+		u.st = NTFSMAC_DMN_OK;
+		u.waiting = true;
+		break;
 	case NTFSMAC_QCALL_NOT_QUEUED:
 		return NTFSMAC_DMN_E_IO;
 	}
-	st = u.st;
-	if (st == NTFSMAC_DMN_OK) {
-		snprintf(reply, cap, u.waiting ? "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_STARTED "\"}"
-					       : "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_UNMOUNTING "\"}");
-	} else if (st == NTFSMAC_DMN_E_BUSY) {
-		snprintf(reply, cap,
-			 "{\"ok\":false,\"error\":\"failed\",\"status\":\"" NTFSMAC_CTL_STATUS_BUSY
-			 "\",\"busy_pid\":%d}",
-			 (int)u.busy);
-	} else if (st == NTFSMAC_DMN_E_STATE && u.stopping) {
-		return stopping_reply(reply, cap);
-	} else if (st == NTFSMAC_DMN_E_STATE && u.running) {
-		snprintf(reply, cap,
-			 "{\"ok\":false,\"error\":\"failed\",\"reason\":\"" NTFSMAC_CTL_REASON_UNMOUNT_RUNNING "\"}");
-	} else if (st == NTFSMAC_DMN_E_STATE) {
-		snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"" NTFSMAC_CTL_REASON_WRONG_STATE "\"}");
-	} else {
-		reply[0] = '\0';
-	}
-	return st;
+	a = (ntfsmac_report_unmount){ .st = u.st, .busy = u.busy, .waiting = u.waiting, .running = u.running, .stopping = u.stopping };
+	return ntfsmac_report_unmount_reply(&a, reply, cap);
 }
 
 typedef struct doctor_acc {

@@ -1014,6 +1014,7 @@ typedef struct stray_arg {
 	uint64_t ids[MW_STRAY_PATHS_MAX]; /* the f_fsid of the mount found at paths[i]: the path does not name it */
 	size_t npaths;
 	bool found; /* filled in for the volume that asked in mw_check() (`self`), nothing queued */
+	bool row;   /* a stray mount was found (ntfsmac_mw_stray_row()); false: the check could not decide (T-M7-89) */
 } stray_arg;
 
 static void stray_run(void *p);
@@ -1023,6 +1024,7 @@ static void stray_rows(stray_arg *sa, uid_t uid, const ntfsmac_mw_mount *m, cons
 {
 	size_t k;
 
+	sa->row = ntfsmac_mw_stray_row(m, stray, n, uid);
 	for (k = 0; k < n && sa->npaths < MW_STRAY_PATHS_MAX; k++)
 		if (stray[k] && m[k].owner == uid) {
 			copy_str(sa->paths[sa->npaths], sizeof sa->paths[0], m[k].path);
@@ -1034,19 +1036,23 @@ static void stray_rows(stray_arg *sa, uid_t uid, const ntfsmac_mw_mount *m, cons
 /*
  * The one place that makes and queues a request for stray_run() (T-M7-85). `uid` and `gid` are those of the
  * worker of `v`; the stray mounts are the rows as for stray_rows(), none when the table could not be judged.
- * `where` is for the log. A volume has at most one such request queued (`stray_pending`). The mark is set only
- * once the request exists, so without memory nothing is left behind and the next check of the mount table
- * tries again. True when a request was queued.
+ * `why` is for the log: where the stray mount is, or why the mounts could not be judged. A volume has at most
+ * one such request queued (`stray_pending`). The mark is set only once the request exists, so without memory
+ * nothing is left behind and the next check of the mount table tries again. True when a request was queued.
  */
 static bool stray_queue(vol *v, uid_t uid, gid_t gid, const ntfsmac_mw_mount *m, const bool *stray, size_t n,
-			const char *where)
+			const char *why)
 {
 	stray_arg *sa = calloc(1, sizeof *sa); /* before the lock: nothing is allocated under g_mu */
 	bool pending;
 
 	if (sa == NULL) {
-		NTFSMAC_LOGE("%s: no memory to act on a stray mount of the worker's user (%s): the worker is not "
-			     "stopped now", v->bsd, where);
+		if (ntfsmac_mw_stray_row(m, stray, n, uid))
+			NTFSMAC_LOGE("%s: no memory to act on a stray mount of the worker's user (%s): the worker is "
+				     "not stopped now", v->bsd, why);
+		else
+			NTFSMAC_LOGE("%s: the mounts of the worker's user could not be checked (%s), and there is no "
+				     "memory to act on it: the worker is not stopped now", v->bsd, why);
 		return false;
 	}
 	pthread_mutex_lock(&g_mu);
@@ -1061,8 +1067,12 @@ static bool stray_queue(vol *v, uid_t uid, gid_t gid, const ntfsmac_mw_mount *m,
 	sa->uid = uid;
 	sa->gid = gid;
 	stray_rows(sa, uid, m, stray, n);
-	NTFSMAC_LOGE("%s: a FUSE mount owned by the user of the worker is not a volume of this daemon (%s); stopping "
-		     "the worker", v->bsd, where);
+	if (sa->row)
+		NTFSMAC_LOGE("%s: a FUSE mount owned by the user of the worker is not a volume of this daemon (%s); "
+			     "stopping the worker", v->bsd, why);
+	else
+		NTFSMAC_LOGE("%s: the mounts of the user of the worker could not be checked (%s); stopping the worker",
+			     v->bsd, why);
 	dispatch_async_f(v->q, sa, stray_run);
 	return true;
 }
@@ -1139,7 +1149,7 @@ static void devbusy_recheck_queue(void)
  * NTFSMAC_MW_FAIL_MIN_MS); a single failed read stops none and leaves the baseline as it was
  * (T-M7-10). A table larger than NTFSMAC_MW_LIST_ROWS_MAX rows is no read failure: every live
  * worker is stopped in the same check. With `self_out`, a check that was not judged sets
- * `self_out->found` (fail closed).
+ * `self_out->found` (fail closed) and leaves `self_out->row` false.
  */
 static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 {
@@ -1150,6 +1160,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 	gid_t wg[MAX_VOLS];
 	bool *stray = NULL, kill_w[MAX_VOLS];
 	char where[32];
+	const char *unjudged;
 	bool ok;
 	ntfsmac_dmn_status lst;
 	ntfsmac_mw_read rd;
@@ -1171,6 +1182,7 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 	if (stray == NULL) {
 		free(m);
 		pthread_mutex_unlock(&g_mw_mu);
+		NTFSMAC_LOGE("no memory to judge the mount table: no new worker starts");
 		if (self_out != NULL && self != NULL) {
 			/* not judged: the teardown's last look fails closed */
 			self_out->found = true;
@@ -1228,6 +1240,8 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 	if (so.too_big)
 		NTFSMAC_LOGE("the mount table has more than %u rows: failing closed, every live worker is "
 			     "stopped and no new worker starts", NTFSMAC_MW_LIST_ROWS_MAX);
+	else if (!so.judged && so.stop_all && g_mw.fail_streak == 0) /* read, but the step had no memory */
+		NTFSMAC_LOGE("no memory to judge the mount table: failing closed, every live worker is stopped");
 	else if (!so.judged && so.stop_all)
 		NTFSMAC_LOGE("the mount table could not be read %u times in a row: failing closed, "
 			     "every live worker is stopped", g_mw.fail_streak);
@@ -1240,13 +1254,18 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 	if (so.base_full)
 		NTFSMAC_LOGE("too many FUSE mounts to remember: failing closed");
 	if (self_out != NULL && self != NULL && !so.judged) {
-		/* The teardown's last look could not judge: fail closed, as a stray mount (review of T-M7-10). */
+		/* The teardown's last look could not judge: it fails closed, as for a stray mount (T-M7-10). */
 		self_out->found = ntfsmac_mw_self_found(&so, false);
 		pthread_mutex_lock(&g_mu);
 		self_out->uid = self->wk_uid;
 		pthread_mutex_unlock(&g_mu);
 	}
 	snprintf(where, sizeof where, "%zu stray", so.nstray);
+	/* why a worker is stopped for which no stray mount was found (T-M7-89) */
+	unjudged = so.too_big                ? "the mount table has too many rows"
+		   : so.judged               ? "the user has too many FUSE mounts"
+		   : g_mw.fail_streak == 0   ? "no memory"
+					     : "the mount table cannot be read";
 	for (i = 0; so.nstray > 0 && i < nw; i++) {
 		if (!kill_w[i])
 			continue;
@@ -1257,7 +1276,8 @@ static bool mw_check(long uid_to_baseline, vol *self, stray_arg *self_out)
 			stray_rows(self_out, w[i].uid, m, stray, so.judged ? kept : 0);
 			continue;
 		}
-		(void)stray_queue(wv[i], w[i].uid, wg[i], m, stray, so.judged ? kept : 0, where);
+		(void)stray_queue(wv[i], w[i].uid, wg[i], m, stray, so.judged ? kept : 0,
+				  so.judged && ntfsmac_mw_stray_row(m, stray, kept, w[i].uid) ? where : unjudged);
 	}
 	free(stray);
 	free(m);
@@ -1772,7 +1792,8 @@ typedef struct td_args {
 	bool worker_reaped;
 	int exit_status;
 	bool kill_first;
-	const stray_arg *stray; /* stray_run(): the stray mounts to unmount after the kill; NULL otherwise */
+	const stray_arg *stray; /* stray_run(): the stray mounts to unmount after the kill, none when the
+				 * check could not decide (`row` false); NULL otherwise */
 } td_args;
 
 /*
@@ -2069,8 +2090,8 @@ static void stray_unmount(const vol *v, const stray_arg *sa, bool teardown)
  * Section 6 rule 2, one helper for the two ends of a worker: the teardown (`td`) and, with `td` NULL,
  * a failed start (T-M7-78). A worker that mounted something and then ended before the next look at
  * the table would escape: look once more while it still counts as live (review item 5), then
- * unmount the stray mounts. `late` is what the look found; `late->found` with no path is a look that
- * could not be judged. The caller has killed and reaped the worker. On the volume's queue.
+ * unmount the stray mounts. `late` is what the look found; `late->found` without `late->row` is a look
+ * that could not be judged. The caller has killed and reaped the worker. On the volume's queue.
  *
  * In a teardown that stray_run() asked for, the list of this look is used and not the one that
  * stray_run() was given: until the kill the worker could mount again, at the same path too, and
@@ -2094,8 +2115,11 @@ static void stray_last_look(vol *v, const td_args *td, stray_arg *late)
 	if (!stopping())
 		(void)mw_check(-1, v, late);
 	late->gid = v->wk_gid; /* mw_check() has set the uid */
-	if (!given && late->found && (td != NULL || late->npaths > 0))
+	if (late->row && !(given && td->stray->row))
 		NTFSMAC_LOGE("%s: the worker ended, and a FUSE mount of its user is not a volume of this daemon", v->bsd);
+	else if (!given && late->found && td != NULL)
+		NTFSMAC_LOGE("%s: the worker ended, and the mounts of its user could not be checked: the session is "
+			     "not clean", v->bsd);
 	else if (!given && late->found)
 		NTFSMAC_LOGW("%s: the worker ended, and its user's FUSE mounts could not be judged: the reason of "
 			     "the failed start stays", v->bsd);
@@ -2143,7 +2167,7 @@ static void vol_teardown(vol *v, const td_args *a)
 	ntfsmac_teardown_end end;
 	ntfsmac_vol_state state = vol_state(v);
 	stray_arg late;
-	bool stray;
+	bool stray, row;
 
 	if (state != NTFSMAC_VOL_MOUNTED && state != NTFSMAC_VOL_UNMOUNTING)
 		return;
@@ -2163,10 +2187,12 @@ static void vol_teardown(vol *v, const td_args *a)
 	}
 	/*
 	 * 2. The last look, and the extra mounts of a hijacked worker: those that stray_run() was given,
-	 * or those found now. A look that could not be judged counts as found (fail closed).
+	 * or those found now. A look that could not be judged counts as found (fail closed); `row` says
+	 * which of the two it was, for the reason and the notice.
 	 */
 	stray_last_look(v, a, &late);
 	stray = a->stray != NULL || late.found;
+	row = (a->stray != NULL && a->stray->row) || late.row;
 
 	/* 3. The channel, to its end. */
 	if (v->errrd >= 0) {
@@ -2241,7 +2267,8 @@ static void vol_teardown(vol *v, const td_args *a)
 		if (!session_ok)
 			NTFSMAC_LOGE("%s: the session could not be settled (%s)", v->bsd,
 				     ntfsmac_dmn_status_name(ea.st));
-		tf.stray = stray;
+		tf.stray = row;
+		tf.unchecked = stray && !row;
 		tf.settled = session_ok;
 		tf.clear_interrupted = ea.res.clear_interrupted;
 		tf.device_held = device_held;
@@ -2272,7 +2299,7 @@ static void vol_teardown(vol *v, const td_args *a)
 	pthread_mutex_unlock(&g_mu);
 
 	/* 8. Report the volume detached. */
-	end = ntfsmac_teardown_event(stray, still_mounted);
+	end = ntfsmac_teardown_event(row, stray && !row, still_mounted);
 	(void)sm_apply(v, end.ev, NTFSMAC_VMODE_NONE, end.reason, NULL);
 }
 

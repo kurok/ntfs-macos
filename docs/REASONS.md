@@ -46,6 +46,7 @@ A volume that is mounted read-only because of an unclean end is safest checked b
 | `mode_mismatch` | not mounted | The volume had to be read-only, but the mount was writable, so it was removed. | See the log of the daemon; do not use the volume on this Mac until the cause is known. |
 | `unmount` | not mounted | The mount of the last session is not gone yet. | Close the programs that use the volume and try again in a minute. If it stays, eject the disk and attach it again. |
 | `stray_mount` | not mounted | The program that serves the volume had mounted another file system. It was stopped. | See the log of the daemon. This does not happen in normal use. |
+| `mounts_unchecked` | not mounted | The daemon could not check the mounts on this Mac: the list could not be read, or it was too long. It could not tell whether the program that serves the volume had mounted another file system, so the volume was detached and its session counts as not clean, also when you had just unmounted it. | See the log of the daemon for the cause, then try `ntfsmac mount`. A volume that was open for writing is then `unclean_session`: see the steps above. |
 | `not_ntfs` | not mounted | The volume is not NTFS. | Nothing: the system handles it. |
 | `macfuse` | not mounted | macFUSE is missing or too old, or its file system extension is not approved. | Run `ntfsmac doctor`; see [INSTALL.md](INSTALL.md). |
 | `no_console_user` | not mounted | Nobody is logged in at the Mac. | Log in: the volume is then attached. |

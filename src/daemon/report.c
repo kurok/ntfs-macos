@@ -340,6 +340,7 @@ const char *ntfsmac_report_vreason_token(ntfsmac_vol_reason r)
 	case NTFSMAC_VREASON_NO_CONSOLE_USER: return NTFSMAC_CTL_REASON_NO_CONSOLE_USER;
 	case NTFSMAC_VREASON_PASSIVE_MODE: return NTFSMAC_CTL_REASON_PASSIVE_MODE;
 	case NTFSMAC_VREASON_STOPPING: return NTFSMAC_CTL_REASON_STOPPING;
+	case NTFSMAC_VREASON_MOUNTS_UNCHECKED: return "mounts_unchecked";
 	default: return "";
 	}
 }

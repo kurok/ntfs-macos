@@ -6,7 +6,7 @@
  * reported clean, and B is a candidate that accepts a mount whatever A was.
  * U-DMN-REC-03 (T-M7-27): what the record keeps of its mount point after a teardown.
  * U-DMN-REC-04 (T-M7-81): the reason codes known of the attached disk.
- * U-DMN-REC-05, 06 (T-M7-88): the notice and the last event of a teardown.
+ * U-DMN-REC-05, 06 (T-M7-88, T-M7-89): the notice and the last event of a teardown.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -218,7 +218,7 @@ static void test_known_codes(void)
  */
 static void test_teardown_notice(void)
 {
-	enum { STRAY = 1, UNSETTLED = 2, CUT_CLEAR = 4, DEV_HELD = 8, ERR_TOLD = 16 };
+	enum { STRAY = 1, UNSETTLED = 2, CUT_CLEAR = 4, DEV_HELD = 8, ERR_TOLD = 16, UNCHECKED = 32 };
 	static const struct {
 		unsigned set;
 		ntfsmac_session_report report;
@@ -235,6 +235,8 @@ static void test_teardown_notice(void)
 		/* one input with it */
 		{STRAY, NTFSMAC_SREPORT_RO_CLOSED, true, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL},
 		{STRAY, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL},
+		{UNCHECKED, NTFSMAC_SREPORT_RO_CLOSED, true, NTFSMAC_NOTIFY_MOUNTS_UNCHECKED, NULL},
+		{UNCHECKED, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_MOUNTS_UNCHECKED, NULL},
 		{UNSETTLED, NTFSMAC_SREPORT_RO_CLOSED, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
 		{UNSETTLED, NTFSMAC_SREPORT_UNCLEAN, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
 		{CUT_CLEAR, NTFSMAC_SREPORT_CLEAR_FAILED, true, NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED, CUT},
@@ -244,7 +246,11 @@ static void test_teardown_notice(void)
 		{ERR_TOLD, NTFSMAC_SREPORT_UNCLEAN, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
 		{ERR_TOLD, NTFSMAC_SREPORT_CLEAR_FAILED, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
 		{ERR_TOLD, NTFSMAC_SREPORT_CLEAN, true, NTFSMAC_NOTIFY_EJECTED_CLEAN, NULL},
-		/* the order: stray, not settled, the cut clean-up, the holder, the write error */
+		/* the order: stray, not checked, not settled, the cut clean-up, the holder, the write error */
+		{STRAY | UNCHECKED, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL},
+		{UNCHECKED | UNSETTLED, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_MOUNTS_UNCHECKED, NULL},
+		{UNCHECKED | CUT_CLEAR, NTFSMAC_SREPORT_CLEAR_FAILED, true, NTFSMAC_NOTIFY_MOUNTS_UNCHECKED, NULL},
+		{UNCHECKED | DEV_HELD, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_MOUNTS_UNCHECKED, NULL},
 		{STRAY | UNSETTLED, NTFSMAC_SREPORT_UNCLEAN, true, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL},
 		{STRAY | CUT_CLEAR, NTFSMAC_SREPORT_CLEAR_FAILED, true, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL},
 		{UNSETTLED | CUT_CLEAR, NTFSMAC_SREPORT_CLEAR_FAILED, false, NTFSMAC_NOTIFY_SESSION_UNCLEAN, NULL},
@@ -260,6 +266,7 @@ static void test_teardown_notice(void)
 		ntfsmac_teardown_note n;
 
 		f.stray = (rows[i].set & STRAY) != 0;
+		f.unchecked = (rows[i].set & UNCHECKED) != 0;
 		f.settled = (rows[i].set & UNSETTLED) == 0;
 		f.clear_interrupted = (rows[i].set & CUT_CLEAR) != 0;
 		f.device_held = (rows[i].set & DEV_HELD) != 0;
@@ -276,17 +283,21 @@ static void test_teardown_notice(void)
 	}
 }
 
-/* U-DMN-REC-06: the last event: a stray mount before a mount that is still there, then "unmounted". */
+/*
+ * U-DMN-REC-06: the last event: a stray mount, mounts that could not be checked, a mount that is still there,
+ * then "unmounted".
+ */
 static void test_teardown_event(void)
 {
 	int i;
 
-	for (i = 0; i < 4; i++) {
-		bool stray = (i & 1) != 0, mounted = (i & 2) != 0;
-		ntfsmac_teardown_end e = ntfsmac_teardown_event(stray, mounted);
+	for (i = 0; i < 8; i++) {
+		bool stray = (i & 1) != 0, unchecked = (i & 2) != 0, mounted = (i & 4) != 0;
+		ntfsmac_teardown_end e = ntfsmac_teardown_event(stray, unchecked, mounted);
 
 		CHECK_EQ_INT(e.ev, i == 0 ? NTFSMAC_VEV_UNMOUNTED : NTFSMAC_VEV_UNMOUNT_FAILED);
 		CHECK_EQ_INT(e.reason, stray ? NTFSMAC_VREASON_STRAY_MOUNT
+				       : unchecked ? NTFSMAC_VREASON_MOUNTS_UNCHECKED
 				       : mounted ? NTFSMAC_VREASON_UNMOUNT
 						 : NTFSMAC_VREASON_NONE);
 	}

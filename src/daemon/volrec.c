@@ -101,6 +101,10 @@ ntfsmac_teardown_note ntfsmac_teardown_notice(const ntfsmac_teardown_facts *f)
 		n.kind = NTFSMAC_NOTIFY_STRAY_MOUNT;
 		return n;
 	}
+	if (f->unchecked) {
+		n.kind = NTFSMAC_NOTIFY_MOUNTS_UNCHECKED;
+		return n;
+	}
 	if (!f->settled) {
 		n.post = false;
 		return n;
@@ -135,13 +139,17 @@ ntfsmac_teardown_note ntfsmac_teardown_notice(const ntfsmac_teardown_facts *f)
 	return n;
 }
 
-ntfsmac_teardown_end ntfsmac_teardown_event(bool stray, bool still_mounted)
+ntfsmac_teardown_end ntfsmac_teardown_event(bool stray, bool unchecked, bool still_mounted)
 {
 	ntfsmac_teardown_end e = {NTFSMAC_VEV_UNMOUNTED, NTFSMAC_VREASON_NONE};
 
-	if (stray || still_mounted) {
+	if (stray)
+		e.reason = NTFSMAC_VREASON_STRAY_MOUNT;
+	else if (unchecked)
+		e.reason = NTFSMAC_VREASON_MOUNTS_UNCHECKED;
+	else if (still_mounted)
+		e.reason = NTFSMAC_VREASON_UNMOUNT;
+	if (e.reason != NTFSMAC_VREASON_NONE)
 		e.ev = NTFSMAC_VEV_UNMOUNT_FAILED;
-		e.reason = stray ? NTFSMAC_VREASON_STRAY_MOUNT : NTFSMAC_VREASON_UNMOUNT;
-	}
 	return e;
 }

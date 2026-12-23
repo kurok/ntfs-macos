@@ -183,6 +183,14 @@ bool ntfsmac_mw_step(ntfsmac_mw_watch *s, ntfsmac_mw_read rd, ntfsmac_mw_mount *
  */
 bool ntfsmac_mw_self_found(const ntfsmac_mw_step_out *out, bool self_killed);
 
+/*
+ * Did a check find a stray mount of `uid` (T-M7-89)? True when one of the rows m[0..n) that are marked in
+ * `stray` is owned by it; `n` is `out->kept` of a judged check and 0 of any other. A worker is also stopped
+ * when the check could not decide (no table, too many rows, too many mounts of its user, no memory). That is
+ * no stray mount, and the log, the reason and the notice must not say so. Pure.
+ */
+bool ntfsmac_mw_stray_row(const ntfsmac_mw_mount *m, const bool *stray, size_t n, uid_t uid);
+
 /* FUSE rows of `m[0..n)` whose mount point is `path` (T-M7-31). Pure. */
 size_t ntfsmac_mw_fuse_rows_at(const ntfsmac_mw_mount *m, size_t n, const char *path);
 

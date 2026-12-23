@@ -46,3 +46,39 @@ ntfsmac_vol_reason ntfsmac_attach_fail_reason(ntfsmac_dmn_status st, bool marked
 		return NTFSMAC_VREASON_ARGV_REJECTED;
 	return st == NTFSMAC_DMN_E_TIMEOUT ? NTFSMAC_VREASON_MOUNT_TIMEOUT : NTFSMAC_VREASON_SPAWN;
 }
+
+static ntfsmac_attach_notice notice_of(ntfsmac_vol_reason why)
+{
+	switch (why) {
+	case NTFSMAC_VREASON_NONE:
+		return NTFSMAC_ATTACH_NOTICE_NONE; /* not an end */
+	case NTFSMAC_VREASON_STOPPING:
+		/* not a failure of the volume: the daemon attaches it when it starts again */
+		return NTFSMAC_ATTACH_NOTICE_NONE;
+	case NTFSMAC_VREASON_UNMOUNT:
+		/* the last session is not over: the retries of its unmount go on */
+		return NTFSMAC_ATTACH_NOTICE_NONE;
+	case NTFSMAC_VREASON_PROBE_FAILED:
+		/* the disk was not looked at, so it is not known to be NTFS: no noise */
+		return NTFSMAC_ATTACH_NOTICE_NONE;
+	case NTFSMAC_VREASON_NOT_NTFS:
+		/* none of our business: the system handles it */
+		return NTFSMAC_ATTACH_NOTICE_NONE;
+	case NTFSMAC_VREASON_NO_CONSOLE_USER:
+		/* nobody is there to read it, and the login attaches the volume */
+		return NTFSMAC_ATTACH_NOTICE_NONE;
+	case NTFSMAC_VREASON_POLICY_REFUSED:
+		return NTFSMAC_ATTACH_NOTICE_STATE;
+	default:
+		return NTFSMAC_ATTACH_NOTICE_REASON;
+	}
+}
+
+ntfsmac_attach_end ntfsmac_attach_end_of(ntfsmac_vol_reason why, bool held, bool stray)
+{
+	ntfsmac_attach_end e;
+
+	e.notice = stray ? NTFSMAC_ATTACH_NOTICE_STRAY : notice_of(why);
+	e.device_free = !held;
+	return e;
+}

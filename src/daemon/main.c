@@ -2127,6 +2127,28 @@ static void stray_last_look(vol *v, const td_args *td, stray_arg *late)
 }
 
 /*
+ * One step for the teardown and both ends of a failed start: nothing of the worker's user may still hold
+ * the device. A leftover of the worker is killed, the handle is let go of (T-M7-33: a worker not reaped in
+ * time is reaped later, not dropped), and the busy state of the volume is noted. `*check` is what the look
+ * said; the result is what counts: E_BUSY also for a child that was killed and not reaped, which the look
+ * cannot see (M7-F05 review, M7-D02). On the volume's queue.
+ */
+static ntfsmac_dmn_status device_settle(vol *v, ntfsmac_child *child, bool mount_left, ntfsmac_dmn_status *check)
+{
+	unsigned killed = 0;
+	ntfsmac_dmn_status dc;
+
+	*check = ntfsmac_child_device_check(child, &killed);
+	dc = ntfsmac_devbusy_after_start(worker_abandon(v, child), *check);
+	pthread_mutex_lock(&g_mu);
+	ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
+	pthread_mutex_unlock(&g_mu);
+	if (killed > 0)
+		NTFSMAC_LOGW("%s: %u process(es) that held the device were killed", v->bsd, killed);
+	return dc;
+}
+
+/*
  * After the worker is gone (or is made to go): section 4.5 steps 2 to 4 and the H1 steps. On the
  * volume's queue. The volume must be Mounted or Unmounting.
  */
@@ -2134,8 +2156,7 @@ static void vol_teardown(vol *v, const td_args *a)
 {
 	int exit_status = a->exit_status;
 	bool unmount_first, still_mounted = false, session_ok = true;
-	unsigned killed = 0;
-	bool device_held = false, unreaped;
+	bool device_held = false;
 	ntfsmac_dmn_status st;
 	ntfsmac_vol_state state = vol_state(v);
 	stray_arg late;
@@ -2211,18 +2232,11 @@ static void vol_teardown(vol *v, const td_args *a)
 	}
 
 	/* 5. Nothing of the worker's user may still hold the device. */
-	st = ntfsmac_child_device_check(&v->worker, &killed);
+	(void)device_settle(v, &v->worker, still_mounted, &st);
 	device_held = st != NTFSMAC_DMN_OK && st != NTFSMAC_DMN_E_STATE;
-	unreaped = worker_abandon(v, &v->worker); /* T-M7-33: reaped later, not dropped */
-	pthread_mutex_lock(&g_mu);
-	/* one rule with settle_failed_spawn(); M7-D02: never free while an unreaped child may hold it */
-	ntfsmac_devbusy_note(&v->device_busy, ntfsmac_devbusy_after_start(unreaped, st), still_mounted);
-	pthread_mutex_unlock(&g_mu);
 	if (device_held)
 		NTFSMAC_LOGE("%s: a process still holds the device (%s): the session is not clean", v->bsd,
 			     ntfsmac_dmn_status_name(st));
-	if (killed > 0)
-		NTFSMAC_LOGW("%s: %u process(es) that held the device were killed", v->bsd, killed);
 
 	/* 6. The session: journal, marker, descriptor (section 4.5 step 3). */
 	if (v->session != NULL) {
@@ -2557,15 +2571,14 @@ static void attach_done(attach_req *rq)
  *
  * T-M7-78: a worker that ran can have made a stray mount before it failed. It is looked for and
  * unmounted as in the teardown; `*stray` then says so, the reason becomes STRAY_MOUNT and the
- * caller sends that notice (notify_failed_start()). The caller has applied MOUNT_FAILED before this
+ * caller sends that notice (attach_fail()). The caller has applied MOUNT_FAILED before this
  * call (T-M7-37), so the reason is changed here and not chosen by the caller.
  */
 static bool settle_failed_spawn(vol *v, int rd, int wr, bool *stray)
 {
-	unsigned killed = 0;
 	bool free_now, mount_left, refail;
 	stray_arg late;
-	ntfsmac_dmn_status dc;
+	ntfsmac_dmn_status dc, check;
 	jq_end_arg ea;
 	ntfsmac_errwatch ew;
 
@@ -2590,16 +2603,8 @@ static bool settle_failed_spawn(vol *v, int rd, int wr, bool *stray)
 	stray_unmount(v, &late, false);
 	mount_left = v->mp_valid && mount_left_after_force(v, "failed start"); /* T-M7-67 */
 	/* A holder that remains changes nothing below: this session never gets a proof of a clean end. */
-	dc = ntfsmac_child_device_check(&v->worker, &killed);
-	/*
-	 * T-M7-33: a worker not reaped in time is reaped later, not dropped. M7-F05 review: a start
-	 * killed and not reaped is a root process the check cannot see.
-	 */
-	dc = ntfsmac_devbusy_after_start(worker_abandon(v, &v->worker), dc);
+	dc = device_settle(v, &v->worker, mount_left, &check);
 	free_now = (dc == NTFSMAC_DMN_OK || dc == NTFSMAC_DMN_E_STATE) && !mount_left;
-	pthread_mutex_lock(&g_mu);
-	ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
-	pthread_mutex_unlock(&g_mu);
 	if (wr >= 0)
 		close(wr);
 	if (rd >= 0)
@@ -2623,15 +2628,6 @@ static bool settle_failed_spawn(vol *v, int rd, int wr, bool *stray)
 	return free_now;
 }
 
-/* The notice of a failed start, after settle_failed_spawn(): a stray mount goes before the reason `token`. */
-static void notify_failed_start(vol *v, bool stray, const char *token)
-{
-	if (stray)
-		notify(v, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL);
-	else
-		notify_token(v, NTFSMAC_NOTIFY_REFUSED, token);
-}
-
 /*
  * The worker never started (T-M7-21): ntfsmac_spawn_worker() returned before any program of its
  * start chain ran (`child.ran` false), so nothing but volmark wrote to the volume. The session
@@ -2641,9 +2637,8 @@ static void notify_failed_start(vol *v, bool stray, const char *token)
  */
 static bool settle_unstarted(vol *v, ntfsmac_child *child, int rd, int wr)
 {
-	unsigned killed = 0;
 	bool mount_left, vm_free;
-	ntfsmac_dmn_status dc;
+	ntfsmac_dmn_status dc, check;
 	jq_abort_arg aa;
 
 	if (wr >= 0)
@@ -2666,11 +2661,8 @@ static bool settle_unstarted(vol *v, ntfsmac_child *child, int rd, int wr)
 	 */
 	mount_left = v->mp_valid && mount_left_after_force(v, "unstarted"); /* T-M7-67 */
 	/* a forked copy of the daemon that could not report its exec failure held the device too */
-	dc = ntfsmac_child_device_check(child, &killed);
-	/* M7-F05 review: and one that could not be reaped after the kill still holds it */
-	dc = ntfsmac_devbusy_after_start(worker_abandon(v, child), dc);
+	dc = device_settle(v, child, mount_left, &check);
 	pthread_mutex_lock(&g_mu);
-	ntfsmac_devbusy_note(&v->device_busy, dc, mount_left);
 	session_forget(v);
 	v->wk_live = false;
 	if (child->dev_known)
@@ -2678,6 +2670,54 @@ static bool settle_unstarted(vol *v, ntfsmac_child *child, int rd, int wr)
 	pthread_mutex_unlock(&g_mu);
 	mp_finish(v, mount_left);
 	return (dc == NTFSMAC_DMN_OK || dc == NTFSMAC_DMN_E_STATE) && !mount_left && vm_free;
+}
+
+/* The notice of an attach that ended without a mount (ntfsmac_attach_end_of()). */
+static void attach_tell(vol *v, ntfsmac_attach_notice n, ntfsmac_vol_reason why)
+{
+	if (n == NTFSMAC_ATTACH_NOTICE_STRAY)
+		notify(v, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL);
+	else if (n == NTFSMAC_ATTACH_NOTICE_REASON)
+		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+}
+
+/* What the failed start of a worker left, for attach_fail(). */
+typedef enum attach_failed {
+	FAILED_UNSTARTED,   /* no program of the start chain ran in this session: it ends the clean way */
+	FAILED_RAN,         /* a worker ran; it may still run, and its mount may be there */
+	FAILED_SECOND_MOUNT /* the same, and a second FUSE mount is at the volume's mount point */
+} attach_failed;
+
+/*
+ * Every end of an attach after its session began (T-M7-87): Failed with reason `why`, then the clean-up,
+ * then the notice. Both pipe ends are closed (-1: not open). True when the device is proven free.
+ */
+static bool attach_fail(vol *v, ntfsmac_child *child, int rd, int wr, ntfsmac_vol_reason why, attach_failed how)
+{
+	ntfsmac_attach_end end;
+	bool free_now, stray = false;
+
+	/* first: a `mount` request that waits sees the end now, not after the slow clean-up (T-M7-37) */
+	(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
+	if (how == FAILED_UNSTARTED) {
+		free_now = settle_unstarted(v, child, rd, wr);
+	} else {
+		/*
+		 * The owner of a stacked mount, on another volume, is found first: the worker is still live
+		 * and its f_fsid recorded, so the watcher judges the other row stray before the forced
+		 * unmount can take it away (which row a forced unmount removes depends on the order of the
+		 * stacked mounts).
+		 */
+		if (how == FAILED_SECOND_MOUNT)
+			(void)mw_check(-1, NULL, NULL);
+		if (child != &v->worker)
+			v->worker = *child; /* of a dropped retry too: the first start's device is checked */
+		free_now = settle_failed_spawn(v, rd, wr, &stray); /* kills the worker, removes the mount */
+	}
+	v->errrd = -1;
+	end = ntfsmac_attach_end_of(why, !free_now, stray || how == FAILED_SECOND_MOUNT);
+	attach_tell(v, end.notice, why);
+	return end.device_free;
 }
 
 #define WORKER_RETRY_DELAY_MS 1500u
@@ -2729,10 +2769,12 @@ static bool worker_retry_ok(vol *v, ntfsmac_dmn_status st, ntfsmac_child *child,
 	return ntfsmac_attach_retry_ok(&f, NTFSMAC_RETRY_LOOK_TABLE);
 }
 
-static const char *refuse_reason_for(const ntfsmac_probe_verdict *pv, ntfsmac_policy_note note)
+/* The text of the note; of `policy_refused` for a decision that failed and has none. */
+static const char *refuse_reason_for(ntfsmac_policy_note note)
 {
-	(void)pv;
-	return ntfsmac_report_reason_text(ntfsmac_report_policy_note_token(note));
+	return ntfsmac_report_reason_text(note != NTFSMAC_POLICY_NOTE_NONE
+						  ? ntfsmac_report_policy_note_token(note)
+						  : ntfsmac_report_vreason_token(NTFSMAC_VREASON_POLICY_REFUSED));
 }
 
 /* The notification of a refused volume: the interrupted-marker text when the journal explains it. */
@@ -2745,7 +2787,7 @@ static void notify_refused(vol *v, const ntfsmac_probe_verdict *pv, ntfsmac_poli
 	if (!pv->is_ntfs)
 		return; /* a disk that is not NTFS is none of our business: no noise */
 	k = ntfsmac_notify_refused_kind(pv, note, have_entry, e, &remedy);
-	notify(v, k, k == NTFSMAC_NOTIFY_REFUSED ? refuse_reason_for(pv, note) : remedy);
+	notify(v, k, k == NTFSMAC_NOTIFY_REFUSED ? refuse_reason_for(note) : remedy);
 }
 
 /*
@@ -3065,25 +3107,6 @@ static void log_volmark_held(const vol *v)
 }
 
 /*
- * The end of an attach that ntfsmac_begin_gate() refused after the mount point and the session
- * channel were made, before its session (T-M7-28: the daemon stops; M7-D01: a volmark may hold the
- * device): they go as on the other early ends, and the volume ends Failed with reason `why`.
- * Descriptor A is closed by the caller.
- */
-static void refuse_begin(vol *v, ntfsmac_mountpoint *mp, int rd, int wr, ntfsmac_vol_reason why)
-{
-	if (why == NTFSMAC_VREASON_STOPPING)
-		NTFSMAC_LOGW("%s: the daemon is stopping: no session", v->bsd);
-	else
-		log_volmark_held(v);
-	close(wr);
-	close(rd);
-	(void)ntfsmac_mountpoint_remove(mp);
-	ntfsmac_mountpoint_release(mp);
-	(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
-}
-
-/*
  * An attach ends because nobody (or, `ev` REFUSED, somebody else than at its start) is at the console.
  * T-M7-23, in one critical section with the reason: what was asked, kept for the attach at login; and, only
  * when this is that attach, its queued mark (console_retry) goes, so that the watch counts the volume as
@@ -3106,6 +3129,42 @@ static void no_console_end(vol *v, const attach_req *rq, ntfsmac_vol_event ev)
 	pthread_mutex_unlock(&g_mu);
 	(void)sm_applied(v, ev, before, r);
 	console_kick();
+}
+
+/*
+ * Every end of an attach before its session (T-M7-87). What was made so far goes: descriptor A, the two ends
+ * of the session channel (-1: not open) and the mount point directory (no path: not made). Then the volume
+ * is Failed with reason `why` (`word`: another word for `list` than the reason's own, or NULL), and the user
+ * is told where ntfsmac_attach_end_of() says so. `held`: the mount of the last session or a volmark that
+ * could not be reaped may still have the device. Returns whether the claim may end (attach_finish()).
+ */
+static bool attach_refuse(const attach_req *rq, int fd, ntfsmac_mountpoint *mp, int rd, int wr,
+			  ntfsmac_vol_reason why, const char *word, bool held)
+{
+	vol *v = rq->v;
+	/* nothing but this attach changes the state now: it runs on the volume's queue */
+	ntfsmac_vol_event ev = vol_state(v) == NTFSMAC_VOL_PROBING ? NTFSMAC_VEV_PROBE_FAILED : NTFSMAC_VEV_REFUSED;
+	ntfsmac_attach_end end = ntfsmac_attach_end_of(why, held, false);
+
+	if (wr >= 0)
+		close(wr);
+	if (rd >= 0)
+		close(rd);
+	if (mp->path[0] != '\0') {
+		ntfsmac_dmn_status st = ntfsmac_mountpoint_remove(mp);
+
+		if (st != NTFSMAC_DMN_OK)
+			NTFSMAC_LOGW("%s: the mount point directory was left: %s", v->bsd, ntfsmac_dmn_status_name(st));
+		ntfsmac_mountpoint_release(mp); /* T-M7-32: also when the directory was left */
+	}
+	if (fd >= 0)
+		g_real.sys.close_fd(g_real.sys.ctx, fd);
+	if (why == NTFSMAC_VREASON_NO_CONSOLE_USER)
+		no_console_end(v, rq, ev);
+	else
+		(void)sm_apply(v, ev, NTFSMAC_VMODE_NONE, why, word);
+	attach_tell(v, end.notice, why);
+	return end.device_free;
 }
 
 static void attach_run(void *arg)
@@ -3131,11 +3190,13 @@ static void attach_run(void *arg)
 	ntfsmac_policy_decision dec;
 	ntfsmac_vol_result vr;
 	ntfsmac_vol_reason why;
-	bool accepted, device_free = true, vm_held, kept, stray = false;
+	bool accepted, device_free = true, vm_held, kept;
 	kept_left left;
 	char label[NTFSMAC_LABEL_PART_SIZE];
 
 	memset(&ba, 0, sizeof ba);
+	memset(&mp, 0, sizeof mp);
+	mp.dirfd = -1;
 	pthread_mutex_lock(&g_mu);
 	accepted = ntfsmac_volume_accepts_mount(&v->sm);
 	pthread_mutex_unlock(&g_mu);
@@ -3158,7 +3219,7 @@ static void attach_run(void *arg)
 	/* T-M7-28: no attach starts while the daemon stops; the dissent is released as at a refusal */
 	if (stopping()) {
 		NTFSMAC_LOGW("%s: the daemon is stopping: no attach", v->bsd);
-		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_STOPPING, NULL);
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_STOPPING, NULL, false);
 		goto out;
 	}
 	claim_again(v);
@@ -3178,9 +3239,8 @@ static void attach_run(void *arg)
 			v->keep_tries = 0;
 			keep_schedule(v);
 		}
-		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE,
-			       stopping() ? NTFSMAC_VREASON_STOPPING : NTFSMAC_VREASON_UNMOUNT, NULL);
-		device_free = false;
+		device_free = attach_refuse(rq, fd, &mp, rd, wr,
+					    stopping() ? NTFSMAC_VREASON_STOPPING : NTFSMAC_VREASON_UNMOUNT, NULL, true);
 		goto out;
 	}
 	if (kept) /* M7-D02; the claim is decided by the end of this attach */
@@ -3195,20 +3255,19 @@ static void attach_run(void *arg)
 	pthread_mutex_unlock(&g_mu);
 	if (vm_held) {
 		log_volmark_held(v);
-		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
-		device_free = false;
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_SPAWN, NULL, true);
 		goto out;
 	}
 	pv = calloc(1, sizeof *pv);
 	in = calloc(1, sizeof *in);
 	if (pv == NULL || in == NULL) {
-		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_PROBE_FAILED, NULL);
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_PROBE_FAILED, NULL, false);
 		goto out;
 	}
 	if (!console_ids(&cuid, &cgid)) {
 		NTFSMAC_LOGW("%s: no user at the console: the worker cannot run, leaving the disk to the "
 			     "system until a user logs in", v->bsd);
-		no_console_end(v, rq, NTFSMAC_VEV_PROBE_FAILED);
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_NO_CONSOLE_USER, NULL, false);
 		goto out;
 	}
 
@@ -3234,15 +3293,13 @@ static void attach_run(void *arg)
 		pthread_mutex_unlock(&g_mu);
 		if (cr == NTFSMAC_CLAIM_NOT_NTFS) {
 			NTFSMAC_LOGI("%s: volume kind %s: not NTFS, left to the system", v->bsd, kind);
-			(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NOT_NTFS,
-				       NTFSMAC_CTL_REASON_NOT_NTFS);
+			device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_NOT_NTFS, NULL, false);
 			goto out;
 		}
 		if (cr != NTFSMAC_CLAIM_FREE) {
 			NTFSMAC_LOGW("%s: another driver's mount (kind %s) %s", v->bsd, kind[0] != '\0' ? kind : "unknown",
 				     cr == NTFSMAC_CLAIM_OTHER_DRIVER ? "is left alone" : "could not be removed");
-			(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE,
-				       NTFSMAC_VREASON_PROBE_FAILED, "other_driver");
+			device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_PROBE_FAILED, "other_driver", false);
 			goto out;
 		}
 	}
@@ -3251,20 +3308,15 @@ static void attach_run(void *arg)
 	fd = g_real.sys.open_device(g_real.sys.ctx, v->bsd, false);
 	if (fd < 0 || g_real.sys.read_block0(g_real.sys.ctx, fd, in->block0) != 0) {
 		NTFSMAC_LOGW("%s: the device could not be opened or read (errno %d)", v->bsd, errno);
-		if (fd >= 0)
-			g_real.sys.close_fd(g_real.sys.ctx, fd);
-		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_PROBE_FAILED, NULL);
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_PROBE_FAILED, NULL, false);
 		goto out;
 	}
 	st = da_describe(v->bsd, &info);
 	if (st != NTFSMAC_DMN_OK) {
 		/* a Disk Arbitration status, not an errno (E_STATE: Disk Arbitration was stopped) */
 		NTFSMAC_LOGW("%s: the device could not be described (%s)", v->bsd, ntfsmac_dmn_status_name(st));
-		g_real.sys.close_fd(g_real.sys.ctx, fd);
-		(void)sm_apply(v, NTFSMAC_VEV_PROBE_FAILED, NTFSMAC_VMODE_NONE,
-			       st == NTFSMAC_DMN_E_STATE && stopping() ? NTFSMAC_VREASON_STOPPING
-								      : NTFSMAC_VREASON_PROBE_FAILED,
-			       NULL);
+		why = st == NTFSMAC_DMN_E_STATE && stopping() ? NTFSMAC_VREASON_STOPPING : NTFSMAC_VREASON_PROBE_FAILED;
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, why, NULL, false);
 		goto out;
 	}
 	copy_str(in->media_path, sizeof in->media_path, info.media_path);
@@ -3294,23 +3346,20 @@ static void attach_run(void *arg)
 	dispatch_sync_f(g_journal_q, &da, jq_decide);
 	if (da.st != NTFSMAC_DMN_OK) {
 		NTFSMAC_LOGE("%s: the policy decision failed (%s)", v->bsd, ntfsmac_dmn_status_name(da.st));
-		g_real.sys.close_fd(g_real.sys.ctx, fd);
-		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_POLICY_REFUSED, NULL);
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_POLICY_REFUSED, NULL, false);
+		notify_refused(v, pv, NTFSMAC_POLICY_NOTE_NONE, da.have_entry, &da.entry);
 		goto out;
 	}
 	dec = da.out.policy.decision;
 	NTFSMAC_LOGI("%s: probe state %s, decision %s", v->bsd, ntfsmac_probe_state_name(pv->state),
 		     ntfsmac_policy_decision_name(dec));
 	if (dec == NTFSMAC_POLICY_REFUSE) {
-		g_real.sys.close_fd(g_real.sys.ctx, fd);
 		/* the system handles the disk (step 5): attach_finish() releases it */
 		if (ntfsmac_verdict_not_ntfs(pv))
-			(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NOT_NTFS,
-				       NTFSMAC_CTL_REASON_NOT_NTFS);
+			device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_NOT_NTFS, NULL, false);
 		else
-			(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE,
-				       NTFSMAC_VREASON_POLICY_REFUSED,
-				       ntfsmac_report_policy_note_token(da.out.policy.note));
+			device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_POLICY_REFUSED,
+						    ntfsmac_report_policy_note_token(da.out.policy.note), false);
 		notify_refused(v, pv, da.out.policy.note, da.have_entry, &da.entry);
 		goto out;
 	}
@@ -3321,26 +3370,20 @@ static void attach_run(void *arg)
 
 		NTFSMAC_LOGW("%s: no mount point: %s", v->bsd,
 			     stop ? "the daemon is stopping" : "macOS is still busy with an unmount of the same name");
-		g_real.sys.close_fd(g_real.sys.ctx, fd);
-		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE,
-			       stop ? NTFSMAC_VREASON_STOPPING : NTFSMAC_VREASON_MOUNT_POINT, NULL);
-		if (!stop)
-			notify(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_reason_text("mount_point"));
+		device_free = attach_refuse(rq, fd, &mp, rd, wr,
+					    stop ? NTFSMAC_VREASON_STOPPING : NTFSMAC_VREASON_MOUNT_POINT, NULL, false);
 		goto out;
 	}
 	if (!console_ids(&uid_now, &gid_now) || uid_now != cuid) {
 		NTFSMAC_LOGW("%s: the user at the console has changed since the attach began: it ends", v->bsd);
-		g_real.sys.close_fd(g_real.sys.ctx, fd);
-		no_console_end(v, rq, NTFSMAC_VEV_REFUSED);
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_NO_CONSOLE_USER, NULL, false);
 		goto out;
 	}
 
 	/* Pre-flight (T-M7-21): before the mount point, the journal entry and volmark exist. */
 	why = attach_preflight(v, cuid);
 	if (why != NTFSMAC_VREASON_NONE) {
-		g_real.sys.close_fd(g_real.sys.ctx, fd);
-		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
-		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, why, NULL, false);
 		goto out;
 	}
 
@@ -3351,9 +3394,7 @@ static void attach_run(void *arg)
 	 */
 	if (!mw_check((long)cuid, NULL, NULL)) {
 		NTFSMAC_LOGE("%s: the mount table could not be checked; the volume is not mounted", v->bsd);
-		g_real.sys.close_fd(g_real.sys.ctx, fd);
-		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
-		notify_token(v, NTFSMAC_NOTIFY_REFUSED, "spawn");
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_SPAWN, NULL, false);
 		goto out;
 	}
 
@@ -3361,14 +3402,10 @@ static void attach_run(void *arg)
 	 * The mount point (step 7) is made before the session starts, so that a failure here cannot
 	 * leave a dirty marker behind. Nothing names the path before the mount.
 	 */
-	memset(&mp, 0, sizeof mp);
-	mp.dirfd = -1;
 	st = ntfsmac_mountpoint_create(pv->label, pv->label_len, pv->serial, cuid, cgid, &mp);
 	if (st != NTFSMAC_DMN_OK) {
 		NTFSMAC_LOGW("%s: no mount point (%s)", v->bsd, ntfsmac_dmn_status_name(st));
-		g_real.sys.close_fd(g_real.sys.ctx, fd);
-		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_MOUNT_POINT, NULL);
-		notify(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_reason_text("mount_point"));
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_MOUNT_POINT, NULL, false);
 		goto out;
 	}
 
@@ -3397,15 +3434,7 @@ static void attach_run(void *arg)
 		why = ntfsmac_attach_fail_reason(st, false);
 		NTFSMAC_LOGE("%s: the worker cannot be started (%s); no session", v->bsd,
 			     ntfsmac_dmn_status_name(st));
-		if (wr >= 0)
-			close(wr);
-		if (rd >= 0)
-			close(rd);
-		(void)ntfsmac_mountpoint_remove(&mp);
-		ntfsmac_mountpoint_release(&mp); /* T-M7-32: also when the directory was left */
-		g_real.sys.close_fd(g_real.sys.ctx, fd);
-		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
-		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, why, NULL, false);
 		goto out;
 	}
 
@@ -3414,8 +3443,8 @@ static void attach_run(void *arg)
 	 * journal entry, no volmark; what was made so far goes as on the other early ends.
 	 */
 	if (stopping()) {
-		g_real.sys.close_fd(g_real.sys.ctx, fd);
-		refuse_begin(v, &mp, rd, wr, NTFSMAC_VREASON_STOPPING);
+		NTFSMAC_LOGW("%s: the daemon is stopping: no session", v->bsd);
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_STOPPING, NULL, false);
 		goto out;
 	}
 
@@ -3427,29 +3456,25 @@ static void attach_run(void *arg)
 	ba.v = v;
 	ba.in = in;
 	dispatch_sync_f(g_journal_q, &ba, jq_begin);
-	fd = -1; /* NOLINT(clang-analyzer-deadcode.DeadStores): ownership marker, the session module owns it now */
-	if (ba.gate != NTFSMAC_VREASON_NONE) { /* jq_begin closed descriptor A */
-		refuse_begin(v, &mp, rd, wr, ba.gate);
-		if (ba.gate == NTFSMAC_VREASON_SPAWN)
-			device_free = false; /* the claim stays until the disk goes (T-M7-30) */
+	fd = -1; /* the session module owns it now; on a refusal it or jq_begin() has closed it */
+	if (ba.gate != NTFSMAC_VREASON_NONE) {
+		if (ba.gate == NTFSMAC_VREASON_STOPPING)
+			NTFSMAC_LOGW("%s: the daemon is stopping: no session", v->bsd);
+		else
+			log_volmark_held(v);
+		/* SPAWN: the claim stays until the disk goes (T-M7-30) */
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, ba.gate, NULL, ba.gate == NTFSMAC_VREASON_SPAWN);
 		goto out;
 	}
 	if (ba.st != NTFSMAC_DMN_OK) {
 		NTFSMAC_LOGW("%s: the session was refused (%s, %s)", v->bsd, ntfsmac_dmn_status_name(ba.st),
 			     ntfsmac_report_vreason_token(ba.res.failed));
-		close(wr);
-		close(rd);
-		(void)ntfsmac_mountpoint_remove(&mp);
-		ntfsmac_mountpoint_release(&mp); /* T-M7-32: also when the directory was left */
 		why = ba.res.failed != NTFSMAC_VREASON_NONE ? ba.res.failed : NTFSMAC_VREASON_BINDING;
-		if (!ntfsmac_session_device_free(&ba.res)) {
-			/* T-M7-30: volmark set was killed and not reaped (`volmark_held`, set in jq_begin()) */
-			device_free = false;
+		vm_held = !ntfsmac_session_device_free(&ba.res);
+		if (vm_held) /* T-M7-30: volmark set was killed and not reaped (`volmark_held`, set in jq_begin()) */
 			NTFSMAC_LOGE("%s: volmark set could not be reaped after SIGKILL and may still hold the "
 				     "device: the claim stays until the disk goes", v->bsd);
-		}
-		(void)sm_apply(v, NTFSMAC_VEV_REFUSED, NTFSMAC_VMODE_NONE, why, NULL);
-		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, why, NULL, vm_held);
 		goto out;
 	}
 	v->session = ba.sess;
@@ -3507,9 +3532,7 @@ static void attach_run(void *arg)
 		if (why == NTFSMAC_VREASON_STOPPING)
 			NTFSMAC_LOGW("%s: the daemon is stopping: no worker; the session is ended (reason %s)", v->bsd,
 				     ntfsmac_report_vreason_token(why));
-		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
-		device_free = settle_unstarted(v, &child, rd, wr);
-		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+		device_free = attach_fail(v, &child, rd, wr, why, FAILED_UNSTARTED);
 		goto out;
 	}
 	st = ntfsmac_spawn_worker(&wrun, &child, &mounted_ro);
@@ -3517,9 +3540,7 @@ static void attach_run(void *arg)
 		/* T-M7-21: no worker process existed, so the session ends the clean way */
 		why = ntfsmac_attach_fail_reason(st, false);
 		NTFSMAC_LOGE("%s: the worker did not start (%s)", v->bsd, ntfsmac_dmn_status_name(st));
-		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
-		device_free = settle_unstarted(v, &child, rd, wr);
-		notify_token(v, NTFSMAC_NOTIFY_REFUSED, ntfsmac_report_vreason_token(why));
+		device_free = attach_fail(v, &child, rd, wr, why, FAILED_UNSTARTED);
 		goto out;
 	}
 	if (st == NTFSMAC_DMN_E_IO)
@@ -3541,19 +3562,12 @@ static void attach_run(void *arg)
 		if (why != NTFSMAC_VREASON_NONE) {
 			/* T-M7-31: a mount found before the second start ends as stray_mount or mount_point */
 			NTFSMAC_LOGW("%s: the retry is dropped (daemon stopping or a mount appeared)", v->bsd);
-			(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
-			v->worker = child;
-			device_free = settle_failed_spawn(v, -1, -1, &stray);
-			notify_failed_start(v, stray, ntfsmac_report_vreason_token(why));
+			device_free = attach_fail(v, &child, -1, -1, why, FAILED_RAN);
 			goto out;
 		}
 		if (ntfsmac_errwatch_pipe_open(&rd, &wr) != NTFSMAC_DMN_OK) {
 			NTFSMAC_LOGE("%s: no session channel", v->bsd);
-			rd = wr = -1;
-			(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
-			v->worker = child; /* the first start's device is the one to check */
-			device_free = settle_failed_spawn(v, -1, -1, &stray);
-			notify_failed_start(v, stray, "spawn");
+			device_free = attach_fail(v, &child, -1, -1, NTFSMAC_VREASON_SPAWN, FAILED_RAN);
 			goto out;
 		}
 		ntfsmac_errwatch_init(&v->ew);
@@ -3579,10 +3593,7 @@ static void attach_run(void *arg)
 		(void)foreign_at_mount_point(v, "in the mount wait", &marked, true);
 		NTFSMAC_LOGE("%s: the worker did not mount: another mount is at the mount point", v->bsd);
 		why = marked > 0 ? NTFSMAC_VREASON_STRAY_MOUNT : NTFSMAC_VREASON_MOUNT_POINT;
-		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
-		v->worker = child;
-		device_free = settle_failed_spawn(v, rd, wr, &stray);
-		notify_failed_start(v, stray, ntfsmac_report_vreason_token(why));
+		device_free = attach_fail(v, &child, rd, wr, why, FAILED_RAN);
 		goto out;
 	}
 	if (st != NTFSMAC_DMN_OK) {
@@ -3618,10 +3629,7 @@ static void attach_run(void *arg)
 		}
 		why = ntfsmac_attach_fail_reason(st, marked > 0);
 		NTFSMAC_LOGE("%s: the worker did not mount (%s)", v->bsd, ntfsmac_dmn_status_name(st));
-		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, why, NULL);
-		v->worker = child;
-		device_free = settle_failed_spawn(v, rd, wr, &stray);
-		notify_failed_start(v, stray, ntfsmac_report_vreason_token(why));
+		device_free = attach_fail(v, &child, rd, wr, why, FAILED_RAN);
 		goto out;
 	}
 	close(wr);
@@ -3644,26 +3652,14 @@ static void attach_run(void *arg)
 		ntfsmac_mw_identity idr = mount_identity_check(v, cuid, child.mount_id);
 
 		if (idr == NTFSMAC_MW_ID_STRAY) {
-			(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_STRAY_MOUNT, NULL);
-			/*
-			 * The owner of a stacked mount, on another volume, is found first: the worker is still
-			 * live and its f_fsid recorded, so the watcher judges the other row stray before the
-			 * forced unmount below can take it away (which row a forced unmount removes depends on
-			 * the order of the stacked mounts).
-			 */
-			(void)mw_check(-1, NULL, NULL);
-			/* kills the worker, removes the mount; the notice is the stray one whatever the last look finds */
-			device_free = settle_failed_spawn(v, v->errrd, -1, &stray);
-			v->errrd = -1;
-			notify(v, NTFSMAC_NOTIFY_STRAY_MOUNT, NULL);
+			device_free = attach_fail(v, &v->worker, v->errrd, -1, NTFSMAC_VREASON_STRAY_MOUNT,
+						  FAILED_SECOND_MOUNT);
 			goto out;
 		}
 		if (idr == NTFSMAC_MW_ID_GONE) {
-			/* the worker's mount vanished between the wait and this look: a failed start, no notice */
-			(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_SPAWN, NULL);
-			device_free = settle_failed_spawn(v, v->errrd, -1, &stray);
-			v->errrd = -1;
-			notify_failed_start(v, stray, "spawn");
+			/* the worker's mount vanished between the wait and this look: a failed start, with no
+			 * stray-mount notice (section 6) */
+			device_free = attach_fail(v, &v->worker, v->errrd, -1, NTFSMAC_VREASON_SPAWN, FAILED_RAN);
 			goto out;
 		}
 	}
@@ -3683,10 +3679,7 @@ static void attach_run(void *arg)
 	}
 	if (vr == NTFSMAC_VRES_MODE_MISMATCH) {
 		NTFSMAC_LOGE("%s: a read-only decision gave a writable mount: stopping it", v->bsd);
-		(void)sm_apply(v, NTFSMAC_VEV_MOUNT_FAILED, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_MODE_MISMATCH, NULL);
-		device_free = settle_failed_spawn(v, v->errrd, -1, &stray); /* kills the worker, removes the mount, settles */
-		v->errrd = -1;
-		notify_failed_start(v, stray, "mode_mismatch");
+		device_free = attach_fail(v, &v->worker, v->errrd, -1, NTFSMAC_VREASON_MODE_MISMATCH, FAILED_RAN);
 		goto out;
 	}
 	/* An rw decision, a read-only mount: recorded as ro (section 4.1 step 8). */

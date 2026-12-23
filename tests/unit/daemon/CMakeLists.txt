@@ -61,6 +61,11 @@ add_executable(attach_rules_test attach_rules_test.c)
 target_include_directories(attach_rules_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(attach_rules_test PRIVATE ntfsmac_daemon ntfsmac_options)
 add_test(NAME daemon.attach_rules COMMAND attach_rules_test)
+# T-M7-87: the notice and the claim at every end of an attach (U-DMN-ATE-*).
+add_executable(attach_end_test attach_end_test.c)
+target_include_directories(attach_end_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(attach_end_test PRIVATE ntfsmac_daemon ntfsmac_options)
+add_test(NAME daemon.attach_end COMMAND attach_end_test)
 
 # T-M7-21: the attach pre-flight, macFUSE facts and extension state (U-DMN-ATT-*).
 add_executable(preflight_test preflight_test.c)

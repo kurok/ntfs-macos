@@ -324,13 +324,13 @@ Use this if you want a package or an install you built yourself, which is also t
 Gatekeeper block on an unsigned package.
 
 Prerequisites: a Mac with macOS 27 on Apple silicon, macFUSE 5.5.0 or newer installed (the worker
-links its `libfuse`), Xcode command line tools, CMake 3.28 or newer, and Ninja (optional). Check with
-`scripts/bootstrap.sh`; it installs nothing.
+links its `libfuse`), Xcode command line tools, CMake 3.28 or newer, pkgconf, and Ninja (optional).
+Check with `scripts/bootstrap.sh --install`; it installs nothing.
 
 ```sh
 git clone https://github.com/kurok/ntfs-macos.git
 cd ntfs-macos
-scripts/bootstrap.sh                 # checks the prerequisites
+scripts/bootstrap.sh --install       # checks the prerequisites
 scripts/fetch-deps.sh ntfs-3g        # downloads the pinned NTFS-3G tarball and checks its SHA-256
 packaging/dev-install.sh             # builds, installs and loads the job; run as your own user
 ntfsmac doctor

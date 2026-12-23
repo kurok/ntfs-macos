@@ -30,6 +30,14 @@ if(NTFSMAC_PYTHON3 AND NTFSMAC_SH)
   add_test(NAME ci.local_tools
     COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_ci_local_tools.sh)
   set_tests_properties(ci.local_tools PROPERTIES TIMEOUT 60 LABELS ci)
+  # scripts/bootstrap.sh with and without --install, with stand-ins for every tool (T-M7-130)
+  add_test(NAME ci.bootstrap
+    COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_bootstrap.sh)
+  set_tests_properties(ci.bootstrap PROPERTIES TIMEOUT 60 LABELS ci)
+  # the C standard and the presets that ADR-007 names are those of the tree (T-M7-130)
+  add_test(NAME ci.build_docs
+    COMMAND ${NTFSMAC_PYTHON3} -I -B ${_ci_dir}/check_build_docs.py --self-test ${PROJECT_SOURCE_DIR})
+  set_tests_properties(ci.build_docs PROPERTIES TIMEOUT 60 LABELS ci)
   # the VM slot protocol (stale takeover, EPERM) and the tart run start retry, with stubs only
   add_test(NAME ci.vm_slots
     COMMAND ${_ci_env} ${NTFSMAC_SH} ${_ci_dir}/test_vm_slots.sh)

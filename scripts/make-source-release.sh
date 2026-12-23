@@ -236,8 +236,8 @@ EOT
 
 Build
 -----
-  scripts/bootstrap.sh                check the prerequisites (macOS 27, Apple silicon, macFUSE 5.5.0
-                                      or newer, Xcode command line tools, CMake 3.28 or newer)
+  scripts/bootstrap.sh --install      check the prerequisites (macOS 27, Apple silicon, macFUSE 5.5.0
+                                      or newer, Xcode command line tools, CMake 3.28 or newer, pkgconf)
   scripts/fetch-deps.sh ntfs-3g       finds the tarball above in third_party/cache and checks it
                                       against third_party/deps.lock; no download is needed
   NTFSMAC_SOURCE_REV=$rev

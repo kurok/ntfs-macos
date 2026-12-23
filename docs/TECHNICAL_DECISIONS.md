@@ -11,7 +11,7 @@ Status values: **Accepted**, **Accepted, gated** (a named task can overturn it),
 | 004 | Privilege model | Root broker passes a device fd to unprivileged sandboxed workers | Accepted, gated by T-M4-01 (T-M2-05 passed with patch 0003) |
 | 005 | Unsafe volume states | Own read-only probe; `norecover` always; never `remove_hiberfile` | Accepted |
 | 006 | Unclean-session marker | Host journal plus on-disk dirty flag set by `ntfsmac-volmark` around every read/write session (default plan); `FORENSIC` library mount so only the `$Volume` record is written; stated crash outcome per write | Accepted; flag enabled when T-M3-12 passes; amended 2026-11-26: journal entries keyed by the volume identity, serial and `total_sectors` (T-M7-13) |
-| 007 | Build system | CMake + Ninja for our code; upstream autotools for NTFS-3G; C11 only | Accepted |
+| 007 | Build system | CMake + Ninja for our code; upstream autotools for NTFS-3G; C17 only | Accepted; amended 2026-12-23 (T-M7-130): C17, the presets of the tree |
 | 008 | Test VM tooling | tart for macOS guests; Docker or Podman for Linux | Accepted, gated by T-M1-04 |
 | 009 | Intel support | Not supported; arm64 only | Accepted |
 | 010 | Licence | GPL-2.0-or-later for the whole repository | Accepted |
@@ -203,6 +203,13 @@ Safety: no unclean session of a volume turns read/write by this rule, because it
 **Decision.** C11 for all project code. CMake + Ninja + CTest. NTFS-3G is built with its own `configure`/`make` from the release tarball (which ships a generated `configure`, so autoconf is not required unless patch 0001 touches `configure.ac`), driven by `scripts/build-ntfs3g.sh` into `build/deps/`. Test drivers are POSIX `sh` and Python 3 standard library only.
 
 **Consequences.** `cmake`, `ninja`, `pkgconf` must be installed on the host (human approval, IMPLEMENTATION_PLAN.md section 5). No Swift, no Objective-C in v1.
+
+**Amendment 2026-12-23 (T-M7-130).** The text above says C11 and names a preset `fuzz`. The tree never had either: the first `CMakeLists.txt` already asked for C17, and the fuzz targets are configured with `-DNTFSMAC_FUZZ=ON` by `tests/fuzz/*/inner.sh`, without a preset. What holds is:
+
+- C standard: C17, without compiler extensions (`CMAKE_C_EXTENSIONS OFF`).
+- Presets: `release` (the unit tests, with the test seams), `product` (what is shipped: no test seams), `asan` (ASan and UBSan), `ubsan`, `tsan`, `linux` (Environment A).
+
+A build from source that is installed (`packaging/dev-install.sh`, `packaging/build-pkg.sh`) works without Ninja: the options of `product` then go to the generator `Unix Makefiles`. The test `ci.build_docs` compares the two lines and the table at the top with `CMakeLists.txt` and `CMakePresets.json`.
 
 ## ADR-008 Test VM tooling
 

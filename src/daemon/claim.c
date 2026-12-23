@@ -174,18 +174,24 @@ void ntfsmac_devbusy_reset(bool *busy)
 		*busy = false;
 }
 
+bool ntfsmac_relook_undecided(ntfsmac_dmn_status check)
+{
+	return check == NTFSMAC_DMN_E_TIMEOUT || check == NTFSMAC_DMN_E_IO;
+}
+
 void ntfsmac_relook_note(ntfsmac_relook *r, ntfsmac_dmn_status check, pid_t look_pid, bool again,
 			 uint64_t now_ms)
 {
 	const unsigned made = again ? r->made + 1u : 0;
-	const bool stuck = again && look_pid > 1 && look_pid == r->pid; /* the same child: no new look was made */
+	const pid_t held = check == NTFSMAC_DMN_E_TIMEOUT ? look_pid : 0; /* E_IO leaves no child of its own */
+	const bool stuck = again && held > 1 && held == r->pid; /* the same child: no new look was made */
 
 	memset(r, 0, sizeof *r);
-	if (check != NTFSMAC_DMN_E_TIMEOUT)
+	if (!ntfsmac_relook_undecided(check))
 		return;
 	r->made = made;
 	r->wanted = made < NTFSMAC_RELOOKS_MAX && !stuck;
-	r->pid = look_pid;
+	r->pid = held;
 	r->stuck_ms = now_ms + NTFSMAC_RELOOK_STUCK_MS;
 	r->not_before_ms = now_ms + (r->wanted && made > 0 ? 2000u << made : 0u);
 }

@@ -520,7 +520,8 @@ void ntfsmac_unreaped_reset(ntfsmac_unreaped_rec *r);
 bool ntfsmac_repair_recheck_wanted(bool busy, bool volmark_held);
 void ntfsmac_devbusy_reset(bool *busy);
 /*
- * T-M7-149: the next check of a device whose last check gave no answer (E_TIMEOUT). It is due once the child of
+ * T-M7-149: the next check of a device whose last check gave no whole answer: none in time (E_TIMEOUT), or a
+ * process that could not be inspected (E_IO, T-M7-153). It is due once the child of
  * that look has ended (`pid`, 0 when it has already), because the call that held it has then ended too; and at most
  * NTFSMAC_RELOOKS_MAX times in a row, the first at once and then after 4, 8, 16, 32 and 64 s. (macOS was seen busy
  * with an unmount for 50 s.) After that the device stays busy until the disk goes, a repair is asked for or a later
@@ -532,10 +533,12 @@ void ntfsmac_devbusy_reset(bool *busy);
 typedef struct ntfsmac_relook {
 	bool wanted;
 	pid_t pid;
-	unsigned made; /* re-checks in a row without an answer */
+	unsigned made; /* re-checks in a row without a whole answer */
 	uint64_t not_before_ms;
 	uint64_t stuck_ms; /* when `pid` is taken for one that does not end */
 } ntfsmac_relook;
+/* Did the check end without a whole answer? The device is then not proven free, and nobody is known to hold it. */
+bool ntfsmac_relook_undecided(ntfsmac_dmn_status check);
 /* A device check has ended with `check`. `again`: it was such a re-check, else the first one of a clean-up. */
 void ntfsmac_relook_note(ntfsmac_relook *r, ntfsmac_dmn_status check, pid_t look_pid, bool again,
 			 uint64_t now_ms);
@@ -893,7 +896,8 @@ bool ntfsmac_child_abandon(ntfsmac_child *child);
  *   BUSY    a process still did at the last look (killed leftover or not).
  *   STATE   the handle has no device (no worker was started with it).
  *   IO      no holder was found, but the look could not see everything: the list of processes or the
- *           descriptors of one of them could not be read. The device is not proven free.
+ *           descriptors of one of them could not be read. The device is not proven free; the check is
+ *           made again as after TIMEOUT (T-M7-153).
  *   TIMEOUT a look gave no answer in its time, or its child crashed (T-M7-149). Not proven free; the check can
  *           be made again once `look_pid` has left the list of unreaped children (ntfsmac_relook).
  */

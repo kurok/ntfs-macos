@@ -132,7 +132,7 @@ These are recorded in the repository and are not part of the table above.
   An unmount is not the only possible cause: a program that has a file open on a network share whose server
   does not answer can have the same effect, on every NTFS volume that is ejected while the server is away
   (from the code, not tested). When there is still no answer after about 2 minutes, the log has an error line
-  ("no check of the device had an answer"), and the daemon keeps the disk until it is detached, a repair is
+  ("no check of the device had a whole answer"), and the daemon keeps the disk until it is detached, a repair is
   asked for or a later session of it ends.
 - **Source.** `docs/spikes/M5-perf.md`, sections "Pre-built directories in B (2026-12-10)",
   "Criterion run 1 (2026-12-10)" and "Criterion run 2 (2026-12-10, c4bc6d2)";

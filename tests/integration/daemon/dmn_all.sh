@@ -43,9 +43,10 @@
 #                  dmn       installs, kills, restarts and uninstalls the daemon, needs a pristine guest.
 #                  Each of these keeps a fresh clone of its own, as before.
 #   two guests     the jobs (the shared group counts as one) are taken from one list, longest first: dmn, the
-#                  shared group, sandbox, attach, xpc. A second guest runs next to the first only when a second
-#                  slot is free: it is tried (never waited for) when the run starts and again before each job of
-#                  the first lane, as the lanes of vm/macos/run-suite.sh do. So at most two guests exist, each
+#                  shared group, sandbox, attach, xpc. A second guest runs next to the first only while this run
+#                  holds a second slot. The second lane looks for a free one from the start of the first job until
+#                  no job is left, so a slot that becomes free during the first job (dmn, by far the longest) is
+#                  used at once; the first lane never waits for it. So at most two guests exist, each
 #                  holding a slot. With --deps-tar and no tar yet, the first of attach and dmn builds NTFS-3G
 #                  and saves the tar; the other uses it when it is saved by then, else builds without saving.
 # --share-guests 0 (or NTFSMAC_DMN_SHARE=0) is the old order: every driver its own fresh guest, one after the
@@ -224,10 +225,10 @@ release_slot() {
 	slot=
 }
 
-# ---- the second slot (two guests at once): tried, never waited for --------------------------------------------------
+# ---- the second slot (two guests at once): looked for, no job waits for it ------------------------------------------
 # A second guest needs a slot of its own: from --slot-dir (the run takes all its slots there), or, when the caller holds
-# the first slot, from --lane-slot-dir. Two runs that each hold one slot and wait for another would never finish, so a
-# busy slot means one guest at a time, never a wait.
+# the first slot, from --lane-slot-dir. Two runs that each hold one slot and wait for another would never finish, so while
+# the slot is busy the first lane takes every job, one guest at a time.
 slot2=
 sdir2=${slotdir:-$laneslots}
 try_second_slot() {
@@ -246,13 +247,25 @@ try_second_slot() {
 	slotdir=$ts_keep
 	[ -n "$slot2" ]
 }
+# release_second_slot: any slot but the first that holds this run's pid. The second lane takes the slot in a subshell, so the
+# main shell does not know its number; it calls this after the lane has ended, also when that lane was killed.
 release_second_slot() {
-	[ -n "$slot2" ] || return 0
+	[ -n "$sdir2" ] || return 0
 	rs_keep=$slotdir
 	slotdir=$sdir2
-	release_one "$slot2"
+	for rs_s in ${NTFSMAC_VM_SLOTS:-1 2}; do
+		[ "$rs_s" = "$slot" ] || release_one "$rs_s"
+	done
 	slotdir=$rs_keep
 	slot2=
+}
+
+# go_on: a lane may take a job or make a guest: no stop was asked for, and the main shell lives. A KILL or QUIT of the main
+# shell runs no trap, the second lane lives on, and both slots count as free for a new run. `$$` is the main shell in the
+# lane too. Its pid can be given to another process while a driver runs, so the lane also looks if its slot is still its own.
+go_on() {
+	[ ! -e "$state/stop" ] && kill -0 "$$" 2>/dev/null || return 1
+	[ -z "$slot2" ] || [ "$(cat "$sdir2/slot-$slot2/pid" 2>/dev/null || true)" = "$$" ]
 }
 
 # ---- drivers -----------------------------------------------------------------------------------------------------
@@ -446,7 +459,7 @@ share_clean() {
 run_shared() {
 	g=
 	for rs_dr in $share_drivers; do
-		[ ! -e "$state/stop" ] || break
+		go_on || break
 		if [ -n "$g" ] && ! share_clean; then
 			echo "dmn_all: $g is deleted; the next driver gets a fresh shared guest"
 			share_down
@@ -472,8 +485,8 @@ for dr in $drivers; do
 done
 set -- $share_drivers
 [ $# -ge 2 ] || { own="$own $share_drivers"; share_drivers=; }
-# longest first (run of 2026-11-25, seconds: dmn 1461..1477, the shared group about 300 with its boot, sandbox 74,
-# attach 122, xpc 40; docs/TEST_STRATEGY.md section 4)
+# longest first (run of 2026-12-16 at fc2d047, seconds: dmn 2218, the shared group 306 with its boot, sandbox 86,
+# attach 129, xpc 40; docs/TEST_STRATEGY.md section 4)
 jobs=
 for j in dmn shared sandbox attach journal mirror errwatch spawn spawn-sbx xpc; do
 	if [ "$j" = shared ]; then
@@ -490,37 +503,33 @@ unclaimed() {
 # run_lane N: take the next job nobody has taken (mkdir is the claim) until none is left
 run_lane() {
 	for rl_j in $jobs; do
-		[ "$1" -ne 1 ] || maybe_lane2
-		[ ! -e "$state/stop" ] || break
+		go_on || break
 		mkdir "$state/claim/$rl_j" 2>/dev/null || continue
+		[ "$1" -ne 1 ] || start_lane2
 		if [ "$rl_j" = shared ]; then run_shared; else run_driver "$rl_j"; fi
 	done
 }
 lane2_pid=
-# maybe_lane2: start the second lane when it is not running, at least two jobs are left and a second slot is free now
-maybe_lane2() {
-	[ "$lanes" -eq 2 ] || return 0
-	if [ -n "$lane2_pid" ]; then
-		[ -e "$state/lane2.done" ] || return 0
-		wait "$lane2_pid" || true
-		lane2_pid=
-		slot2= # released by the lane itself
-		rm -f "$state/lane2.done"
-	fi
-	[ "$(unclaimed)" -ge 2 ] || return 0
-	try_second_slot || return 0
-	echo "dmn_all: holding slot-$slot2 as well: a second guest runs next to the first"
+# start_lane2: start the second lane, once, after the first lane has taken its first job. It looks for a free slot every
+# NTFSMAC_SLOT_WAIT seconds (default 5) while a job is left, then takes jobs like the first lane. It ends when no job is
+# left, so the run never waits for a slot. It makes no guest before it holds a slot, and gives the slot back after its last
+# guest is deleted. When the main shell is gone it starts nothing more (go_on).
+start_lane2() {
+	[ "$lanes" -eq 2 ] && [ -n "$sdir2" ] && [ -z "$lane2_pid" ] && [ "$(unclaimed)" -ge 1 ] || return 0
 	(
-		slot= # the first lane's slot is not this lane's to release
 		lane2_exit() {
 			trap '' INT TERM HUP
 			[ -z "$rd_pid" ] || { kill_tree "$rd_pid"; wait "$rd_pid" 2>/dev/null || true; }
 			share_down
 			release_second_slot
-			: >"$state/lane2.done"
 		}
 		trap lane2_exit EXIT
 		trap 'trap "" INT TERM HUP; exit 130' INT TERM HUP
+		until try_second_slot; do
+			sleep "${NTFSMAC_SLOT_WAIT:-5}" >/dev/null 2>&1
+			go_on && [ "$(unclaimed)" -ge 1 ] || exit 0
+		done
+		echo "dmn_all: holding slot-$slot2 as well: a second guest runs next to the first"
 		run_lane 2
 	) &
 	lane2_pid=$!
@@ -562,7 +571,7 @@ else
 	if [ -n "$lane2_pid" ]; then
 		wait "$lane2_pid" || true
 		lane2_pid=
-		slot2=
+		release_second_slot # the lane did it itself, unless it was killed
 	fi
 fi
 

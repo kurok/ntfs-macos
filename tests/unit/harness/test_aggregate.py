@@ -941,8 +941,10 @@ class RunSuiteTest(unittest.TestCase):
 STAGE_STUB = r'''# a fake stage: one "guest" (a directory) for its whole run, an event log with times, and the exit status and the
 # duration the test asks for (STUB_SLEEP="name=seconds,..." and STUB_RC="name=status,..."). STUB_MODE="name=mode,...":
 # stubborn: does not end on TERM, nor does its child (with STUB_SLOT_DIR it also holds slot-2, as dmn_all.sh can); slow:
-# needs 2 s to delete its guest and counts the TERMs it gets; orphan: ends, but leaves a process behind that holds its output.
-# The file termed appears when a stage gets TERM.
+# needs 2 s to delete its guest and counts the TERMs it gets; orphan: ends, but leaves a process behind that holds its output;
+# leaves: ends well, but could not delete its guest (guest_delete only warns).
+# The file termed appears when a stage gets TERM. STUB_SLOT_LOOK=DIR: the slots of DIR that are taken at the end of the stage
+# go to the file held.
 name=$1
 case $name in # the kinds of guest that the real scripts make
 guest-build) kind=gbuild ;;
@@ -967,6 +969,7 @@ stubborn)
 	echo $! >"$STUB_DIR/kid"
 	if [ -n "${STUB_SLOT_DIR:-}" ]; then mkdir "$STUB_SLOT_DIR/slot-2" && echo $$ >"$STUB_SLOT_DIR/slot-2/pid"; fi ;;
 orphan) sh -c 'sleep 40 & echo $! >"$STUB_DIR/orphan"' ;;
+leaves) trap - EXIT ;;
 esac
 ls "$g" | wc -l | tr -d ' ' >>"$STUB_DIR/counts"
 now() { perl -MTime::HiRes=time -e 'printf "%.3f\n", time'; }
@@ -979,6 +982,7 @@ if [ "$mode" = stubborn ]; then
 elif [ -n "$s" ]; then
 	sleep "$s" >/dev/null 2>&1 & wait $! # (it must not hold the log when only this script is stopped)
 fi
+[ -z "${STUB_SLOT_LOOK:-}" ] || echo "$name" $(ls "$STUB_SLOT_LOOK") >>"$STUB_DIR/held"
 echo "$name end $(now)" >>"$STUB_DIR/events"
 rc=$(val "${STUB_RC:-}" "$name")
 exit "${rc:-0}"
@@ -1180,6 +1184,78 @@ class RunSuiteLanesTest(unittest.TestCase):
         a = self.stage_args("daemon")[0]
         self.assertEqual(a[a.index("--lanes") + 1], "1")
         self.assertNotIn("--lane-slot-dir", a)
+
+    def held(self):
+        """{stage: the slots that were taken when it ended}"""
+        with open(os.path.join(self.sd, "held")) as f:
+            return {ln.split()[0]: ln.split()[1:] for ln in f}
+
+    BOTH = ["slot-1", "slot-2"]
+
+    def test_the_second_slot_is_free_for_the_daemon_stage_once_lane_1_has_ended(self):
+        # T-M7-126: dmn_all.sh can use it for a second guest; no stage of phases 3 and 4 can, and another run could take it
+        put(os.path.join(self.sd, "foreign"), "ntfsmac-harness-77\n")  # it was there before the stages: not a guest of lane 1
+        r = self.run_suite(STUB_SLOT_LOOK=self.slots, STUB_SLEEP="integration=0.3,compat=0.3,daemon=3,stress-soak=2,"
+                                                                 "stress-kill=0.2,stress-parallel=0.2,stress-disconnect=2")
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        t = self.times()
+        self.assertLess(t["compat"][1], t["daemon"][1])  # lane 1 ended first
+        self.assertLess(t["stress-parallel"][1], t["stress-disconnect"][1])
+        held = self.held()
+        self.assertEqual(held["integration"], self.BOTH)
+        self.assertEqual(len(held["daemon"]), 1, held)
+        for n in ("stress-soak", "stress-kill", "stress-parallel", "stress-disconnect"):
+            self.assertEqual(held[n], self.BOTH, n)
+        self.assertEqual(self.max_guests(), 2)
+        self.assert_nothing_left()
+
+    def test_the_second_slot_is_kept_when_lane_1_ended_with_an_error(self):
+        self.stubs["date"] = self.DATE_STUB
+        p = subprocess.Popen(self.argv(), env=self.env(STUB_SLEEP="guest-build=0.1,integration=2,daemon=8", STUB_SLOT_LOOK=self.slots),
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        self.wait_guests(2)
+        put(os.path.join(self.sd, "crash-date"), "")  # the `date +%s` after integration fails: lane 1 dies under set -e
+        time.sleep(4)
+        os.unlink(os.path.join(self.sd, "crash-date"))
+        out, err = p.communicate(timeout=120)
+        self.assertEqual(p.returncode, 1, err.decode())
+        st = {x[0]: x for x in self.stages()}
+        self.assertEqual((st["lane-1"][1], st["daemon"][1]), ("fail", "pass"))
+        self.assertEqual(self.held()["daemon"], self.BOTH)
+        self.assert_nothing_left()
+
+    def test_the_second_slot_is_kept_when_lane_1_may_have_left_a_guest(self):
+        put(os.path.join(self.fake, "vm", "macos", "tart.sh"), "exit 1\n")  # the guest cannot be deleted
+        r = self.run_suite(STUB_MODE="compat=stubborn", STUB_SLEEP="daemon=12", STUB_SLOT_LOOK=self.slots,
+                           NTFSMAC_STAGE_LIMITS="compat=1", NTFSMAC_TERM_WAIT="1")
+        self.assertEqual(r.returncode, 1, r.stderr.decode())
+        st = {x[0]: x for x in self.stages()}
+        self.assertIn("could not be deleted", st["compat"][3])
+        self.assertLess(self.times()["integration"][1], self.times()["daemon"][1])
+        self.assertEqual(self.held()["daemon"], self.BOTH)
+
+    def test_the_second_slot_is_kept_while_a_guest_of_lane_1_exists(self):
+        # its script only warned that it could not delete the guest, and ended well
+        for n in ("integration", "compat"):
+            with self.subTest(n):
+                r = self.run_suite(STUB_MODE=n + "=leaves", STUB_SLEEP="daemon=3", STUB_SLOT_LOOK=self.slots)
+                self.assertEqual(r.returncode, 0, r.stderr.decode())
+                self.assertLess(self.times()["compat"][1], self.times()["daemon"][1])
+                self.assertEqual(self.held()["daemon"], self.BOTH)
+                self.assertRegex(r.stderr.decode(), r"slot-2 is kept: the guest ntfsmac-harness-\d+ was not there before stage ")
+                for d in (self.sd, self.work):
+                    shutil.rmtree(d)
+                os.makedirs(self.sd)
+
+    def test_the_second_slot_is_kept_when_the_guests_cannot_be_listed(self):
+        self.stubs["tart"] = ('e=$STUB_DIR/events; if grep -q "compat end" "$e" 2>/dev/null && ! grep -q "daemon end" "$e"; then exit 1; fi\n'
+                              + self.stubs["tart"])
+        r = self.run_suite(STUB_SLEEP="daemon=9", STUB_SLOT_LOOK=self.slots)
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        self.assertEqual(self.held()["daemon"], self.BOTH)
+        self.assertIn("slot-2 is kept: tart list failed", r.stderr.decode())
 
     def test_quick_uses_one_lane(self):
         r = self.run_suite("--quick", STUB_SLEEP="integration=0.3")

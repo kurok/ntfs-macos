@@ -67,6 +67,27 @@ const char *ntfsmac_attach_ro_token(const ntfsmac_session_decision *d, ntfsmac_s
  */
 ntfsmac_vol_reason ntfsmac_attach_fail_reason(ntfsmac_dmn_status st, bool marked);
 
+/* What the user is told when an attach ends without a mount. */
+typedef enum ntfsmac_attach_notice {
+	NTFSMAC_ATTACH_NOTICE_NONE = 0,
+	NTFSMAC_ATTACH_NOTICE_REASON, /* "was not mounted", with the text of the reason */
+	NTFSMAC_ATTACH_NOTICE_STATE,  /* the same with the text of the volume's state, which only the caller knows */
+	NTFSMAC_ATTACH_NOTICE_STRAY   /* the worker mounted another file system */
+} ntfsmac_attach_notice;
+
+typedef struct ntfsmac_attach_end {
+	ntfsmac_attach_notice notice;
+	bool device_free; /* the claim of the disk may end with this attach */
+} ntfsmac_attach_end;
+
+/*
+ * What follows from the end of an attach with reason `why` (T-M7-87). The same reason has the same notice
+ * at every end; the ends without one are listed in the function, each with its ground. `held`: the device
+ * may still be in use, by the mount of the last session, by a volmark that could not be reaped, or by what
+ * a failed start left. `stray`: a stray mount of this attach's worker was found; it goes before the reason.
+ */
+ntfsmac_attach_end ntfsmac_attach_end_of(ntfsmac_vol_reason why, bool held, bool stray);
+
 #ifdef __cplusplus
 }
 #endif

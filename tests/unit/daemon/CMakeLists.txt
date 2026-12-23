@@ -47,6 +47,17 @@ add_test(NAME daemon.unmount_search_lint COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/
          ${PROJECT_SOURCE_DIR}/src/daemon/main.c)
 set_tests_properties(daemon.unmount_search_lint PROPERTIES LABELS scripts)
 
+# U-DMN-OPT-01, -02 (T-M7-118): the options and the exit codes of the real program, which is built on macOS only. A
+# product build must refuse the test options; scripts/ci-local.sh and scripts/test-all.sh run the test there too.
+if(TARGET ntfsmacd)
+  set(_product)
+  if(NOT NTFSMAC_TEST_SEAMS)
+    set(_product --product)
+  endif()
+  add_test(NAME daemon.options COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/options_test.sh ${_product} $<TARGET_FILE:ntfsmacd>)
+  set_tests_properties(daemon.options PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+endif()
+
 # T-M7-16: what a volume record keeps of one disk; the status reply built from it.
 add_executable(volrec_test volrec_test.c)
 target_include_directories(volrec_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

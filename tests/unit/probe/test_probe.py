@@ -24,10 +24,12 @@ import os
 import random
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 import unittest
 
@@ -909,12 +911,21 @@ class Probe(unittest.TestCase):
         v.raw = r.stdout
         return v, int(m.group(1)), m.group(3), int(m.group(4))
 
-    def budgets_around_the_end(self, img, delay_ms, extra=()):
-        """Time budgets in steps of half a seek around the time that the scan of this volume needs. The
-        last read takes a whole seek, so at least one of them is over during that read. Given three
-        times, because a busy machine moves the end; the caller stops when it has seen all it needs."""
-        ms = self.slow_scan(img, 60000, delay_ms, extra)[3]
-        return 3 * list(range(max(delay_ms // 2, ms - 4 * delay_ms), ms + 4 * delay_ms, delay_ms // 2))
+    def budgets_around_the_end(self, img, delay_ms, late, extra=()):
+        """Time budgets in steps of half a seek, from above the time that the scan of this volume needs
+        down past its end. The last read takes a whole seek, so at least one of them is over during that
+        read. late() is the caller's number of runs that ended before that read: a few budgets after the
+        first of them the round is over, however much too long a busy machine made the measured time.
+        Five rounds, each with a new measurement and from further above it, because the runs can also be
+        slower than the measured one; the caller stops when it has seen all it needs."""
+        for n in range(1, 6):
+            before, more = late(), 8
+            ms = self.slow_scan(img, 60000, delay_ms, extra)[3]
+            for budget in range(ms + n * 4 * delay_ms, 0, -(delay_ms // 2)):
+                yield budget
+                more -= late() > before
+                if more == 0:
+                    break
 
     REFUSED = ("probe_not_dirty_flag", "probe_not_mirror_split")
 
@@ -971,7 +982,7 @@ class Probe(unittest.TestCase):
         self.assertIsNotNone(off, "no free record of $MFT below its initialized size")
         extra = ["--read-error-at", str(off + 100)]
         late = met = both = 0
-        for budget in self.budgets_around_the_end(img, delay, extra):
+        for budget in self.budgets_around_the_end(img, delay, lambda: late, extra):
             v, _, end, ms = self.slow_scan(img, budget, delay, extra)
             self.assertEqual(end, "not complete")
             if v["reason_codes"] == ["FLAG_DIRTY", "NAMES_TIMED_OUT"]:
@@ -1004,7 +1015,7 @@ class Probe(unittest.TestCase):
         set_volume_flags(img, 0x0001)
         walked = self.name_scan(img)[0]
         seen = late = 0
-        for budget in self.budgets_around_the_end(img, delay):
+        for budget in self.budgets_around_the_end(img, delay, lambda: late):
             v, dirs, end, ms = self.slow_scan(img, budget, delay)
             self.assertEqual(end, "not complete")
             if dirs == walked:
@@ -1687,27 +1698,37 @@ def collect(dirs):
 
 
 def start_waiting_tests():
-    """Start each test marked with @waits in a process of its own: [(name, (process, output file))]."""
+    """Start each test marked with @waits in a process of its own: [(name, (process, output file))]. Their
+    temporary directories are made in TMP, so that one that is killed leaves nothing."""
     beside = []
+    env = dict(os.environ, TMPDIR=TMP)
     for name in unittest.TestLoader().getTestCaseNames(Probe):
         if getattr(getattr(Probe, name), "waits", False):
             out = tempfile.TemporaryFile()
             beside.append((name, (subprocess.Popen([sys.executable, "-B", os.path.abspath(__file__)] + sys.argv[1:]
-                                                   + ["Probe." + name], stdout=out, stderr=out), out)))
+                                                   + ["Probe." + name], stdout=out, stderr=out, env=env), out)))
     return beside
 
 
 def finish_waiting_tests(beside):
-    """Wait for them and print what each one said; return the names of those that failed or did not run."""
-    bad = []
-    for name, (p, out) in beside:
-        rc = p.wait()
-        out.seek(0)
-        text = out.read().decode("utf-8", errors="replace")
-        print("---- beside: %s (exit %d)\n%s" % (name, rc, text), file=sys.stderr)
-        if rc != 0 or not re.search(r"^Ran 1 test in ", text, re.M):
-            bad.append(name)
-    return bad
+    """Print what each one said as soon as it ends, so that a test that hangs is the one that is missing;
+    return (the names of those that failed or did not run, the names of those that were skipped)."""
+    bad, skipped = [], []
+    left = list(beside)
+    while left:
+        done = [b for b in left if b[1][0].poll() is not None]
+        for name, (p, out) in done:
+            out.seek(0)
+            text = out.read().decode("utf-8", errors="replace")
+            print("---- beside: %s (exit %d)\n%s" % (name, p.returncode, text), file=sys.stderr, flush=True)
+            if p.returncode != 0 or not re.search(r"^Ran 1 test in ", text, re.M):
+                bad.append(name)
+            elif re.search(r"^OK \(.*skipped=", text, re.M):
+                skipped.append(name)
+        left = [b for b in left if b not in done]
+        if left and not done:
+            time.sleep(0.1)
+    return bad, skipped
 
 
 def main():
@@ -1730,16 +1751,17 @@ def main():
     for e in MANIFEST["fixtures"]:
         MANIFEST_BY_NAME[e["name"]] = e
     collect(ARGS.images)
-    beside = [] if rest else start_waiting_tests()
-    if beside:
-        rest = ["Probe." + n for n in unittest.TestLoader().getTestCaseNames(Probe) if n not in dict(beside)]
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # through the cleanup below
     TMP = tempfile.mkdtemp(prefix="probe-test-")
     reports = asan_reports.own_reports("probe.run")
     print("fixtures: %d images from %s" % (len(FIX), ", ".join(ARGS.images)), file=sys.stderr)
-    bad = []
+    beside, bad, skipped = [], [], []
     try:
+        if not rest:
+            beside = start_waiting_tests()
+            rest = ["Probe." + n for n in unittest.TestLoader().getTestCaseNames(Probe) if n not in dict(beside)]
         res = unittest.main(argv=[sys.argv[0]] + rest, verbosity=2, exit=False)
-        bad = finish_waiting_tests(beside)
+        bad, skipped = finish_waiting_tests(beside)
     finally:
         for _, (p, out) in beside:
             if p.poll() is None:
@@ -1748,8 +1770,9 @@ def main():
             out.close()
         shutil.rmtree(TMP, ignore_errors=True)
     if beside:
-        print("%d tests here, %d beside them; failed beside them: %s"
-              % (res.result.testsRun, len(beside), ", ".join(bad) or "none"), file=sys.stderr)
+        print("%d tests here, %d beside them; failed beside them: %s; skipped beside them: %s"
+              % (res.result.testsRun, len(beside), ", ".join(bad) or "none", ", ".join(skipped) or "none"),
+              file=sys.stderr)
     if asan_reports.found(reports) or bad:
         return 1
     return 0 if res.result.wasSuccessful() else 1

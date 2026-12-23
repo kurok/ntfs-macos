@@ -13,6 +13,8 @@
 #include "ntfsmac/policy.h"
 #include "state.h"
 
+#include "check.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -24,16 +26,6 @@
  * the other three come from the walk itself. */
 #define NOT_BEFORE_THE_WALK \
 	(RS(NOT_NTFS) | RS(BITLOCKER) | RS(CHECK_FAILED) | RS(NAMES_NOT_NFC) | RS(NAMES_TIMED_OUT))
-
-static int failures;
-
-#define CHECK(cond)                                                                     \
-	do {                                                                            \
-		if (!(cond)) {                                                          \
-			fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-			failures++;                                                     \
-		}                                                                       \
-	} while (0)
 
 typedef bool (*stop_rule)(uint32_t reasons);
 
@@ -372,7 +364,7 @@ int main(void)
 			stops |= table[i].code;
 		if (probe_repairs_refused(table[i].code) != table[i].stops) {
 			fprintf(stderr, "FAIL %s: want %d\n", table[i].name, table[i].stops);
-			failures++;
+			g_failures++;
 		}
 	}
 	CHECK(listed == ALL_CODES);
@@ -411,8 +403,8 @@ int main(void)
 	t = compare(never_stop);
 	CHECK(t.needless > 0);
 
-	if (failures) {
-		fprintf(stderr, "%d failure(s)\n", failures);
+	if (g_failures) {
+		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;
 	}
 	return 0;

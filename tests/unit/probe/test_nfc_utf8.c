@@ -11,21 +11,13 @@
  */
 #include "../../../src/probe/posix.h"
 
+#include "check.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "nfc_utf8.h"
-
-static int failures;
-
-#define CHECK(cond)                                                              \
-	do {                                                                     \
-		if (!(cond)) {                                                   \
-			fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-			failures++;                                              \
-		}                                                                \
-	} while (0)
 
 #define END 0xFFFFFFFFu /* terminator of the code point lists below */
 
@@ -64,7 +56,7 @@ static void expect_bytes(const char *what, const char *in, const char *want)
 
 	if (len < 0 || got == NULL) {
 		fprintf(stderr, "FAIL %s: returned %d\n", what, len);
-		failures++;
+		g_failures++;
 		return;
 	}
 	if ((size_t)len != strlen(got) || strcmp(got, want) != 0) {
@@ -74,7 +66,7 @@ static void expect_bytes(const char *what, const char *in, const char *want)
 		for (i = 0; got[i]; i++)
 			fprintf(stderr, " %02X", (unsigned char)got[i]);
 		fprintf(stderr, "\n");
-		failures++;
+		g_failures++;
 	}
 	free(got);
 }
@@ -387,8 +379,8 @@ int main(int argc, char **argv)
 	test_unassigned_and_gaps();
 	test_invalid_and_long();
 	test_has_supplementary();
-	if (failures) {
-		fprintf(stderr, "%d failure(s)\n", failures);
+	if (g_failures) {
+		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;
 	}
 	printf("probe.nfc_utf8: all cases pass (tables Unicode %s)\n", ntfsmac_nfc_unicode_version());

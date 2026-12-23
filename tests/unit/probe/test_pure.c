@@ -5,6 +5,8 @@
  */
 #include "../../../src/probe/posix.h"
 
+#include "check.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -12,16 +14,6 @@
 #include "probe_core.h"
 #include "state.h"
 #include "text.h"
-
-static int failures;
-
-#define CHECK(cond)                                                              \
-	do {                                                                     \
-		if (!(cond)) {                                                   \
-			fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-			failures++;                                              \
-		}                                                                \
-	} while (0)
 
 static void test_text(void)
 {
@@ -294,8 +286,8 @@ int main(void)
 	test_state();
 	test_nfc_basics();
 	test_json();
-	if (failures) {
-		fprintf(stderr, "%d check(s) failed\n", failures);
+	if (g_failures) {
+		fprintf(stderr, "%d check(s) failed\n", g_failures);
 		return 1;
 	}
 	puts("probe pure: all checks passed");

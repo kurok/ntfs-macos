@@ -4891,15 +4891,41 @@ static void reconcile_again(void *arg) /* NULL: the second look; &g_back: the lo
 		dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), NULL, notify_left_mounted);
 }
 
+static bool shutdown_worker_ended(void *ctx, int *exit_status)
+{
+	vol *v = ctx;
+	bool exited = false;
+
+	if (ntfsmac_child_poll(&v->worker, &exited, exit_status) != NTFSMAC_DMN_OK) {
+		/* gone (ESRCH), as in reap_within(): the pid is never handed to the list */
+		v->worker.pid = -1;
+		exited = true;
+	}
+	return exited;
+}
+
+static ntfsmac_dmn_status shutdown_force_unmount(void *ctx)
+{
+	vol *v = ctx;
+
+	return v->mp_valid ? unmount_checked(v, "shutdown", true, 0u, FORCE_UNMOUNT_MS, NULL)
+			   : NTFSMAC_DMN_E_STATE;
+}
+
+static void shutdown_sleep(void *ctx, unsigned ms)
+{
+	(void)ctx;
+	ntfsmac_sleep_ms(ms);
+}
+
 static void shutdown_vol(void *arg)
 {
 	vol *v = arg;
 	ntfsmac_vol_state s = vol_state(v);
 	td_args a;
-	unsigned waited = 0;
+	const ntfsmac_shutdown_ops ops = { v, shutdown_worker_ended, shutdown_force_unmount, shutdown_sleep };
 	/* OK when there is no plain unmount to make here: one was made before the stop, or no mount point. */
-	ntfsmac_dmn_status plain = NTFSMAC_DMN_OK, forced = NTFSMAC_DMN_OK;
-	bool forced_tried = false;
+	ntfsmac_dmn_status plain = NTFSMAC_DMN_OK;
 
 	if (s != NTFSMAC_VOL_MOUNTED && s != NTFSMAC_VOL_UNMOUNTING)
 		return;
@@ -4928,47 +4954,11 @@ settle:
 		vol_teardown(v, &a);
 		return;
 	}
-	/*
-	 * Every further step comes from ntfsmac_shutdown_next() (T-M7-20, section 4.5 step 1): a refused
-	 * plain unmount is followed by a forced one with the worker alive, so the worker gets FUSE_DESTROY
-	 * and closes the volume itself; the worker is killed only when no unmount succeeded or it does
-	 * not end within NTFSMAC_SHUTDOWN_WORKER_WAIT_MS.
-	 */
-	for (;;) {
-		bool exited = false;
-		int es = -1;
-		ntfsmac_shutdown_step step;
-
-		if (ntfsmac_child_poll(&v->worker, &exited, &es) != NTFSMAC_DMN_OK) {
-			/* gone (ESRCH), as in reap_within(): the pid is never handed to the list */
-			v->worker.pid = -1;
-			exited = true;
-		}
-		if (exited) {
-			a.worker_reaped = true;
-			a.exit_status = es;
-		}
-		step = ntfsmac_shutdown_next(plain, forced_tried, forced, !a.worker_reaped, waited);
-		if (step == NTFSMAC_SD_TEARDOWN) {
-			/* 128 + n: ended by signal n (I-DMN-32 reads this line) */
-			NTFSMAC_LOGI("%s: shutdown: the worker ended (status %d)", v->bsd, a.exit_status);
-			break;
-		}
-		if (step == NTFSMAC_SD_KILL) {
-			NTFSMAC_LOGW("%s: shutdown: the worker is still running after %s; it is killed", v->bsd,
-				     waited >= NTFSMAC_SHUTDOWN_WORKER_WAIT_MS ? "the wait" : "a failed forced unmount");
-			a.kill_first = true;
-			break;
-		}
-		if (step == NTFSMAC_SD_FORCE_UNMOUNT) {
-			forced = v->mp_valid ? unmount_checked(v, "shutdown", true, 0u, FORCE_UNMOUNT_MS, NULL)
-					     : NTFSMAC_DMN_E_STATE;
-			forced_tried = true;
-			continue;
-		}
-		ntfsmac_sleep_ms(50);
-		waited += 50;
-	}
+	/* The forced unmount, the wait for the worker, or the kill (shutdown.c). */
+	if (ntfsmac_shutdown_run(v->bsd, plain, &ops, &a.exit_status) == NTFSMAC_SD_KILL)
+		a.kill_first = true;
+	else
+		a.worker_reaped = true;
 	vol_teardown(v, &a);
 }
 

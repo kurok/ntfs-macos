@@ -4,7 +4,8 @@
  * docs/ARCHITECTURE.md section 3.7 (ADR-021, ADR-022).
  *
  *   1  Binding (ADR-020): sector 0, read by pread() on the inherited descriptor; serial and
- *      sector count must equal the expected values. Exit 15, nothing written.
+ *      sector count must equal the expected values. Exit 15, nothing written. The same code as in
+ *      the other modes, but before the size check (exit 10), as section 3.7 says.
  *   2  The rule M1 to M5 on its own reads (ntfsmac_mm_check(), src/common/mftmirr.c: the same
  *      code as the probe's check 2a), then M6: a read-only overlay view, in which each differing
  *      `$MFTMirr` record reads as the `$MFT` copy, must mount (NTFS_MNT_RDONLY with
@@ -12,8 +13,8 @@
  *      section 3.6 step 1 and the flags check (volmark_next_flags()) hold. The view refuses every
  *      write. Exit 10 (rule, mount, hibernation, log, or nothing differs) or 13 (flags). Nothing
  *      is written until all of this has passed.
- *   3  The raw bytes of every differing `$MFT` record k (0 to 3) are those the rule checked (both
- *      copies are read once into memory). Then `w`, the daemon's go byte (with --go-fd;
+ *   3  The raw bytes of every differing `$MFT` record k (0 to 3) are those the rule checked (they
+ *      are read once into memory). Then `w`, the daemon's go byte (with --go-fd;
  *      none: exit 3, nothing written, M7-F08), and for
  *      each such k in ascending order one pwrite() of exactly one record to its place in
  *      `$MFTMirr`, through the library's own device write (so that the test-only fault layer of
@@ -51,26 +52,27 @@
 #include "vdev.h"
 #include "volmark_int.h"
 
-/* The rule reads from memory: the first records of both copies, read once (see volmark_sync_mirror). */
-typedef struct mem_regions {
-	const uint8_t *mft, *mir;
-	uint64_t mft_off, mir_off;
-	size_t mft_len, mir_len;
-} mem_regions;
+/*
+ * Read function of the rule. The records of $MFT come from memory, where they were read once: step 3 writes
+ * these same bytes. All other bytes, the mirror records, come from the descriptor when the rule asks for
+ * them, so nothing is read that the rule does not need.
+ */
+typedef struct rule_source {
+	const vdev *v;
+	const uint8_t *mft;
+	uint64_t mft_off;
+	size_t mft_len;
+} rule_source;
 
-static int mem_read(void *ctx, uint64_t off, void *buf, size_t len)
+static int rule_read(void *ctx, uint64_t off, void *buf, size_t len)
 {
-	const mem_regions *m = ctx;
+	const rule_source *s = ctx;
 
-	if (off >= m->mft_off && off - m->mft_off <= m->mft_len && len <= m->mft_len - (size_t)(off - m->mft_off)) {
-		memcpy(buf, m->mft + (off - m->mft_off), len);
+	if (off >= s->mft_off && off - s->mft_off <= s->mft_len && len <= s->mft_len - (size_t)(off - s->mft_off)) {
+		memcpy(buf, s->mft + (off - s->mft_off), len);
 		return 0;
 	}
-	if (off >= m->mir_off && off - m->mir_off <= m->mir_len && len <= m->mir_len - (size_t)(off - m->mir_off)) {
-		memcpy(buf, m->mir + (off - m->mir_off), len);
-		return 0;
-	}
-	return -1;
+	return vdev_read(s->v, buf, len, off);
 }
 
 /* Step 2, M6: the view mounts, and its hibernation file, log and flags are acceptable. */
@@ -131,15 +133,12 @@ static int read_back_mount(int fd, uint16_t want_flags)
 int volmark_sync_mirror(const volmark_args *a)
 {
 	vdev v, view;
-	uint8_t boot[512];
 	ntfsmac_mm_geometry g;
 	ntfsmac_mm_result res;
 	ntfsmac_mm_status st;
-	uint64_t size;
 	uint16_t flags = 0;
-	uint8_t *mftbuf = NULL, *mirbuf = NULL;
-	mem_regions mr;
-	size_t region;
+	uint8_t *mftbuf;
+	rule_source src;
 	struct ntfs_device *dev;
 	unsigned k;
 	int rc, wrc = 0;
@@ -157,56 +156,32 @@ int volmark_sync_mirror(const volmark_args *a)
 	v.read_error_at = a->read_error_at;
 
 	/* Step 1: binding. */
-	if (vdev_read(&v, boot, sizeof(boot), 0) != 0) {
-		volmark_say("binding", "sector 0 is not readable");
-		return VOLMARK_EXIT_BINDING;
-	}
-	if (ntfsmac_mm_parse_boot(boot, &g) != 0) {
-		volmark_say("binding", "sector 0 is not a usable NTFS boot sector");
-		return VOLMARK_EXIT_BINDING;
-	}
-	if (g.serial != a->expect_serial) {
-		volmark_say("binding", "volume serial number differs from the expected value");
-		return VOLMARK_EXIT_BINDING;
-	}
-	if (g.total_sectors != a->expect_sectors) {
-		volmark_say("binding", "number of sectors differs from the expected value");
-		return VOLMARK_EXIT_BINDING;
-	}
-
+	rc = volmark_read_boot(&v, &g);
+	if (rc == VOLMARK_EXIT_OK)
+		rc = volmark_check_binding(&g, a);
 	/* Step 2: M1 (the volume fits the device), M1 to M5 on raw bytes, then M6 on the view. */
-	if (vdev_size(&v, &size) != 0 || g.total_sectors > UINT64_MAX / g.sector_size ||
-	    g.total_sectors * g.sector_size > size) {
-		volmark_say("refused", "the volume does not fit the device");
-		return VOLMARK_EXIT_REFUSED;
-	}
+	if (rc == VOLMARK_EXIT_OK)
+		rc = volmark_check_fits(&g, &v);
+	if (rc != VOLMARK_EXIT_OK)
+		return rc;
 	/*
-	 * The first NTFSMAC_MM_MAX_COMPARED records of both copies are read once. The rule runs on
-	 * these bytes and the records written in step 3 are copied from the same bytes, so what was
-	 * checked is what is written.
+	 * The $MFT records of the rule are read once. The rule runs on these bytes and the records written
+	 * in step 3 are copied from the same bytes, so what was checked is what is written.
 	 */
-	region = (size_t)NTFSMAC_MM_MAX_COMPARED * g.record_size;
-	mftbuf = malloc(region);
-	mirbuf = malloc(region);
-	if (!mftbuf || !mirbuf) {
+	src.v = &v;
+	src.mft_off = ntfsmac_mm_mft_offset(&g, 0);
+	src.mft_len = (size_t)ntfsmac_mm_records(&g) * g.record_size;
+	src.mft = mftbuf = malloc(src.mft_len);
+	if (!mftbuf) {
 		volmark_say("refused", "out of memory");
-		rc = VOLMARK_EXIT_TOOL;
-		goto out;
+		return VOLMARK_EXIT_TOOL;
 	}
-	memset(&mr, 0, sizeof(mr));
-	mr.mft = mftbuf;
-	mr.mir = mirbuf;
-	mr.mft_off = ntfsmac_mm_mft_offset(&g, 0);
-	mr.mir_off = ntfsmac_mm_mirr_offset(&g, 0);
-	mr.mft_len = mr.mir_len = region;
-	if (mr.mft_off > size || size - mr.mft_off < region || mr.mir_off > size || size - mr.mir_off < region ||
-	    vdev_read(&v, mftbuf, region, mr.mft_off) != 0 ||
-	    vdev_read(&v, mirbuf, region, mr.mir_off) != 0) {
-		volmark_say("refused", "the first records of $MFT and $MFTMirr could not be read");
+	if (vdev_read(&v, mftbuf, src.mft_len, src.mft_off) != 0) {
+		volmark_say("refused: the first records of $MFT could not be read", strerror(errno));
 		rc = VOLMARK_EXIT_REFUSED;
 		goto out;
 	}
-	st = ntfsmac_mm_check(mem_read, &mr, &g, &res);
+	st = ntfsmac_mm_check(rule_read, &src, &g, &res);
 	if (st != NTFSMAC_MM_SPLIT) {
 		volmark_say(st == NTFSMAC_MM_IO_ERROR ? "refused: read error while checking the mirror"
 						      : "refused: the mirror rule does not hold",
@@ -300,6 +275,5 @@ int volmark_sync_mirror(const volmark_args *a)
 		volmark_say("sync-mirror", "done");
 out:
 	free(mftbuf);
-	free(mirbuf);
 	return rc;
 }

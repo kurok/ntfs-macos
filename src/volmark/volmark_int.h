@@ -10,7 +10,9 @@
 #include <ntfs-3g/device.h>
 #include <ntfs-3g/volume.h>
 
+#include "../common/mftmirr.h"
 #include "vdev.h"
+#include "volmark.h"
 
 /* One line on stderr: fixed texts and errno strings only, nothing read from the disk (ADR-016). */
 void volmark_say(const char *what, const char *detail);
@@ -21,8 +23,16 @@ ntfs_volume *volmark_mount_fd(vdev *v, ntfs_mount_flags flags);
 /* The $LogFile refusal of volume.c, through the public functions. 0 if the log is acceptable. */
 int volmark_check_log(ntfs_volume *vol);
 
-/* The volume must fit the device (the probe's check 2, size part). 0 if it fits. */
-int volmark_check_fits(ntfs_volume *vol, const vdev *v);
+/*
+ * What sector 0 says about the volume: read it once, then the size, then the binding, in the order of the
+ * mode (sections 3.6 and 3.7). Each returns VOLMARK_EXIT_OK, or the exit status after its text on stderr.
+ *   read_boot      15 when sector 0 cannot be read, or is not a usable NTFS boot sector
+ *   check_fits     10 when the size of the device is not known, or the volume is larger (the probe's check 2)
+ *   check_binding  15 when the serial number or the number of sectors is not the expected one (ADR-020)
+ */
+int volmark_read_boot(const vdev *v, ntfsmac_mm_geometry *g);
+int volmark_check_fits(const ntfsmac_mm_geometry *g, const vdev *v);
+int volmark_check_binding(const ntfsmac_mm_geometry *g, const volmark_args *a);
 
 /* `w` and `d`: one line each on stdout, delivered before the process goes on. 0, or -1. */
 int volmark_progress(char c);

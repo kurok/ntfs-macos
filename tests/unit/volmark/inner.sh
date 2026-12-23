@@ -115,7 +115,7 @@ stage build-faultio fault_build /tmp/deps-fio/lib/pkgconfig /tmp/bld-fio -DCMAKE
 [ "$failed" -eq 0 ] || finish
 
 # The volmark tests need only these targets (the daemon library is built on macOS).
-vm_targets="ntfsmac-volmark volmark_test ntfsmac-probe test_volmark_args"
+vm_targets="ntfsmac-volmark volmark_test ntfsmac-probe probe_test test_volmark_args"
 
 # ---- release build and tests ----------------------------------------------------------------------
 release() {

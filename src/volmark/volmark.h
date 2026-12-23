@@ -22,7 +22,7 @@
 #define VOLMARK_EXIT_IO 12      /* step 4 or 5: the flag write, the unmount sync or fsync failed */
 #define VOLMARK_EXIT_ANOMALY 13 /* step 3 of `clear` / `clear-repair`, step 2 of `sync-mirror`: flags not as expected */
 #define VOLMARK_EXIT_READBACK 14 /* step 6 (sync-mirror: step 5): read-back mount failed or the read-back differs */
-#define VOLMARK_EXIT_BINDING 15 /* step 2: serial or sector count differ from the expected values */
+#define VOLMARK_EXIT_BINDING 15 /* step 2: serial or sector count differ from the expected values, or sector 0 cannot be read or used */
 
 /* $Volume flags (layout.h VOLUME_FLAGS), numeric as in section 3.1. */
 #define VOLMARK_VOL_DIRTY 0x0001u

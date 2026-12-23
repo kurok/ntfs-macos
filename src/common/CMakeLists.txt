@@ -20,6 +20,10 @@ add_library(ntfsmac_mftmirr STATIC mftmirr.c)
 target_include_directories(ntfsmac_mftmirr PUBLIC ${PROJECT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ntfsmac_mftmirr PRIVATE ntfsmac_options)
 
+add_executable(test_mm_geometry test_mm_geometry.c)
+target_link_libraries(test_mm_geometry PRIVATE ntfsmac_mftmirr ntfsmac_options)
+add_test(NAME common.mm_geometry COMMAND test_mm_geometry)
+
 # T-M3-19: the severity table of the probe states, used by the probe's state derivation
 # (src/probe/state.c) and exported as ntfsmac_probe_state_severity(). Pure C.
 add_library(ntfsmac_state_rank STATIC state_rank.c)

@@ -138,6 +138,19 @@ int ntfsmac_mm_parse_boot(const uint8_t boot[512], ntfsmac_mm_geometry *g)
 	return 0;
 }
 
+bool ntfsmac_mm_fits(const ntfsmac_mm_geometry *g, uint64_t size)
+{
+	return g->total_sectors <= UINT64_MAX / g->sector_size && g->total_sectors * g->sector_size <= size;
+}
+
+uint32_t ntfsmac_mm_records(const ntfsmac_mm_geometry *g)
+{
+	/* The engine's initial mirror size (ntfs_boot_sector_parse), capped at 16. */
+	uint32_t n = g->cluster_size <= 4u * g->record_size ? 4u : g->cluster_size / g->record_size;
+
+	return n > NTFSMAC_MM_MAX_COMPARED ? NTFSMAC_MM_MAX_COMPARED : n;
+}
+
 uint64_t ntfsmac_mm_mft_offset(const ntfsmac_mm_geometry *g, unsigned k)
 {
 	return g->mft_lcn * g->cluster_size + (uint64_t)k * g->record_size;
@@ -549,11 +562,7 @@ ntfsmac_mm_status ntfsmac_mm_check(ntfsmac_mm_read_fn rd, void *ctx,
 	if (rs < 1024 || rs % NTFS_BLOCK || rs > 65536u || g->cluster_size == 0)
 		return fail(res, 1, "record size not usable");
 
-	/* The engine's initial mirror size (ntfs_boot_sector_parse), capped at 16. */
-	n_cap = g->cluster_size <= 4u * rs ? 4u : g->cluster_size / rs;
-	if (n_cap > NTFSMAC_MM_MAX_COMPARED)
-		n_cap = NTFSMAC_MM_MAX_COMPARED;
-
+	n_cap = ntfsmac_mm_records(g);
 	buf = malloc((size_t)n_cap * rs * 2);
 	if (!buf)
 		return NTFSMAC_MM_IO_ERROR;

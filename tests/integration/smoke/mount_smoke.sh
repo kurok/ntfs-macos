@@ -11,7 +11,7 @@
 #   3. sync, unmount with /sbin/umount, wait for the ntfs-3g process to exit,
 #   4. remount read-only, check the data written in step 2 and that a write is refused, unmount,
 #   5. ntfsfix -n on the image (check only, never repairs).
-# Exit 0 only if every check passed.
+# Exit 0 only if every check passed. For use by hand: no stage runs it (docs/TEST_STRATEGY.md section 4.2).
 #
 # Usage: mount_smoke.sh [-m MOUNTPOINT] [-o EXTRA_OPTS] IMAGE
 # Env:   NTFS3G (default: ntfs-3g from PATH), NTFSFIX (default: ntfsfix from PATH),

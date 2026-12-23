@@ -365,10 +365,10 @@ static void *reader_main(void *arg)
 {
 	(void)arg;
 	while (!atomic_load(&g_stop)) {
-		unsigned skipped = 0;
+		ntfsmac_journal_list_info info;
 
-		CHECK(ntfsmac_journal_list(g_j, list_cb, NULL, &skipped) == NTFSMAC_JOURNAL_OK);
-		CHECK(skipped == 0);
+		CHECK(ntfsmac_journal_list_ex(g_j, 0, list_cb, NULL, &info) == NTFSMAC_JOURNAL_OK);
+		CHECK(info.skipped == 0);
 		usleep(300);
 	}
 	return NULL;
@@ -1003,10 +1003,10 @@ int main(void)
 	u_tsan_04(); /* on the same journal, after U-TSAN-03 */
 	u_tsan_05();
 	{
-		unsigned skipped = 0;
+		ntfsmac_journal_list_info info;
 
-		CHECK(ntfsmac_journal_list(g_j, list_cb, NULL, &skipped) == NTFSMAC_JOURNAL_OK);
-		CHECK(skipped == 0);
+		CHECK(ntfsmac_journal_list_ex(g_j, 0, list_cb, NULL, &info) == NTFSMAC_JOURNAL_OK);
+		CHECK(info.skipped == 0);
 	}
 	ntfsmac_journal_close(g_j);
 	printf("tsan_session: journal-clear reached %d, refused %d, live sessions robbed %d\n",

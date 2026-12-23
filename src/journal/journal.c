@@ -1428,18 +1428,6 @@ ntfsmac_journal_status ntfsmac_journal_remove(ntfsmac_journal *j, uint64_t seria
 /* Listing                                                            */
 /* ------------------------------------------------------------------ */
 
-ntfsmac_journal_status ntfsmac_journal_list(ntfsmac_journal *j,
-					    ntfsmac_journal_entry_cb cb, void *ctx,
-					    unsigned *skipped)
-{
-	ntfsmac_journal_list_info info;
-	ntfsmac_journal_status st = ntfsmac_journal_list_ex(j, 0, cb, ctx, &info);
-
-	if (skipped != NULL)
-		*skipped = info.skipped;
-	return st;
-}
-
 ntfsmac_journal_status ntfsmac_journal_list_ex(ntfsmac_journal *j, size_t max_items,
 					       ntfsmac_journal_entry_cb cb, void *ctx,
 					       ntfsmac_journal_list_info *info)

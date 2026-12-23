@@ -166,15 +166,15 @@ static void *kill_reader_main(void *arg)
 	(void)arg;
 	while (!atomic_load(&g_stop_readers)) {
 		ntfsmac_journal_entry e;
-		unsigned skipped = 0;
+		ntfsmac_journal_list_info info;
 		ntfsmac_journal_status st = ntfsmac_journal_get(g_j, KILL_SERIAL, 976773167u, &e);
 
 		CHECK(st == NTFSMAC_JOURNAL_OK || st == NTFSMAC_JOURNAL_ERR_NOT_FOUND);
 		if (st == NTFSMAC_JOURNAL_OK)
 			check_entry_whole(&e);
-		st = ntfsmac_journal_list(g_j, list_check_cb, NULL, &skipped);
+		st = ntfsmac_journal_list_ex(g_j, 0, list_check_cb, NULL, &info);
 		CHECK(st == NTFSMAC_JOURNAL_OK);
-		CHECK(skipped == 0);
+		CHECK(info.skipped == 0);
 	}
 	return NULL;
 }
@@ -296,13 +296,13 @@ static ntfsmac_dmn_status op_list(void *ctx, char *reply, size_t cap)
 {
 	char body[1024];
 	struct list_acc a = {body, sizeof body, 0, 0};
-	unsigned skipped = 0;
+	ntfsmac_journal_list_info info;
 
 	(void)ctx;
 	ops_count(NTFSMAC_CTL_CMD_LIST);
 	body[0] = '\0';
-	CHECK(ntfsmac_journal_list(g_j, list_acc_cb, &a, &skipped) == NTFSMAC_JOURNAL_OK);
-	CHECK(skipped == 0); /* never a partial entry */
+	CHECK(ntfsmac_journal_list_ex(g_j, 0, list_acc_cb, &a, &info) == NTFSMAC_JOURNAL_OK);
+	CHECK(info.skipped == 0); /* never a partial entry */
 	pthread_mutex_lock(&g_ops.mu);
 	g_ops.list_entries_seen += a.n;
 	pthread_mutex_unlock(&g_ops.mu);
@@ -764,10 +764,10 @@ static void phase_concurrent(void)
 
 	/* What is left in the journal is whole. */
 	{
-		unsigned skipped = 0;
+		ntfsmac_journal_list_info info;
 
-		CHECK(ntfsmac_journal_list(g_j, list_check_cb, NULL, &skipped) == NTFSMAC_JOURNAL_OK);
-		CHECK(skipped == 0);
+		CHECK(ntfsmac_journal_list_ex(g_j, 0, list_check_cb, NULL, &info) == NTFSMAC_JOURNAL_OK);
+		CHECK(info.skipped == 0);
 	}
 	printf("tsan_ctl_journal: list %d, status %d, mount %d, unmount %d, doctor %d, "
 	       "journal_clear %d (each shared form reached once)\n",

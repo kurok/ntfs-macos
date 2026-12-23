@@ -34,11 +34,13 @@ read -r _ mf_ver mf_url mf_sha < <(awk '$1 == "macfuse" { print; exit }' "$lock"
 	die "no macfuse entry in $lock"
 case $mf_url$mf_sha in *[!A-Za-z0-9:/._-]*) die "unexpected characters in the macfuse lock entry" ;; esac
 
-if tart list --quiet | grep -qx "ntfsmac-$VM"; then
-	[ "$resume" = 1 ] || die "ntfsmac-$VM exists; delete it or pass --resume"
-else
-	"$tart_sh" clone "$VM"
-fi
+known=0
+"$tart_sh" exists "$VM" || known=$?
+case $known in
+0) [ "$resume" = 1 ] || die "ntfsmac-$VM exists; delete it or pass --resume" ;;
+3) "$tart_sh" clone "$VM" ;;
+*) die "cannot tell if ntfsmac-$VM exists" ;; # tart.sh said why
+esac
 "$tart_sh" run "$VM" --graphics >/dev/null
 
 log "downloading and verifying macFUSE $mf_ver in the guest"

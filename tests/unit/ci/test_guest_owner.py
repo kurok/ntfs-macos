@@ -190,6 +190,38 @@ class TartShTest(unittest.TestCase):
 
 
 @unittest.skipUnless(ON_MAC, "vm/macos/tart.sh needs macOS arm64")
+class ProvisionTest(unittest.TestCase):
+    """The two scripts that make a base VM: a list of VMs that failed is not "the VM is not there" (T-M7-128)."""
+
+    def run_script(self, s, script, **env):
+        r = subprocess.run(["bash", os.path.join(REPO, "vm", "macos", script)], env=dict(s.env, **env), stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        return r.returncode, r.stdout.decode()
+
+    def test_no_answer(self):
+        for script, vm in (("provision-golden.sh", "ntfsmac-golden"), ("provision-finder-base.sh", "ntfsmac-golden-finder")):
+            with self.subTest(script=script):
+                s = Stub(self)
+                os.makedirs(os.path.join(s.d, "guests", vm), exist_ok=True)
+                rc, out = self.run_script(s, script, STUB_LIST_FAILS="all")
+                self.assertEqual(rc, 1, out)
+                self.assertIn("tart list failed: no answer", out)
+                self.assertIn("cannot tell if %s exists" % vm, out)
+                self.assertEqual(s.calls(), [])
+
+    def test_a_vm_that_is_there_is_refused_after_one_failed_list_too(self):
+        for script, vm in (("provision-golden.sh", "ntfsmac-golden"), ("provision-finder-base.sh", "ntfsmac-golden-finder")):
+            for fails in ("0", "1"):
+                with self.subTest(script=script, fails=fails):
+                    s = Stub(self)
+                    os.makedirs(os.path.join(s.d, "guests", vm), exist_ok=True)
+                    rc, out = self.run_script(s, script, STUB_LIST_FAILS=fails)
+                    self.assertEqual(rc, 1, out)
+                    self.assertIn("%s exists; " % vm, out)
+                    self.assertEqual(s.calls(), [])
+
+
+@unittest.skipUnless(ON_MAC, "vm/macos/tart.sh needs macOS arm64")
 class RealScriptsTest(unittest.TestCase):
     """The real scripts, as far as they start without a build and without images."""
 

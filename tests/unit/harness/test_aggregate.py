@@ -615,6 +615,12 @@ def make_stubs(d, scripts):
     return bindir
 
 
+# vm/macos/tart.sh refuses to run on another system than an Apple silicon Mac; these tests run in the Linux container too
+UNAME_MAC = 'case $1 in -s) echo Darwin ;; -m) echo arm64 ;; *) exit 2 ;; esac'
+# a tart whose list fails: the first STUB_LIST_FAILS times, or always
+LIST_FAILS = ('n=$(($(cat "$STUB_DIR/lists" 2>/dev/null || echo 0) + 1)); echo "$n" >"$STUB_DIR/lists"\n'
+              '[ "$n" -gt "${STUB_LIST_FAILS:-99}" ] || { printf "no answer\\nat all\\n" >&2; exit 1; }\necho ntfsmac-golden')
+
 HOST_STUBS = {
     "cmake": "exit 0",
     "ctest": 'echo "100% tests passed, 0 tests failed out of 3"; exit ${STUB_CTEST_RC:-0}',
@@ -812,6 +818,23 @@ class TestAllStubbedTest(unittest.TestCase):
         self.assertNotIn("build", calls)
         self.assertNotIn("pull", calls)
 
+    def test_a_list_of_vms_that_failed_is_not_a_missing_golden_vm(self):
+        no_list = "cannot tell if the VM ntfsmac-golden exists: tart.sh: tart list failed: no answer"
+        for n, (tart, want, other) in enumerate(((LIST_FAILS, no_list, "does not exist"),
+                                                 ("exit 0", "the VM ntfsmac-golden does not exist", "cannot tell"))):
+            with self.subTest(want=want):
+                out = os.path.join(self.d, "r%d.json" % n)
+                r = self.run_all({"tart": tart, "uname": UNAME_MAC, "docker": "exit 1",
+                                  "sleep": '[ "$1" != 1 ] || exit 0\nexec /bin/sleep "$@"'},
+                                 "--env", "B", "--slot-dir", os.path.join(self.d, "slots"), "--out", out, STUB_DIR=self.d)
+                self.assertEqual(r.returncode, 1, r.stderr.decode())
+                _doc, by = self.result("r%d.json" % n)
+                self.assertEqual(by["STAGE-B-PREFLIGHT"]["status"], "fail")
+                self.assertIn(want, by["STAGE-B-PREFLIGHT"]["note"])
+                self.assertNotIn(other, by["STAGE-B-PREFLIGHT"]["note"])
+                self.assertEqual({i: c["status"] for i, c in by.items() if c["status"] != "skip"},
+                                 {"STAGE-B-PREFLIGHT": "fail", "STAGE-B-MODE": "pass"})  # (the mode of the run is no work)
+
     def test_existing_out_refused(self):
         out = os.path.join(self.d, "r.json")
         put(out, "{}")
@@ -837,7 +860,8 @@ class RunSuiteTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         d = self.tmp.name
         self.fake = os.path.join(d, "repo")
-        for rel in ("vm/macos/run-suite.sh", "scripts/test-all.sh", "scripts/lib/vm-slot.sh"):
+        for rel in ("vm/macos/run-suite.sh", "vm/macos/tart.sh", "vm/macos/versions.env", "scripts/test-all.sh",
+                    "scripts/lib/preflight.sh", "scripts/lib/vm-slot.sh"):
             os.makedirs(os.path.dirname(os.path.join(self.fake, rel)), exist_ok=True)
             shutil.copy(os.path.join(REPO, rel), os.path.join(self.fake, rel))
         put(os.path.join(self.fake, "tests", "harness", "run-env-b.sh"),
@@ -854,7 +878,7 @@ class RunSuiteTest(unittest.TestCase):
             "sys.exit(0)\n")
         self.work = os.path.join(d, "work")
         self.slots = os.path.join(d, "slots")
-        self.stubs = {"tart": 'echo ntfsmac-golden', "docker": "exit 0"}
+        self.stubs = {"tart": 'echo ntfsmac-golden', "docker": "exit 0", "uname": UNAME_MAC}
 
     def run_suite(self, *args, slot_args=None, **env):
         bindir = make_stubs(self.tmp.name, self.stubs)
@@ -941,7 +965,25 @@ class RunSuiteTest(unittest.TestCase):
         self.assertNotIn("preflight", st)  # test-all.sh owns the name "preflight"
         for n in ("integration", "compat", "daemon", "stress"):
             self.assertEqual(st[n], ("skip", "vm-preflight failed"), n)
+        self.assertEqual(st["vm-preflight"][1], "the VM ntfsmac-golden does not exist")
         self.assertFalse(os.path.exists(self.slots))
+
+    def test_a_list_of_vms_that_failed_is_not_a_missing_golden_vm(self):
+        self.stubs["sleep"] = '[ "$1" != 1 ] || exit 0\nexec /bin/sleep "$@"'
+        self.stubs["tart"] = LIST_FAILS
+        r = self.run_suite("--quick", STUB_DIR=self.tmp.name)
+        self.assertEqual(r.returncode, 1)
+        note = self.stages()["vm-preflight"][1]
+        self.assertNotIn("does not exist", note)
+        self.assertIn("cannot tell if the VM ntfsmac-golden exists", note)
+        self.assertIn("tart list failed: no answer", note)
+        self.assertEqual(self.stages()["integration"], ("skip", "vm-preflight failed"))
+        self.assertFalse(os.path.exists(self.slots))
+        shutil.rmtree(self.work)
+        # one failed list does not end the run
+        r = self.run_suite("--quick", STUB_DIR=self.tmp.name, STUB_LIST_FAILS="1")
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        self.assertEqual(self.stages()["integration"][0], "pass")
 
     def test_slot_default_directory_is_used(self):
         state = os.path.join(self.tmp.name, "state")
@@ -1053,7 +1095,7 @@ class RunSuiteLanesTest(unittest.TestCase):
         self.fake = os.path.join(d, "repo")
         self.sd = os.path.join(d, "stub")  # events, counts and the fake guests
         os.makedirs(self.sd)
-        for rel in ("vm/macos/run-suite.sh", "scripts/test-all.sh", "scripts/lib/vm-slot.sh"):
+        for rel in ("vm/macos/run-suite.sh", "scripts/test-all.sh", "scripts/lib/preflight.sh", "scripts/lib/vm-slot.sh"):
             os.makedirs(os.path.dirname(os.path.join(self.fake, rel)), exist_ok=True)
             shutil.copy(os.path.join(REPO, rel), os.path.join(self.fake, rel))
         put(os.path.join(self.fake, "vm", "macos", "stage.sh"), STAGE_STUB)
@@ -1074,11 +1116,11 @@ class RunSuiteLanesTest(unittest.TestCase):
         self.work = os.path.join(d, "work")
         self.slots = os.path.join(d, "slots")
         # `tart list` shows the golden VM, the guests of the stubs as ntfsmac-NAME-PID and the names in STUB_DIR/foreign (the
-        # guests of somebody else); the stand-in of tart.sh only knows `delete`
+        # guests of somebody else); the stand-in of tart.sh only knows `delete`, and `exists` for the golden VM
         self.stubs = {"tart": 'echo ntfsmac-golden; ls "$STUB_DIR/guests" 2>/dev/null | sed "s/^/ntfsmac-/"; '
                               'cat "$STUB_DIR/foreign" 2>/dev/null; exit 0', "docker": "exit 0"}
         put(os.path.join(self.fake, "vm", "macos", "tart.sh"),
-            '[ "$1" = delete ] || exit 2\necho "$2" >>"$STUB_DIR/deleted"\nrmdir "$STUB_DIR/guests/${2#ntfsmac-}"\n')
+            '[ "$*" != "exists ntfsmac-golden" ] || exit 0\n[ "$1" = delete ] || exit 2\necho "$2" >>"$STUB_DIR/deleted"\nrmdir "$STUB_DIR/guests/${2#ntfsmac-}"\n')
 
     def env(self, **env):
         bindir = make_stubs(self.tmp.name, self.stubs)
@@ -1269,7 +1311,7 @@ class RunSuiteLanesTest(unittest.TestCase):
         self.assert_nothing_left()
 
     def test_the_second_slot_is_kept_when_lane_1_may_have_left_a_guest(self):
-        put(os.path.join(self.fake, "vm", "macos", "tart.sh"), "exit 1\n")  # the guest cannot be deleted
+        put(os.path.join(self.fake, "vm", "macos", "tart.sh"), '[ "$1" = exists ]\n')  # the guest cannot be deleted
         r = self.run_suite(STUB_MODE="compat=stubborn", STUB_SLEEP="daemon=12", STUB_SLOT_LOOK=self.slots,
                            NTFSMAC_STAGE_LIMITS="compat=1", NTFSMAC_TERM_WAIT="1")
         self.assertEqual(r.returncode, 1, r.stderr.decode())

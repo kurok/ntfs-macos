@@ -37,10 +37,16 @@ case ${1:-} in
 *) die "unknown option: $1" ;;
 esac
 
-if tart list --quiet | grep -qx "ntfsmac-$VM"; then
+known=0
+"$tart_sh" exists "$VM" || known=$?
+case $known in
+0)
 	[ "$rebuild" = 1 ] || die "ntfsmac-$VM exists; pass --rebuild to make it again"
 	"$tart_sh" delete "$VM"
-fi
+	;;
+3) ;;
+*) die "cannot tell if ntfsmac-$VM exists" ;; # tart.sh said why
+esac
 ok=0
 cleanup() {
 	[ "$ok" = 1 ] || { log "not approved: deleting ntfsmac-$VM"; guest_delete provision-finder-base "ntfsmac-$VM"; }

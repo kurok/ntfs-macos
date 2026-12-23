@@ -89,6 +89,8 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
+# shellcheck source=../../../scripts/lib/deps.sh
+. "$root/scripts/lib/deps.sh"
 name=ntfsmac-dmn-$$
 build=$root/build/release
 daemon_build=
@@ -209,7 +211,7 @@ if [ "$keep" -eq 1 ]; then
 fi
 guest_traps cleanup
 
-tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
+tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
 [ -n "$tarball" ] || { echo "dmn_vm: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }
 [ -f "$root/third_party/cache/$tarball" ] || { [ -n "$deps_tar" ] && [ -f "$deps_tar" ]; } ||
 	{ echo "dmn_vm: $root/third_party/cache/$tarball is missing; run scripts/fetch-deps.sh ntfs-3g" >&2; exit 2; }

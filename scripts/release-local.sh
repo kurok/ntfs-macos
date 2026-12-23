@@ -45,6 +45,8 @@ root=$(CDPATH='' cd -- "$here/.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=lib/guest.sh
 . "$here/lib/guest.sh"
+# shellcheck source=lib/deps.sh
+. "$here/lib/deps.sh"
 login_check=$root/vm/macos/guest-login-check.sh
 # shellcheck source=lib/label.sh
 . "$here/lib/label.sh"
@@ -155,7 +157,7 @@ if [ "$run_ci" -eq 1 ]; then
 	sh "$here/ci-local.sh" --quick || die "ci-local --quick failed; no package built"
 fi
 
-tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' third_party/deps.lock)
+tarball=$(deps_get third_party/deps.lock ntfs-3g file)
 [ -n "$tarball" ] || die "no ntfs-3g entry in third_party/deps.lock" 2
 
 rm -rf "$out"

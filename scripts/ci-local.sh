@@ -760,6 +760,8 @@ if [ "$quick" -eq 0 ]; then
 	tart_sh=$root/vm/macos/tart.sh
 	# shellcheck source=lib/preflight.sh
 	. "$here/lib/preflight.sh"
+	# shellcheck source=lib/deps.sh
+	. "$here/lib/deps.sh"
 	[ -n "$slot_dir" ] || slot_dir=$(vm_slot_default) ||
 		{ usage; die "the default VM slot directory needs HOME (or NTFSMAC_STATE): set it, or pass --slot-dir DIR"; }
 	case $slot_dir in /*) ;; *) slot_dir=$(pwd)/$slot_dir ;; esac
@@ -1109,7 +1111,7 @@ CLEAN
 	package_stage() {
 		command -v tart >/dev/null 2>&1 || { echo "package: tart is not installed"; return 1; }
 		_vm=$(vm_ready ntfsmac-golden) || { echo "package: $_vm"; return 1; }
-		_tb=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
+		_tb=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
 		[ -n "$_tb" ] && [ -f "$root/third_party/cache/$_tb" ] ||
 			{ echo "package: the pinned NTFS-3G tarball is missing: run 'sh scripts/fetch-deps.sh ntfs-3g' yourself (ci-local never downloads it)"; return 1; }
 		set --

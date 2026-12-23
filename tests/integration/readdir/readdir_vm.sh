@@ -20,6 +20,8 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
+# shellcheck source=../../../scripts/lib/deps.sh
+. "$root/scripts/lib/deps.sh"
 name=ntfsmac-rdir-$$
 deps_tar= sizes="1000 10000" reps=3 out= keep=0 strict= tmo=5400
 die2() { echo "readdir_vm: $*" >&2; exit 2; }
@@ -44,7 +46,7 @@ if [ -n "$deps_tar" ]; then
 	sh "$root/scripts/run-inputs.sh" deps-check "$deps_tar" --key "$(sh "$root/scripts/run-inputs.sh" deps-key)" --layout dmn ||
 		{ echo "readdir_vm: --deps-tar refused" >&2; exit 2; }
 fi
-tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
+tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
 [ -n "$deps_tar" ] || [ -f "$root/third_party/cache/$tarball" ] ||
 	{ echo "readdir_vm: $root/third_party/cache/$tarball is missing; run scripts/fetch-deps.sh ntfs-3g" >&2; exit 2; }
 

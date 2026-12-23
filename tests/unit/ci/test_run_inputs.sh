@@ -306,7 +306,7 @@ v=$work/vt
 mkdir -p "$v/tests/integration/daemon" "$v/vm/macos" "$v/scripts/lib" "$v/third_party/cache" "$v/bld/src/daemon" "$v/bld/src/cli" "$v/fx"
 cp "$repo/tests/integration/daemon/dmn_vm.sh" "$v/tests/integration/daemon/"
 cp "$repo/scripts/run-inputs.sh" "$v/scripts/"
-cp "$repo/scripts/lib/guest.sh" "$v/scripts/lib/"
+cp "$repo/scripts/lib/deps.sh" "$repo/scripts/lib/guest.sh" "$v/scripts/lib/"
 printf '#!/bin/sh\necho "tart.sh $*" >>"%s/tart.log"\nexit 3\n' "$work" >"$v/vm/macos/tart.sh"
 echo 'ntfs-3g v http://example.invalid/f.tgz 00' >"$v/third_party/deps.lock"
 chmod +x "$v/vm/macos/tart.sh"

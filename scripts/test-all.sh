@@ -65,6 +65,8 @@ py=${PYTHON:-python3}
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=lib/preflight.sh
 . "$here/lib/preflight.sh"
+# shellcheck source=lib/deps.sh
+. "$here/lib/deps.sh"
 
 report() { "$py" -B "$root/tests/harness/report.py" "$@"; }
 
@@ -354,7 +356,7 @@ preflight_b() { # QUICK
 	if [ "$1" != 1 ]; then
 		docker info >/dev/null 2>&1 || { echo "docker is not reachable (the compat stage and the fixtures need it)"; return 1; }
 	fi
-	_tb=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
+	_tb=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
 	[ -n "$_tb" ] && [ -f "$root/third_party/cache/$_tb" ] ||
 		{ echo "the pinned NTFS-3G tarball is missing: run 'sh scripts/fetch-deps.sh ntfs-3g' yourself (test-all never downloads it)"; return 1; }
 }

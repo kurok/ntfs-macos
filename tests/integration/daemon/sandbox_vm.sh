@@ -42,6 +42,8 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
+# shellcheck source=../../../scripts/lib/deps.sh
+. "$root/scripts/lib/deps.sh"
 name=ntfsmac-sandbox-$$
 out=
 evidence=
@@ -65,7 +67,7 @@ cleanup() {
 }
 guest_traps cleanup
 
-tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/third_party/deps.lock")
+tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
 [ -n "$tarball" ] || { echo "sandbox_vm: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }
 [ -f "$root/third_party/cache/$tarball" ] || { echo "sandbox_vm: $root/third_party/cache/$tarball is missing; run scripts/fetch-deps.sh ntfs-3g" >&2; exit 2; }
 service=$(sed -n 's/^#define NTFSMAC_CTL_XPC_SERVICE "\(.*\)"$/\1/p' "$root/include/ntfsmac/ctl_proto.h")

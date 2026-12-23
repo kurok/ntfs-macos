@@ -45,6 +45,8 @@ root=$(CDPATH='' cd -- "$here/.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=lib/guest.sh
 . "$here/lib/guest.sh"
+# shellcheck source=lib/deps.sh
+. "$here/lib/deps.sh"
 # shellcheck source=lib/tree.sh
 . "$here/lib/tree.sh"
 
@@ -400,7 +402,7 @@ version=$(sed -n 's/^project(ntfs-macos VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLi
 rev=$(git rev-parse HEAD)
 sde=$(git log -1 --format=%ct "$rev")
 label=$version-repro.g$(git rev-parse --short=12 HEAD)$dirty
-tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' third_party/deps.lock)
+tarball=$(deps_get third_party/deps.lock ntfs-3g file)
 [ -n "$tarball" ] || die "no ntfs-3g entry in third_party/deps.lock" 2
 [ -f "third_party/cache/$tarball" ] || die "third_party/cache/$tarball is missing (this script never downloads; scripts/fetch-deps.sh)" 2
 printf 'repro-check: commit %s, SOURCE_DATE_EPOCH %s, label %s, work %s\n' "$rev" "$sde" "$label" "$work"

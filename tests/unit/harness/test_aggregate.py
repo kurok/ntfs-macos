@@ -861,7 +861,7 @@ class RunSuiteTest(unittest.TestCase):
         d = self.tmp.name
         self.fake = os.path.join(d, "repo")
         for rel in ("vm/macos/run-suite.sh", "vm/macos/tart.sh", "vm/macos/versions.env", "scripts/test-all.sh",
-                    "scripts/lib/preflight.sh", "scripts/lib/vm-slot.sh"):
+                    "scripts/lib/deps.sh", "scripts/lib/preflight.sh", "scripts/lib/vm-slot.sh"):
             os.makedirs(os.path.dirname(os.path.join(self.fake, rel)), exist_ok=True)
             shutil.copy(os.path.join(REPO, rel), os.path.join(self.fake, rel))
         put(os.path.join(self.fake, "tests", "harness", "run-env-b.sh"),
@@ -1095,7 +1095,8 @@ class RunSuiteLanesTest(unittest.TestCase):
         self.fake = os.path.join(d, "repo")
         self.sd = os.path.join(d, "stub")  # events, counts and the fake guests
         os.makedirs(self.sd)
-        for rel in ("vm/macos/run-suite.sh", "scripts/test-all.sh", "scripts/lib/preflight.sh", "scripts/lib/vm-slot.sh"):
+        for rel in ("vm/macos/run-suite.sh", "scripts/test-all.sh", "scripts/lib/deps.sh", "scripts/lib/preflight.sh",
+                    "scripts/lib/vm-slot.sh"):
             os.makedirs(os.path.dirname(os.path.join(self.fake, rel)), exist_ok=True)
             shutil.copy(os.path.join(REPO, rel), os.path.join(self.fake, rel))
         put(os.path.join(self.fake, "vm", "macos", "stage.sh"), STAGE_STUB)

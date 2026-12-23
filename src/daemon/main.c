@@ -5075,15 +5075,15 @@ static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_
 		break;
 	case NTFSMAC_QCALL_LATE:
 		/* The queue is busy; the request still runs. The result is looked up in `list`. */
-		snprintf(reply, cap, "{\"ok\":true,\"result\":\"started\"}");
+		snprintf(reply, cap, "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_STARTED "\"}");
 		return NTFSMAC_DMN_OK;
 	case NTFSMAC_QCALL_NOT_QUEUED:
 		return NTFSMAC_DMN_E_IO;
 	}
 	st = u.st;
 	if (st == NTFSMAC_DMN_OK) {
-		snprintf(reply, cap, u.waiting ? "{\"ok\":true,\"result\":\"started\"}"
-					       : "{\"ok\":true,\"result\":\"unmounting\"}");
+		snprintf(reply, cap, u.waiting ? "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_STARTED "\"}"
+					       : "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_UNMOUNTING "\"}");
 	} else if (st == NTFSMAC_DMN_E_BUSY) {
 		snprintf(reply, cap,
 			 "{\"ok\":false,\"error\":\"failed\",\"status\":\"" NTFSMAC_CTL_STATUS_BUSY

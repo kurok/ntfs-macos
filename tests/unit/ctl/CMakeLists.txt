@@ -14,6 +14,7 @@ foreach(t parse peer handle fuzz socket cli xpc)
 endforeach()
 set_tests_properties(ctl.socket PROPERTIES TIMEOUT 60)
 set_tests_properties(ctl.fuzz PROPERTIES TIMEOUT 120)
+add_test(NAME ctl.no_fd_passing_lint COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/no_fd_passing_lint.sh ${PROJECT_SOURCE_DIR}/src)
 
 # VM-only probe (not a test): see ctl_vm_probe.c and vm/u17.sh.
 if(APPLE)

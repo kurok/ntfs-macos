@@ -773,25 +773,24 @@ static int chmod_nofollow(int dfd, const char *name, mode_t mode)
  * T-M7-70: a Unix socket bound in the held directory (c->dir_fd) by its name alone, never by the
  * full path, which would resolve the directory's name again. macOS has no bindat() and the working
  * directory is process wide (the daemon has threads by now), so a short child changes to the held
- * directory, binds the relative name and passes the bound socket back over a socket pair
- * (SCM_RIGHTS). The child only makes async-signal-safe calls and ends at once (no exec, so the
- * descriptors it inherits go with it). Returns the socket (close-on-exec, not yet listening), or
- * -1 with errno set (the bind's errno when the child's bind failed).
+ * directory and binds the relative name. The socket is made here, before the fork: parent and child
+ * share it, so the child's bind() is the bind of the socket that the daemon holds. The child only
+ * makes async-signal-safe calls and ends at once (no exec, so the descriptors it inherits go with
+ * it); its exit status is the errno of the failed call, or 0.
+ *
+ * The socket must never be passed over another socket (SCM_RIGHTS), as it was at first. While a
+ * socket is on its way like that, the collector of lost descriptors in the macOS kernel can take it
+ * for garbage and mark it as closed for reading. Every connection accepted later then has that mark:
+ * the server sees the end of the stream before the request, for as long as the daemon runs.
+ *
+ * Returns the socket (close-on-exec, not yet listening), or -1 with errno set.
  */
 static int bind_in_dir(const struct ntfsmac_ctl *c)
 {
 	struct sockaddr_un rel;
-	union {
-		struct cmsghdr h;
-		char buf[CMSG_SPACE(sizeof(int))];
-	} ctl;
-	struct msghdr msg;
-	struct cmsghdr *cm;
-	struct iovec iov;
-	int sp[2], err = 0, fd = -1, wst;
 	size_t n = strlen(c->base);
-	ssize_t got;
-	pid_t pid;
+	int s, err, wst = 0;
+	pid_t pid, r;
 
 	if (n == 0 || n >= sizeof rel.sun_path) {
 		errno = ENAMETOOLONG;
@@ -800,65 +799,32 @@ static int bind_in_dir(const struct ntfsmac_ctl *c)
 	memset(&rel, 0, sizeof rel);
 	rel.sun_family = AF_UNIX;
 	memcpy(rel.sun_path, c->base, n + 1);
-	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sp) != 0)
+	s = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (s < 0)
 		return -1;
-	/* another thread's posix_spawn() or fork()+exec() must not inherit either end */
-	(void)fcntl(sp[0], F_SETFD, FD_CLOEXEC);
-	(void)fcntl(sp[1], F_SETFD, FD_CLOEXEC);
-	memset(&ctl, 0, sizeof ctl);
-	memset(&msg, 0, sizeof msg);
-	iov.iov_base = &err;
-	iov.iov_len = sizeof err;
-	msg.msg_iov = &iov;
-	msg.msg_iovlen = 1;
+	(void)fcntl(s, F_SETFD, FD_CLOEXEC);
 	pid = fork();
+	if (pid == 0) {
+		/* the child: async-signal-safe calls only */
+		if (fchdir(c->dir_fd) == 0 && bind(s, (struct sockaddr *)&rel, sizeof rel) == 0)
+			_exit(0);
+		_exit(errno > 0 && errno < 256 ? errno : EIO);
+	}
 	if (pid < 0) {
 		err = errno;
-		(void)close(sp[0]);
-		(void)close(sp[1]);
+	} else {
+		do
+			r = waitpid(pid, &wst, 0);
+		while (r < 0 && errno == EINTR);
+		/* a child that was killed, or whose end is not known, bound nothing that can be trusted */
+		err = r == pid && WIFEXITED(wst) ? WEXITSTATUS(wst) : EIO;
+	}
+	if (err != 0) {
+		(void)close(s);
 		errno = err;
 		return -1;
 	}
-	if (pid == 0) {
-		/* the child: async-signal-safe calls only */
-		int s = socket(AF_UNIX, SOCK_STREAM, 0);
-
-		if (s < 0 || fchdir(c->dir_fd) != 0 || bind(s, (struct sockaddr *)&rel, sizeof rel) != 0) {
-			err = errno != 0 ? errno : EIO;
-		} else {
-			msg.msg_control = ctl.buf;
-			msg.msg_controllen = sizeof ctl.buf;
-			cm = CMSG_FIRSTHDR(&msg);
-			cm->cmsg_level = SOL_SOCKET;
-			cm->cmsg_type = SCM_RIGHTS;
-			cm->cmsg_len = CMSG_LEN(sizeof(int));
-			memcpy(CMSG_DATA(cm), &s, sizeof s);
-		}
-		_exit(sendmsg(sp[1], &msg, 0) == (ssize_t)sizeof err ? 0 : 1);
-	}
-	(void)close(sp[1]);
-	msg.msg_control = ctl.buf;
-	msg.msg_controllen = sizeof ctl.buf;
-	do
-		got = recvmsg(sp[0], &msg, 0);
-	while (got < 0 && errno == EINTR);
-	if (got == (ssize_t)sizeof err) {
-		for (cm = CMSG_FIRSTHDR(&msg); cm != NULL; cm = CMSG_NXTHDR(&msg, cm))
-			if (cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_RIGHTS &&
-			    cm->cmsg_len == CMSG_LEN(sizeof(int)))
-				memcpy(&fd, CMSG_DATA(cm), sizeof fd);
-	} else {
-		err = EIO;
-	}
-	(void)close(sp[0]);
-	while (waitpid(pid, &wst, 0) < 0 && errno == EINTR)
-		;
-	if (fd < 0) {
-		errno = err != 0 ? err : EIO;
-		return -1;
-	}
-	(void)fcntl(fd, F_SETFD, FD_CLOEXEC);
-	return fd;
+	return s;
 }
 
 /* Bind with mode 0660 and, as root, group staff (section 3.4). */

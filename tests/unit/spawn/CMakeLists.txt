@@ -4,10 +4,12 @@
 # probe, volmark and the worker; its behaviour is chosen by the base name of
 # the path it is started under (the test makes one symlink per behaviour).
 
+# check.h, the CHECK and REQUIRE macros of the unit tests
+include_directories(${PROJECT_SOURCE_DIR}/tests/common)
+
 # Issue 1 (audit M4 F-02): which holder of the device the sweep may kill, with a fake holder list
 # (U-HLD-*). Pure code, so no test seams are needed.
 add_executable(test_holder test_holder.c)
-target_include_directories(test_holder PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/daemon)
 target_link_libraries(test_holder PRIVATE ntfsmac_daemon ntfsmac_options)
 # U-SPN-51 (T-M7-79) compares the time limit of the device check with the number in ARCHITECTURE.md.
 add_test(NAME daemon.spawn_holder COMMAND test_holder ${PROJECT_SOURCE_DIR}/integration/sandbox
@@ -17,12 +19,10 @@ add_test(NAME daemon.spawn_holder COMMAND test_holder ${PROJECT_SOURCE_DIR}/inte
 # `usermapping=` may be enabled (U-UMP-01..06, pure), and the daemon's reading and re-check of the
 # file on real files in a scratch directory (U-UMP-10..17). Neither needs the test seams.
 add_executable(test_usermap test_usermap.c)
-target_include_directories(test_usermap PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/daemon)
 target_link_libraries(test_usermap PRIVATE ntfsmac_daemon ntfsmac_options)
 add_test(NAME daemon.usermap COMMAND test_usermap)
 
 add_executable(test_usermap_file test_usermap_file.c)
-target_include_directories(test_usermap_file PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/daemon)
 target_link_libraries(test_usermap_file PRIVATE ntfsmac_daemon ntfsmac_options)
 add_test(NAME daemon.usermap_file COMMAND test_usermap_file ${CMAKE_CURRENT_BINARY_DIR}/usermap_scratch)
 
@@ -47,7 +47,6 @@ target_compile_options(spawn_stub PRIVATE -Wall -Wextra -Werror)
 
 # proc_hook.c takes the place of the system's functions that list processes (U-SPN-50, 53..55).
 add_executable(test_spawn test_spawn.c proc_hook.c)
-target_include_directories(test_spawn PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/daemon)
 target_compile_definitions(test_spawn PRIVATE SPAWN_STUB_PATH="$<TARGET_FILE:spawn_stub>")
 target_link_libraries(test_spawn PRIVATE ntfsmac_daemon ntfsmac_options ${CMAKE_DL_LIBS})
 add_dependencies(test_spawn spawn_stub)
@@ -61,7 +60,6 @@ set_tests_properties(daemon.spawn PROPERTIES RUN_SERIAL TRUE TIMEOUT 600)
 # in place of sandbox-exec, and the rules the profile files must keep (U-SBX-08). What the
 # profiles allow and refuse is tested in a macOS guest (tests/integration/daemon/sandbox_vm.sh).
 add_executable(test_sandbox test_sandbox.c)
-target_include_directories(test_sandbox PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/daemon)
 target_compile_definitions(test_sandbox PRIVATE SPAWN_STUB_PATH="$<TARGET_FILE:spawn_stub>")
 target_link_libraries(test_sandbox PRIVATE ntfsmac_daemon ntfsmac_options)
 add_dependencies(test_sandbox spawn_stub)

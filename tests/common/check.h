@@ -2,13 +2,21 @@
 #ifndef NTFSMAC_TEST_CHECK_H
 #define NTFSMAC_TEST_CHECK_H
 
+/*
+ * The checks of the unit tests (T-M7-121). The name says if the next line still runs:
+ *   CHECK, CHECK_EQ_INT  report and count a failure, and go on; main() returns 1 at the end when
+ *                        g_failures is not 0;
+ *   REQUIRE              reports a failure and ends the program with exit code 1: for a value that
+ *                        the next lines need, for example a pointer or a descriptor.
+ */
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/types.h>
 
-/* Count and report every failure; the test exits non-zero at the end. */
-static int g_failures;
+/* Atomic, so a check that fails in one thread is not itself a race with a check in another. */
+static _Atomic int g_failures;
 
 #define CHECK(cond)                                                          \
 	do {                                                                 \
@@ -29,12 +37,21 @@ static int g_failures;
 		}                                                            \
 	} while (0)
 
+#define REQUIRE(cond)                                                        \
+	do {                                                                 \
+		if (!(cond)) {                                               \
+			fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, \
+				#cond);                                      \
+			exit(1);                                             \
+		}                                                            \
+	} while (0)
+
 /*
  * test_kill(pid, sig): kill() for tests, also for signal 0. A CHECK that fails does not end its
  * case, so a process id can still be 0 (never read) or -1 (fork() failed) here, and kill() would
  * then send to the whole process group (ctest and all that it runs) or to every process of the
  * user. An id of 1 or less counts as a failure, and nothing is sent.
- * tests/unit/ci/check_test_kill.py reports a direct kill() in the C files of tests/unit.
+ * tests/unit/ci/check_test_kill.py reports a direct kill() in the C files of the unit tests.
  */
 static inline int test_kill_at(pid_t p, int sig, const char *file, int line)
 {

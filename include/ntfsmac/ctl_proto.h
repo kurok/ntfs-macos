@@ -114,7 +114,7 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
  * which a failed mount gives too, are in the table of src/daemon/reason_text.c.
  *   no_volume     status, mount, unmount; journal_clear and repair (with "error":"denied"): the
  *                 daemon does not know the BSD name
- *   stopping      mount: the daemon is stopping (T-M7-28)
+ *   stopping      mount, unmount: the daemon is stopping (T-M7-28, T-M7-148); it unmounts every volume itself
  *   not_ntfs      mount: the disk is not NTFS (T-M7-11)
  *   wrong_state   mount: the volume is not Appeared or Failed; unmount: not mounted by ntfsmac
  *   unmount_running  mount, unmount: the volume is Unmounting, an unmount of it is still running
@@ -162,6 +162,7 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
 	X(REASON, NTFSMAC_CTL_REASON_NO_VOLUME, REPAIR)           \
 	X(REASON, NTFSMAC_CTL_REASON_JOURNAL_BUSY, STATUS)        \
 	X(REASON, NTFSMAC_CTL_REASON_STOPPING, MOUNT)             \
+	X(REASON, NTFSMAC_CTL_REASON_STOPPING, UNMOUNT)           \
 	X(REASON, NTFSMAC_CTL_REASON_NOT_NTFS, MOUNT)             \
 	X(REASON, NTFSMAC_CTL_REASON_WRONG_STATE, MOUNT)          \
 	X(REASON, NTFSMAC_CTL_REASON_WRONG_STATE, UNMOUNT)        \

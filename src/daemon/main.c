@@ -2434,7 +2434,8 @@ static void vol_tick(void *p)
 			return;
 		}
 	}
-	if (v->want_unmount && (v->tick_count % 8u) == 0u)
+	/* T-M7-148: none once the stop began: shutdown_vol() is behind this job, with its own calls */
+	if (v->want_unmount && (v->tick_count % 8u) == 0u && !stopping())
 		unmount_after_error(v);
 }
 
@@ -3740,6 +3741,7 @@ typedef struct unmount_req {
 	pid_t busy;
 	bool waiting; /* the volume waits for Spotlight / Quick Look: answer "started" */
 	bool running; /* E_STATE because the volume is already Unmounting: answer "unmount_running" */
+	bool stopping; /* E_STATE because the daemon stops: answer "stopping" */
 } unmount_req;
 
 /* The real operations of the indexer wait (ADR-028). */
@@ -3827,6 +3829,7 @@ static void um_retry(void *arg)
 	pid_t report = 0;
 	ntfsmac_dmn_status st;
 	ntfsmac_umw_after how;
+	bool mounted;
 
 	if (j->life != v->life) {
 		/* a dispatch_after job runs outside the FIFO order of the queue: the record was taken over
@@ -3836,11 +3839,15 @@ static void um_retry(void *arg)
 	}
 
 	free(j);
-	/* shutdown, the worker's teardown or a gone disk go on from here when the wait stops */
-	if (ntfsmac_umwait_retry(&v->um, &o, gen,
-				 vol_state(v) == NTFSMAC_VOL_UNMOUNTING && v->mp_valid &&
-					 ntfsmac_volrec_may_be_mounted(mount_look(v))) != /* T-M7-67 */
-	    NTFSMAC_UMR_TRY)
+	mounted = vol_state(v) == NTFSMAC_VOL_UNMOUNTING && v->mp_valid &&
+		  ntfsmac_volrec_may_be_mounted(mount_look(v)); /* T-M7-67 */
+	/* T-M7-148: the stop has begun: the wait stays as it is, and shutdown_vol() ends it with its own unmount.
+	 * Ended here, the volume would be Unmounting without an unmount that runs, and its worker be killed.
+	 * Asked after the look at the mount, which can take a moment. */
+	if (stopping())
+		return;
+	/* the worker's teardown or a gone disk go on from here when the wait stops */
+	if (ntfsmac_umwait_retry(&v->um, &o, gen, mounted) != NTFSMAC_UMR_TRY)
 		return;
 	/* NULL: ntfsmac_umwait_after() makes the one search of this step, for every holder */
 	st = unmount_checked(v, "cli", false, 4u, PLAIN_UNMOUNT_MS, NULL);
@@ -3856,33 +3863,39 @@ static void unmount_run(void *arg)
 {
 	unmount_req *u = arg;
 	vol *v = u->v;
-	ntfsmac_vol_state s = vol_state(v);
 
-	if (s == NTFSMAC_VOL_UNMOUNTING && v->um.waiting) {
-		if (u->force) {
-			/* Force wins over an indexer wait: the wait ends, the forced unmount runs on the volume. */
-			ntfsmac_umwait_cancel(&v->um);
-			u->st = unmount_checked(v, "cli", true, 0u, FORCE_UNMOUNT_MS, &u->busy);
-			/* T-M7-60: with the mount gone it stays Unmounting, and the request answers "unmounting" */
-			if (u->st != NTFSMAC_DMN_OK && !unmount_settle(v, u->st, "cli"))
-				u->st = NTFSMAC_DMN_OK;
-		} else {
-			/* A second plain unmount while the wait runs: it is already under way. */
+	switch (ntfsmac_unmount_request_decide(stopping(), vol_state(v), v->um.waiting, u->force, v->mp_valid)) {
+	case NTFSMAC_UMRQ_CALL:
+		break;
+	case NTFSMAC_UMRQ_FORCE_WAITING:
+		/* Force wins over an indexer wait: the wait ends, the forced unmount runs on the volume. */
+		ntfsmac_umwait_cancel(&v->um);
+		u->st = unmount_checked(v, "cli", true, 0u, FORCE_UNMOUNT_MS, &u->busy);
+		/* T-M7-60: with the mount gone it stays Unmounting, and the request answers "unmounting" */
+		if (u->st != NTFSMAC_DMN_OK && !unmount_settle(v, u->st, "cli"))
 			u->st = NTFSMAC_DMN_OK;
-			u->waiting = true;
-		}
 		return;
-	}
-	if (s == NTFSMAC_VOL_UNMOUNTING) {
+	case NTFSMAC_UMRQ_WAITING:
+		/* A second plain unmount while the wait runs: it is already under way. */
+		u->st = NTFSMAC_DMN_OK;
+		u->waiting = true;
+		return;
+	case NTFSMAC_UMRQ_RUNNING:
 		/* An unmount is already running: its own end decides (T-M7-60). Plain or forced, a second
 		 * request has nothing to add: the mount is gone or being removed, and the worker that may
 		 * still be writing the volume's data is never killed for it. */
 		u->st = NTFSMAC_DMN_E_STATE;
 		u->running = true;
 		return;
-	}
-	if (s != NTFSMAC_VOL_MOUNTED || !v->mp_valid) {
+	case NTFSMAC_UMRQ_WRONG_STATE:
 		u->st = NTFSMAC_DMN_E_STATE;
+		return;
+	case NTFSMAC_UMRQ_STOPPING:
+		/* T-M7-148: shutdown_vol() is behind this job, or it was here already */
+		NTFSMAC_LOGI("%s: unmount request not carried out: the daemon is stopping and settles the volume",
+			     v->bsd);
+		u->st = NTFSMAC_DMN_E_STATE;
+		u->stopping = true;
 		return;
 	}
 	(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
@@ -4667,6 +4680,13 @@ static bool wait_sem(dispatch_semaphore_t s, unsigned ms)
 static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only, char *reply,
 					size_t cap);
 
+/* The answer to a request that comes, or whose turn comes, once the daemon stops. */
+static ntfsmac_dmn_status stopping_reply(char *reply, size_t cap)
+{
+	snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"" NTFSMAC_CTL_REASON_STOPPING "\"}");
+	return NTFSMAC_DMN_E_STATE;
+}
+
 static ntfsmac_dmn_status op_mount(void *ctx, const char *bsd, bool read_only, char *reply, size_t cap)
 {
 	vol *v = vol_hold(bsd); /* not taken over by another name while the request runs (T-M7-15) */
@@ -4691,10 +4711,8 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 	const char *refusal;
 	ntfsmac_conflict_report cr;
 
-	if (stopping()) { /* T-M7-28: no new attach while the daemon stops */
-		snprintf(reply, cap, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"" NTFSMAC_CTL_REASON_STOPPING "\"}");
-		return NTFSMAC_DMN_E_STATE;
-	}
+	if (stopping()) /* T-M7-28: no new attach while the daemon stops */
+		return stopping_reply(reply, cap);
 	pthread_mutex_lock(&g_mu);
 	refusal = ntfsmac_volume_mount_refusal(&v->sm); /* a fixed string */
 	apple = v->apple_mounted;
@@ -4787,6 +4805,8 @@ static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_
 	unmount_req u;
 	ntfsmac_dmn_status st;
 
+	if (stopping()) /* T-M7-148: at once; the stop waits for the request that the socket serves */
+		return stopping_reply(reply, cap);
 	memset(&u, 0, sizeof u);
 	u.v = v;
 	u.force = force;
@@ -4810,6 +4830,8 @@ static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_
 			 "{\"ok\":false,\"error\":\"failed\",\"status\":\"" NTFSMAC_CTL_STATUS_BUSY
 			 "\",\"busy_pid\":%d}",
 			 (int)u.busy);
+	} else if (st == NTFSMAC_DMN_E_STATE && u.stopping) {
+		return stopping_reply(reply, cap);
 	} else if (st == NTFSMAC_DMN_E_STATE && u.running) {
 		snprintf(reply, cap,
 			 "{\"ok\":false,\"error\":\"failed\",\"reason\":\"" NTFSMAC_CTL_REASON_UNMOUNT_RUNNING "\"}");
@@ -5372,6 +5394,21 @@ settle:
  * check up to NTFSMAC_DEVICE_CHECK_WAIT_MS (2 s). The removal of the mount point directory after the
  * session has a bound too (MP_REMOVE_MS, 2 s, and 1 s for its child): with a worker that is stopped, macOS
  * can be busy with the unmount for longer than the whole stop, also after the worker was killed (T-M7-138).
+ * The teardown reads the session channel to its end (NTFSMAC_ERRWATCH_EOF_WAIT_MS, 2 s). When no unmount worked
+ * there is no wait of 8 s and no directory to remove, but the teardown makes a forced unmount of its own after
+ * the kill (10 s, 1 s for its child, 1 s for the look after it). With every bound reached the settlement takes
+ * 38 s when an unmount worked and 39 s when none did.
+ *
+ * T-M7-148: an unmount call that runs when the stop begins is not cut off, and shutdown_vol starts after it. It
+ * is one of `ntfsmac unmount`, of its wait for an indexer (um_retry) or of the retries after a write error
+ * (unmount_after_error): 10 s when it is forced (FORCE_UNMOUNT_MS), 6 s when it is plain (PLAIN_UNMOUNT_MS),
+ * and 1 s more, for its killed child or for the look whether the mount went. A refused call of a request makes
+ * one search for the holders after that (about 40 ms in the runs of I-DMN-40). No other call follows: each of
+ * the three reads the stop first, and a request that is still queued answers `stopping`. So the settlement of one
+ * volume ends 50 s after the start of the stop at the latest (11 + 39 s). That is all of SHUTDOWN_WAIT_MS, and
+ * the end of its session, below, comes on top: a volume that needs every bound is reported as not settled. A
+ * teardown that was queued or runs already, because the worker ended or the disk went, has its own forced
+ * unmount; it is the settlement of its volume, and shutdown_vol then finds nothing to do.
  *
  * T-M7-62 (M7-F02): shutdown_vol runs on the volume's serial queue, so it starts only after an
  * attach in progress there. An attach reads the stop before its session, on the journal queue at
@@ -5385,10 +5422,10 @@ settle:
  * a wait that runs out goes through settle_failed_spawn: kill, reap, forced unmount, device check,
  * session end; the look for a stray mount is left out once the stop began, and an unmount of one that
  * runs then ends within FORCE_UNMOUNT_MS and is the last, T-M7-78)
- * and then the 29 s above before vol_teardown ends the session (jq_end). Every path ends with the
+ * and then the 39 s above before vol_teardown ends the session (jq_end). Every path ends with the
  * session end: a device sync and `volmark clear`, 20 s (NTFSMAC_VOLMARK_WRITE_WAIT_S, 120 s, after
  * a `w`). On that one basis, the end of the session included, the worst case of one volume is
- * about 79 s for a worker spawned just before the stop (30 + 29 + 20 s) and about 40 s for an
+ * about 89 s for a worker spawned just before the stop (30 + 39 + 20 s) and about 40 s for an
  * attach in `volmark set` (20 + 20 s), more after a `w`: either can be more than
  * SHUTDOWN_WAIT_MS. The bound of the stop is still kept: a volume not
  * settled by then is reported ("not every volume was settled") and left to its journal entry

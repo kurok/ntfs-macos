@@ -83,7 +83,7 @@ table; here they are about the command.
 | `busy` | `unmount` | The volume is in use. This word is in the member `status` of the reply, with one process that holds it in `busy_pid`, or 0 when none is known. |
 | `not_ntfs` | `mount` | The volume is not NTFS. |
 | `passive_mode` | `mount` | Another NTFS driver is installed. |
-| `stopping` | `mount` | The daemon is stopping. |
+| `stopping` | `mount`, `unmount` | The daemon is stopping. It unmounts every volume itself. |
 | `journal_busy` | `status` | The daemon is busy with the session journal. Try again in a moment. |
 | `device_busy` | `repair` | The disk may still be in use after an earlier session or repair. |
 | `probe_failed` | `mount`, `journal-clear`, `repair` | The volume could not be checked just now, for example because another driver has it mounted. |

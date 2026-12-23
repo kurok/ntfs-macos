@@ -526,6 +526,19 @@ ntfsmac_umw_after ntfsmac_umwait_after(ntfsmac_umwait *w, const ntfsmac_umwait_o
 	return NTFSMAC_UMA_BUSY;
 }
 
+ntfsmac_um_request ntfsmac_unmount_request_decide(bool stopping, ntfsmac_vol_state state, bool waiting, bool force,
+						  bool mounted_here)
+{
+	if (stopping)
+		return NTFSMAC_UMRQ_STOPPING;
+	if (state == NTFSMAC_VOL_UNMOUNTING) {
+		if (!waiting)
+			return NTFSMAC_UMRQ_RUNNING;
+		return force ? NTFSMAC_UMRQ_FORCE_WAITING : NTFSMAC_UMRQ_WAITING;
+	}
+	return state == NTFSMAC_VOL_MOUNTED && mounted_here ? NTFSMAC_UMRQ_CALL : NTFSMAC_UMRQ_WRONG_STATE;
+}
+
 bool ntfsmac_unmount_seen(bool mount_gone, bool daemon_requested, bool da_volume_gone)
 {
 	return mount_gone && (daemon_requested || da_volume_gone);

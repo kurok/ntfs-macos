@@ -77,6 +77,61 @@ class DiscoveryTests(unittest.TestCase):
         ids = [c.id for c in core.discover([os.path.join(TESTS, "integration")])]
         self.assertIn("I-INT-01", ids)
         self.assertIn("I-INT-03", ids)
+        self.assertIn("I-SMOKE-02", ids)
+
+
+class SmokeCaseTests(unittest.TestCase):
+    """I-SMOKE-02 (T-M7-132) with a stand-in for fd_pass.sh: which outputs of the script are a pass."""
+
+    def record(self, script, limit=30):
+        cases = core.discover([os.path.join(TESTS, "integration", "smoke")])
+        self.assertEqual([c.id for c in core.select(cases, "", "B")], ["I-SMOKE-02"])
+        self.assertEqual(core.select(cases, "", "A"), [])
+        mod = sys.modules[cases[0].func.__module__]
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "fd_pass.sh")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(textwrap.dedent(script))
+
+            def volume(ctx, size):
+                img = os.path.join(ctx.work, "vol.img")
+                with open(img, "wb") as f:
+                    f.truncate(size)
+                return mock.Mock(img=img, size=size)
+
+            with mock.patch.object(mod, "SCRIPT", path), mock.patch.object(mod, "LIMIT", limit), \
+                    mock.patch.object(mod, "guest_tool", lambda name: "/tools/" + name), \
+                    mock.patch.object(core.Ctx, "volume", volume):
+                rec = runner.run_cases(cases, "B", "rid", d, transport.LocalTransport(), quiet=True)[0]
+            self.assertIn("evidence/rid/I-SMOKE-02.fd_pass.txt", rec["evidence"])
+            with open(os.path.join(d, "evidence", "rid", "I-SMOKE-02.fd_pass.txt"), encoding="utf-8") as f:
+                return rec, f.read()
+
+    LINES = "i=0; while [ $i -lt %d ]; do echo \"PASS: check $i\"; i=$((i + 1)); done\n"
+
+    def test_thirty_checks_and_exit_0_is_a_pass(self):
+        rec, out = self.record('echo "args $# $2 $NTFS3G $NTFSFIX $(wc -c <"$1" | tr -d " ")"; echo note >&2\n' + self.LINES % 30)
+        self.assertEqual(rec["status"], "pass", rec["note"])
+        self.assertIn("args 2 67108864 /tools/ntfs-3g /tools/ntfsfix 67108864\n", out)
+        self.assertIn("note\n", out)  # stderr is evidence too
+
+    def test_another_number_of_checks_or_a_status_is_a_failure(self):
+        for name, script, note in (
+                ("a check is missing", self.LINES % 29, "29 PASS lines"),
+                ("a check is new", self.LINES % 31, "31 PASS lines"),
+                ("exit 1", self.LINES % 30 + "exit 1\n", "exit 1"),
+                ("a failed check", self.LINES % 29 + 'echo "FAIL: wo: mount appeared"; exit 1\n', "FAIL: wo: mount appeared"),
+                ("no output", "exit 0\n", "0 PASS lines")):
+            with self.subTest(name):
+                rec, _ = self.record(script)
+                self.assertEqual(rec["status"], "fail")
+                self.assertIn(note, rec["note"])
+
+    def test_the_time_limit_is_a_failure(self):
+        rec, out = self.record(self.LINES % 30 + "sleep 60\n", limit=1)
+        self.assertEqual(rec["status"], "fail")
+        self.assertIn("time limit of 1 s", rec["note"])
+        self.assertIn("PASS: check 29\n", out)  # what the script wrote before is kept
 
 
 class RunnerTests(unittest.TestCase):

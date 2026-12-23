@@ -4,6 +4,7 @@
  * directories. U-DMN-DOC-12 (T-M7-42): the journal check changes nothing in the journal
  * directory. U-DMN-DOC-13 (T-M7-43): the restart reconciliation was incomplete.
  * U-DMN-DOC-14 (T-M7-50): only root can replace the macFUSE library, on a temporary tree.
+ * U-DMN-DOC-15 (T-M7-150): the entry of a volume that is mounted read/write now is not "left open".
  */
 #include "tmpdir.h"
 
@@ -120,7 +121,7 @@ static void test_no_macfuse_no_journal(void)
 	char fs[PATH_MAX], jd[PATH_MAX];
 	char base[PATH_MAX];
 	collected c = {.n = 0};
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
 	struct stat st;
 
 	tmp_make(base, sizeof base);
@@ -157,7 +158,7 @@ static void banner_record(const ntfsmac_banner_outcome *o)
 static void test_notify_delivery(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
 	ntfsmac_banner_outcome ok = {NTFSMAC_BANNER_OK, 0};
 	ntfsmac_banner_outcome sr = {NTFSMAC_BANNER_SUDO_REFUSED, 1};
 	ntfsmac_banner_outcome to = {NTFSMAC_BANNER_TIMEOUT, 0};
@@ -189,7 +190,7 @@ static void test_notify_delivery(void)
 static void test_left_mounted(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -214,7 +215,7 @@ static void test_left_mounted(void)
 static void test_reconcile_incomplete(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -239,7 +240,7 @@ static void test_reconcile_incomplete(void)
 static void test_macfuse(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX], p[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, ext_enabled, NULL, 0, 0, NULL, 0};
+	ntfsmac_doctor_env env = {fs, jd, ext_enabled, NULL, 0, 0, NULL, 0, NULL, NULL};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -356,7 +357,7 @@ static void test_ext_parse(void)
 static void test_conflicts(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -409,7 +410,7 @@ static void make_journal_entry(ntfsmac_journal *j, uint64_t serial)
 static void test_journal(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX], name[NTFSMAC_JOURNAL_NAME_SIZE];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
 	ntfsmac_journal *j = NULL;
 	collected c;
 
@@ -476,7 +477,7 @@ static void test_journal_read_only(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX], p[PATH_MAX];
 	char tmp[NTFSMAC_JOURNAL_IDTMPNAME_SIZE];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
 	ntfsmac_journal *j = NULL;
 	struct stat st;
 	collected c;
@@ -504,6 +505,58 @@ static void test_journal_read_only(void)
 	EXPECT(c, NTFSMAC_DOCTOR_JOURNAL_ENTRIES, false, 1);
 	EXPECT(c, NTFSMAC_DOCTOR_JOURNAL_CORRUPT, true, 0);
 	EXPECT(c, NTFSMAC_DOCTOR_JOURNAL_CLEARED, true, 0);
+	tmp_rmrf(base);
+}
+
+/* U-DMN-DOC-15: the daemon says that the session of entry 0x71 and of entry 0x72 is mounted read/write. */
+static bool in_use_7x(void *ctx, const ntfsmac_journal_entry *e)
+{
+	(*(unsigned *)ctx)++;
+	return e->serial == 0x71 || e->serial == 0x72;
+}
+
+static void test_journal_in_use(void)
+{
+	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
+	ntfsmac_journal *j = NULL;
+	ntfsmac_journal_entry e;
+	unsigned asked = 0;
+	collected c;
+
+	tmp_make(base, sizeof base);
+	PATHF(fs, "%s/fs", base);
+	PATHF(jd, "%s/journal", base);
+	tmp_mkdir(base, "fs");
+	CHECK_EQ_INT(ntfsmac_journal_open(jd, &j), NTFSMAC_JOURNAL_OK);
+	make_journal_entry(j, 0x71);
+	env.in_use = in_use_7x;
+	env.in_use_ctx = &asked;
+
+	/* only the healthy volume: nothing was left open */
+	memset(&c, 0, sizeof c);
+	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
+	EXPECT(c, NTFSMAC_DOCTOR_JOURNAL_ENTRIES, true, 0);
+	CHECK_EQ_INT(asked, 1);
+
+	/* a mounted one with a write error counts without a question, and so does one that is not mounted */
+	make_journal_entry(j, 0x72);
+	CHECK_EQ_INT(ntfsmac_journal_get(j, 0x72, 2048, &e), NTFSMAC_JOURNAL_OK);
+	e.state = NTFSMAC_JOURNAL_STATE_WRITE_ERROR;
+	CHECK_EQ_INT(ntfsmac_journal_update(j, &e), NTFSMAC_JOURNAL_OK);
+	make_journal_entry(j, 0x73);
+	asked = 0;
+	memset(&c, 0, sizeof c);
+	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
+	EXPECT(c, NTFSMAC_DOCTOR_JOURNAL_ENTRIES, false, 2);
+	CHECK_EQ_INT(asked, 2);
+
+	/* nobody to ask: every entry counts */
+	env.in_use = NULL;
+	memset(&c, 0, sizeof c);
+	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
+	EXPECT(c, NTFSMAC_DOCTOR_JOURNAL_ENTRIES, false, 3);
+	ntfsmac_journal_close(j);
 	tmp_rmrf(base);
 }
 
@@ -578,7 +631,7 @@ static void lib_case(const char *what, const char *path, uid_t owner, bool want_
 {
 	ntfsmac_lib_check c;
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, path, owner};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, path, owner, NULL, NULL};
 	collected col;
 	bool ok = ntfsmac_lib_root_only(path, owner, &c);
 
@@ -708,7 +761,7 @@ static void test_libfuse_root_only(void)
 static void test_run_control(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -738,6 +791,7 @@ int main(void)
 	test_conflicts();
 	test_journal();
 	test_journal_read_only();
+	test_journal_in_use();
 	test_run_control();
 	test_libfuse_root_only();
 	if (g_failures != 0) {

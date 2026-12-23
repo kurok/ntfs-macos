@@ -360,7 +360,7 @@ const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, si
 		return "The folder of file system drivers could not be read, so ntfsmac stays passive.";
 	case NTFSMAC_CLI_DOCTOR_JOURNAL_ENTRIES:
 		if (ok)
-			return "No session journal entries: no volume was left open by this Mac.";
+			return "No volume was left open by this Mac.";
 		snprintf(buf, cap,
 			 "%ld volume(s) were left open by this Mac: the next mount of each is read-only until "
 			 "Windows chkdsk /f has run and, after it, `sudo ntfsmac journal-clear` on this Mac.",

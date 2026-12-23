@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import mmaplib  # noqa: E402
 from fsops import blob  # noqa: E402
 from harness import Fail, case  # noqa: E402
-from mmaplib import PAGE, Tool, Worker, put, sha, slurp, summarize, verify_image  # noqa: E402
+from mmaplib import PAGE, Tool, Worker, msync_wrote, put, sha, slurp, summarize, verify_image  # noqa: E402
 
 KIB = 1024
 MIB = KIB * KIB
@@ -67,7 +67,7 @@ class Run(object):
     def step(self, label, fn, settle=1.0, tool_label=None):
         """Run fn, wait `settle` seconds, record the FUSE requests and device calls in the window."""
         w = self.w
-        t0 = time.time()
+        t0 = self.called = time.time()
         ret = fn()
         t1 = self.returned = time.time()
         time.sleep(settle)
@@ -206,6 +206,29 @@ def i_mmap_01(ctx):
 
 
 # ---------------------------------------------------------------------------------------------
+def msync_tries(r, t, name, mode, size):
+    """Mapped write, then msync. The syncer of macOS writes dirty pages too, every 30 s (I-MMAP-06): when the log cannot tell
+    who wrote, write new content and call msync again, so that it is msync that is tested. Returns the contents of all tries
+    and the problem, or None."""
+    tries = []
+    while len(tries) < 3:
+        tries.append(blob("mmap02b:%s:%d:%d" % (mode, size, len(tries)), size))
+        start = time.time()
+        r.step("%s: mapped write" % name, lambda: must(r.ctx, t.mput(0, tries[-1]), "mput"))
+        rep = r.step("%s: msync %s" % (name, mode), lambda: t.cmd("msync %s" % mode))
+        if not ok(rep):
+            return tries, "%s: msync %s returned %s" % (name, mode, rep)
+        wrote = msync_wrote(r.w, start, r.called, r.returned, time.time(), size) if mode == "sync" else True
+        if wrote:
+            return tries, None
+        if wrote is False:
+            seen = summarize(r.w, start, time.time(), tmark=r.returned)["write_bytes_during"]
+            return tries, "%s: msync(MS_SYNC) returned with %d of %d bytes at the worker" % (name, seen, size)
+        r.note("%s: try %d does not count: the pages were written before msync, or the syncer came (%d of %d bytes during the call)"
+               % (name, len(tries), r.obs["steps"][-1]["write_bytes_during"], size))
+    return tries, "%s: not shown that msync(MS_SYNC) writes: in each of 3 tries something else can have written the pages" % name
+
+
 @case("I-MMAP-02", envs=("B",), title="mapped write, msync(MS_SYNC/MS_ASYNC), read(2), hashes equal after remount")
 def i_mmap_02(ctx):
     r = Run(ctx)
@@ -220,26 +243,10 @@ def i_mmap_02(ctx):
             t = r.tool()
             r.step("%s: open+map" % name, lambda: (must(ctx, t.cmd("open %s rw" % r.path(name)), "open"),
                                                     must(ctx, t.cmd("map %d rw" % size), "map"))[1], settle=0.5)
-            # The syncer of macOS writes dirty pages every 30 s (I-MMAP-06). When it comes between the mapped write
-            # and msync, there is nothing left for msync to send: write again, so that it is msync that is tested.
-            for attempt in range(3):
-                new = blob("mmap02b:%s:%d:%d" % (mode, size, attempt), size)
-                start = time.time()
-                r.step("%s: mapped write" % name, lambda: must(ctx, t.mput(0, new), "mput"))
-                rep = r.step("%s: msync %s" % (name, mode), lambda: t.cmd("msync %s" % mode))
-                during = r.obs["steps"][-1]["write_bytes_during"]
-                if not ok(rep):
-                    problems.append("%s: msync %s returned %s" % (name, mode, rep))
-                    break
-                if mode != "sync" or during >= size:
-                    break
-                seen = summarize(r.w, start, time.time(), tmark=r.returned)["write_bytes_during"]
-                if seen < size:
-                    problems.append("%s: msync(MS_SYNC) returned with %d of %d bytes at the worker" % (name, seen, size))
-                    break
-                r.note("%s: %d bytes were written before msync was called, %d during it" % (name, seen - during, during))
-            else:
-                problems.append("%s: dirty pages were written before msync in each of 3 tries" % name)
+            tries, problem = msync_tries(r, t, name, mode, size)
+            if problem:
+                problems.append(problem)
+            new = tries[-1]
             same = r.step("%s: read(2) after msync" % name, lambda: slurp(r.path(name)) == new, settle=0.2)
             if not same:
                 problems.append("%s: read(2) after msync differs" % name)
@@ -247,7 +254,7 @@ def i_mmap_02(ctx):
             r.step("%s: close" % name, lambda: t.cmd("close"))
             t.quit()
             expected[name] = new
-            alts[name] = {"old": old}
+            alts[name] = dict([("old", old)] + [("try %d" % (i + 1), data) for i, data in enumerate(tries)])
     r.step("clean unmount", lambda: r.w.stop(), settle=0.5)
     save_worker_log(r, r.w)
     res = verify_image(ctx, r.vol, expected, "02", alts)

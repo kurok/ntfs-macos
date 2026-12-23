@@ -347,16 +347,17 @@ class Worker(object):
 
 
 def summarize(w, t0, t1, tmark=None):
-    """Summary of the events of the worker from 20 ms before t0 (the start of the call) to t1. tmark: time of the call's return, to say
-    whether a request arrived during the call or after it."""
-    ev = w.events(t0 - 0.02, t1)
+    """Summary of the events of the worker from t0 (the start of the call) to t1. tmark: time of the call's return, to say
+    whether a request arrived during the call or after it. All times are of one clock, and a request gets its time when its
+    line is read: up to 1.4 ms late in the recorded runs, never early. So no request of the call is before t0."""
+    ev = w.events(t0, t1)
     parts = []
     for e in ev:
         rel = (e["t"] - t0) * 1000.0
         when = "" if tmark is None else ("<" if e["t"] <= tmark else ">")
         extra = "" if e["size"] is None else " %d@%d" % (e["size"], e["off"])
         parts.append("%s%s n%d%s +%.0fms" % (when, e["op"], e["node"], extra, rel))
-    spy = [r for r in w.spy_records(t0 - 0.02, t1) if r["ev"] in ("fullfsync", "fsync", "pwrite", "write")]
+    spy = [r for r in w.spy_records(t0, t1) if r["ev"] in ("fullfsync", "fsync", "pwrite", "write")]
     nw = len([r for r in spy if r["ev"] in ("pwrite", "write")])
     ns = len([r for r in spy if r["ev"] in ("fullfsync", "fsync")])
     return {"fuse": parts, "device_writes": nw, "device_syncs": ns,
@@ -365,6 +366,21 @@ def summarize(w, t0, t1, tmark=None):
             "write_bytes_during": sum(e["size"] or 0 for e in ev if e["op"] == "WRITE" and tmark is not None
                                       and e["t"] <= tmark),
             "opcodes": sorted(set(e["op"] for e in ev))}
+
+
+def msync_wrote(w, start, t0, t1, end, size):
+    """Was it msync(MS_SYNC), called at t0 and back at t1, that wrote the `size` bytes that are dirty since `start`? False when
+    bytes were missing at the return, whoever wrote. Else True, or None when the log cannot tell: the bytes were written
+    before the call, or the syncer of macOS came. The syncer writes the dirty pages every 30 s and sends FSYNC for each open
+    file, which msync does not. So a FSYNC anywhere from start to end (at least a second after the call) says that the
+    writes can be those of the syncer, also when their times are inside the call."""
+    ev = w.events(start, end)
+    writes = [e for e in ev if e["op"] == "WRITE" and e["t"] <= t1]
+    if sum(e["size"] or 0 for e in writes) < size:
+        return False
+    if any(e["op"] == "FSYNC" for e in ev) or sum(e["size"] or 0 for e in writes if e["t"] >= t0) < size:
+        return None
+    return True
 
 
 # ---------------------------------------------------------------------------------------------

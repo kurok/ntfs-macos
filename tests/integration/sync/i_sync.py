@@ -294,8 +294,10 @@ class MountFailed(RuntimeError):
 
 
 def point(w, name, t0, t1, ret, end=None):
-    """Summarise one sync point: FUSE requests and device calls in [t0 - 20 ms, end or t1 + 100 ms]."""
-    lo, hi = t0 - 0.02, (end if end is not None else t1 + 0.1)
+    """Summarise one sync point: FUSE requests and device calls in [t0, end or t1 + 100 ms]. Nothing that the call causes is
+    before t0: the device calls have the time of the same clock, and a request gets its time when its line is read, which is
+    up to 1.4 ms late in the recorded runs and never early."""
+    lo, hi = t0, (end if end is not None else t1 + 0.1)
     fsync = [f for f in w.fuse if lo <= f[0] <= hi and f[1] == "FSYNC"]
     destroy = [f for f in w.fuse if lo <= f[0] <= hi and f[1] == "DESTROY"]
     spy = [r for r in w.spy_records() if lo <= r["t"] <= hi and r["ev"] in ("fullfsync", "fsync", "dksync")]
@@ -330,6 +332,12 @@ def point(w, name, t0, t1, ret, end=None):
         "fallback_ran": fallback,
         "device_node": lead["path"] if lead else None,
     }
+
+
+def synced(w, lo, hi):
+    """Did a sync reach the worker, or start on the device, in [lo, hi)? A device record has the time of its end."""
+    return (any(lo <= f[0] < hi and f[1] == "FSYNC" for f in w.fuse)
+            or any(r["ev"] in ("fullfsync", "fsync", "dksync") and lo <= r["t"] - (r["us"] or 0) / 1e6 < hi for r in w.spy_records()))
 
 
 def pattern(n, salt):
@@ -397,12 +405,22 @@ def sync_points(ctx, dev, tag, spy, fail_fullfsync=False, fail=None):
     path = os.path.join(w.mnt, name)
     size = 0
 
-    def step(label, fn):
-        t0 = time.time()
-        ret = fn()
-        t1 = time.time()
-        time.sleep(1.2)
-        pts.append(point(w, label, t0, t1, ret))
+    def step(label, fn, write=False):
+        """write: new data first, for the call to sync. The syncer of macOS syncs every open file each 30 s: when it came between
+        the write and the call, the call found a clean device and shows nothing, so write and call again."""
+        for _ in range(3):
+            start = time.time()
+            if write:
+                wr()
+            t0 = time.time()
+            ret = fn()
+            t1 = time.time()
+            time.sleep(1.2)
+            if not (write and synced(w, start, t0)):
+                pts.append(point(w, label, t0, t1, ret))
+                return
+            ctx.log("%s: a sync came between the write and the call; again" % label)
+        raise Fail("%s: not shown: a sync came between the write and the call in each of 3 tries" % label)
 
     fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
     try:
@@ -411,18 +429,17 @@ def sync_points(ctx, dev, tag, spy, fail_fullfsync=False, fail=None):
             os.pwrite(fd, blk, size)
             size += 4096
 
-        wr()
-        step("fsync after write", lambda: os.fsync(fd))
+        step("fsync after write", lambda: os.fsync(fd), write=True)
         step("fsync, nothing new written", lambda: os.fsync(fd))
-        wr()
-        step("F_FULLFSYNC after write", lambda: fcntl.fcntl(fd, fcntl.F_FULLFSYNC))
+        step("F_FULLFSYNC after write", lambda: fcntl.fcntl(fd, fcntl.F_FULLFSYNC), write=True)
         step("F_FULLFSYNC, nothing new written", lambda: fcntl.fcntl(fd, fcntl.F_FULLFSYNC))
-        wr()
-        step("sync(2), file open and dirty", lambda: os.sync())
+        step("sync(2), file open and dirty", lambda: os.sync(), write=True)
         step("sync(2), file open, nothing new", lambda: os.sync())
         wr()
     finally:
         os.close(fd)
+    # A sync of the syncer from before the close must be over, and its line read, when the step starts.
+    time.sleep(0.5)
     # Written and closed, nothing open: sync(2) must not reach the worker (M2-sync); the device stays dirty.
     step("sync(2), written and closed, no file open", lambda: os.sync())
     expected[name] = (size, hashlib.sha256(blk * (size // 4096)).hexdigest())
@@ -490,7 +507,7 @@ def i_sync_01(ctx):
             p = by[label]
             for k, v in want.items():
                 got = p[k]
-                ok = (got >= v[1]) if isinstance(v, tuple) else (got == v)
+                ok = (got is not None and got >= v[1]) if isinstance(v, tuple) else (got == v)
                 if not ok:
                     problems.append("%s / %s: %s = %r, expected %r" % (kind, label, k, got, v))
 

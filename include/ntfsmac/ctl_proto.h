@@ -127,7 +127,8 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
  *                 check at this request (M7-D02); nothing was probed or written (M7-F06)
  *   probe_failed  journal_clear, repair (with "error":"denied"): the fresh check could not be made
  *   entry_changed journal_clear (with "error":"denied"): the journal entry is not the checked one
- *   journal       journal_clear: the journal entry could not be moved
+ *   journal       journal_clear: the journal entry could not be moved, or a sync after the move failed
+ *                 (then the entry is gone unless a power cut brings it back)
  *   volmark_refused  repair (with "error":"denied"): volmark wrote nothing
  *   binding       repair (with "error":"denied"): not the device that was checked; nothing written
  *   volmark_failed   repair: volmark ended after it was allowed to write
@@ -243,7 +244,8 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
 
 /*
  * The other words of a journal_clear or a repair that was done: `result`, and `journal_entry` of a
- * repair, what became of the journal entry of the volume (sync_mirror never touches it). The `state`
+ * repair, what became of the journal entry of the volume (sync_mirror never touches it): `kept` when it is
+ * still there, `removed` also when only a sync after the removal failed (the log then says so). The `state`
  * of a sync_mirror is the name of a probe state.
  */
 #define NTFSMAC_CTL_RESULT_CLEARED "cleared"

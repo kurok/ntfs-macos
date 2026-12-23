@@ -94,7 +94,7 @@ table; here they are about the command.
 | `mounted_rw` | `journal-clear` | The volume is mounted read/write. Unmount it first. |
 | `live_session` | `journal-clear`, `repair --clear-dirty` | A mounted volume with the same serial number, which can be this volume itself, owns the entry. Unmount it first. |
 | `entry_changed` | `journal-clear` | The entry changed while the request was handled. |
-| `journal` | `journal-clear` | The entry could not be moved. |
+| `journal` | `journal-clear` | The entry could not be moved, or the Mac could not confirm that the move was saved. Try again: `no_entry` then means that it was moved. |
 | `probe_not_dirty_flag` | `repair --clear-dirty` | The volume does not show only the dirty flag. Run `chkdsk`. |
 | `probe_not_mirror_split` | `repair --sync-mirror` | The volume does not show only the interrupted update that this repair is for. |
 | `earlier_finding` | `repair` | An earlier check found a problem that cannot be repaired here, and the check just now ran out of time. Run `chkdsk`. |

@@ -130,6 +130,8 @@ ntfsmac_teardown_note ntfsmac_teardown_notice(const ntfsmac_teardown_facts *f)
 			n.post = false;
 		else if (f->report == NTFSMAC_SREPORT_CLEAR_FAILED)
 			n.reason = "The dirty marker could not be cleared.";
+		else if (f->entry_gone)
+			n.kind = NTFSMAC_NOTIFY_END_NOT_SAVED;
 		break;
 	case NTFSMAC_SREPORT_RO_CLOSED:
 	default:

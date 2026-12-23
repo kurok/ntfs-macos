@@ -277,6 +277,16 @@ ntfsmac_journal_status ntfsmac_journal_remove_if(ntfsmac_journal *j,
 	return js;
 }
 
+bool ntfsmac_journal_entry_gone(ntfsmac_journal *j, const ntfsmac_journal_entry *expected)
+{
+	ntfsmac_journal_entry cur;
+
+	if (j == NULL || expected == NULL)
+		return false;
+	return ntfsmac_journal_get(j, expected->serial, expected->legacy ? 0 : expected->total_sectors, &cur) ==
+	       NTFSMAC_JOURNAL_ERR_NOT_FOUND;
+}
+
 /* ------------------------------------------------------------------ */
 /* Decision step (section 4.1 step 5, section 3.5 rule 2)              */
 /* ------------------------------------------------------------------ */
@@ -783,8 +793,10 @@ static ntfsmac_dmn_status end_settle(ntfsmac_session *s, bool saw_w, ntfsmac_ses
 		 * (section 3.6 step 4); or, when only a sync after its rename failed (journal.h, ERR_IO), it
 		 * is in cleared/ and the next attach is rw, unless a power cut brings the entry back. The
 		 * report is "not clean" for both: the end of the session is not proven to be on the disk.
+		 * `entry_gone` tells them apart, for the texts only (T-M7-151).
 		 */
 		res->report = NTFSMAC_SREPORT_UNCLEAN;
+		res->entry_gone = ntfsmac_journal_entry_gone(s->j, &s->entry);
 		sess_close(s);
 		return NTFSMAC_DMN_OK;
 	}

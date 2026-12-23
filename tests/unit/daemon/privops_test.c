@@ -570,6 +570,42 @@ static void test_entry_race(void)
 
 /* ---------------- 04 ---------------- */
 
+/* The test hook of the journal (src/journal/journal_internal.h): a non-zero answer is the errno of a failed sync. */
+extern int (*ntfsmac_journal_synchook)(const char *point);
+
+static int fail_removal_sync(const char *point)
+{
+	return strcmp(point, "remove.dir_synced") == 0 ? EIO : 0;
+}
+
+/*
+ * U-DMN-PRV-13 (T-M7-151): only the last sync of the removal fails. The entry is in cleared/, so a repair does
+ * not say `kept`; journal_clear says that it failed, and the next request finds no entry.
+ */
+static void test_removal_not_synced(void)
+{
+	rig r;
+
+	rig_init(&r);
+	r.f.verdict = dirty_verdict();
+	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
+	ntfsmac_journal_synchook = fail_removal_sync;
+	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	ntfsmac_journal_synchook = NULL;
+	CHECK(has(&r, "\"journal_entry\":\"removed\"") && has(&r, "\"warning\":\"journal_entry\""));
+	CHECK(!entry_exists(&r) && tombstones(&r) == 1);
+	rig_done(&r);
+
+	rig_init(&r);
+	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
+	ntfsmac_journal_synchook = fail_removal_sync;
+	CHECK_EQ_INT(jc(&r, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_IO);
+	ntfsmac_journal_synchook = NULL;
+	CHECK(has(&r, "\"error\":\"failed\"") && has(&r, "\"reason\":\"journal\""));
+	refused(&r, jc(&r, GOOD_LABEL, GOOD_SERIAL), "no_entry");
+	rig_done(&r);
+}
+
 static void test_repair(void)
 {
 	rig r;
@@ -1604,6 +1640,7 @@ int main(void)
 	test_clone();
 	test_entry_race();
 	test_repair();
+	test_removal_not_synced();
 	test_sync_mirror();
 	test_name_check_timed_out();
 	test_earlier_finding();

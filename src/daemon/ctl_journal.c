@@ -21,6 +21,7 @@
 
 #include "internal.h"
 #include "ntfsmac/ctl_proto.h"
+#include "ntfsmac/log.h"
 #include "ntfsmac/time_limits.h"
 #include "sanitize.h"
 
@@ -224,6 +225,7 @@ ntfsmac_dmn_status ntfsmac_priv_journal_clear(void *ctx, const ntfsmac_ctl_peer 
 		goto out;
 	}
 	if (js != NTFSMAC_JOURNAL_OK) {
+		/* also when only a sync failed and the entry is gone: the text of the CLI covers both */
 		st = ntfsmac_priv_failed(reply, cap, NTFSMAC_DMN_E_IO, NTFSMAC_CTL_REASON_JOURNAL);
 		goto out;
 	}
@@ -330,9 +332,17 @@ ntfsmac_dmn_status ntfsmac_priv_repair(void *ctx, const ntfsmac_ctl_peer *peer, 
 		goto out;
 	}
 	if (present) {
-		/* Path 4. A failure leaves the entry: the next attach is ro until journal-clear. */
+		/*
+		 * Path 4. After a failure the entry is still there, and the next attach is ro until journal-clear;
+		 * or only a sync failed and it is gone, unless a power cut brings it back (T-M7-151).
+		 */
 		removed = ntfsmac_journal_remove_if(p->journal, &e, NTFSMAC_JOURNAL_REMOVE_REPAIR,
 						    p->sys->now(p->sys->ctx)) == NTFSMAC_JOURNAL_OK;
+		if (!removed && ntfsmac_journal_entry_gone(p->journal, &e)) {
+			NTFSMAC_LOGW("%s: the journal entry was removed, but that is not proven to be on the disk: "
+				     "after a power cut the next mount may be read-only", bsd);
+			removed = true;
+		}
 	}
 	snprintf(reply, cap,
 		 "{\"ok\":true,\"result\":\"" NTFSMAC_CTL_RESULT_REPAIRED

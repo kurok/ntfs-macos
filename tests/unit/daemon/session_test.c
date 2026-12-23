@@ -1909,13 +1909,34 @@ static void test_journal_errors(void)
 		CHECK_EQ_INT(g_sync_seen, 1);
 		CHECK_EQ_INT(f.vm_calls, 2);
 		CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_UNCLEAN);
-		CHECK(!r.entry_removed);
+		CHECK(!r.entry_removed && r.entry_gone); /* T-M7-151 */
 		CHECK(!entry_exists(&f));
 		CHECK_EQ_INT(count_open(&f), 0);
 		CHECK_EQ_INT(next_attach(&f, &c), NTFSMAC_POLICY_RW);
 		ntfsmac_session_free(b.s);
 		fake_done(&f);
 	}
+
+	/* the removal fails before its rename (a tombstone of this second is there): the entry stays */
+	fake_init(&f);
+	b = rw_session(&f, &c);
+	{
+		char tomb[NTFSMAC_JOURNAL_TOMBNAME_SIZE], path[400];
+		FILE *fp;
+
+		CHECK_EQ_INT(ntfsmac_journal_format_tombstone(tomb, sizeof tomb, SERIAL, f.now), 0);
+		snprintf(path, sizeof path, "%s/cleared/%s", g_jdir, tomb);
+		fp = fopen(path, "w");
+		CHECK(fp != NULL);
+		if (fp != NULL)
+			fclose(fp);
+	}
+	CHECK_EQ_INT(ntfsmac_session_end(b.s, &w, true, 0, false, &r), NTFSMAC_DMN_OK);
+	CHECK_EQ_INT(r.report, NTFSMAC_SREPORT_UNCLEAN);
+	CHECK(!r.entry_removed && !r.entry_gone && entry_exists(&f));
+	CHECK_EQ_INT(next_attach(&f, &c), NTFSMAC_POLICY_RO);
+	ntfsmac_session_free(b.s);
+	fake_done(&f);
 }
 
 /* the sys facts of the real implementation that need no device: identity and block 0 of a file */

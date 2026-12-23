@@ -50,6 +50,7 @@ add_test(NAME daemon.check_h COMMAND check_test)
 add_executable(privops_test privops_test.c)
 target_include_directories(privops_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(privops_test PRIVATE ntfsmac_cli ntfsmac_daemon ntfsmac_options)
+target_link_libraries(privops_test PRIVATE ntfsmac_journal_testhooks) # U-DMN-PRV-13, as for session_test above
 add_test(NAME daemon.privops COMMAND privops_test)
 
 # U-DMN-UM-11 (T-M7-80): main.c, which no test links, asks for a holder only where the answer is read.

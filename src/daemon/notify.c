@@ -130,6 +130,14 @@ size_t ntfsmac_notify_text(ntfsmac_notify_kind kind, const char *label, const ch
 			     "ntfsmac journal-clear, and unmount and mount it again.%s%s",
 			     vol, why[0] != '\0' ? " " : "", why);
 		break;
+	case NTFSMAC_NOTIFY_END_NOT_SAVED:
+		n = snprintf(buf, cap,
+			     "%s was unmounted, but this Mac could not confirm that the end of its session "
+			     "was saved. The volume may be read-only next time. If it is, run chkdsk /f on "
+			     "Windows, then attach it to this Mac, run sudo ntfsmac journal-clear, and "
+			     "unmount and mount it again.",
+			     vol);
+		break;
 	case NTFSMAC_NOTIFY_WRITE_ERROR:
 		/* Section 7, first `E` record; `reason` is the time the session started. */
 		if (why[0] != '\0')

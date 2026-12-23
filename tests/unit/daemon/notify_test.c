@@ -62,6 +62,9 @@ static void test_wording(void)
 	CHECK(has(NTFSMAC_NOTIFY_SESSION_UNCLEAN, "Disk", NULL,
 		  "run chkdsk /f on Windows, then attach it to this Mac, run sudo ntfsmac journal-clear, and "
 		  "unmount and mount it again."));
+	/* T-M7-151: the entry is gone, but a power cut may bring it back: "may", not "will" */
+	CHECK(has(NTFSMAC_NOTIFY_END_NOT_SAVED, "Disk", NULL, "The volume may be read-only next time. If it is, run chkdsk"));
+	CHECK(!has(NTFSMAC_NOTIFY_END_NOT_SAVED, "Disk", NULL, "will be"));
 	/* section 3.6, interrupted marking */
 	CHECK(has(NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED, "Disk", "Run chkdsk.",
 		  "this Mac was interrupted while marking the volume; data was not changed"));

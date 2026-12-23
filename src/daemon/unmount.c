@@ -406,8 +406,8 @@ bool ntfsmac_unmount_pid_is_indexer(pid_t pid)
 
 ntfsmac_umw_action ntfsmac_unmount_wait_decide(const ntfsmac_umw_in *in)
 {
-	/* Force wins, a daemon that stops, a volume that is gone: the wait ends, nothing is reported as busy. */
-	if (in->force || in->stopping || in->gone)
+	/* A daemon that stops ends the wait, whoever holds the volume. */
+	if (in->stopping)
 		return NTFSMAC_UMW_ABORT;
 	/* At least one holder that is not an indexer: that one is reported at once. */
 	if (in->nindexers < in->nholders)
@@ -446,8 +446,8 @@ size_t ntfsmac_unmount_classify(const pid_t *pids, size_t n, bool (*is_indexer)(
 	return n;
 }
 
-/* One look, with the only search of this step: is the wait to go on? Fills *report. */
-static bool umwait_look(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, bool starting, pid_t *report)
+/* One look, with the only search of this step: does the wait go on, and if not, why? Fills *report. */
+static ntfsmac_umw_action umwait_look(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, bool starting, pid_t *report)
 {
 	pid_t pids[64];
 	size_t n, ind = 0, unknown = 0;
@@ -470,12 +470,12 @@ static bool umwait_look(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, bool sta
 	if (starting)
 		w->deadline_ms = in.now_ms + o->wait_ms;
 	in.deadline_ms = w->deadline_ms;
-	return ntfsmac_unmount_wait_decide(&in) == NTFSMAC_UMW_WAIT;
+	return ntfsmac_unmount_wait_decide(&in);
 }
 
 bool ntfsmac_umwait_start(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, pid_t *report)
 {
-	if (!umwait_look(w, o, true, report))
+	if (umwait_look(w, o, true, report) != NTFSMAC_UMW_WAIT)
 		return false;
 	w->waiting = true;
 	w->gen++;
@@ -505,6 +505,8 @@ ntfsmac_umw_retry ntfsmac_umwait_retry(ntfsmac_umwait *w, const ntfsmac_umwait_o
 ntfsmac_umw_after ntfsmac_umwait_after(ntfsmac_umwait *w, const ntfsmac_umwait_ops *o, ntfsmac_dmn_status st,
 				       pid_t *report)
 {
+	ntfsmac_umw_action act;
+
 	*report = 0;
 	if (!w->waiting)
 		return NTFSMAC_UMA_DONE; /* cancelled while the unmount call ran */
@@ -516,12 +518,13 @@ ntfsmac_umw_after ntfsmac_umwait_after(ntfsmac_umwait *w, const ntfsmac_umwait_o
 		w->waiting = false;
 		return NTFSMAC_UMA_FAILED;
 	}
-	if (umwait_look(w, o, false, report)) {
+	act = umwait_look(w, o, false, report);
+	if (act == NTFSMAC_UMW_WAIT) {
 		o->schedule(o->ctx, w->gen);
 		return NTFSMAC_UMA_AGAIN;
 	}
 	w->waiting = false;
-	return NTFSMAC_UMA_BUSY;
+	return act == NTFSMAC_UMW_ABORT ? NTFSMAC_UMA_STOPPING : NTFSMAC_UMA_BUSY;
 }
 
 ntfsmac_um_request ntfsmac_unmount_request_decide(bool stopping, ntfsmac_vol_state state, bool waiting, bool force,

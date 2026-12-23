@@ -187,6 +187,19 @@ static void test_umwait(void)
 	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
 	CHECK_EQ_INT(ntfsmac_umwait_retry(&w, &o, w.gen, false), NTFSMAC_UMR_STOP);
 
+	/* T-M7-100: the stop begins during the unmount call, which answered "busy": the wait ends, and the
+	 * result says why, not that somebody holds the volume; a call that worked is still done */
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
+	f.stopping = true; f.scheduled = 0;
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_E_BUSY, &rep), NTFSMAC_UMA_STOPPING);
+	CHECK(!w.waiting && f.scheduled == 0);
+	f.stopping = false;
+	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
+	f.stopping = true;
+	CHECK_EQ_INT(ntfsmac_umwait_after(&w, &o, NTFSMAC_DMN_OK, &rep), NTFSMAC_UMA_DONE);
+	CHECK(!ntfsmac_umwait_start(&w, &o, &rep)); /* no wait starts any more */
+	f.stopping = false;
+
 	/* the wait runs and the indexer is gone from the scan: one more try, not busy, up to the deadline */
 	f.now = 0;
 	CHECK(ntfsmac_umwait_start(&w, &o, &rep));
@@ -864,13 +877,7 @@ int main(void)
 		in.stopping = in.running = false;
 		in.nunknown = 0;
 		in.nholders = in.nindexers = 2;
-		in.force = true; /* force wins */
-		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_ABORT);
-		in.force = false;
 		in.stopping = true; /* the daemon stops */
-		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_ABORT);
-		in.stopping = false;
-		in.gone = true; /* the disk is gone or the worker ended */
 		CHECK_EQ_INT(ntfsmac_unmount_wait_decide(&in), NTFSMAC_UMW_ABORT);
 	}
 	/* classify: a mix of indexer and other holders names the other one */

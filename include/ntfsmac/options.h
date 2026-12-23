@@ -128,7 +128,7 @@ typedef struct ntfsmac_argv_expect {
 
 /*
  * Result of argv_check(). One value per failing rule of section 3.3 so that
- * the daemon logs a code and the tests assert the rule. A key on the banned
+ * the daemon logs its name and the tests assert the rule. A key on the banned
  * list is reported as BANNED, not UNKNOWN_KEY. OK is 0; any other value
  * means: do not spawn, volume state `Failed`, reason
  * "internal: worker arguments rejected".

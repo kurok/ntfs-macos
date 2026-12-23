@@ -2046,7 +2046,8 @@ static bool worker_run_ok(const ntfsmac_worker_run *run, const char **leaf)
 }
 
 /*
- * Build the worker vector into `av` and pass it through argv_check(). E_DENIED when either refuses.
+ * Build the worker vector into `av` and pass it through argv_check(). E_DENIED when either refuses, and only
+ * then: the log names the rule, never a value of the vector (the mount point has the volume's label in it).
  * `text_only` checks the text rules only (ntfsmac_argv_check_text()), not the access mode of the
  * descriptor: the check before the session holds the read-only probe descriptor, and the session
  * opens the read/write one later. The spawn always runs the full check on the descriptor it passes.
@@ -2058,6 +2059,8 @@ static ntfsmac_dmn_status worker_vector(const ntfsmac_spawn_config *cfg, const n
 	ntfsmac_options_input in;
 	ntfsmac_argv_expect expect;
 	ntfsmac_policy_decision decision = run->read_only ? NTFSMAC_POLICY_RO : NTFSMAC_POLICY_RW;
+	ntfsmac_options_status ost;
+	ntfsmac_argv_status ast;
 
 	memset(&in, 0, sizeof(in));
 	in.worker_path = cfg->worker_path;
@@ -2069,8 +2072,11 @@ static ntfsmac_dmn_status worker_vector(const ntfsmac_spawn_config *cfg, const n
 	in.hide_hid_files = cfg->hide_hid_files;
 	in.permissions = cfg->permissions;
 	in.usermapping = usermapping;
-	if (ntfsmac_options_build(&in, av) != NTFSMAC_OPTIONS_OK)
+	ost = ntfsmac_options_build(&in, av);
+	if (ost != NTFSMAC_OPTIONS_OK) {
+		NTFSMAC_LOGE("the arguments of the worker are refused: option builder, status %d", (int)ost);
 		return NTFSMAC_DMN_E_DENIED;
+	}
 
 	memset(&expect, 0, sizeof(expect));
 	expect.worker_path = cfg->worker_path;
@@ -2078,13 +2084,37 @@ static ntfsmac_dmn_status worker_vector(const ntfsmac_spawn_config *cfg, const n
 	expect.decision = decision;
 	expect.console_uid = (uint32_t)run->console_uid;
 	expect.console_gid = (uint32_t)run->console_gid;
-	if (text_only) {
-		if (ntfsmac_argv_check_text(av->argv, NTFSMAC_WORKER_ARGC, &expect) != NTFSMAC_ARGV_OK)
-			return NTFSMAC_DMN_E_DENIED;
-	} else if (ntfsmac_argv_check(av->argv, NTFSMAC_WORKER_ARGC, &expect) != NTFSMAC_ARGV_OK) {
+	ast = text_only ? ntfsmac_argv_check_text(av->argv, NTFSMAC_WORKER_ARGC, &expect)
+			: ntfsmac_argv_check(av->argv, NTFSMAC_WORKER_ARGC, &expect);
+	if (ast != NTFSMAC_ARGV_OK) {
+		const char *rule = ntfsmac_argv_status_name(ast);
+
+		NTFSMAC_LOGE("the arguments of the worker are refused: rule %s", rule != NULL ? rule : "unknown");
 		return NTFSMAC_DMN_E_DENIED;
 	}
 	return NTFSMAC_DMN_OK;
+}
+
+/*
+ * The rights and the sandbox profile for a worker. A refusal is E_IO, logged here, in the check before the
+ * session and at the start: E_DENIED would say that the arguments are wrong (reason `argv_rejected`).
+ */
+static bool worker_privileges_ok(const ntfsmac_worker_run *run, bool *drop)
+{
+	if (privileges_ok(run->console_uid, run->console_gid, drop))
+		return true;
+	NTFSMAC_LOGE("the worker cannot be started as uid %u: missing rights", (unsigned)run->console_uid);
+	return false;
+}
+
+static ntfsmac_dmn_status worker_sandbox(const ntfsmac_spawn_config *cfg, char *const *argv, sandbox_cmd *sb)
+{
+	ntfsmac_dmn_status st = sandbox_wrap(cfg, "worker", true, argv, sb);
+
+	if (st == NTFSMAC_DMN_OK)
+		return NTFSMAC_DMN_OK;
+	NTFSMAC_LOGE("the worker cannot be put in its sandbox (%s)", ntfsmac_dmn_status_name(st));
+	return NTFSMAC_DMN_E_IO;
 }
 
 ntfsmac_dmn_status ntfsmac_spawn_worker_check(const ntfsmac_worker_run *run)
@@ -2101,8 +2131,8 @@ ntfsmac_dmn_status ntfsmac_spawn_worker_check(const ntfsmac_worker_run *run)
 	if (!worker_run_ok(run, &leaf))
 		return NTFSMAC_DMN_E_INVAL;
 	config_get(&cfg);
-	if (!privileges_ok(run->console_uid, run->console_gid, &drop))
-		return NTFSMAC_DMN_E_DENIED;
+	if (!worker_privileges_ok(run, &drop))
+		return NTFSMAC_DMN_E_IO;
 	cfg.usermapping = false;
 	st = worker_vector(&cfg, run, leaf, false, true, &av);
 	if (st != NTFSMAC_DMN_OK)
@@ -2116,9 +2146,9 @@ ntfsmac_dmn_status ntfsmac_spawn_worker_check(const ntfsmac_worker_run *run)
 	sb = malloc(sizeof *sb);
 	if (sb == NULL)
 		return NTFSMAC_DMN_E_IO;
-	st = sandbox_wrap(&cfg, "worker", true, argv, sb);
+	st = worker_sandbox(&cfg, argv, sb);
 	free(sb);
-	return st == NTFSMAC_DMN_OK ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
+	return st;
 }
 
 /*
@@ -2181,7 +2211,6 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 		return NTFSMAC_DMN_E_INVAL;
 	ntfsmac_usermap_file_init(&um);
 	child->pid = -1;
-	child->status_fd = -1;
 	child->owner = 0;
 	child->dev_dev = 0;
 	child->dev_ino = 0;
@@ -2201,8 +2230,8 @@ ntfsmac_dmn_status ntfsmac_spawn_worker(const ntfsmac_worker_run *run,
 		return NTFSMAC_DMN_E_INVAL;
 
 	config_get(&cfg);
-	if (!privileges_ok(run->console_uid, run->console_gid, &drop))
-		return NTFSMAC_DMN_E_DENIED;
+	if (!worker_privileges_ok(run, &drop))
+		return NTFSMAC_DMN_E_IO;
 	/* What ntfsmac_child_device_check() looks for once the worker is gone. */
 	{
 		struct stat dst;
@@ -2255,7 +2284,7 @@ rebuild:
 	}
 #endif
 
-	st = sandbox_wrap(&cfg, "worker", true, argv, &sb);
+	st = worker_sandbox(&cfg, argv, &sb);
 	if (st != NTFSMAC_DMN_OK) {
 		ntfsmac_usermap_file_close(&um);
 		return st;

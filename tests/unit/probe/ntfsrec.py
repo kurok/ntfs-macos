@@ -305,6 +305,18 @@ def directory_records(img, name):
     return out
 
 
+def index_root_entries(rec):
+    """Offsets in the (unprotected) record of the entries with a name in its $I30 index root."""
+    a = find_attr(rec, 0x90, unnamed=False)
+    v = a + struct.unpack_from("<H", rec, a + 0x14)[0] + 0x10
+    e = v + struct.unpack_from("<I", rec, v)[0]
+    out = []
+    while not rec[e + 12] & 2:
+        out.append(e)
+        e += struct.unpack_from("<H", rec, e + 8)[0]
+    return out
+
+
 def edit_protected(img, off, size, fn):
     """Apply fn(block) to the FILE record or INDX block of `size` bytes at image offset `off`, with its
     multi sector protection undone and redone: the damage is in the structure, not in the fix-ups."""

@@ -1275,7 +1275,7 @@ bool ntfsmac_uev_wait_more(const ntfsmac_unmount_ev *e, unsigned waited_ms, unsi
 
 /*
  * The stop of one volume at SIGTERM (shutdown.c, pure; T-M7-20, ARCHITECTURE section 4.5 step 1).
- * shutdown_vol() in main.c asks this function before every step and does what it answers:
+ * ntfsmac_shutdown_run() asks this function before every step and does what it answers:
  * - the worker is no longer alive: TEARDOWN (no kill);
  * - the plain unmount did not succeed and no forced one was tried: FORCE_UNMOUNT, with the worker
  *   still alive, so that it gets FUSE_DESTROY and closes the volume itself;
@@ -1298,6 +1298,21 @@ typedef enum ntfsmac_shutdown_step {
 ntfsmac_shutdown_step ntfsmac_shutdown_next(ntfsmac_dmn_status plain, bool forced_tried,
 					    ntfsmac_dmn_status forced, bool worker_alive,
 					    unsigned waited_ms);
+
+/* What the loop needs from shutdown_vol() (T-M7-91). No pointer may be NULL. */
+typedef struct ntfsmac_shutdown_ops {
+	void *ctx;
+	bool (*worker_ended)(void *ctx, int *exit_status);   /* true: ended and reaped, or gone (status -1) */
+	ntfsmac_dmn_status (*force_unmount)(void *ctx);      /* with the worker alive; OK only with the mount gone */
+	void (*sleep_ms)(void *ctx, unsigned ms);
+} ntfsmac_shutdown_ops;
+
+/*
+ * From the answer of the plain unmount to the end of the worker: NTFSMAC_SD_TEARDOWN when it ended, with
+ * `*exit_status` set, or NTFSMAC_SD_KILL when the caller must kill it. On the volume's queue.
+ */
+ntfsmac_shutdown_step ntfsmac_shutdown_run(const char *bsd, ntfsmac_dmn_status plain,
+					   const ntfsmac_shutdown_ops *ops, int *exit_status);
 
 /* ------------------------------------------------------------------ */
 /* Session channel watcher (errwatch.c pure parser, errwatch_io.c pipe) */

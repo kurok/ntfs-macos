@@ -69,7 +69,7 @@ static void test_name_reuse(void)
 	pv.serial = 1;
 	CHECK(ntfsmac_volrec_verdict(&r) != NULL && ntfsmac_volrec_verdict(&r)->serial == SERIAL_A);
 
-	/* A goes; disk B appears under the same name (main.c vol_reset_for_appearance) */
+	/* A goes; disk B appears under the same name (registry.c vol_reset_for_appearance) */
 	CHECK_EQ_INT(ntfsmac_volume_apply(&sm, NTFSMAC_VEV_DISK_GONE, NULL), NTFSMAC_VRES_OK);
 	CHECK_EQ_INT(sm.state, NTFSMAC_VOL_GONE);
 	ntfsmac_volrec_reset(&r);

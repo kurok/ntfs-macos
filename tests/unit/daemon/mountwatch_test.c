@@ -19,6 +19,7 @@
 #endif
 
 #include "check.h"
+#include "kill_guard.h"
 #include "mountwatch.h"
 #include "spawn_config.h"
 
@@ -1853,6 +1854,7 @@ int main(void)
 	test_path_exact();
 	test_misc();
 	test_child_fds_and_reap();
+	CHECK(g_kill_sent > 0 && g_kill_refused == 0);
 	test_big_table();
 	test_filter();
 	test_failed_reads();

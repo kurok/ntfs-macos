@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "kill_guard.h"
 #include "internal.h"
 
 static char g_last[600];
@@ -439,7 +440,9 @@ int main(void)
 	test_refused_kind();
 #if defined(__APPLE__) && defined(NTFSMAC_TEST_SEAMS)
 	test_helper_spawn();
+	CHECK(g_kill_sent > 0);
 #endif
+	CHECK_EQ_INT(g_kill_refused, 0);
 	test_banner_status();
 	test_banner_probe();
 	test_banner_seq();

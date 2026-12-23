@@ -338,6 +338,46 @@ class VolmarkSteps(Base):
         # upper-case hex is the same number
         self.assertMarked(fx("clean-64m-4k"), img, "set", VOLUME_IS_DIRTY, serial=serial.upper())
 
+    # ---- U-VMK-18 (T-M7-110): each cause has its exit code and its text ------------------------------
+    def test_vmk18_size_binding_and_sector_0(self):
+        # a cut volume that mounts, with another serial number: the size comes first, in sync-mirror the binding
+        img = copy(fx("truncated-60"))
+        serial, _ = boot_ids(img)
+        wrong = "%016x" % (int(serial, 16) ^ 1)
+        for mode in ("set", "clear", "clear-repair"):
+            with self.subTest(mode=mode):
+                r = self.assertRefused(img, mode, 10, serial=wrong)
+                self.assertIn(b"the volume does not fit the device", r.stderr)
+        r = self.assertRefused(img, "sync-mirror", 15, serial=wrong)
+        self.assertIn(b"serial number differs", r.stderr)
+        r = self.assertRefused(img, "sync-mirror", 10)
+        self.assertIn(b"the volume does not fit the device", r.stderr)
+        # a sector 0 that is not a usable boot sector (3 sectors per cluster): the marker modes do not mount it
+        img = copy(fx("clean-64m-4k"))
+        serial, sectors = boot_ids(img)
+        with open(img, "r+b") as f:
+            f.seek(13)
+            f.write(b"\x03")
+        r = self.assertRefused(img, "set", 10, serial=serial, sectors=sectors)
+        self.assertIn(b"does not mount", r.stderr)
+        r = self.assertRefused(img, "sync-mirror", 15, serial=serial, sectors=sectors)
+        self.assertIn(b"not a usable NTFS boot sector", r.stderr)
+        # 256 bytes per sector: the library mounts it, the parser of the probe and of volmark does not take it
+        img = copy(fx("dirty-flag"))
+        serial, sectors = boot_ids(img)
+        with open(img, "r+b") as f:
+            f.seek(11)
+            f.write(b"\x00\x01\x10")
+            f.seek(40)
+            f.write((2 * sectors).to_bytes(8, "little"))
+        for mode in ("set", "clear", "clear-repair", "sync-mirror"):
+            with self.subTest(mode=mode, sector_size=256):
+                r = self.assertRefused(img, mode, 15, serial=serial, sectors=2 * sectors)
+                self.assertIn(b"not a usable NTFS boot sector", r.stderr)
+        EVIDENCE.append("U-VMK-18 cut volume with another serial number: exit 10 (set, clear, clear-repair), 15 "
+                        "(sync-mirror); unusable sector 0: exit 10 (set, does not mount), 15 (sync-mirror); 256 "
+                        "bytes per sector, which mounts: exit 15 in every mode")
+
     # ---- U-VMK-10 ---------------------------------------------------------------------------------
     def test_vmk10_flags_outside_the_mask(self):
         for bits in (0x0040, 0x0100, 0x2000, 0x0041):

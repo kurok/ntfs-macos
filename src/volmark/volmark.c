@@ -5,13 +5,14 @@
  *
  *   1  ntfs_device_mount() read/write with NTFS_MNT_FORENSIC only. In
  *      volume.c that skips the hibernation, $LogFile and fix_txf_data()
- *      block, so this mount writes nothing. The volume must fit the device
- *      (as the probe's check 2). Then the same refusals through
- *      the public API: ntfs_volume_check_hiberfile(vol, 1), and
- *      ntfs_check_logfile() + ntfs_is_logfile_clean() with the restart page
- *      2.0 test of the static ntfs_volume_check_logfile(). Exit 10.
- *   2  Binding (ADR-020): sector 0 through the device layer; serial and
- *      sector count must equal the expected values. Exit 15.
+ *      block, so this mount writes nothing. Sector 0 is then read once for
+ *      this step and step 2 (exit 15 if it cannot be read or used), and the
+ *      volume must fit the device (as the probe's check 2). Then the same
+ *      refusals through the public API: ntfs_volume_check_hiberfile(vol, 1),
+ *      and ntfs_check_logfile() + ntfs_is_logfile_clean() with the restart
+ *      page 2.0 test of the static ntfs_volume_check_logfile(). Exit 10.
+ *   2  Binding (ADR-020): the serial and the sector count of sector 0 must
+ *      equal the expected values. Exit 15.
  *   3  The raw on-disk flags decide (volmark_next_flags(), args.c). Exit 11
  *      (set) or 13 (clear, clear-repair).
  *   4  `w` on stdout, then (with --go-fd) the daemon's go byte (none: exit
@@ -120,47 +121,47 @@ int volmark_check_log(ntfs_volume *vol)
 	return bad ? -1 : 0;
 }
 
-/*
- * Step 1, size part (as the probe's check 2): the volume must fit the device.
- * The engine mounts a volume cut short as long as its metadata lies in the
- * part that is there (fixture truncated-60); the probe calls it `corrupt`, and
- * volmark refuses it the same way. 0 if it fits.
- */
-int volmark_check_fits(ntfs_volume *vol, const vdev *v)
+int volmark_read_boot(const vdev *v, ntfsmac_mm_geometry *g)
 {
-	struct ntfs_device *dev = vol->dev;
 	uint8_t boot[512];
-	ntfsmac_mm_geometry g;
-	uint64_t size;
 
-	if (dev->d_ops->pread(dev, boot, (s64)sizeof(boot), 0) != (s64)sizeof(boot) ||
-	    ntfsmac_mm_parse_boot(boot, &g) != 0 || vdev_size(v, &size) != 0)
-		return -1;
-	if (g.total_sectors > UINT64_MAX / g.sector_size || g.total_sectors * g.sector_size > size)
-		return -1;
-	return 0;
-}
-
-/* Step 2: sector 0 through the device layer against the expected serial and size. */
-static int check_binding(ntfs_volume *vol, const volmark_args *a)
-{
-	struct ntfs_device *dev = vol->dev;
-	uint8_t boot[512];
-	ntfsmac_mm_geometry g;
-
-	if (dev->d_ops->pread(dev, boot, (s64)sizeof(boot), 0) != (s64)sizeof(boot)) {
-		volmark_say("binding", "sector 0 is not readable");
+	if (vdev_read(v, boot, sizeof(boot), 0) != 0) {
+		volmark_say("binding: sector 0 is not readable", strerror(errno));
 		return VOLMARK_EXIT_BINDING;
 	}
-	if (ntfsmac_mm_parse_boot(boot, &g) != 0) {
+	if (ntfsmac_mm_parse_boot(boot, g) != 0) {
 		volmark_say("binding", "sector 0 is not a usable NTFS boot sector");
 		return VOLMARK_EXIT_BINDING;
 	}
-	if (g.serial != a->expect_serial) {
+	return VOLMARK_EXIT_OK;
+}
+
+/*
+ * The engine mounts a volume cut short as long as its metadata lies in the part that is there (fixture
+ * truncated-60); the probe calls it `corrupt`, and volmark refuses it the same way.
+ */
+int volmark_check_fits(const ntfsmac_mm_geometry *g, const vdev *v)
+{
+	uint64_t size;
+
+	if (vdev_size(v, &size) != 0) {
+		volmark_say("refused: the size of the device is not known", strerror(errno));
+		return VOLMARK_EXIT_REFUSED;
+	}
+	if (!ntfsmac_mm_fits(g, size)) {
+		volmark_say("refused", "the volume does not fit the device");
+		return VOLMARK_EXIT_REFUSED;
+	}
+	return VOLMARK_EXIT_OK;
+}
+
+int volmark_check_binding(const ntfsmac_mm_geometry *g, const volmark_args *a)
+{
+	if (g->serial != a->expect_serial) {
 		volmark_say("binding", "volume serial number differs from the expected value");
 		return VOLMARK_EXIT_BINDING;
 	}
-	if (g.total_sectors != a->expect_sectors) {
+	if (g->total_sectors != a->expect_sectors) {
 		volmark_say("binding", "number of sectors differs from the expected value");
 		return VOLMARK_EXIT_BINDING;
 	}
@@ -249,6 +250,7 @@ static int read_back(vdev *v, uint16_t want)
 int volmark_run(const volmark_args *a)
 {
 	vdev v;
+	ntfsmac_mm_geometry g;
 	ntfs_volume *vol;
 	uint16_t flags, next = 0;
 	int rc, wrc;
@@ -279,10 +281,12 @@ int volmark_run(const volmark_args *a)
 		ntfs_umount(vol, FALSE);
 		return VOLMARK_EXIT_REFUSED;
 	}
-	if (volmark_check_fits(vol, &v) != 0) {
-		volmark_say("refused", "the volume does not fit the device");
+	rc = volmark_read_boot(&v, &g);
+	if (rc == VOLMARK_EXIT_OK)
+		rc = volmark_check_fits(&g, &v);
+	if (rc != VOLMARK_EXIT_OK) {
 		ntfs_umount(vol, FALSE);
-		return VOLMARK_EXIT_REFUSED;
+		return rc;
 	}
 	if (ntfs_volume_check_hiberfile(vol, 1) < 0) {
 		volmark_say("refused", "hibernation file is active or unreadable");
@@ -296,7 +300,7 @@ int volmark_run(const volmark_args *a)
 	}
 
 	/* Step 2: binding. */
-	rc = check_binding(vol, a);
+	rc = volmark_check_binding(&g, a);
 	if (rc != VOLMARK_EXIT_OK) {
 		ntfs_umount(vol, FALSE);
 		return rc;

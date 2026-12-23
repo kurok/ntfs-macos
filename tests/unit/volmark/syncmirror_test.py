@@ -23,6 +23,9 @@ the daemon does. Every run is checked against a copy of the image taken before i
             section 3.7 and a fresh probe; a rerun after a cut that was not inside a record write exits 0;
             without the kill, a lost write is never reported as success.
   U-VMK-14  a second run finds nothing to do: exit 10, image unchanged.
+  U-VMK-17  one bad block (volmark_test --read-error-at, T-M7-110): behind the last record of either copy
+            that the rule reads, the repair is as in U-VMK-11; in a record that the rule reads, exit 10
+            and the image unchanged; in sector 0, exit 15.
   U-VMK-16  --go-fd (M7-F08): without the go byte `g` after `w` (end of file, another byte) exit 3 and
             the image unchanged; with it the repair as in U-VMK-11.
 """
@@ -310,6 +313,44 @@ class SyncMirror(Base):
         self.assertRefused(img, 10, "the mirror rule does not hold")
         EVIDENCE.append("U-VMK-14 second run: exit 10, image unchanged")
 
+    # ---- U-VMK-17 (T-M7-110): one bad block ---------------------------------------------------------
+    def test_vmk17_bad_block_behind_the_records_of_the_rule(self):
+        g = geometry(fx("mirror-split-dirty"))
+        self.assertEqual((g["cluster"], g["rs"]), (4096, 1024), "the mirror of this fixture holds 4 records")
+        good = copy(fx("mirror-split-dirty"), "good")
+        self.assertEqual(run_sync(good).returncode, 0)
+        # Record 7 of $MFT is $Boot, which no check needs. The scan of the probe reads it, and the daemon then
+        # refuses the repair (CHECK_FAILED), but volmark must read the same records of both copies as the rule.
+        stale = ["FLAG_DIRTY", "MFTMIRR_STALE"]
+        for base, off, reasons in (("mir_off", 14336, stale), ("mir_off", 16 * 1024 - 1, stale),
+                                   ("mft_off", 7 * 1024, ["FLAG_DIRTY", "CHECK_FAILED", "MFTMIRR_STALE"])):
+            with self.subTest(area=base, offset=off):
+                img = copy(fx("mirror-split-dirty"), "behind")
+                bad = ["--read-error-at", str(g[base] + off)]
+                r = subprocess.run(["sh", "-c", 'img=$1; shift; exec "$@" 3<"$img"', "sh", img, ARGS.probe_test,
+                                    "--fd", "3"] + bad, capture_output=True)
+                self.assertEqual(json.loads(r.stdout)["reason_codes"], reasons)
+                r = run_sync(img, tool=ARGS.volmark_test, extra=bad)
+                self.assertEqual(r.returncode, 0, "exit %d, stderr %r" % (r.returncode, r.stderr[-300:]))
+                self.assertEqual(r.stdout, b"w\nd\n")
+                self.assertEqual(sha256(img), sha256(good), "not the repair of a disk without a bad block")
+        EVIDENCE.append("U-VMK-17 a bad block behind the 4 mirror records, and in $MFT record 7: exit 0, w d, the "
+                        "image as after the repair without it")
+
+    def test_vmk17_bad_block_in_a_record_of_the_rule(self):
+        g = geometry(fx("mirror-split-dirty"))
+        for base, reason in ((g["mir_off"], "read error while checking the mirror"),
+                             (g["mft_off"], "the first records of $MFT could not be read")):
+            for off in (0, 1023, 1024, 2 * 1024 + 700, 4 * 1024 - 1):
+                with self.subTest(area=reason, offset=off):
+                    img = copy(fx("mirror-split-dirty"), "inside")
+                    self.assertRefused(img, 10, reason, tool=ARGS.volmark_test,
+                                       extra=["--read-error-at", str(base + off)])
+        img = copy(fx("mirror-split-dirty"), "boot")
+        self.assertRefused(img, 15, "sector 0 is not readable", tool=ARGS.volmark_test, extra=["--read-error-at", "0"])
+        EVIDENCE.append("U-VMK-17 a bad block in records 0 to 3 of either copy: exit 10; in sector 0: exit 15; no "
+                        "mark, image unchanged")
+
     # ---- U-VMK-16 (M7-F08): the go byte -------------------------------------------------------------
     def test_vmk16_go_byte(self):
         for go in (b"", b"x"):
@@ -473,6 +514,7 @@ def main():
     ap.add_argument("--volmark-test", required=True)
     ap.add_argument("--volmark-fault")
     ap.add_argument("--probe", required=True)
+    ap.add_argument("--probe-test", required=True)
     ap.add_argument("--images", action="append", default=[])
     ap.add_argument("--out", help="directory for syncmirror-evidence.txt")
     ARGS, rest = ap.parse_known_args()

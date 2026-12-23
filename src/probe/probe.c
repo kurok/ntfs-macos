@@ -114,16 +114,6 @@ static int mm_read(void *ctx, uint64_t off, void *buf, size_t len)
 	return devio_pread(d, buf, len, off);
 }
 
-/* total_sectors * sector_size greater than the device? (no overflow) */
-static bool volume_exceeds_device(const probe *p)
-{
-	uint64_t ss = p->g.sector_size, ts = p->g.total_sectors;
-
-	if (ts > UINT64_MAX / ss)
-		return true;
-	return ts * ss > p->d.size;
-}
-
 static void set_placeholder_geometry(probe *p)
 {
 	ntfsmac_probe_verdict *v = p->v;
@@ -425,7 +415,7 @@ int ntfsmac_probe_run(int fd, const ntfsmac_probe_opts *opts, ntfsmac_probe_verd
 	v->total_sectors = p.g.total_sectors;
 	v->cluster_size = p.g.cluster_size;
 	v->sector_size = p.g.sector_size;
-	size_bad = volume_exceeds_device(&p);
+	size_bad = !ntfsmac_mm_fits(&p.g, p.d.size);
 	if (size_bad)
 		say(&p, "volume is larger than the device", "");
 

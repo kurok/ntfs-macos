@@ -15,6 +15,7 @@
  * in-memory copy (tests). Every on-disk number is untrusted.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -45,6 +46,19 @@ typedef struct ntfsmac_mm_geometry {
  */
 int ntfsmac_mm_parse_boot(const uint8_t boot[512], ntfsmac_mm_geometry *g);
 
+/*
+ * Does the volume of this boot sector fit a device of `size` bytes? The size part of check 2 and of rule
+ * M1, for the probe and for every mode of volmark.
+ */
+bool ntfsmac_mm_fits(const ntfsmac_mm_geometry *g, uint64_t size);
+
+/*
+ * How many records ntfsmac_mm_check() reads of `$MFT`, from record 0 on: 4 to 16, by the geometry. It
+ * reads as many of `$MFTMirr`, or fewer when the mirror holds fewer. What is behind them belongs to other
+ * files, so a caller that reads the records itself must not read more.
+ */
+uint32_t ntfsmac_mm_records(const ntfsmac_mm_geometry *g);
+
 /* Byte offset of record k of `$MFT` (first extent) and of `$MFTMirr`. */
 uint64_t ntfsmac_mm_mft_offset(const ntfsmac_mm_geometry *g, unsigned k);
 uint64_t ntfsmac_mm_mirr_offset(const ntfsmac_mm_geometry *g, unsigned k);
@@ -64,9 +78,9 @@ typedef struct ntfsmac_mm_result {
 
 /*
  * Rules M1 to M5. The caller has checked that the volume fits the device and
- * that the boot sector passed check 1 (the first half of M1). Reads at most
- * 2 * 16 records. NOT_SPLIT with failed_rule 3 means nothing differs: the mount
- * failed for another reason.
+ * that the boot sector passed check 1 (the first half of M1). Reads
+ * ntfsmac_mm_records() records of each copy at most. NOT_SPLIT with
+ * failed_rule 3 means nothing differs: the mount failed for another reason.
  */
 ntfsmac_mm_status ntfsmac_mm_check(ntfsmac_mm_read_fn rd, void *ctx,
 				   const ntfsmac_mm_geometry *g, ntfsmac_mm_result *res);

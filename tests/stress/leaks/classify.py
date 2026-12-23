@@ -316,13 +316,7 @@ def finalize(d, repo, started=None, project_images=()):
 
     with open(os.path.join(d, "patched-map.json"), "r", encoding="utf-8") as f:
         pmap = json.load(f)
-    meta = {}
-    mp = os.path.join(d, "meta.txt")
-    if os.path.isfile(mp):
-        for line in _read(mp).splitlines():
-            if "=" in line:
-                k, v = line.split("=", 1)
-                meta[k.strip()] = v.strip()
+    meta = report.read_kv(os.path.join(d, "meta.txt"), errors="replace")
     scans = []
     for name in sorted(os.listdir(d)):
         if re.match(r"^leaks-worker-scan\d+\.txt$", name):
@@ -403,26 +397,17 @@ def finalize(d, repo, started=None, project_images=()):
     with open(os.path.join(d, "summary.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     sha, dirty, pnotes = report.run_state(d, repo)
-    now = report.utc_now()
     ev = [n for n in ("summary.txt", "classification.json", "patched-map.json", "meta.txt", "leaks-control.txt",
                       "workload.log", "worker.log", "provenance.txt") if os.path.isfile(os.path.join(d, n))]
     ev += sorted(n for n in os.listdir(d) if re.match(r"^leaks-worker-scan\d+\.txt$", n))
     cases = make_cases(meta, status_main, control, notes, ev)
-    # the provenance notes (dirty tree, HEAD moved) go on the first case; cases exists only from here on
-    if pnotes and cases:
-        cases[0]["note"] = (cases[0]["note"] or "") + "; provenance: " + "; ".join(pnotes)
+    report.note_state(cases, pnotes)  # here, not in finish_run: the leak results have this note before the inputs
     import inputs  # tests/harness/inputs.py
     inputs.annotate(cases, d)
-    doc = report.build_result(sha, dirty, "B", meta.get("host_os") or "macOS (host)", meta.get("guest_os"),
-                              meta.get("macfuse"), meta.get("ntfs3g"), started or now, now, cases)
-    errs = report.validate(doc)
-    if errs:
-        raise RuntimeError("result is invalid: " + "; ".join(errs))
-    with open(os.path.join(d, "result.json"), "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=1)
-        f.write("\n")
+    versions = (meta.get("host_os") or "macOS (host)", meta.get("guest_os"), meta.get("macfuse"), meta.get("ntfs3g"))
+    rc = report.finish_run(d, cases, "B", versions, started=started, state=(sha, dirty, ()))
     print("\n".join(lines))
-    return 0 if status_main == "pass" and control["ok"] else 1
+    return rc
 
 
 # ---- selftest ---------------------------------------------------------------------------------

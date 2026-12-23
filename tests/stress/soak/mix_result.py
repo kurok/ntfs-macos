@@ -38,17 +38,6 @@ TITLES = {"soak": "soak: mixed workload with a model, full verification, worker 
           "par": "parallel: concurrent writers in private and shared directories, latency and hang watch"}
 
 
-def read_kv(path):
-    kv = {}
-    if os.path.isfile(path):
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f.read().splitlines():
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    kv[k.strip()] = v.strip()
-    return kv
-
-
 def read_json(path):
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -277,30 +266,18 @@ def build_cases(kind, plan, runs, meta, d, have):
 
 
 def finalize(d, repo, started):
-    plan = read_kv(os.path.join(d, "plan.txt"))
+    plan = report.read_kv(os.path.join(d, "plan.txt"))
     if plan.get("kind") not in IDS or not all(k in plan for k in ("duration", "baseline", "verify", "workers", "hang")):
         print("mix_result: plan.txt is missing or unusable in %s" % d, file=sys.stderr)
         return 2
-    meta = read_kv(os.path.join(d, "meta.txt"))
+    meta = report.read_kv(os.path.join(d, "meta.txt"))
     pack_state(d)
     runs = read_runs(d)
     cases = build_cases(plan["kind"], plan, runs, meta, d, set(os.listdir(d)))
     inputs.annotate(cases, d)
-    sha, dirty, pnotes = report.run_state(d, repo)
-    if pnotes and cases:
-        cases[0]["note"] = (cases[0]["note"] or "") + "; provenance: " + "; ".join(pnotes)
-    now = report.utc_now()
-    doc = report.build_result(sha, dirty, "B", meta.get("host_os") or "macOS (host)", meta.get("guest_os"),
-                              meta.get("macfuse") or None, meta.get("ntfs3g") or None, started or now, now, cases)
-    errs = report.validate(doc)
-    if errs:
-        raise RuntimeError("result is invalid: " + "; ".join(errs))
-    with open(os.path.join(d, "result.json"), "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=1)
-        f.write("\n")
-    for c in cases:
-        print("%s %s: %s" % (c["id"], c["status"].upper(), c["note"][:400]))
-    return 0 if all(c["status"] == "pass" for c in cases) else 1
+    versions = (meta.get("host_os") or "macOS (host)", meta.get("guest_os"), meta.get("macfuse") or None, meta.get("ntfs3g") or None)
+    return report.finish_run(d, cases, "B", versions, repo, started,
+                             line=lambda c: "%s %s: %s" % (c["id"], c["status"].upper(), c["note"][:400]))
 
 
 def selftest():

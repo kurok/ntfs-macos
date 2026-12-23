@@ -4,8 +4,11 @@ records DIR/provenance.txt before it builds or copies anything, and the result b
 Throw-away git repositories; skipped without git. Nothing starts a VM.
 Run: python3 -B -m unittest discover -s tests/unit/harness  (or this file)"""
 
+import contextlib
+import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -149,6 +152,61 @@ class RunState(unittest.TestCase):
         self.assertTrue(doc["dirty_tree"], r.stderr)
         self.assertIn("no usable start record", doc["cases"][0]["note"])
 
+    def finish(self, cases, **kw):
+        """finish_run() of a run in run_dir: (exit status, what it printed, result.json or None)"""
+        out, path = io.StringIO(), os.path.join(self.run_dir, "result.json")
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            rc = report.finish_run(self.run_dir, cases, "B", ("macOS", None, None, None), self.repo, **kw)
+        with open(path) as f:
+            return rc, out.getvalue(), json.load(f)
+
+    @staticmethod
+    def cases(*status, note="fine"):
+        return [{"id": "X-T-%d" % i, "status": s, "duration_s": 0.0, "evidence": [], "note": note} for i, s in enumerate(status)]
+
+    def test_finish_run_clean(self):
+        sha, _ = self.start()
+        rc, out, doc = self.finish(self.cases("pass", "pass"), line=lambda c: c["id"] + " " + c["status"], summary="summary.txt")
+        self.assertEqual((rc, out), (0, "X-T-0 pass\nX-T-1 pass\n"))
+        self.assertEqual((doc["git_sha"], doc["dirty_tree"], [c["note"] for c in doc["cases"]]), (sha, False, ["fine", "fine"]))
+        with open(os.path.join(self.run_dir, "summary.txt")) as f:
+            self.assertEqual(f.read(), out)
+
+    def test_finish_run_head_moved(self):
+        sha, _ = self.start()
+        with open(os.path.join(self.repo, "a.c"), "w") as f:
+            f.write("y\n")
+        git(self.repo, "commit", "-q", "-am", "two")
+        _, _, doc = self.finish(self.cases("pass", "pass", note='n; data={"a":1}'))
+        self.assertEqual((doc["git_sha"], doc["dirty_tree"]), (sha, True))
+        self.assertRegex(doc["cases"][0]["note"], r'^n; provenance: HEAD moved during the run: .*; data=\{"a":1\}$')
+        self.assertEqual(doc["cases"][1]["note"], 'n; data={"a":1}')
+
+    def test_finish_run_dirty_at_the_end(self):
+        self.start()
+        with open(os.path.join(self.repo, "a.c"), "w") as f:
+            f.write("edit\n")
+        _, _, doc = self.finish(self.cases("pass"))
+        self.assertTrue(doc["dirty_tree"])
+        self.assertIn("dirty at the end", doc["cases"][0]["note"])
+
+    def test_finish_run_without_a_start_record(self):
+        _, _, doc = self.finish(self.cases("pass"))
+        self.assertTrue(doc["dirty_tree"])
+        self.assertIn("no usable start record", doc["cases"][0]["note"])
+
+    def test_finish_run_is_no_success_without_a_pass_of_every_case(self):
+        self.start()
+        self.assertEqual(self.finish([])[0], 1)  # nothing was verified
+        for other in ("fail", "error", "skip"):
+            self.assertEqual(self.finish(self.cases("pass", other))[0], 1, other)
+
+    def test_finish_run_writes_no_invalid_result(self):
+        self.start()
+        with self.assertRaises(ValueError):
+            self.finish(self.cases("passed"))
+        self.assertEqual(os.listdir(self.run_dir), ["provenance.txt"])
+
 
 class BuildCheck(unittest.TestCase):
     """the prebuilt host binaries must come from this checkout (re-review blocker)"""
@@ -217,12 +275,18 @@ class Wiring(unittest.TestCase):
         self.assertIn('"provenance.txt") if os.path.isfile', self.read("stress/leaks/classify.py"))
         self.assertIn('c["evidence"].append("provenance.txt")', self.read("stress/kill/result.py"))
 
-    def test_every_builder_takes_the_start_state(self):
+    def test_every_builder_ends_with_finish_run(self):
+        """the commit, the notes, the file and the exit status of a result come from one place, for every builder"""
         for rel in ("stress/soak/mix_result.py", "stress/leaks/classify.py", "stress/kill/result.py", "stress/disconnect/disc_result.py",
-                    "perf/result.py"):
-            s = self.read(rel)
-            self.assertIn("report.run_state(", s, rel)
-            self.assertNotIn("report.git_info(", s, rel)
+                    "perf/result.py", "fuzz/campaign/campaign_result.py"):
+            self.assertIn("report.finish_run(", self.read(rel), rel)
+        for dp, dn, fns in os.walk(TESTS):
+            dn[:] = [d for d in dn if os.path.relpath(os.path.join(dp, d), TESTS) not in ("harness", "unit", "results")]
+            for fn in fns:
+                if fn.endswith(".py"):
+                    rel = os.path.relpath(os.path.join(dp, fn), TESTS)
+                    m = re.search(r"\b(git_info|build_result)\(|result\.json\"\), \"w\"", self.read(rel))
+                    self.assertIsNone(m, "%s: %s" % (rel, m and m.group(0)))
 
 
 if __name__ == "__main__":

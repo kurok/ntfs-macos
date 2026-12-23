@@ -169,25 +169,10 @@ def main(argv):
             c["evidence"].append("provenance.txt")
     inputs.annotate(cases, a.out)
     meta = doc["meta"]
-    sha, dirty, pnotes = report.run_state(a.out, a.repo)
-    if pnotes:  # before the data= block, which report.py reads to the end of the note
-        head, sep, tail = cases[0]["note"].partition("; data=")
-        cases[0]["note"] = head + "; provenance: " + "; ".join(pnotes) + sep + tail
-    now = report.utc_now()
-    r = report.build_result(sha, dirty, a.env, meta.get("host_os") or doc["platform"]["system"], meta.get("guest_os"),
-                            meta.get("macfuse") or None, meta.get("ntfs3g") or None, a.started or doc.get("started") or now,
-                            now, cases)
-    errs = report.validate(r)
-    if errs:
-        raise RuntimeError("result is invalid: " + "; ".join(errs))
-    with open(os.path.join(a.out, "result.json"), "w", encoding="utf-8") as f:
-        json.dump(r, f, indent=1)
-        f.write("\n")
-    lines = ["%s %s  %s" % (c["id"], c["status"].upper(), c["note"].split("; data=")[0]) for c in cases]
-    with open(os.path.join(a.out, "summary.txt"), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-    print("\n".join(lines))
-    return 0 if all(c["status"] == "pass" for c in cases) else 1
+    versions = (meta.get("host_os") or doc["platform"]["system"], meta.get("guest_os"), meta.get("macfuse") or None,
+                meta.get("ntfs3g") or None)
+    return report.finish_run(a.out, cases, a.env, versions, a.repo, a.started or doc.get("started"), summary="summary.txt",
+                             line=lambda c: "%s %s  %s" % (c["id"], c["status"].upper(), c["note"].split("; data=")[0]))
 
 
 def selftest():

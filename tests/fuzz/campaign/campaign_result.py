@@ -19,7 +19,6 @@ Only such a run writes the plain id F-CAMPAIGN-01. A shorter, partial or --no-pa
 given; the result is then marked dirty_tree true and cannot satisfy a gate.
 The result goes into tests/results/ with `python3 tests/harness/report.py adopt --env A --dir DIR` (suite `fuzz`).
 """
-import json
 import os
 import sys
 
@@ -30,17 +29,6 @@ import report  # noqa: E402  (tests/harness/report.py)
 CRITERION_BUDGET_S = 28800
 CRITERION_TARGETS = ("probe", "mountwalk", "verdict", "label", "display", "ctl")
 CASE_ID = "F-CAMPAIGN-01"
-
-
-def read_provenance(path):
-    kv = {}
-    if os.path.isfile(path):
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f.read().splitlines():
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    kv[k.strip()] = v.strip()
-    return kv
 
 
 # Paths that may change between the fuzzed commit and the commit of a re-triage without touching the fuzzed code
@@ -60,8 +48,8 @@ def provenance(results_dir, allow_dirty=False, repo=None):
     A re-triage after the classification was committed (HEAD now differs from the fuzzed commit) gets git_sha = HEAD
     and a note naming the fuzzed commit, but only when every path changed since the fuzzed commit is allowed by retriage_bad(),
     so the fuzzed code is unchanged; any other change makes the result dirty, with the reason."""
-    start = read_provenance(os.path.join(results_dir, "provenance.txt"))
-    end = read_provenance(os.path.join(results_dir, "provenance-end.txt"))
+    start = report.read_kv(os.path.join(results_dir, "provenance.txt"))
+    end = report.read_kv(os.path.join(results_dir, "provenance-end.txt"))
     fuzzed = start.get("git_sha", "")
     if not report.SHA_RE.match(fuzzed):
         raise ValueError("provenance.txt in %s has no git_sha: the campaign cannot be tied to a commit "
@@ -80,11 +68,9 @@ def provenance(results_dir, allow_dirty=False, repo=None):
         dirty = True
         notes.append("the tree was dirty or its state unknown at the end of the run")
     if repo is not None:
-        try:
-            cur, cur_dirty = report.git_info(repo)
-        except RuntimeError as e:
-            cur, cur_dirty = None, True
-            notes.append("cannot read the git state now: %s" % e)
+        cur, cur_dirty, why = report.state_now(repo)
+        if why:
+            notes.append("cannot read the git state now: %s" % why)
         if cur_dirty:
             dirty = True
             notes.append("the tree is dirty now (uncommitted changes, e.g. known.tsv): commit the classification first")
@@ -154,7 +140,7 @@ def write_result(results_dir, summary, out_path, allow_dirty=False, repo=None):
             if os.path.isfile(os.path.join(udir, u, "summary.txt")):
                 ev.append("units/%s/summary.txt" % u)
     # a re-triage at another commit than the fuzzed one leaves a record that `report.py adopt` checks against provenance.txt
-    fuzzed = read_provenance(os.path.join(results_dir, "provenance.txt")).get("git_sha", "")
+    fuzzed = report.read_kv(os.path.join(results_dir, "provenance.txt")).get("git_sha", "")
     rt = os.path.join(results_dir, "retriage.txt")
     if sha != fuzzed:
         with open(rt, "w", encoding="utf-8") as f:
@@ -163,13 +149,7 @@ def write_result(results_dir, summary, out_path, allow_dirty=False, repo=None):
     elif os.path.isfile(rt):
         os.unlink(rt)  # a stale record of an earlier re-triage
     case = build_case(s, ev)
-    now = report.utc_now()
-    doc = report.build_result(sha, dirty, "A", report._detect_host_os(), None, None, None,
-                              started, now if now >= started else started, [case])
-    errs = report.validate(doc)
-    if errs:
-        raise ValueError("result is invalid: " + "; ".join(errs))
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=1)
-        f.write("\n")
+    # the notes of the state are in the case already (extra, info), and triage.py prints the result
+    report.finish_run(os.path.dirname(out_path), [case], "A", (report._detect_host_os(), None, None, None), started=started,
+                      finished=max(report.utc_now(), started), state=(sha, dirty, ()), name=os.path.basename(out_path))
     return case

@@ -163,6 +163,20 @@ def validate(doc):
     return errs
 
 
+def read_kv(path, errors="strict"):
+    """{key: value} of a file with key=value lines (provenance.txt, plan.txt, meta.txt); {} when it cannot be read."""
+    kv = {}
+    try:
+        with open(path, "r", encoding="utf-8", errors=errors) as f:
+            for line in f.read().splitlines():
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    kv[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return kv
+
+
 def _git(repo, *args):
     r = subprocess.run(("git", "-c", "safe.directory=*", "-C", repo) + args, stdout=subprocess.PIPE,
                        stderr=subprocess.DEVNULL, check=False)
@@ -187,6 +201,15 @@ def git_info(repo, sha=None, dirty=None):
     return sha, bool(dirty)
 
 
+def state_now(repo):
+    """(sha, dirty, None) of the checkout now, or (None, True, reason) when git cannot tell. Only for a builder with a rule
+    of its own for the commit (the fuzz campaign): the commit of a run is run_state()."""
+    try:
+        return git_info(repo) + (None,)
+    except RuntimeError as e:
+        return None, True, str(e)
+
+
 def write_provenance(path, repo):
     """Record the commit and the tree state at the START of a run: DIR/provenance.txt (git_sha=, dirty=). The suite's
     run.sh calls it (`report.py provenance --out FILE`) first, then checks that the build tree belongs to this
@@ -203,15 +226,7 @@ def run_state(run_dir, repo):
     at the START. The result is dirty when the start record is missing or unusable, the tree was dirty at the start,
     HEAD at the end differs from the start, or the tree is dirty at the end. A missing record gives the end sha, dirty."""
     end_sha, end_dirty = git_info(repo)
-    kv = {}
-    try:
-        with open(os.path.join(run_dir, "provenance.txt"), "r", encoding="utf-8") as f:
-            for line in f.read().splitlines():
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    kv[k.strip()] = v.strip()
-    except OSError:
-        pass
+    kv = read_kv(os.path.join(run_dir, "provenance.txt"))
     start = kv.get("git_sha", "")
     if not SHA_RE.match(start):
         return end_sha, True, ["no usable start record (provenance.txt): the commit that was tested is not known"]
@@ -285,18 +300,51 @@ def build_result(sha, dirty, env, host_os, guest_os, macfuse_version, ntfs3g_ver
     }
 
 
-def write_result(doc, out_dir, rid=None):
-    """Validate and write <rid>.json (default <date>-<short sha>-<env>); refuse an invalid document."""
+def _write_doc(doc, path, indent):
     errs = validate(doc)
     if errs:
         raise ValueError("invalid result: " + "; ".join(errs))
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, (rid or run_id(doc["started"], doc["git_sha"], doc["env"])) + ".json")
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=2)
+        json.dump(doc, f, indent=indent)
         f.write("\n")
     return path
 
+
+def write_result(doc, out_dir, rid=None):
+    """Validate and write <rid>.json (default <date>-<short sha>-<env>); refuse an invalid document."""
+    return _write_doc(doc, os.path.join(out_dir, (rid or run_id(doc["started"], doc["git_sha"], doc["env"])) + ".json"), 2)
+
+
+def note_state(cases, notes):
+    """Put the notes of run_state() on the first case, before a "; data=" block (tests/perf/report.py reads that block
+    to the end of the note)."""
+    if notes and cases:
+        head, sep, tail = (cases[0]["note"] or "").partition("; data=")
+        cases[0]["note"] = head + "; provenance: " + "; ".join(notes) + sep + tail
+
+
+def finish_run(out_dir, cases, env, versions, repo=None, started=None, finished=None, state=None, name="result.json",
+               line=None, summary=None):
+    """The end of every result builder outside the harness (stress suites, performance, fuzz campaign): write
+    OUT_DIR/NAME and return the exit status, 0 only when there is a case and every case passed.
+    VERSIONS: (host_os, guest_os, macfuse_version, ntfs3g_version). STATE: (git_sha, dirty, notes), by default
+    run_state(OUT_DIR, REPO), so the commit is the one at the start of the run; the notes go on the first case.
+    LINE(case): the text to print for a case, written to OUT_DIR/SUMMARY too when that is given; None prints nothing.
+    Raises ValueError, and writes nothing, when the result is not valid."""
+    sha, dirty, notes = run_state(out_dir, repo) if state is None else state
+    note_state(cases, notes)
+    now = utc_now()
+    _write_doc(build_result(sha, dirty, env, *versions, started or now, finished or now, cases), os.path.join(out_dir, name), 1)
+    if line is not None:
+        text = "\n".join(line(c) for c in cases)
+        if summary:
+            with open(os.path.join(out_dir, summary), "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+        print(text)
+    if not cases:
+        sys.stderr.write("%s: no case: the run verified nothing\n" % name)
+    return 0 if cases and all(c["status"] == "pass" for c in cases) else 1
 
 
 
@@ -452,15 +500,7 @@ def criterion_problems(doc, suite):
 def _retriage_matches(src_dir, result_sha, fuzzed_sha):
     """A fuzz result that a re-triage wrote at another commit: DIR/retriage.txt names that commit (git_sha=) and the
     fuzzed one (fuzzed=); both must equal the result's sha and the start record's sha."""
-    kv = {}
-    try:
-        with open(os.path.join(src_dir, "retriage.txt"), "r", encoding="utf-8") as f:
-            for line in f.read().splitlines():
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    kv[k.strip()] = v.strip()
-    except OSError:
-        return False
+    kv = read_kv(os.path.join(src_dir, "retriage.txt"))
     return bool(fuzzed_sha) and kv.get("git_sha") == result_sha and kv.get("fuzzed") == fuzzed_sha
 
 
@@ -483,12 +523,7 @@ def adopt(src_dir, env, out_dir, repo, suite=None):
     src = os.path.join(src_dir, "result.json")
     prov = os.path.join(src_dir, "provenance.txt")
     if os.path.isfile(prov):
-        pkv = {}
-        with open(prov, "r", encoding="utf-8") as f:
-            for line in f.read().splitlines():
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    pkv[k.strip()] = v.strip()
+        pkv = read_kv(prov)
         try:
             with open(src, "r", encoding="utf-8") as f:
                 rsha = json.load(f).get("git_sha")

@@ -451,10 +451,19 @@ static int check_conflicts(const char *fs_dir, ntfsmac_doctor_cb cb, void *ctx)
 	return 0;
 }
 
+typedef struct entry_count {
+	const ntfsmac_doctor_env *env;
+	unsigned long n;
+} entry_count;
+
+/* The entry of a session that is mounted read/write now was not left open (T-M7-150). */
 static int count_entry(const ntfsmac_journal_entry *e, void *ctx)
 {
-	(void)e;
-	(*(unsigned long *)ctx)++;
+	entry_count *c = ctx;
+
+	if (e->state != NTFSMAC_JOURNAL_STATE_OPEN || c->env->in_use == NULL ||
+	    !c->env->in_use(c->env->in_use_ctx, e))
+		c->n++;
 	return 0;
 }
 
@@ -471,7 +480,8 @@ static int check_journal(const ntfsmac_doctor_env *env, const char *dir, ntfsmac
 {
 	struct stat st;
 	ntfsmac_journal *j = NULL;
-	unsigned long entries = 0, tombs = 0;
+	entry_count entries = {env, 0};
+	unsigned long tombs = 0;
 	unsigned skipped = 0;
 	ntfsmac_journal_list_info info;
 	size_t soft = env->journal_soft_max != 0 ? env->journal_soft_max : NTFSMAC_JOURNAL_SOFT_MAX;
@@ -499,7 +509,7 @@ static int check_journal(const ntfsmac_doctor_env *env, const char *dir, ntfsmac
 	}
 	skipped = info.skipped;
 	ntfsmac_journal_close(j);
-	if (emit(cb, ctx, NTFSMAC_DOCTOR_JOURNAL_ENTRIES, entries == 0, (long)entries) ||
+	if (emit(cb, ctx, NTFSMAC_DOCTOR_JOURNAL_ENTRIES, entries.n == 0, (long)entries.n) ||
 	    emit(cb, ctx, NTFSMAC_DOCTOR_JOURNAL_CORRUPT, skipped == 0, (long)skipped) ||
 	    emit(cb, ctx, NTFSMAC_DOCTOR_JOURNAL_CLEARED, true, (long)tombs))
 		return 1;
@@ -546,7 +556,7 @@ static int check_reconcile_incomplete(ntfsmac_doctor_cb cb, void *ctx)
 ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env, ntfsmac_doctor_cb cb,
 					  void *ctx)
 {
-	static const ntfsmac_doctor_env defaults = {NULL, NULL, NULL, NULL, 0, 0, NULL, 0};
+	static const ntfsmac_doctor_env defaults = {NULL, NULL, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
 	const char *fs_dir, *journal_dir;
 
 	if (cb == NULL)

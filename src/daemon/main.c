@@ -4708,6 +4708,25 @@ static bool session_live_cb(void *ctx, uint64_t session_id)
 	return live;
 }
 
+/*
+ * For `doctor` (T-M7-150): is the entry that of a session whose volume is mounted read/write now, and without a write
+ * error? The entry says that too, but not when the error could not be stored.
+ */
+static bool entry_in_use_cb(void *ctx, const ntfsmac_journal_entry *e)
+{
+	vol *v;
+	bool in_use = false;
+
+	(void)ctx;
+	pthread_mutex_lock(&g_mu);
+	for (v = g_vols; v != NULL; v = v->next)
+		if (ntfsmac_volume_session_live(v->session_id, e->session_id) &&
+		    v->sm.state == NTFSMAC_VOL_MOUNTED && v->sm.mode == NTFSMAC_VMODE_RW && !v->write_error_noted)
+			in_use = true;
+	pthread_mutex_unlock(&g_mu);
+	return in_use;
+}
+
 static bool priv_volume_cb(void *ctx, const char *bsd, ntfsmac_priv_volume *out)
 {
 	vol *v;
@@ -5134,6 +5153,7 @@ static ntfsmac_dmn_status op_doctor(void *ctx, char *reply, size_t cap)
 	memset(&env, 0, sizeof env);
 	env.journal_dir = JOURNAL_DIR;
 	env.ext_fn = ext_state_cb;
+	env.in_use = entry_in_use_cb;
 	st = ntfsmac_doctor_run_env(&env, doctor_cb, a);
 	n = st == NTFSMAC_DMN_OK ? ntfsmac_report_doctor(a->f, a->n, reply, cap) : 0;
 	free(a);

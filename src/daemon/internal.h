@@ -1940,7 +1940,8 @@ typedef enum ntfsmac_doctor_code {
 	NTFSMAC_DOCTOR_CONFLICT_TUXERA,
 	NTFSMAC_DOCTOR_CONFLICT_OTHER,
 	NTFSMAC_DOCTOR_CONFLICT_UNREADABLE,   /* the bundle directory could not be read */
-	NTFSMAC_DOCTOR_JOURNAL_ENTRIES,       /* value = entries; not ok if any (next mount ro) */
+	NTFSMAC_DOCTOR_JOURNAL_ENTRIES,       /* value = entries, without those of a session that is mounted
+					       * read/write now (`in_use`); not ok if any (next mount ro) */
 	NTFSMAC_DOCTOR_JOURNAL_CORRUPT,       /* value = unreadable entries; not ok if any */
 	NTFSMAC_DOCTOR_JOURNAL_CLEARED,       /* value = tombstones kept; always ok */
 	NTFSMAC_DOCTOR_JOURNAL_UNREADABLE,    /* the journal directory could not be opened */
@@ -2000,6 +2001,13 @@ typedef struct ntfsmac_doctor_env {
 	size_t journal_soft_max;  /* tests: the warning limit of JOURNAL_LARGE; 0: NTFSMAC_JOURNAL_SOFT_MAX */
 	const char *lib_path;     /* NULL: NTFSMAC_LIBFUSE_PATH (T-M7-50) */
 	uid_t lib_owner;          /* tests: an owner accepted besides root; 0 (root only) in production */
+	/*
+	 * T-M7-150: does the entry belong to a session of this daemon whose volume is mounted read/write now?
+	 * Its clean end removes it, so it is not "left open". Not asked for an entry with a write error, which
+	 * always counts. NULL: every entry counts.
+	 */
+	bool (*in_use)(void *ctx, const ntfsmac_journal_entry *e);
+	void *in_use_ctx;
 } ntfsmac_doctor_env;
 
 /*

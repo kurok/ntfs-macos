@@ -8,7 +8,7 @@
  * Prints one JSON verdict on stdout. Exit 0 verdict printed, 2 usage error,
  * 3 I/O error on the descriptor, 4 internal error or timeout. A volume
  * condition is never an exit status. The probe opens no path: --bsd-name is
- * checked and otherwise unused (the daemon passes it for the log).
+ * checked and not used. It is for runs by hand; the daemon passes only --fd.
  *
  * The test build (probe_test) also takes --scan-budget-ms N and --no-alarm and, when built
  * with NTFSMAC_TEST_SEAMS (not the preset `product`), --read-delay-us N (T-M7-39) and

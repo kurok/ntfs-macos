@@ -715,8 +715,13 @@ static int write_all(int fd, const char *buf, size_t len)
 	return 0;
 }
 
-/* F_FULLFSYNC where the platform has it; fsync where the file system or
- * device rejects it (same rule as ntfsmac-volmark, section 3.6 step 5). */
+/*
+ * F_FULLFSYNC where the platform has it; fsync only where the file system or
+ * device does not support that call. Every other error of it is a failure. This is
+ * stricter than ntfsmac-volmark on purpose (section 3.6 step 5: fsync first, and
+ * a failed drive flush is only a warning, R-30): an entry that the daemon
+ * believes is on the disk must not be lost at a power cut.
+ */
 static int full_fsync(int fd)
 {
 #if defined(F_FULLFSYNC)

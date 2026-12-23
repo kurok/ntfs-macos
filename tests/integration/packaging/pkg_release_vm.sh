@@ -26,6 +26,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 name=ntfsmac-pkgrel-$$
 pkgdir=
 fx=
@@ -49,7 +51,7 @@ sh "$root/scripts/run-inputs.sh" fixtures-check "$fx" clean-64m-4k || { echo "pk
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pkg_release_vm.XXXXXX")
 # shellcheck disable=SC2329 # called by the EXIT trap
 cleanup() {
-	"$tart_sh" delete "$name" >&2 || echo "pkg_release_vm: WARNING: could not delete $name" >&2
+	guest_delete pkg_release_vm "$name"
 	rm -rf "$tmp"
 }
 trap cleanup EXIT

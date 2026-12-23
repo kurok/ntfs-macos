@@ -303,9 +303,10 @@ fi
 # ================================================================== B1: --fixtures-unkeyed is for perf alone
 # a copy of dmn_vm.sh in a fake tree with a fake tart that only logs: it shows how far a call gets
 v=$work/vt
-mkdir -p "$v/tests/integration/daemon" "$v/vm/macos" "$v/scripts" "$v/third_party/cache" "$v/bld/src/daemon" "$v/bld/src/cli" "$v/fx"
+mkdir -p "$v/tests/integration/daemon" "$v/vm/macos" "$v/scripts/lib" "$v/third_party/cache" "$v/bld/src/daemon" "$v/bld/src/cli" "$v/fx"
 cp "$repo/tests/integration/daemon/dmn_vm.sh" "$v/tests/integration/daemon/"
 cp "$repo/scripts/run-inputs.sh" "$v/scripts/"
+cp "$repo/scripts/lib/guest.sh" "$v/scripts/lib/"
 printf '#!/bin/sh\necho "tart.sh $*" >>"%s/tart.log"\nexit 3\n' "$work" >"$v/vm/macos/tart.sh"
 echo 'ntfs-3g v http://example.invalid/f.tgz 00' >"$v/third_party/deps.lock"
 chmod +x "$v/vm/macos/tart.sh"
@@ -330,7 +331,8 @@ _rc=0; dv --fixtures-unkeyed perf kill >"$work/out" 2>&1 || _rc=$?
 _rc=0; dv --fixtures-unkeyed >"$work/out" 2>&1 || _rc=$?
 [ "$_rc" -eq 2 ] && [ ! -s "$work/tart.log" ] && r=0 || r=1; check "--fixtures-unkeyed with the default suites is refused (exit $_rc)" "$r"
 # nobody else can reach the flag
-users=$(cd "$repo" && grep -rl --include='*.sh' --include='*.py' -e '--fixtures-unkeyed' scripts tests vm 2>/dev/null | grep -v 'tests/unit/ci/test_run_inputs.sh' | LC_ALL=C sort | tr '\n' ' ')
+# the two tests that call dmn_vm.sh with a stand-in tart are left out
+users=$(cd "$repo" && grep -rl --include='*.sh' --include='*.py' -e '--fixtures-unkeyed' scripts tests vm 2>/dev/null | grep -vxE 'tests/unit/ci/(test_run_inputs\.sh|test_guest_owner\.py)' | LC_ALL=C sort | tr '\n' ' ')
 [ "$users" = "tests/integration/daemon/dmn_vm.sh tests/perf/run.sh " ] && r=0 || r=1; check "only dmn_vm.sh and tests/perf/run.sh mention --fixtures-unkeyed ($users)" "$r"
 grep -q -e '--fixtures "$tmp/fx" --fixtures-unkeyed' "$repo/tests/perf/run.sh" && r=0 || r=1; check "perf passes the flag with its own directory" "$r"
 

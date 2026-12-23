@@ -34,6 +34,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 py=${PYTHON:-python3}
 out=
 reps=${KILL_REPS:-2}
@@ -96,7 +98,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/kill.XXXXXX")
 cleanup() {
 	# last resort: the driver deletes its guest itself; a guest that is still there (an interrupt during the
 	# clone, a driver that was killed) is deleted here by the name this script chose
-	"$tart_sh" delete "$name" >/dev/null 2>&1 || true
+	guest_delete kill "$name" /dev/null
 	rm -rf "$tmp"
 }
 trap cleanup EXIT

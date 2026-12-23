@@ -43,6 +43,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=lib/guest.sh
+. "$here/lib/guest.sh"
 login_check=$root/vm/macos/guest-login-check.sh
 # shellcheck source=lib/label.sh
 . "$here/lib/label.sh"
@@ -187,7 +189,7 @@ cleanup() {
 	[ "$keep_vm" -eq 1 ] && { echo "release-local: kept $build_vm $verify_vm (delete with $tart_sh delete NAME)" >&2; return; }
 	for vm in "$build_vm" "$verify_vm"; do
 		tart list --quiet 2>/dev/null | grep -qx "$vm" || continue
-		"$tart_sh" delete "$vm" >/dev/null 2>&1 || echo "release-local: WARNING: could not delete $vm" >&2
+		guest_delete release-local "$vm" /dev/null
 	done
 }
 trap cleanup EXIT
@@ -250,7 +252,7 @@ cmp -s "$rl_tmp/SHA256SUMS.host" "$rl_tmp/SHA256SUMS.guest" ||
 	printf '%s\n' "$names" | grep -qxF BUILD-INFO || (cd "$out" && shasum -a 256 BUILD-INFO)
 } >"$out/SHA256SUMS"
 printf 'release-local: checksums computed on the host; the guest'"'"'s SHA256SUMS agrees\n'
-[ "$keep_vm" -eq 1 ] || "$tart_sh" delete "$build_vm" >/dev/null 2>&1 || true
+[ "$keep_vm" -eq 1 ] || guest_delete release-local "$build_vm" /dev/null
 
 log "source release archive"
 srcrel

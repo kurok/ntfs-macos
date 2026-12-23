@@ -86,6 +86,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 name=ntfsmac-dmn-$$
 build=$root/build/release
 daemon_build=
@@ -199,7 +201,7 @@ fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/dmn_vm.XXXXXX")
 cleanup() {
 	trap '' INT TERM HUP # a second signal (dmn_all.sh sends one) must not stop the delete of the guest
-	"$tart_sh" delete "$name" >&2 || echo "dmn_vm: WARNING: could not delete $name" >&2
+	guest_delete dmn_vm "$name"
 	rm -rf "$tmp"
 }
 if [ "$keep" -eq 1 ]; then

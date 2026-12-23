@@ -6,7 +6,7 @@
 #        vm/macos/tart.sh run NAME [--graphics] [--no-network] [--disk FILE[:opts]]...   (opts: ro, sync=none, comma-separated)
 #        vm/macos/tart.sh exec NAME -- CMD...   (alias: ssh; transport from NTFSMAC_TRANSPORT=exec|ssh)
 #        vm/macos/tart.sh stop NAME
-#        vm/macos/tart.sh delete NAME
+#        vm/macos/tart.sh delete [--own] NAME       (--own: exit 3 for a guest that this run did not make, scripts/lib/guest.sh)
 #        vm/macos/tart.sh selftest
 #
 # NAME is the short name; the VM is called "${VM_PREFIX}NAME" (prefix not doubled).
@@ -55,8 +55,8 @@ vm_exists() {
 }
 # vm_present NAME: vm_exists for a VM that must be there. Right after a clone a single `tart list` can miss it
 # or fail (seen once: "cloned X" then "X does not exist"), so a miss is asked again, up to 5 times one second
-# apart. Where the VM is expected to be absent (clone target, delete), vm_exists stays a single question; delete
-# asks again only when the list itself failed (a failed list is no answer).
+# apart. Where the VM is expected to be absent (clone target, delete), vm_known asks again only when the list itself
+# failed (a failed list is no answer).
 vm_present() {
     local i=0
     while [ "$i" -lt 5 ]; do
@@ -66,6 +66,17 @@ vm_present() {
     done
     [ -z "${_vm_list_err:-}" ] || log "$_vm_list_err"
     return 1
+}
+# vm_known NAME: 0 the VM exists, 1 it does not, 2 the list failed 5 times, one second apart ($_vm_list_err)
+vm_known() {
+    local i=1
+    while :; do
+        vm_exists "$1" && return 0
+        [ -n "${_vm_list_err:-}" ] || return 1
+        [ "$i" -lt 5 ] || return 2
+        sleep 1
+        i=$((i + 1))
+    done
 }
 not() { ! "$@"; }
 base_present() { local out; out=$(tart list) && grep -qF -- "$GUEST_IMAGE_REPO" <<<"$out"; }
@@ -125,7 +136,17 @@ cmd_clone() { # clone NAME [--from SRC]  (SRC: another ntfsmac- VM, e.g. golden;
         src=$(vmname "$2")
         vm_present "$src" || die "source VM $src does not exist"
     fi
-    vm_exists "$vm" && die "$vm already exists"
+    local known=0
+    vm_known "$vm" || known=$?
+    # exit 2, the setup error of the scripts that call this under `set -e`; nothing was made
+    [ "$known" -ne 0 ] || { log "error: $vm already exists; to delete it: vm/macos/tart.sh delete $vm"; exit 2; }
+    [ "$known" -eq 1 ] || { log "error: cannot tell if $vm exists, so it is not cloned: $_vm_list_err"; exit 2; }
+    # who makes it, for `delete --own`: written before the clone, which can be interrupted
+    if [ -n "${NTFSMAC_GUEST_RUN:-}" ]; then
+        printf '%s\n' "$NTFSMAC_GUEST_RUN" >"$STATE/$vm.run"
+    else
+        rm -f "$STATE/$vm.run"
+    fi
     tart clone "$src" "$vm"
     log "cloned $src -> $vm"
 }
@@ -250,20 +271,24 @@ cmd_stop() {
     log "stopped $vm"
 }
 
-cmd_delete() {
+cmd_delete() { # delete [--own] NAME
+    local own=0
+    if [ "${1:-}" = --own ]; then
+        [ -n "${NTFSMAC_GUEST_RUN:-}" ] || die "delete --own needs NTFSMAC_GUEST_RUN (scripts/lib/guest.sh)"
+        own=1
+        shift
+    fi
     local vm; vm=$(vmname "${1:-}")
     case $vm in "$VM_PREFIX"?*) ;; *) die "refusing to delete without prefix $VM_PREFIX" ;; esac
-    # a list that answers is asked once; a failed list is asked again, up to 5 times one second apart (as
-    # vm_present), and if it never answers the delete is tried anyway: a failed list must not count as "absent"
-    local i=1 present=0
-    if vm_exists "$vm"; then present=1; fi
-    while [ "$present" -eq 0 ] && [ -n "${_vm_list_err:-}" ] && [ "$i" -lt 5 ]; do
-        sleep 1
-        i=$((i + 1))
-        if vm_exists "$vm"; then present=1; fi
-    done
-    if [ "$present" -eq 0 ]; then
-        [ -n "${_vm_list_err:-}" ] || { log "$vm not present"; return 0; }
+    # a list that never answers must not count as "absent": the delete is tried anyway
+    local known=0
+    vm_known "$vm" || known=$?
+    [ "$known" -ne 1 ] || { log "$vm not present"; return 0; }
+    if [ "$own" -eq 1 ] && [ "$(cat "$STATE/$vm.run" 2>/dev/null)" != "$NTFSMAC_GUEST_RUN" ]; then
+        log "$vm was not made by this run: it is left alone"
+        return 3
+    fi
+    if [ "$known" -eq 2 ]; then
         log "$_vm_list_err"
         # the pid and log files stay until the delete is confirmed: cmd_stop keeps the pid file here
         _stop_keep_pidf=1 cmd_stop "$vm" || true
@@ -272,16 +297,17 @@ cmd_delete() {
         cmd_stop "$vm" || true
         tart delete "$vm"
     fi
-    rm -f "$STATE/$vm.log" "$STATE/$vm.pid"
+    rm -f "$STATE/$vm.log" "$STATE/$vm.pid" "$STATE/$vm.run"
     log "deleted $vm"
 }
 
 cmd_selftest() {
     local vm="${VM_PREFIX}selftest-$$"
     local d1=$STATE/$vm-rw.img d2=$STATE/$vm-ro.img
+    NTFSMAC_GUEST_RUN=selftest-$$-$(date +%s)
     cleanup() {
         set +e
-        cmd_delete "$vm" >/dev/null 2>&1
+        cmd_delete --own "$vm" >/dev/null 2>&1
         rm -f "$d1" "$d2"
     }
     trap cleanup EXIT

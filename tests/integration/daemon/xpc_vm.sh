@@ -23,6 +23,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 name=ntfsmac-xpc-$$
 out=
 
@@ -35,7 +37,7 @@ done
 
 cleanup() {
 	trap '' INT TERM HUP # a second signal (dmn_all.sh sends one) must not stop the delete of the guest
-	"$tart_sh" delete "$name" >&2 || echo "xpc_vm: WARNING: could not delete $name" >&2
+	guest_delete xpc_vm "$name"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP

@@ -17,6 +17,8 @@ shift
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 py=${PYTHON:-python3}
 tag=$kind
 case $kind in
@@ -133,7 +135,7 @@ cleanup() {
 		wait "$dpid" 2>/dev/null || true
 	fi
 	if [ "$keep" -eq 0 ]; then
-		"$tart_sh" delete "$name" >&2 || echo "$tag: WARNING: could not delete $name" >&2
+		guest_delete "$tag" "$name"
 	else
 		echo "$tag: guest $name kept (--keep): delete it with vm/macos/tart.sh delete $name" >&2
 	fi

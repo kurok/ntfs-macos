@@ -18,6 +18,8 @@ set -u
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 name=ntfsmac-rdir-$$
 deps_tar= sizes="1000 10000" reps=3 out= keep=0 strict= tmo=5400
 die2() { echo "readdir_vm: $*" >&2; exit 2; }
@@ -48,7 +50,7 @@ tarball=$(awk '$1 == "ntfs-3g" { n = split($3, a, "/"); print a[n] }' "$root/thi
 
 cleanup() {
 	if [ "$keep" -eq 0 ]; then
-		"$tart_sh" delete "$name" >&2 || echo "readdir_vm: WARNING: could not delete $name" >&2
+		guest_delete readdir_vm "$name"
 	else
 		echo "readdir_vm: guest $name kept (--keep): delete it with vm/macos/tart.sh delete $name" >&2
 	fi

@@ -95,7 +95,7 @@ if(NTFSMAC_SHELLCHECK)
                    packaging/bom-check.sh tests/unit/packaging/bom_check_test.sh tests/unit/packaging/root_only_test.sh
                    tests/unit/packaging/postinstall_fail_test.sh
                    packaging/sign-and-notarize.sh tests/unit/packaging/sign_and_notarize_test.sh
-                   scripts/make-source-release.sh scripts/lib/label.sh scripts/lib/tree.sh scripts/release-local.sh tests/unit/packaging/source_release_test.sh
+                   scripts/make-source-release.sh scripts/lib/guest.sh scripts/lib/label.sh scripts/lib/tree.sh scripts/release-local.sh tests/unit/packaging/source_release_test.sh
                    scripts/repro-check.sh tests/unit/packaging/repro_check_test.sh
                    scripts/sign-release.sh tests/unit/packaging/release_signing_test.sh vm/macos/guest-login-check.sh
                    tests/unit/packaging/guest_login_check_test.sh

@@ -80,6 +80,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 fx=
 deps_tar=
 outdir=
@@ -387,7 +389,7 @@ share_up() {
 }
 share_down() {
 	[ -n "$g" ] || return 0
-	"$tart_sh" delete "$g" >>"$outdir/share.log" 2>&1 || echo "dmn_all: WARNING: could not delete $g" >&2
+	guest_delete dmn_all "$g" "$outdir/share.log"
 	g=
 }
 # share_clean: 0 when the shared guest's state is again the one recorded after its boot, and macFUSE's services are those

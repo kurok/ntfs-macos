@@ -36,6 +36,8 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
+# shellcheck source=../../../scripts/lib/guest.sh
+. "$root/scripts/lib/guest.sh"
 py=${PYTHON:-python3}
 out=
 fx=
@@ -78,7 +80,7 @@ started=$($py -B -c 'import time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time
 vm_up=0
 cleanup() {
 	if [ "$vm_up" -eq 1 ] && [ "$keep" -eq 0 ]; then
-		"$tart_sh" delete "$name" >&2 || echo "leaks: WARNING: could not delete $name" >&2
+		guest_delete leaks "$name"
 	elif [ "$vm_up" -eq 1 ]; then
 		echo "leaks: guest $name kept (--keep): delete it with vm/macos/tart.sh delete $name" >&2
 	fi

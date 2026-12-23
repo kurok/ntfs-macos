@@ -42,9 +42,8 @@ typedef struct names_result {
 } names_result;
 
 /*
- * Run both checks. `budget_ms` is the time allowed for them (negative: the default
- * of probe_core.h; 0: already spent). `reasons` holds the reason codes of the checks
- * before. The volume is only read.
+ * Run both checks. `budget_ms` is the time allowed for them (0 or less: already spent).
+ * `reasons` holds the reason codes of the checks before. The volume is only read.
  */
 void names_scan(ntfs_volume *vol, int64_t budget_ms, uint32_t reasons, names_result *r);
 

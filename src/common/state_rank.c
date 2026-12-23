@@ -3,7 +3,7 @@
  * The one severity table of the probe states (docs/ARCHITECTURE.md section 3.1):
  *   unsupported > corrupt > mirror_split > hibernated > fast_startup >
  *   unclean_log > dirty_flag > names_not_nfc > unknown > clean.
- * The probe derives `state` from it (src/probe/state.c, probe_state_rank()); the public
+ * The probe derives `state` from it (src/probe/state.c, probe_state_of_reasons()); the public
  * accessor is ntfsmac_probe_state_severity() of include/ntfsmac/probe.h. The verdict parser
  * does not use it: it applies no state-versus-reason consistency rule beyond the cross-field
  * rules of section 3.1.

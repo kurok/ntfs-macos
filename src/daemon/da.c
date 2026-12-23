@@ -88,8 +88,9 @@ static void copy_kind(CFTypeRef s, char *buf, size_t cap)
  * the field is stored as "", which the binding takes as no answer (never as "the same disk").
  * The cases are logged apart (T-M7-29); a warning only for an NTFS candidate, whose attach then
  * fails closed, and only once per disk and change of the case (every description of the disk,
- * also each attach and each change callback, goes through here); DEBUG otherwise. Only
- * candidates are recorded, and on_disappeared() forgets the disk.
+ * also each attach and each change callback, goes through here). The others get DEBUG, which the
+ * daemon never writes (ntfsmac/log.h): another disk, and a case that was logged before, are not in
+ * its log. Only candidates are recorded, and on_disappeared() forgets the disk.
  */
 enum { MP_KEPT = 0, MP_ABSENT = 1, MP_TOO_LONG = 2, MP_NOT_UTF8 = 3 };
 static pthread_mutex_t g_mp_note_mu = PTHREAD_MUTEX_INITIALIZER;

@@ -3,6 +3,7 @@
 
 #include <stdarg.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -34,7 +35,7 @@ ntfsmac_log_level ntfsmac_log_get_level(void)
 	return (ntfsmac_log_level)atomic_load(&g_level);
 }
 
-int ntfsmac_log_enabled(ntfsmac_log_level level)
+static bool log_enabled(ntfsmac_log_level level)
 {
 	return level != NTFSMAC_LOG_NONE && (int)level >= atomic_load(&g_level);
 }
@@ -69,7 +70,7 @@ void ntfsmac_log(ntfsmac_log_level level, const char *fmt, ...)
 	va_list ap;
 	int n;
 
-	if (!ntfsmac_log_enabled(level))
+	if (!log_enabled(level))
 		return;
 
 	va_start(ap, fmt);

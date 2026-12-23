@@ -53,13 +53,12 @@ int main(void)
 	ntfsmac_log_set_level(NTFSMAC_LOG_DEBUG);
 	NTFSMAC_LOGD("dbg");
 	CHECK(g_count == 4);
-	CHECK(ntfsmac_log_enabled(NTFSMAC_LOG_DEBUG));
 
 	/* NONE suppresses everything. */
 	ntfsmac_log_set_level(NTFSMAC_LOG_NONE);
 	NTFSMAC_LOGE("silent");
+	ntfsmac_log(NTFSMAC_LOG_NONE, "NONE is a threshold, not the level of a message");
 	CHECK(g_count == 4);
-	CHECK(!ntfsmac_log_enabled(NTFSMAC_LOG_ERROR));
 
 	/* Long messages are truncated and marked, not overflowed. */
 	ntfsmac_log_set_level(NTFSMAC_LOG_INFO);

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-PRV-01..09: the privileged operations behind the five checks (src/daemon/ctl_journal.c;
+ * U-DMN-PRV-01..11: the privileged operations behind the five checks (src/daemon/ctl_journal.c;
  * ARCHITECTURE.md sections 3.2, 3.4, 3.5, ADR-017). Host test: the fresh probe, the volume
  * registry and the marker write are fakes; the journal is the real library on a temporary
  * directory. Checks 1 to 4 are tested with the dispatcher (tests/unit/ctl).
@@ -10,6 +10,8 @@
  *   03 live session on another disk (a clone)            07 repair sync_mirror (T-M4-16)
  *   04 repair --clear-dirty                              08 arguments
  *   09 both repairs after a name walk that ran out of time (T-M7-81)
+ *   10 the same, after an earlier probe that found damage
+ *   11 both repairs while an attach is probing the disk (T-M7-81)
  *   U-CTL-PRIV-BEGUN (M7-D03): a begun session refuses them whatever the volume's state;
  *   U-CTL-PRIV-HELD-1/2 (M7-F06): a device that may still be held refuses both repair actions;
  *   a repair volmark killed and not reaped is reported to the registry
@@ -61,15 +63,17 @@ typedef struct fake {
 	ntfsmac_volrec rec;
 	int known_calls;
 	char known_bsd[32];
+	bool attach_probes; /* an attach began to probe after the request was accepted, and still does */
 } fake;
 
-static uint32_t f_known(void *ctx, const char *bsd, uint32_t fresh)
+static bool f_known(void *ctx, const char *bsd, uint32_t fresh, uint32_t *known)
 {
 	fake *f = ctx;
 
 	f->known_calls++;
 	snprintf(f->known_bsd, sizeof f->known_bsd, "%s", bsd);
-	return ntfsmac_volrec_add_codes(&f->rec, fresh);
+	*known = ntfsmac_volrec_add_codes(&f->rec, fresh);
+	return !f->attach_probes;
 }
 
 static void f_held(void *ctx, const char *bsd)
@@ -818,6 +822,54 @@ static void test_earlier_finding(void)
 }
 
 /*
+ * U-DMN-PRV-11 (T-M7-81): an attach is probing the disk, for the first time or again, while a repair is
+ * asked for. What it will find is not known, so no repair is made: not when it runs at the start of
+ * the request (no second probe then), and not when it runs after the probe of the request, whether
+ * that one ran out of time or not. When the attach has its verdict, that decides as before.
+ */
+static void test_attach_is_probing(void)
+{
+	const uint32_t late = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT);
+	const uint32_t failed = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_CHECK_FAILED);
+	const char *const act[2] = {"clear_dirty", "sync_mirror"};
+	rig r;
+	int i, slow;
+
+	for (i = 0; i < 2; i++)
+		for (slow = 0; slow < 2; slow++) {
+			const ntfsmac_probe_verdict show = i ? split_verdict() : dirty_verdict();
+			ntfsmac_probe_verdict seen = show;
+
+			rig_init(&r);
+			r.f.after_set = true;
+			r.f.after_verdict = clean_verdict();
+			r.f.verdict = show;
+			r.f.verdict.reason_codes |= slow ? late : 0;
+			r.f.vol.probing = true;
+			refused(&r, rp(&r, act[i], GOOD_LABEL, GOOD_SERIAL), "mounted");
+			CHECK_EQ_INT(r.f.probes, 0);
+			r.f.vol.probing = false;
+			r.f.attach_probes = true;
+			refused(&r, rp(&r, act[i], GOOD_LABEL, GOOD_SERIAL), "mounted");
+			CHECK_EQ_INT(r.f.probes, 1);
+			CHECK_EQ_INT(r.f.clears + r.f.syncs, 0);
+			/* the attach has ended: it found damage */
+			r.f.attach_probes = false;
+			seen.reason_codes |= failed;
+			CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&r.f.rec, &seen), NTFSMAC_DMN_OK);
+			if (slow) {
+				refused(&r, rp(&r, act[i], GOOD_LABEL, GOOD_SERIAL), "earlier_finding");
+				CHECK_EQ_INT(r.f.clears + r.f.syncs, 0);
+				/* or nothing but the time */
+				CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&r.f.rec, &show), NTFSMAC_DMN_OK);
+			}
+			CHECK_EQ_INT(rp(&r, act[i], GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+			CHECK_EQ_INT(r.f.clears + r.f.syncs, 1);
+			rig_done(&r);
+		}
+}
+
+/*
  * U-DMN-PRV-09 (T-M7-81): the name walk of the fresh probe ran out of time. Both repairs are made,
  * through the real gates, and the reply says so (`name_check`), which is what the CLI warns about.
  * With CHECK_FAILED (a read error or damage, also when the time ran out as well), or with the code
@@ -1361,6 +1413,7 @@ int main(void)
 	test_sync_mirror();
 	test_name_check_timed_out();
 	test_earlier_finding();
+	test_attach_is_probing();
 	test_volmark_table();
 	test_held();
 	test_begun_session();

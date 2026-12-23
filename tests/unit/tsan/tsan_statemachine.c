@@ -315,8 +315,8 @@ int main(void)
 	CHECK(refused > 10000);
 	printf("tsan_statemachine: %u events accepted, %u refused, %u volumes ended Gone\n", ok,
 	       refused, gone);
-	if (check_failures() != 0) {
-		fprintf(stderr, "%d check(s) failed\n", check_failures());
+	if (g_failures != 0) {
+		fprintf(stderr, "%d check(s) failed\n", g_failures);
 		return 1;
 	}
 	return 0;

@@ -352,9 +352,13 @@ run_driver() {
 # /Library/PrivilegedHelperTools/io.macfuse.app.launchservice.daemon) are started by the system at the first macFUSE mount
 # of a boot and kept (seen in the run of 2026-11-25: the only difference after spawn). They are listed apart, after
 # "-- macfuse", with their pids: share_clean compares them with a second baseline taken after the first driver.
+# /sbin (mount) is not in the PATH of the guest's exec shell. A guest always has its root mount, so no mount table is a
+# failed look and never an empty one: two empty ones would be equal (T-M7-131).
 guest_state() {
-	"$tart_sh" exec "$1" -- 'echo "-- volumes"; ls -A /Volumes
-echo "-- mounts"; mount | sort
+	"$tart_sh" exec "$1" -- 'PATH=/sbin:/usr/sbin:$PATH
+m=$(mount) && [ -n "$m" ] || { echo "guest_state: no mount table" >&2; exit 1; }
+echo "-- volumes"; ls -A /Volumes
+echo "-- mounts"; printf "%s\n" "$m" | sort
 echo "-- images"; hdiutil info 2>/dev/null | grep "^image-path" | sort
 echo "-- processes"; ps -axo comm= | grep -E "ntfs-3g|ntfsmac|fuse|_vm\$|sandbox_|jstub|spawn_stub" |
 	grep -v -e "/io\.macfuse\.app\.fsmodule\.macfuse-local\$" -e "^/Library/PrivilegedHelperTools/io\.macfuse\.app\.launchservice\.daemon\$" | sort
@@ -400,7 +404,9 @@ share_clean() {
 	b=$state/share/$g
 	sed '/^-- macfuse$/,$d' "$b.base" >"$b.main"
 	while :; do
+		sc_read=0
 		if guest_state "$g" >"$b.now" 2>>"$outdir/share.log"; then
+			sc_read=1
 			sed '/^-- macfuse$/,$d' "$b.now" >"$b.nmain"
 			sed '1,/^-- macfuse$/d' "$b.now" >"$b.nmf"
 			if cmp -s "$b.main" "$b.nmain"; then
@@ -419,6 +425,10 @@ share_clean() {
 		[ "$sc_i" -lt 3 ] || break
 		sleep 5
 	done
+	if [ "$sc_read" -eq 0 ]; then
+		echo "dmn_all: the state of $g could not be read (share.log)"
+		return 1
+	fi
 	echo "dmn_all: the state of $g differs from the one after its boot (or its macFUSE services from their baseline):"
 	diff "$b.main" "$b.nmain" 2>/dev/null | sed 's/^/dmn_all:   /' || true
 	if [ -f "$b.mf" ]; then

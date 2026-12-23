@@ -55,12 +55,43 @@ exec)
 	n=$1; shift; [ "$1" != -- ] || shift
 	[ -d "$g/$n" ] || exit 1
 	case $* in
-	*"-- volumes"*) echo "-- volumes"; echo "Macintosh HD"; cat "$g/$n/dirt" 2>/dev/null; echo "-- macfuse"; cat "$g/$n/mf" 2>/dev/null; true ;;
+	*"-- volumes"*)
+		# the text of the command runs for real in a local shell, with the stand-ins of GUEST_BIN. As in a guest, the PATH
+		# has no /sbin: the stand-in for mount is in $STUB_DIR/sbin, and only an added /sbin leads there (T-M7-131)
+		c=$(printf '%s\n' "$*" | sed "s#/sbin:/usr/sbin:#$STUB_DIR/sbin:#")
+		STUB_GUEST=$g/$n PATH=$STUB_DIR/gbin:/usr/bin:/bin /bin/sh -c "$c" ;;
 	*) echo "exec $n" >>"$STUB_DIR/tart.log" ;;
 	esac ;;
 *) exit 2 ;;
 esac
 '''
+
+# the programs that guest_state of dmn_all.sh asks in the guest: name -> text. $STUB_GUEST is the guest's directory; it can
+# hold `dirt` (names left in /Volumes), `mounts` (more lines of the mount table) and `mf` (macFUSE's services: pid path state)
+GUEST_BIN = {
+    "gbin/ls": r'''#!/bin/sh
+case $* in *" /Volumes") echo "Macintosh HD"; cat "$STUB_GUEST/dirt" 2>/dev/null; exit 0 ;; esac
+exit 1
+''',
+    "gbin/ps": r'''#!/bin/sh
+case $* in
+*pid=*) [ ! -f "$STUB_GUEST/mf" ] || awk '{ print " " $1, ($3 == "ok" ? "S" : substr($3, 8)), $2 }' "$STUB_GUEST/mf" ;;
+*) echo /sbin/launchd ;;
+esac
+''',
+    "gbin/hdiutil": "#!/bin/sh\nexit 0\n",
+    "gbin/sudo": "#!/bin/sh\nexit 0\n",
+    # STUB_MOUNT: fail (an error, no text) or empty (no text), from the second look on with the prefix "later-"
+    "sbin/mount": r'''#!/bin/sh
+echo look >>"$STUB_GUEST/looks"
+m=${STUB_MOUNT:-}
+case $m in later-*) if [ "$(wc -l <"$STUB_GUEST/looks")" -gt 1 ]; then m=${m#later-}; else m=; fi ;; esac
+case $m in fail) echo "mount: broken" >&2; exit 1 ;; empty) exit 0 ;; esac
+echo "/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)"
+cat "$STUB_GUEST/mounts" 2>/dev/null
+exit 0
+''',
+}
 
 DRIVER_STUB = r'''#!/bin/sh
 # stub driver: NAME from the script name (and --sandbox); a guest of its own unless --guest
@@ -106,6 +137,7 @@ i=0; : >"$out"
 while [ "$i" -lt "$p" ]; do echo "PASS: $n $i" >>"$out"; i=$((i + 1)); done
 [ -z "$(val "${STUB_FAILS:-}" "$n")" ] || echo "FAIL: $n broke" >>"$out"
 [ -z "$(val "${STUB_DIRTY:-}" "$n")" ] || [ -z "$guest" ] || echo "/Volumes/left-by-$n" >"$STUB_DIR/guests/$guest/dirt"
+[ -z "$(val "${STUB_LEFT_MOUNT:-}" "$n")" ] || [ -z "$guest" ] || echo "ntfs on /private/tmp/left-by-$n (macfuse)" >"$STUB_DIR/guests/$guest/mounts"
 # macFUSE's two services as the guest's ps would list them (pid path state): started, restarted, doubled, wedged
 fsm=/Library/Filesystems/macfuse.fs/Contents/Resources/macfuse.app/Contents/Extensions/io.macfuse.app.fsmodule.macfuse-local.appex/Contents/MacOS/io.macfuse.app.fsmodule.macfuse-local
 lsd=/Library/PrivilegedHelperTools/io.macfuse.app.launchservice.daemon
@@ -146,6 +178,8 @@ class DmnAllTest(unittest.TestCase):
         shutil.copy(os.path.join(REPO, "scripts", "lib", "guest.sh"), os.path.join(self.fake, "scripts", "lib"))
         self.sd = os.path.join(d, "stub")
         os.makedirs(self.sd)
+        for name, text in GUEST_BIN.items():
+            put(os.path.join(self.sd, name), text)
         self.out = os.path.join(d, "out")
         self.slots = os.path.join(d, "slots")
         self.fx = os.path.join(d, "fx")
@@ -310,6 +344,42 @@ class DmnAllTest(unittest.TestCase):
         self.assertEqual(ev["journal"][2], ev["mirror"][2])
         self.assertIn("left-by-errwatch", r.stdout.decode())  # the difference is shown
         self.assert_clean_end()
+
+    def share_log(self):
+        with open(os.path.join(self.out, "share.log")) as f:
+            return f.read()
+
+    def test_the_mount_table_is_part_of_the_state(self):
+        # errwatch leaves a mount outside /Volumes: only the mount table shows it (T-M7-131)
+        r = self.run_all(*SHARED, STUB_LEFT_MOUNT="errwatch=1")
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        ev = self.events()
+        self.assertEqual(len({ev[n][2] for n in ("spawn", "spawn-sbx", "errwatch")}), 1, ev)
+        self.assertNotEqual(ev["errwatch"][2], ev["journal"][2])
+        self.assertEqual(ev["journal"][2], ev["mirror"][2])
+        self.assertIn("> ntfs on /private/tmp/left-by-errwatch (macfuse)", r.stdout.decode())
+        self.assertNotIn("not found", self.share_log())  # every program of the command is found in the guest
+        self.assert_clean_end()
+
+    def test_no_mount_table_is_a_failed_look(self):
+        for how in ("fail", "empty"):
+            with self.subTest(how=how):
+                # at the first look: no baseline, so every driver gets a guest of its own
+                r = self.run_all("spawn", "journal", STUB_MOUNT=how)
+                self.assertEqual(r.returncode, 0, r.stderr.decode())
+                ev = self.events()
+                self.assertEqual((ev["spawn"][2], ev["journal"][2]), ("own", "own"))
+                self.assertIn("could not be set up", r.stdout.decode())
+                self.assert_clean_end()
+                # after a driver: the guest is not taken as clean
+                r = self.run_all("spawn", "journal", STUB_MOUNT="later-" + how)
+                self.assertEqual(r.returncode, 0, r.stderr.decode())
+                ev = self.events()
+                self.assertTrue(ev["spawn"][2].startswith("ntfsmac-share1-"), ev)
+                self.assertTrue(ev["journal"][2].startswith("ntfsmac-share2-"), ev)
+                self.assertIn("could not be read", r.stdout.decode())
+                self.assertIn("no mount table", self.share_log())
+                self.assert_clean_end()
 
     def test_macfuse_services_get_a_second_baseline_after_the_first_driver(self):
         # started by spawn and kept: the guest stays shared; restarted by journal: mirror gets a fresh guest

@@ -6,9 +6,9 @@ Those scripts hold hand-written lists: a `tar -cf - <files>` run under `cd "$roo
 to the guest, and `cc ... <files>` lines that build them there. A module that gains a new file (the spawn
 module got spawn_holder.{c,h}, usermap.{c,h} and usermap_file.{c,h}) breaks the guest build, and the failure
 shows only in the full run in the VM. This check finds the gap on the host. For each script:
-  - only the tar whose `tar -xf - -C ~/ntfsmac/DIR` goes to the guest build directory of the script
-    (`d=$HOME/ntfsmac/DIR`, where the cc lines run) counts; the other tars (NTFS-3G build inputs, images)
-    are ignored;
+  - only the tar whose `tar -xf - -C ~/ntfsmac/DIR`, or `vmd_unpack DIR` (scripts/lib/vm-driver.sh), goes to the
+    guest build directory of the script (`d=$HOME/ntfsmac/DIR`, where the cc lines run) counts; the other tars
+    (NTFS-3G build inputs, images) are ignored;
   (a) every local `#include "..."` of every .c file on a cc line, followed recursively through the headers it
       finds (looked up next to the including file, then in the -I paths of that cc line, relative to the
       repository root as in the guest), must be inside the tar list (a listed file, or a file under a listed
@@ -87,7 +87,7 @@ def parse(text):
             loops[m.group(1)] = m.group(2).split()
         elif s == "done":
             loops = {}
-        m = re.search(r'\(cd "\$root" && tar -cf - (.*?)\)\s*\|.*tar -xf - -C ~/ntfsmac/(\w+)', s)
+        m = re.search(r'\(cd "\$root" && tar -cf - (.*?)\)\s*\|.*(?:tar -xf - -C ~/ntfsmac/|\bvmd_unpack )(\w+)', s)
         if m:
             tars.append((m.group(2), m.group(1).split()))
             continue

@@ -29,8 +29,9 @@ root=$(CDPATH='' cd -- "$here/../../.." && pwd)
 tart_sh=$root/vm/macos/tart.sh
 # shellcheck source=../../../scripts/lib/guest.sh
 . "$root/scripts/lib/guest.sh"
-# shellcheck source=../../../scripts/lib/deps.sh
-. "$root/scripts/lib/deps.sh"
+vmd_who=spawn_vm
+# shellcheck source=../../../scripts/lib/vm-driver.sh
+. "$root/scripts/lib/vm-driver.sh"
 name=ntfsmac-spawn-$$
 shared=0 # 1: --guest, a running guest of dmn_all.sh shared with other drivers (not cloned, not deleted here)
 out=
@@ -52,28 +53,10 @@ cleanup() {
 }
 guest_traps cleanup
 
-tarball=$(deps_get "$root/third_party/deps.lock" ntfs-3g file)
-[ -n "$tarball" ] || { echo "spawn_vm: no ntfs-3g entry in third_party/deps.lock" >&2; exit 2; }
-[ -f "$root/third_party/cache/$tarball" ] || { echo "spawn_vm: $root/third_party/cache/$tarball is missing; run scripts/fetch-deps.sh ntfs-3g" >&2; exit 2; }
+vmd_need_tarball
 
-if [ "$shared" -eq 0 ]; then
-	"$tart_sh" clone "$name" --from golden >&2
-	"$tart_sh" run "$name" >&2
-fi
-
-# In a shared guest the first driver builds NTFS-3G and stamps ~/ntfsmac/deps-built with the guest name; the
-# others use that build (the same command, sources and patches; the drivers only read ~/ntfsmac/deps).
-if [ "$shared" -eq 1 ] && "$tart_sh" exec "$name" -- "test \"\$(cat ~/ntfsmac/deps-built 2>/dev/null)\" = '$name'" 2>/dev/null; then
-	echo "spawn_vm: NTFS-3G is already built in the shared guest $name" >&2
-else
-	echo "spawn_vm: building NTFS-3G in the guest" >&2
-	(cd "$root" && tar -cf - scripts/build-ntfs3g.sh scripts/fetch-deps.sh third_party/deps.lock \
-		third_party/patches src/probe "third_party/cache/$tarball") |
-		tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/tree && mkdir -p ~/ntfsmac/tree && tar -xf - -C ~/ntfsmac/tree'
-	"$tart_sh" exec "$name" -- 'cd ~/ntfsmac/tree && sh scripts/build-ntfs3g.sh --fuse external --jobs 4 --prefix ~/ntfsmac/deps --build-dir ~/ntfsmac/build 2>&1' >&2 ||
-		{ echo "spawn_vm: guest build failed" >&2; exit 2; }
-	[ "$shared" -eq 0 ] || "$tart_sh" exec "$name" -- "echo '$name' >~/ntfsmac/deps-built" >&2
-fi
+vmd_guest
+vmd_ntfs3g
 
 echo "spawn_vm: copying the sources of the module and the driver" >&2
 (cd "$root" && tar -cf - include src/daemon/spawn.c src/daemon/mounts.c src/daemon/mounts.h src/daemon/unreaped.c src/daemon/unreaped.h src/daemon/spawn_config.h src/daemon/internal.h \
@@ -82,7 +65,7 @@ echo "spawn_vm: copying the sources of the module and the driver" >&2
 	src/daemon/errwatch.c src/daemon/errwatch_io.c \
 	src/options src/sanitize src/common/label_cp.c src/common/label_cp_data.h src/common/utf8_hex.h src/common/posix.h src/common/mono.h src/common/log.c \
 	src/policy integration/sandbox tests/integration/daemon/spawn_vm.c tests/unit/spawn/spawn_stub.c) |
-	tart exec -i "$name" /bin/sh -c 'rm -rf ~/ntfsmac/spawn && mkdir -p ~/ntfsmac/spawn && tar -xf - -C ~/ntfsmac/spawn'
+	vmd_unpack spawn
 
 # The guest script: build, make the image, run. Quoted so that nothing expands on the host.
 guest='set -eu
@@ -119,11 +102,5 @@ sudo -n /usr/bin/pkill -9 -f "$work/" >/dev/null 2>&1 || true
 chmod 600 "$img"; sudo -n rm -rf "$work"
 exit $rc'
 
-rc=0
-if [ -n "$out" ]; then
-	"$tart_sh" exec "$name" -- "CASE=$case_name; SANDBOX=$sandbox; export CASE SANDBOX; $guest" >"$out" 2>&1 || rc=$?
-	cat "$out"
-else
-	"$tart_sh" exec "$name" -- "CASE=$case_name; SANDBOX=$sandbox; export CASE SANDBOX; $guest" || rc=$?
-fi
-exit "$rc"
+vmd_run "$out" "CASE=$case_name; SANDBOX=$sandbox; export CASE SANDBOX; $guest"
+exit "$vmd_rc"

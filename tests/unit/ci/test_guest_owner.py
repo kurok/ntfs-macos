@@ -476,6 +476,8 @@ class EveryScriptTest(unittest.TestCase):
 
     # deletes the guest that is there before it makes a new one, on purpose (--rebuild)
     EXCEPT = {"vm/macos/provision-finder-base.sh"}
+    # the lines that make a guest: tart.sh itself, vmd_guest of scripts/lib/vm-driver.sh, or a driver that is called
+    MAKES = r'^[^#\n]*("\$tart_sh" clone|\bvmd_guest$|dmn_vm\.sh")'
 
     @staticmethod
     def scripts():
@@ -498,7 +500,7 @@ class EveryScriptTest(unittest.TestCase):
             n += 1
             m = re.search(r'^\. "\$(root|here)/(scripts/)?lib/guest\.sh"$', text, re.M)
             self.assertIsNotNone(m, "%s does not read scripts/lib/guest.sh" % rel)
-            first = re.search(r'^[^#\n]*("\$tart_sh" clone|dmn_vm\.sh")', text, re.M)
+            first = re.search(self.MAKES, text, re.M)
             if first:
                 self.assertLess(m.start(), first.start(), rel)
         self.assertGreaterEqual(n, 24)
@@ -513,7 +515,7 @@ class EveryScriptTest(unittest.TestCase):
                 continue
             traps = re.search(r"^guest_traps cleanup$", text, re.M)
             self.assertIsNotNone(traps, "%s: no `guest_traps cleanup`" % rel)
-            first = re.search(r'^[^#\n]*("\$tart_sh" clone|dmn_vm\.sh")', text, re.M)
+            first = re.search(self.MAKES, text, re.M)
             self.assertIsNotNone(first, rel)
             self.assertLess(traps.start(), first.start(), "%s: the clone comes before the clean-up is set" % rel)
             self.assertNotRegex(text, r"(?m)^trap cleanup EXIT\ntrap ", rel)
@@ -522,7 +524,9 @@ class EveryScriptTest(unittest.TestCase):
     def test_a_script_that_makes_a_guest_has_a_clean_up(self):
         for rel in self.scripts():
             text = read(rel)
-            if re.search(r'^[^#\n]*"\$tart_sh" clone', text, re.M) and rel not in self.EXCEPT | {"vm/macos/provision-golden.sh"}:
+            if rel == "scripts/lib/vm-driver.sh":  # makes the guest for the script that reads it
+                continue
+            if re.search(r'^[^#\n]*("\$tart_sh" clone|\bvmd_guest$)', text, re.M) and rel not in self.EXCEPT | {"vm/macos/provision-golden.sh"}:
                 self.assertIn("guest_delete ", text, rel)
 
 

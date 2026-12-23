@@ -44,6 +44,10 @@ static void test_wording(void)
 	CHECK(has(NTFSMAC_NOTIFY_EJECTED_NO_FLUSH_CONFIRM, "Disk", NULL,
 		  "ejected, all data written; this drive did not confirm that its cache was flushed"));
 	CHECK(has(NTFSMAC_NOTIFY_SESSION_UNCLEAN, "Disk", NULL, "read-only next time"));
+	/* T-M7-146: chkdsk alone leaves the journal entry, and with it the volume read-only */
+	CHECK(has(NTFSMAC_NOTIFY_SESSION_UNCLEAN, "Disk", NULL,
+		  "run chkdsk /f on Windows, then attach it to this Mac, run sudo ntfsmac journal-clear, and "
+		  "unmount and mount it again."));
 	/* section 3.6, interrupted marking */
 	CHECK(has(NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED, "Disk", "Run chkdsk.",
 		  "this Mac was interrupted while marking the volume; data was not changed"));

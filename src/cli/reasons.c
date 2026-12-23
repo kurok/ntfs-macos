@@ -329,7 +329,7 @@ const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, si
 			return "No session journal entries: no volume was left open by this Mac.";
 		snprintf(buf, cap,
 			 "%ld volume(s) were left open by this Mac: the next mount of each is read-only until "
-			 "Windows chkdsk has run (or `ntfsmac journal-clear`).",
+			 "Windows chkdsk /f has run and, after it, `sudo ntfsmac journal-clear` on this Mac.",
 			 value);
 		return buf;
 	case NTFSMAC_CLI_DOCTOR_JOURNAL_CORRUPT:

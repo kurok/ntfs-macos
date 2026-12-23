@@ -214,6 +214,11 @@ static void test_tokens(void)
 	CHECK(ntfsmac_report_policy_note_token(NTFSMAC_POLICY_NOTE_NONE)[0] == '\0');
 	CHECK(ntfsmac_report_session_reason_token(NTFSMAC_SREASON_NONE)[0] == '\0');
 	CHECK(strstr(ntfsmac_report_reason_text("external_check"), "re-attach") != NULL);
+	/* T-M7-146: every step, chkdsk first: journal-clear cannot tell whether chkdsk was run, and it leaves
+	 * the present mount read-only */
+	CHECK(strstr(ntfsmac_report_reason_text("unclean_session"),
+		     "run chkdsk /f on Windows, then `sudo ntfsmac journal-clear` on this Mac, then unmount and "
+		     "mount it again") != NULL);
 	/* T-M7-141: the two words that have a notification of their own name the repair that exists for them */
 	CHECK(strstr(ntfsmac_report_reason_text("mirror_split"), "ntfsmac repair --sync-mirror") != NULL);
 	CHECK(strstr(ntfsmac_report_reason_text("marker_interrupted"), "ntfsmac repair --sync-mirror") != NULL);

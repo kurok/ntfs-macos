@@ -83,8 +83,8 @@ These are recorded in the repository and are not part of the table above.
   `unmount_running` and say not to unplug the drive, also when the volume is already gone from
   Finder and from `mount`. If the drive is
   unplugged before the volume was closed cleanly, it may be dirty or have an unclean log; it is
-  then mounted read-only until a Windows `chkdsk`, or `ntfsmac repair` where it applies, makes it
-  clean (section "Other behaviour that follows from the design").
+  then mounted read-only until a Windows `chkdsk /f` and, after it, `ntfsmac journal-clear`, or
+  `ntfsmac repair` where it applies (section "Other behaviour that follows from the design").
 - **Behaviour.** In the test environment that runs through the macFUSE module, an unmount right
   after a write phase with an fsync at the end sometimes does not finish. The daemon's bounded
   unmount gives up after 7 s while the unmount call stays blocked in the kernel and the FSKit
@@ -269,7 +269,7 @@ These are recorded in the repository and are not part of the table above.
 - macFUSE is not part of the package. You install it and approve its file system extension in
   System Settings yourself (`ntfsmac doctor` shows whether it is approved).
 - Volumes that are dirty, hibernated (Windows Fast Startup), have an unclean log, or hold names in
-  a form that cannot be handled are mounted read-only. `ntfsmac status <bsd>` shows the last check of a volume. A Windows `chkdsk`, or `ntfsmac repair` where it applies, is the way back to read/write.
+  a form that cannot be handled are mounted read-only. `ntfsmac status <bsd>` shows the last check of a volume. A Windows `chkdsk /f`, or `ntfsmac repair` where it applies, is the way back to read/write; when this Mac left the volume open, `ntfsmac journal-clear` after the `chkdsk` too (all steps: section "Back to read/write" of [REASONS.md](REASONS.md)).
 - `diskutil mount diskNsM` is not routed to this product; use `ntfsmac mount` (ARCHITECTURE.md
   section 8.3).
 - Intel Macs and macOS before 27 are not supported.

@@ -17,6 +17,7 @@
  *   a repair volmark killed and not reaped is reported to the registry
  *   U-DMN-VMK-01 (T-M7-76): the result table of volmark_table.h for both repair actions, with the
  *   text that the CLI shows for the reply
+ *   U-CTL-WIRE-02 (T-M7-105): the replies byte for byte
  */
 #include <errno.h>
 #include <stdlib.h>
@@ -32,6 +33,15 @@
 
 #define SERIAL UINT64_C(0x1122334455667788)
 #define NOW0 INT64_C(1700000000)
+
+#define CHECK_STR(got, want)                                                                      \
+	do {                                                                                      \
+		if (strcmp((got), (want)) != 0) {                                                 \
+			fprintf(stderr, "FAIL %s:%d: got  %s\n  want %s\n", __FILE__, __LINE__, (got), \
+				(want));                                                          \
+			g_failures++;                                                             \
+		}                                                                                 \
+	} while (0)
 
 typedef struct fake {
 	bool known;
@@ -1397,6 +1407,128 @@ static void test_begun_session(void)
 	rig_done(&r);
 }
 
+/*
+ * U-CTL-WIRE-02 (T-M7-105): every form of a reply of the two operations and of the `journal` member, byte
+ * for byte. The expected lines are written out and never made from ctl_proto.h: an `ntfsmac` of another
+ * version reads them.
+ */
+static void test_wire(void)
+{
+	static const char *const marker[] = {"pending", "set", "failed", "none"};
+	static const char *const state[] = {"open", "write_error"};
+	const uint32_t late = NTFSMAC_PROBE_REASON_BIT(NTFSMAC_PROBE_REASON_NAMES_TIMED_OUT);
+	ntfsmac_journal_entry e;
+	ntfsmac_probe_verdict v;
+	char buf[256], want[256];
+	rig r;
+	int m, s;
+
+	/* journal_clear */
+	rig_init(&r);
+	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
+	CHECK_EQ_INT(jc(&r, "wrong", GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
+	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"confirmation\"}");
+	CHECK_EQ_INT(jc(&r, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"cleared\",\"warning\":\"none\"}");
+	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1234, 10);
+	CHECK_EQ_INT(jc(&r, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_IO); /* the tombstone of this second is there */
+	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"failed\",\"status\":\"I/O error\",\"reason\":\"journal\"}");
+	r.f.later = 1;
+	CHECK_EQ_INT(jc(&r, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"cleared\",\"warning\":\"lost_flush\"}");
+	r.f.later = 2;
+	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_WRITE_ERROR, 0x1000, 11);
+	CHECK_EQ_INT(jc(&r, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"cleared\",\"warning\":\"write_error\"}");
+	rig_done(&r);
+
+	/* repair --clear-dirty */
+	rig_init(&r);
+	r.f.verdict = dirty_verdict();
+	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"none\",\"warning\":\"none\"}");
+	r.f.verdict.reason_codes |= late;
+	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"none\",\"warning\":\"none\","
+			   "\"name_check\":\"timed_out\"}");
+	r.f.verdict = dirty_verdict();
+	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
+	r.f.clear_status = NTFSMAC_DMN_E_IO;
+	r.f.clear_exit = 10;
+	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
+	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"volmark_refused\"}");
+	r.f.clear_exit = 12;
+	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_IO);
+	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"failed\",\"status\":\"I/O error\",\"reason\":\"volmark_failed\"}");
+	r.f.clear_status = NTFSMAC_DMN_OK;
+	r.f.clear_exit = 0;
+	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"removed\","
+			   "\"warning\":\"journal_entry\"}");
+	r.f.later = 1;
+	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1000, 9);
+	r.f.swap_in_clear = true;
+	CHECK_EQ_INT(rp(&r, "clear_dirty", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"repaired\",\"journal_entry\":\"kept\","
+			   "\"warning\":\"journal_entry\"}");
+	rig_done(&r);
+
+	/* repair --sync-mirror */
+	rig_init(&r);
+	r.f.verdict = split_verdict();
+	r.f.sync_status = NTFSMAC_DMN_E_IO;
+	r.f.sync_exit = 10;
+	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
+	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"volmark_refused\",\"state\":\"mirror_split\"}");
+	r.f.sync_exit = 15;
+	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_DENIED);
+	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"binding\",\"state\":\"mirror_split\"}");
+	r.f.sync_status = NTFSMAC_DMN_E_BUSY;
+	r.f.sync_exit = -4;
+	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_BUSY);
+	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"failed\",\"status\":\"busy\",\"reason\":\"volmark_failed\","
+			   "\"state\":\"unknown\"}");
+	r.f.sync_status = NTFSMAC_DMN_OK;
+	r.f.sync_exit = 0;
+	r.f.syncs = 0;
+	r.f.after_set = true;
+	r.f.after_verdict = clean_verdict();
+	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"repaired\",\"state\":\"clean\",\"journal_entry\":\"untouched\"}");
+	r.f.syncs = 0;
+	r.f.after_probe_fails = true;
+	r.f.verdict.reason_codes |= late;
+	CHECK_EQ_INT(rp(&r, "sync_mirror", GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
+	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"repaired\",\"state\":\"unknown\",\"journal_entry\":\"untouched\","
+			   "\"name_check\":\"timed_out\"}");
+	rig_done(&r);
+
+	/* the `journal` member of `status`: every marker with every state */
+	v = clean_verdict();
+	memset(&e, 0, sizeof e);
+	e.serial = SERIAL;
+	e.total_sectors = 131072;
+	e.session_id = 9;
+	e.created = 1700000000;
+	e.logfile_lsn_at_start = 0x1000;
+	for (m = 0; m < 4; m++)
+		for (s = 0; s < 2; s++) {
+			e.marker = (ntfsmac_journal_marker)m;
+			e.state = (ntfsmac_journal_state)s;
+			snprintf(want, sizeof want,
+				 "\"journal\":{\"marker\":\"%s\",\"state\":\"%s\",\"warning\":\"%s\","
+				 "\"left_open\":\"2023-11-14T22:13:20Z\"}",
+				 marker[m], state[s], s == 1 ? "write_error" : "none");
+			CHECK_EQ_INT(ntfsmac_priv_journal_member(&e, &v, buf, sizeof buf), strlen(want));
+			CHECK_STR(buf, want);
+		}
+	/* a time that is no date */
+	e.created = INT64_MAX;
+	CHECK(ntfsmac_priv_journal_member(&e, &v, buf, sizeof buf) > 0);
+	CHECK_STR(buf, "\"journal\":{\"marker\":\"none\",\"state\":\"write_error\",\"warning\":\"write_error\","
+		       "\"left_open\":\"unknown\"}");
+}
+
 int main(void)
 {
 	const char *t = getenv("TMPDIR");
@@ -1420,6 +1552,7 @@ int main(void)
 	test_confirmation();
 	test_names_and_args();
 	test_journal_member();
+	test_wire();
 	rm_tree(g_dir);
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);

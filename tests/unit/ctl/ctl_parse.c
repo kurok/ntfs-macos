@@ -304,6 +304,45 @@ static void test_names(void)
 	}
 }
 
+/*
+ * U-CTL-WIRE-01 (T-M7-105): the words of the protocol, written out. The daemon, the CLI and most tests
+ * take them from ctl_proto.h, so none of these sees a word that changed there; an installed `ntfsmac`
+ * of another version does. A new word is added here; a word that is here never changes.
+ */
+static void test_wire_words(void)
+{
+#define X2(id, word) word " "
+#define X1(word) word " "
+	CHECK(strcmp(NTFSMAC_CTL_CMD_LIST(X2), "list status mount unmount doctor journal_clear repair ") == 0);
+	CHECK(strcmp(NTFSMAC_CTL_REPAIR_ACTION_LIST(X2), "clear_dirty sync_mirror ") == 0);
+	CHECK(strcmp(NTFSMAC_CTL_ERROR_LIST(X2), "bad_json line_too_long unknown_command bad_field denied "
+						 "not_implemented failed internal ") == 0);
+	CHECK(strcmp(NTFSMAC_CTL_REFUSAL_LIST(X2),
+		     "peer_not_allowed not_admin spawned_process client_not_signed no_authorization "
+		     "authorization_replayed authorization_denied authorization_right_invalid check_unavailable "
+		     "wrong_channel ") == 0);
+	CHECK(strcmp(NTFSMAC_CTL_GATE_LIST(X2),
+		     "invalid_input no_entry probe_not_clean mounted_rw live_session probe_not_dirty_flag "
+		     "log_not_clean hiberfile flags mounted peer confirmation probe_not_mirror_split "
+		     "earlier_finding ") == 0);
+	CHECK(strcmp(NTFSMAC_CTL_WARNING_LIST(X1), "write_error lost_flush journal_entry ") == 0);
+#undef X1
+#undef X2
+#define X(member, word, cmd) #member ":" word ":" #cmd " "
+	CHECK(strcmp(NTFSMAC_CTL_OP_WORD_LIST(X),
+		     "REASON:no_volume:STATUS REASON:no_volume:MOUNT REASON:no_volume:UNMOUNT "
+		     "REASON:no_volume:JOURNAL_CLEAR REASON:no_volume:REPAIR REASON:journal_busy:STATUS "
+		     "REASON:stopping:MOUNT REASON:stopping:UNMOUNT REASON:not_ntfs:MOUNT REASON:wrong_state:MOUNT "
+		     "REASON:wrong_state:UNMOUNT REASON:unmount_running:MOUNT REASON:unmount_running:UNMOUNT "
+		     "REASON:passive_mode:MOUNT REASON:device_busy:REPAIR REASON:probe_failed:JOURNAL_CLEAR "
+		     "REASON:probe_failed:REPAIR REASON:entry_changed:JOURNAL_CLEAR REASON:journal:JOURNAL_CLEAR "
+		     "REASON:volmark_refused:REPAIR REASON:binding:REPAIR REASON:volmark_failed:REPAIR "
+		     "STATUS:busy:UNMOUNT ") == 0);
+#undef X
+	CHECK(strcmp(NTFSMAC_CTL_WARNING_NONE " " NTFSMAC_CTL_NAME_CHECK_TIMED_OUT " " NTFSMAC_CTL_REASON_NO_CONSOLE_USER,
+		     "none timed_out no_console_user") == 0);
+}
+
 int main(void)
 {
 	test_valid();
@@ -313,6 +352,7 @@ int main(void)
 	test_escapes();
 	test_control();
 	test_names();
+	test_wire_words();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

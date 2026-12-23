@@ -112,6 +112,7 @@ major=$(sw_vers -productVersion | sed 's/\..*//')
 # macFUSE: the check of step 2 of the package's preinstall, the same text (U-PKG-03 keeps both equal)
 refuse() { die "$1"; }
 fs_dir=/Library/Filesystems
+ext_dir=/Library/Extensions
 macfuse=$fs_dir/macfuse.fs
 # NTFSMAC_MACFUSE_MIN_* of src/daemon/internal.h (U-PKG-03 keeps them equal)
 min_major=5
@@ -145,6 +146,12 @@ conflict() {
 for e in "$fs_dir"/*; do
 	k=$(conflict "${e##*/}")
 	[ -z "$k" ] || log "WARNING: $k is installed ($e). The ntfs-macos daemon stays passive while it is there and mounts no NTFS volume by itself. Remove it with its own uninstaller to use ntfs-macos."
+done
+# the check of step 3 of preinstall
+for e in "$ext_dir"/*; do
+	[ -e "$e" ] || [ -L "$e" ] || continue
+	n=$(/usr/bin/printf '%s' "${e##*/}" | /usr/bin/tr '[:upper:]' '[:lower:]')
+	case $n in *ntfs*.kext) log "WARNING: an NTFS kernel extension is installed ($e). Two drivers could write to one volume, and the ntfs-macos daemon does not notice this one. Remove it with its own uninstaller." ;; esac
 done
 for t in codesign install launchctl security plutil pkgutil sudo awk sed strings stat env mktemp; do
 	command -v "$t" >/dev/null 2>&1 || die "missing tool: $t"

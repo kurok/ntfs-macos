@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Tests scripts/bootstrap.sh with stand-ins for every tool on a PATH that has nothing else (T-M7-130): without an
 # option Ninja is required, with --install it is optional and macOS, the processor, the Xcode command line tools and
-# macFUSE are checked, and a CMake that is too old fails both. Nothing is installed or built.
+# macFUSE with its library are checked, and a CMake that is too old fails both. Nothing is installed or built.
 # Registered with CTest as ci.bootstrap (tests/unit/ci/CMakeLists.txt).
 # Usage: tests/unit/ci/test_bootstrap.sh   (exit 0 = all pass)
 set -eu
@@ -16,6 +16,20 @@ fails=0
 # the minimum of the daemon, read as rule d of tests/unit/packaging/payload_lint.sh reads it
 min=$(awk '/^#define NTFSMAC_MACFUSE_MIN_(MAJOR|MINOR|PATCH)/ { printf "%s%s", sep, $3; sep = "." }' "$repo/src/daemon/internal.h")
 [ -n "$min" ] || { echo "FAIL  no minimum macFUSE version in src/daemon/internal.h"; exit 1; }
+
+# a copy with other paths for macFUSE. The check of the library is that of packaging/dev-install.sh, which is for macOS: on
+# another system its two commands get the options that this system has
+mkdir -p "$work/tree/scripts" "$work/tree/src/daemon" "$work/tree/packaging"
+cp "$repo/src/daemon/internal.h" "$work/tree/src/daemon/"
+# shellcheck disable=SC2016 # read by the copy
+sed -e 's|^libfuse=/.*|libfuse=$TEST_LIBFUSE|' -e 's|^macfuse=/.*|macfuse=$TEST_MACFUSE|' "$repo/scripts/bootstrap.sh" >"$work/tree/scripts/bootstrap.sh"
+if [ "$(uname -s)" = Darwin ]; then cp "$repo/packaging/dev-install.sh" "$work/tree/packaging/"; else
+	sed -e "s|/usr/bin/stat -f '%Su %Lp'|/usr/bin/stat -c '%U %a'|" -e 's|/bin/ls -lde|/bin/ls -ld|' "$repo/packaging/dev-install.sh" >"$work/tree/packaging/dev-install.sh"
+fi
+mkdir "$work/macfuse.fs"
+echo x >"$work/lib"
+ln -s "$work/lib" "$work/lib.link"
+ln -s "$work/macfuse.fs" "$work/macfuse.link"
 
 mkdir "$work/bin"
 for t in sed awk head dirname; do ln -s "$(command -v $t)" "$work/bin/$t"; done
@@ -31,11 +45,12 @@ good() {
 	stub ninja 'echo 1.13.2'
 	stub pkgconf 'echo 2.5.1'
 	stub cc 'echo "a C compiler"'
+	export TEST_MACFUSE="$work/macfuse.fs" TEST_LIBFUSE=/usr/bin/env # a file that only root can replace, on macOS and Linux
 }
 # expect STATUS TEXT NAME [OPTION]: the exit status, and a line of the output that starts with TEXT
 expect() {
 	rc=0
-	PATH=$work/bin CC='' /bin/sh "$repo/scripts/bootstrap.sh" ${4+"$4"} >"$work/out" 2>&1 || rc=$?
+	PATH=$work/bin CC='' /bin/sh "$work/tree/scripts/bootstrap.sh" ${4+"$4"} >"$work/out" 2>&1 || rc=$?
 	if [ "$rc" -eq "$1" ] && grep -q "^$2" "$work/out"; then
 		echo "PASS  $3"
 	else
@@ -67,6 +82,18 @@ stub plutil "echo ${min%.0}"
 expect 0 "ok       macFUSE ${min%.0}" "a macFUSE version without a last .0 is the same version" --install
 stub plutil 'exit 1'
 expect 1 '[A-Z]*  *macFUSE' "no macFUSE, --install" --install
+
+good
+TEST_LIBFUSE=$work/none
+expect 1 "MISSING  library $work/none of macFUSE $min" "macFUSE without its library, --install" --install
+expect 0 'All prerequisites present' "the library does not matter without --install"
+TEST_LIBFUSE=$work/lib
+expect 1 "WRONG    library $work/lib " "a library that a user can replace, --install" --install
+TEST_LIBFUSE=$work/lib.link
+expect 1 "WRONG    library $work/lib.link " "a link to such a library, --install" --install
+good
+TEST_MACFUSE=$work/macfuse.link
+expect 1 'WRONG    macFUSE: .* is a symbolic link' "a link in the place of macFUSE, --install" --install
 
 good
 stub sw_vers 'echo 26.4'

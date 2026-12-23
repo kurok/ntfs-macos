@@ -272,6 +272,20 @@ all_scripts | while IFS= read -r f; do
 done >"$work/unread"
 if [ ! -s "$work/unread" ] && [ "$(wc -l <"$work/users")" -ge 12 ]; then r=0; else r=1; cat "$work/unread"; fi
 check "every script that uses a function of vm-driver.sh reads it" $r
+# a step that fails ends a driver only when it is a plain command: with || or in a condition `set -e` does not work in it. And a
+# driver that does not end with the status of its test passes with a failed test.
+misuse() { # misuse FILE: the lines that break this rule
+	{ grep -nE '^[^#]*vmd_(guest|ntfs3g|run)([^a-z0-9_]|$)' "$1" || :; } | grep -vE '^[0-9]+:[[:space:]]*vmd_[a-z0-9]+([^|&]|2>&1)*$' || :
+	if grep -qE '^[[:space:]]*vmd_run ' "$1" && [ "$(grep -vE '^[[:space:]]*(#|$)' "$1" | tail -n 1)" != 'exit "$vmd_rc"' ]; then echo 'the end is not: exit "$vmd_rc"'; fi
+}
+all_scripts | while IFS= read -r f; do
+	[ "$f" = "$repo/scripts/lib/vm-driver.sh" ] || misuse "$f" | sed "s|^|$f: |"
+done >"$work/misuse"
+if [ ! -s "$work/misuse" ]; then r=0; else r=1; cat "$work/misuse"; fi
+check "the drivers call vmd_guest, vmd_ntfs3g and vmd_run as plain commands and end with the status of the test" $r
+printf '%s\n' 'vmd_guest || exit 2' 'if vmd_ntfs3g; then :; fi' '[ -n "$x" ] && vmd_guest' '# vmd_guest || :' 'x=$(vmd_ntfs3g_cmd) || :' \
+	"vmd_run \"\$out\" 'sh x 2>&1'" 'exit 0' >"$work/driver.sh"
+is "that check finds each of these" "$(misuse "$work/driver.sh" | cut -d: -f1 | tr '\n' ' ')" "1 2 3 the end is not "
 # a second copy of these lines is how twelve scripts came to differ in the flags of the build (T-M7-134)
 all_scripts | while IFS= read -r f; do
 	[ "$f" = "$repo/scripts/lib/vm-driver.sh" ] ||

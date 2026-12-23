@@ -7,8 +7,8 @@
 # Usage: scripts/bootstrap.sh [--install]
 #   (no option)  for developers and scripts/ci-local.sh, on macOS and Linux: CMake, Ninja (every CMake preset
 #                uses it), pkgconf and a C compiler
-#   --install    for a build from source that is installed (docs/INSTALL.md): macOS 27 or newer on arm64, macFUSE,
-#                the Xcode command line tools, CMake, pkgconf and a C compiler. Ninja is optional:
+#   --install    for a build from source that is installed (docs/INSTALL.md): macOS 27 or newer on arm64, macFUSE
+#                with a library that only root can replace, the Xcode command line tools, CMake, pkgconf and a C compiler. Ninja is optional:
 #                packaging/build-pkg.sh and packaging/dev-install.sh use make without it
 # Exit: 0 if all present, 1 otherwise, 2 usage error.
 set -eu
@@ -16,6 +16,7 @@ set -eu
 CMAKE_MIN="3.28"
 MACOS_MIN=27
 macfuse=/Library/Filesystems/macfuse.fs
+libfuse=/usr/local/lib/libfuse.2.dylib
 missing=0
 install=0
 
@@ -87,9 +88,20 @@ check_mac() {
 		v=$(plutil -extract CFBundleVersion raw -o - "$macfuse/Contents/Info.plist" 2>/dev/null) || v=
 	# "5.5.0", "5.5" or "5.5.1-beta" as the daemon reads it: the text after the digits is ignored
 	num=$(printf '%s\n' "$v" | sed -n 's/^\([0-9][0-9]*\(\.[0-9][0-9]*\)\{0,2\}\).*/\1/p')
-	if [ -n "$num" ] && version_ge "$num" "$min"; then
-		printf 'ok       macFUSE %s\n' "$v"
-		return 0
+	if [ -L "$macfuse" ]; then
+		printf 'WRONG    macFUSE: %s is a symbolic link\n' "$macfuse"
+	elif [ -n "$num" ] && version_ge "$num" "$min"; then
+		# the check of both installers, from the text of one of them: dev-install.sh cannot be sourced
+		eval "$(sed -n -e '/^# >>> root-only check/,/^# <<< root-only check/p' -e '/^lib_root_only() {$/,/^}$/p' \
+			"$(dirname -- "$0")/../packaging/dev-install.sh")"
+		if [ ! -f "$libfuse" ]; then
+			printf 'MISSING  library %s of macFUSE %s\n' "$libfuse" "$v"
+		elif ! lib_root_only "$libfuse"; then
+			printf 'WRONG    library %s of macFUSE: %s %s (only root may be able to replace it)\n' "$libfuse" "$(ro_show "$ro_bad")" "$ro_why"
+		else
+			printf 'ok       macFUSE %s\n' "$v"
+			return 0
+		fi
 	elif [ -n "$num" ]; then
 		printf 'TOO OLD  macFUSE %s (need >= %s)\n' "$v" "$min"
 	elif [ -d "$macfuse" ]; then

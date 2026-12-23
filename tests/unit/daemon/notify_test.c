@@ -68,6 +68,12 @@ static void test_wording(void)
 	CHECK(has(NTFSMAC_NOTIFY_MOUNTED_RO, "Disk", NULL, "Disk is mounted read-only."));
 	CHECK(has(NTFSMAC_NOTIFY_REFUSED, "Disk", "damaged", "was not mounted: damaged."));
 	CHECK(has(NTFSMAC_NOTIFY_STRAY_MOUNT, "Disk", NULL, "mounted another file system"));
+	/* T-M7-89: stopped as for a stray mount, but none was found: no word of one */
+	CHECK(has(NTFSMAC_NOTIFY_MOUNTS_UNCHECKED, "Disk", NULL,
+		  "Disk was detached. The mounts on this Mac could not be checked, so its session counts as not clean"));
+	/* also sent when the user unmounted the volume: it must not say that ntfsmac stopped it */
+	CHECK(!has(NTFSMAC_NOTIFY_MOUNTS_UNCHECKED, "Disk", NULL, "stopped"));
+	CHECK(!has(NTFSMAC_NOTIFY_MOUNTS_UNCHECKED, "Disk", NULL, "file system"));
 	/* #9: a writable mount left mounted at the restart; no label, never a disk-derived name */
 	CHECK(has(NTFSMAC_NOTIFY_LEFT_MOUNTED, NULL, NULL, "was left mounted when ntfsmac restarted"));
 	CHECK(has(NTFSMAC_NOTIFY_LEFT_MOUNTED, "Disk", NULL, "Eject it before you unplug its disk"));

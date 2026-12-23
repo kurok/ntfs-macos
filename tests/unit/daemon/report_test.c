@@ -210,6 +210,11 @@ static void test_tokens(void)
 		CHECK(u[0] != '\0' || i > (int)NTFSMAC_SREASON_BINDING_AFTER_MARK);
 		CHECK(u[0] == '\0' || ntfsmac_report_reason_text(u)[0] != '\0');
 	}
+	/* T-M7-89: a check of the mounts that could not decide has a word and a text of its own, not those of a stray mount */
+	CHECK(strcmp(ntfsmac_report_vreason_token(NTFSMAC_VREASON_MOUNTS_UNCHECKED), "mounts_unchecked") == 0);
+	CHECK(strstr(ntfsmac_report_reason_text("mounts_unchecked"), "could not be checked") != NULL);
+	CHECK(strstr(ntfsmac_report_reason_text("mounts_unchecked"), "file system") == NULL);
+	CHECK(strstr(ntfsmac_report_reason_text("stray_mount"), "mounted another file system") != NULL);
 	CHECK(ntfsmac_report_vreason_token(NTFSMAC_VREASON_NONE)[0] == '\0');
 	CHECK(ntfsmac_report_policy_note_token(NTFSMAC_POLICY_NOTE_NONE)[0] == '\0');
 	CHECK(ntfsmac_report_session_reason_token(NTFSMAC_SREASON_NONE)[0] == '\0');

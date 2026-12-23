@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-MW-01..23: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
+ * U-DMN-MW-01..24: the mount-table watcher of T-M4-08 (src/daemon/mountwatch.c, T-M4-06 review H1).
  * The decision is a pure function over lists; the bounded child runs real processes but touches
  * no mount. The real mount table and the force-unmount are covered by the VM driver.
  */
@@ -576,6 +576,65 @@ static void test_too_big(void)
 	CHECK(!ntfsmac_mw_step(&s, NTFSMAC_MW_READ_FAILED, NULL, 0, w, 3, -1, 20, NULL, kill_w, &o));
 	CHECK(!o.too_big && !o.stop_all && !kill_w[0] && !kill_w[1]);
 	CHECK_EQ_INT((int)s.fail_streak, 1);
+}
+
+/*
+ * U-DMN-MW-24 (T-M7-89): a worker is stopped for a stray mount, or because the check could not decide. Only the
+ * first is a stray row of its user; the log, the reason and the notice go by that answer. In each case the
+ * worker is marked, or the look of the teardown counts as found.
+ */
+static void test_stray_row(void)
+{
+	const size_t n = NTFSMAC_MW_RELEVANT_MAX + 3;
+	ntfsmac_mw_mount *m = calloc(n, sizeof *m);
+	bool *stray = calloc(n, sizeof *stray);
+	ntfsmac_mw_watch *s = calloc(1, sizeof *s);
+	ntfsmac_mw_worker w[2];
+	ntfsmac_mw_step_out o;
+	bool kill_w[2];
+	unsigned k;
+	size_t i;
+
+	CHECK(m != NULL && stray != NULL && s != NULL);
+	if (m == NULL || stray == NULL || s == NULL)
+		goto out;
+	wrk(&w[0], UID_A, "/Volumes/Data", true);
+	wrk(&w[1], UID_B, "/Volumes/Other", true);
+#define ROW(uid) ntfsmac_mw_stray_row(m, stray, o.judged ? o.kept : 0, (uid))
+
+	/* the last look of a teardown with one failed read, then a failure that lasts */
+	CHECK(!ntfsmac_mw_step(s, NTFSMAC_MW_READ_FAILED, NULL, 0, w, 2, -1, 0, NULL, kill_w, &o));
+	CHECK(ntfsmac_mw_self_found(&o, kill_w[0]) && !ROW(UID_A) && !ROW(UID_B));
+	for (k = 0; k < NTFSMAC_MW_FAIL_CHECKS; k++)
+		(void)ntfsmac_mw_step(s, NTFSMAC_MW_READ_FAILED, NULL, 0, w, 2, -1, NTFSMAC_MW_FAIL_MIN_MS + k, NULL,
+				      kill_w, &o);
+	CHECK(kill_w[0] && kill_w[1] && !ROW(UID_A) && !ROW(UID_B));
+
+	/* a table that is too big: the count of the check is the workers, not mounts */
+	CHECK(!ntfsmac_mw_step(s, NTFSMAC_MW_READ_TOO_BIG, NULL, 0, w, 2, -1, 0, NULL, kill_w, &o));
+	CHECK(o.nstray == 2 && kill_w[0] && kill_w[1] && !ROW(UID_A) && !ROW(UID_B));
+
+	/* user B has more FUSE mounts than can be judged, and user A has a stray one, in the same check */
+	for (i = 0; i < n; i++)
+		mnt(&m[i], "/Users/b/x", UID_B, true, 10 + i);
+	mnt(&m[0], "/Volumes/Data", UID_A, true, 2);
+	mnt(&m[1], "/Users/a/evil", UID_A, true, 5);
+	mnt(&m[n - 1], "/Volumes/Other", UID_B, true, 3);
+	wrk(&w[1], UID_B, "/Volumes/Other", true);
+	CHECK(ntfsmac_mw_step(s, NTFSMAC_MW_READ_OK, m, n, w, 2, -1, 0, stray, kill_w, &o));
+	CHECK(o.judged && o.overflow_uids == 1 && kill_w[0] && kill_w[1]);
+	CHECK(ROW(UID_A) && !ROW(UID_B));
+
+	/* a table with nothing stray */
+	mnt(&m[0], "/Volumes/Data", UID_A, true, 2);
+	mnt(&m[1], "/Volumes/Other", UID_B, true, 3);
+	CHECK(ntfsmac_mw_step(s, NTFSMAC_MW_READ_OK, m, 2, w, 2, -1, 0, stray, kill_w, &o));
+	CHECK(!kill_w[0] && !kill_w[1] && !ROW(UID_A) && !ROW(UID_B));
+#undef ROW
+out:
+	free(m);
+	free(stray);
+	free(s);
 }
 
 /*
@@ -1445,6 +1504,7 @@ int main(void)
 	test_step_stray();
 	test_self_found();
 	test_too_big();
+	test_stray_row();
 	test_identity();
 	test_kept_mount();
 	test_spawn_decisions();

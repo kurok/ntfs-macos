@@ -116,6 +116,8 @@ typedef enum ntfsmac_vol_reason {
 	                                 * is installed (passive mode), so no attach follows (T-M7-23) */
 	NTFSMAC_VREASON_STOPPING,       /* the daemon was stopping (SIGTERM): the attach ended before its
 	                                 * session; the next start attaches the disk again (T-M7-28) */
+	NTFSMAC_VREASON_MOUNTS_UNCHECKED, /* the mount table could not be judged, so the worker was stopped as
+	                                   * for a stray mount; none was found (T-M7-89) */
 	NTFSMAC_VREASON_COUNT_
 } ntfsmac_vol_reason;
 
@@ -2350,6 +2352,7 @@ typedef enum ntfsmac_notify_kind {
 	NTFSMAC_NOTIFY_VOLMARK_INTERRUPTED,
 	NTFSMAC_NOTIFY_MIRROR_SPLIT,
 	NTFSMAC_NOTIFY_STRAY_MOUNT, /* T-M4-08: the worker mounted another file system (H1) */
+	NTFSMAC_NOTIFY_MOUNTS_UNCHECKED, /* T-M7-89: stopped because the mounts could not be checked */
 	NTFSMAC_NOTIFY_LEFT_MOUNTED /* #9: a writable mount with a journal entry's name was left mounted */
 } ntfsmac_notify_kind;
 
@@ -2382,7 +2385,8 @@ ntfsmac_notify_kind ntfsmac_notify_refused_kind(const ntfsmac_probe_verdict *pv,
 /*
  * What a teardown tells the user and in which state it leaves the volume (section 4.5, T-M7-88; volrec.c).
  *
- * The notice, the first that fits: a stray mount; nothing when the session could not be settled; a clean-up
+ * The notice, the first that fits: a stray mount; a check of the mounts that could not decide (the volume was
+ * stopped for it); nothing when the session could not be settled; a clean-up
  * of the marker that was cut (the volume may not mount any more, so its remedy goes before all that is
  * said about the end of the session); then the report of the session. A session that did not end clean is
  * told with the holder of the device when there was one, else not at all when the write error that caused
@@ -2390,6 +2394,7 @@ ntfsmac_notify_kind ntfsmac_notify_refused_kind(const ntfsmac_probe_verdict *pv,
  */
 typedef struct ntfsmac_teardown_facts {
 	bool stray;             /* the worker mounted another file system */
+	bool unchecked;         /* the mounts could not be checked, which is handled like a stray mount (T-M7-89) */
 	bool settled;           /* the journal step could end the session; `report` and the next are valid */
 	bool clear_interrupted; /* ntfsmac_session_end_result.clear_interrupted */
 	bool device_held;       /* the device check found a holder */
@@ -2405,14 +2410,14 @@ typedef struct ntfsmac_teardown_note {
 ntfsmac_teardown_note ntfsmac_teardown_notice(const ntfsmac_teardown_facts *f);
 
 /*
- * The last event of a teardown: a stray mount goes before a mount that is still there, and that before
- * "unmounted". `reason` is for the event. Pure.
+ * The last event of a teardown: a stray mount goes before mounts that could not be checked, these before a
+ * mount that is still there, and that before "unmounted". `reason` is for the event. Pure.
  */
 typedef struct ntfsmac_teardown_end {
 	ntfsmac_vol_event ev;
 	ntfsmac_vol_reason reason;
 } ntfsmac_teardown_end;
-ntfsmac_teardown_end ntfsmac_teardown_event(bool stray, bool still_mounted);
+ntfsmac_teardown_end ntfsmac_teardown_event(bool stray, bool unchecked, bool still_mounted);
 
 /*
  * Where the text goes. The default shows a banner to the console user (macOS) and logs it; a

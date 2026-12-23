@@ -407,6 +407,16 @@ bool ntfsmac_mw_self_found(const ntfsmac_mw_step_out *out, bool self_killed)
 	return out == NULL || !out->judged || self_killed;
 }
 
+bool ntfsmac_mw_stray_row(const ntfsmac_mw_mount *m, const bool *stray, size_t n, uid_t uid)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (stray[i] && m[i].owner == uid)
+			return true;
+	return false;
+}
+
 size_t ntfsmac_mw_decide(const ntfsmac_mw_mount *mounts, size_t n_mounts,
 			 const ntfsmac_mw_worker *workers, size_t n_workers,
 			 const uint64_t *baseline, size_t n_baseline,

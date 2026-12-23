@@ -170,6 +170,17 @@ size_t ntfsmac_notify_text(ntfsmac_notify_kind kind, const char *label, const ch
 			     "It was stopped and the volume was detached.",
 			     vol);
 		break;
+	case NTFSMAC_NOTIFY_MOUNTS_UNCHECKED:
+		/*
+		 * T-M7-89: the same action as for a stray mount, and no word of one. Also after an unmount
+		 * by the user whose last look failed, so the text does not say why the volume was detached.
+		 */
+		n = snprintf(buf, cap,
+			     "%s was detached. The mounts on this Mac could not be checked, so its session "
+			     "counts as not clean: if the volume was read/write, it will be read-only next "
+			     "time. The log of ntfsmac names the cause.",
+			     vol);
+		break;
 	case NTFSMAC_NOTIFY_LEFT_MOUNTED:
 		/* #9, owner decision 2026-11-26: no label, the mount is not known to be ours */
 		n = snprintf(buf, cap,

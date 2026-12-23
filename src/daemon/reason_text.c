@@ -23,6 +23,7 @@ static const struct reason_row {
 	{"mode_mismatch", false, "the mount did not have the mode that was decided"},
 	{"unmount", false, "the volume could not be unmounted"},
 	{"stray_mount", false, "the program that serves the volume mounted another file system"},
+	{"mounts_unchecked", false, "the mounts on this Mac could not be checked, so its session counts as not clean"},
 	{NTFSMAC_CTL_REASON_NOT_NTFS, false, "the volume is not NTFS (the system's own driver handles it), so ntfsmac does not mount it"},
 	{"macfuse", false, "macFUSE is missing, too old, or its file system extension is not approved; run ntfsmac doctor"},
 	{"no_console_user", true, "no user is logged in, so the volume is left to the system; it is attached when a user logs in"},

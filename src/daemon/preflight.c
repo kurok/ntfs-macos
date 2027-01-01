@@ -14,6 +14,24 @@
 
 #include <pthread.h>
 
+ntfsmac_doctor_ext_state ntfsmac_ext_ask(ntfsmac_doctor_ext_state (*query)(void *ctx, unsigned wait_ms), void *ctx,
+					 unsigned wait_ms, uint64_t (*now_ms)(void), void (*sleep_ms)(unsigned ms))
+{
+	uint64_t until = now_ms() + wait_ms, now;
+	ntfsmac_doctor_ext_state st = NTFSMAC_EXT_UNKNOWN, a;
+
+	while ((now = now_ms()) < until) {
+		a = query(ctx, (unsigned)(until - now));
+		if (a == NTFSMAC_EXT_UNKNOWN)
+			break;
+		if (a != NTFSMAC_EXT_NOT_FOUND)
+			return a;
+		st = a;
+		sleep_ms(NTFSMAC_EXT_PAUSE_MS);
+	}
+	return st;
+}
+
 ntfsmac_preflight_result ntfsmac_preflight_decide(bool installed, bool version_known,
 						  const ntfsmac_version *have,
 						  ntfsmac_doctor_ext_state ext)

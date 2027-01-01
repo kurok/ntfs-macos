@@ -322,6 +322,11 @@ static void test_ext_parse(void)
 	CHECK_EQ_INT(ext_parse("mount: Probing resource: in another language\n" MT_END), NTFSMAC_EXT_ENABLED);
 	CHECK_EQ_INT(ext_parse(MT_OFF MT_END), NTFSMAC_EXT_NOT_APPROVED);
 	CHECK_EQ_INT(ext_parse(MT_END), NTFSMAC_EXT_NOT_FOUND);
+	/* from the program text of mount(8): this line stands alone */
+	CHECK_EQ_INT(ext_parse("mount: File system named macfuse-local not found\n"), NTFSMAC_EXT_NOT_FOUND);
+	CHECK_EQ_INT(ext_parse("mount: File system named macfuse-local not found\n" MT_ON MT_END), NTFSMAC_EXT_UNKNOWN);
+	CHECK_EQ_INT(ext_parse("mount: File system named other not found\n"), NTFSMAC_EXT_UNKNOWN);
+	CHECK_EQ_INT(ext_parse("FSKit unavailable\n"), NTFSMAC_EXT_UNKNOWN);
 	/* a line of sudo or launchctl before the answer; alone with the end it is no "not registered" */
 	CHECK_EQ_INT(ext_parse("sudo: a warning\n" MT_ON MT_END), NTFSMAC_EXT_ENABLED);
 	CHECK_EQ_INT(ext_parse("sudo: a warning\n" MT_OFF MT_END), NTFSMAC_EXT_NOT_APPROVED);
@@ -369,7 +374,7 @@ static void test_disk_access(void)
 	} t[] = {
 		{0, false, true, NTFSMAC_ACCESS_OK},
 		{EPERM, false, false, NTFSMAC_ACCESS_MISSING},
-		{EACCES, false, true, NTFSMAC_ACCESS_UNKNOWN}, /* not root, as in this test without the hook */
+		{EACCES, false, true, NTFSMAC_ACCESS_UNKNOWN},
 		{ENOENT, false, true, NTFSMAC_ACCESS_UNKNOWN},
 		{0, true, false, NTFSMAC_ACCESS_REFUSED},
 		{EPERM, true, false, NTFSMAC_ACCESS_REFUSED},

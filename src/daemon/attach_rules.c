@@ -68,6 +68,9 @@ static ntfsmac_attach_notice notice_of(ntfsmac_vol_reason why)
 	case NTFSMAC_VREASON_PROBE_FAILED:
 		/* the disk was not looked at, so it is not known to be NTFS: no noise */
 		return NTFSMAC_ATTACH_NOTICE_NONE;
+	case NTFSMAC_VREASON_DISK_ACCESS:
+		/* not looked at either, but only the user can change it, and macOS says nothing */
+		return NTFSMAC_ATTACH_NOTICE_REASON;
 	case NTFSMAC_VREASON_NOT_NTFS:
 		/* none of our business: the system handles it */
 		return NTFSMAC_ATTACH_NOTICE_NONE;

@@ -21,7 +21,8 @@
 #   I-DMN-23  the same unsafe images with a probe that reports `clean`
 #   I-DMN-28  the attach pre-flight: a) the macFUSE extension not approved (T-M7-21), reason
 #             macfuse; b) /usr/local/lib owned by the guest user (T-M7-50), reason spawn; no
-#             session, the clean image unchanged, no journal entry; restored: the next attach is rw
+#             session; c) the extension on, any mark of pluginkit: mounted (T-M7-163); d) the
+#             extension not registered, reason macfuse; a, b, d: the clean image unchanged, no journal entry; restored: the next attach is rw
 #   I-DMN-29  nobody at the console (T-M7-23, seam --console-uid-file): Failed no_console_user, no
 #             worker; a user logs in: Mounted rw within 60 s with no `mount` request, one worker
 #   I-DMN-42  a worker that mounts writable after a read-only decision (T-M7-86): Failed
@@ -204,6 +205,7 @@ use_probe real
 #      macfuse. The guest suites need the extension on, so one that is off before the case is a
 #      failure and part a is not run.
 #   c  the extension on, whatever the election mark of pluginkit is: mounted (T-M7-163).
+#   d  the extension not registered: reason macfuse, as part a.
 #   b  /usr/local/lib given to the guest user (a Homebrew moved from an Intel Mac): only root may
 #      be able to replace macFUSE's libfuse, which every worker loads; reason spawn, the log names
 #      /usr/local/lib.
@@ -248,11 +250,14 @@ ext_restore() {
 	' ') pluginkit -e default -i "$EXT" >/dev/null 2>&1 ;;
 	esac
 	mark_was=none
+	if [ -n "${ext_appex:-}" ]; then
+		pluginkit -a "$ext_appex" || return 1
+		ext_appex=
+	fi
 	[ "${ext_changed:-0}" = 1 ] || return 0
 	cat "$work/fskit_enabled.plist" >"$EXT_SET" || return 1
-	ext_changed=0
 	fskit_reread
-	ext_wait on
+	ext_wait on && ext_changed=0
 }
 # lib_restore: owner, group and mode of $LIBDIR as recorded in lib_was ("UID GID MODE"); the
 # record file of the guest ($LIB_RECORD, which prepare() of dmn_lib.sh also reads after a run
@@ -295,6 +300,7 @@ i28_refused() {
 if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	reset_journal
 	ext_changed=0
+	ext_appex=
 	lib_was=
 	trap 'i28_restore' EXIT
 	trap 'i28_restore; exit 2' INT TERM HUP PIPE
@@ -333,7 +339,24 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 			check "I-DMN-28 c: the journal entry is gone after the clean unmount" [ "$(journal_count)" = 0 ]
 		fi
 		rm -f "$img"
+		m=$mark_was
 		ext_restore
+		eq "I-DMN-28 c: the mark is as before" "$(ext_mark)" "$m"
+
+		echo "== I-DMN-28 d: macOS does not know the extension (not registered, T-M7-163)"
+		appex=$(pluginkit -m -v -i "$EXT" | sed -n 's/^[^/]*\(\/.*\.appex\).*$/\1/p' | head -1)
+		if [ -d "$appex" ]; then
+			# macOS turns the switch off with it: the settings are kept for ext_restore
+			cp "$EXT_SET" "$work/fskit_enabled.plist" && ext_changed=1 && ext_appex=$appex && pluginkit -r "$appex"
+			check "I-DMN-28 d: mount no longer finds the extension" ext_wait unknown
+			start_daemon
+			"$CLI" doctor >"$work/i28d_doctor.out" 2>&1
+			check "I-DMN-28 d: doctor says macOS does not know the extension" grep -q '^problem: macOS does not know the macFUSE file system extension' "$work/i28d_doctor.out"
+			i28_refused d macfuse "macOS does not know the macFUSE extension: no session"
+			check "I-DMN-28 d: the extension is registered and on again" ext_restore
+		else
+			failf "I-DMN-28 d: the path of the extension was not found ('$appex'); part d not run"
+		fi
 	fi
 
 	echo "== I-DMN-28 b: $LIBDIR owned by $(id -un): no session, nothing written (T-M7-50)"

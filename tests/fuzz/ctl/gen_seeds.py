@@ -15,6 +15,7 @@ AUTH = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
 LINES = {
     "list": '{"cmd":"list"}',
     "doctor": '{"cmd":"doctor"}',
+    "version": '{"cmd":"version"}',
     "status": '{"cmd":"status","bsd":"disk4s1"}',
     "mount": '{"cmd":"mount","bsd":"disk4s1","mode":"ro"}',
     "unmount": '{"cmd":"unmount","bsd":"disk4s1","force":true}',

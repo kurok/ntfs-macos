@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-CTL-HANDLE-01..07: ntfsmac_ctl_handle_line_env() end to end with fake
+ * U-CTL-HANDLE-01..08: ntfsmac_ctl_handle_line_env() end to end with fake
  * operations and fake system facts.
  *   01 every command reaches its operation with the right arguments
  *   02 gate: a peer that is neither console user nor admin gets nothing
@@ -10,6 +10,7 @@
  *   05 replies: always one NUL-terminated line of JSON, no newline
  *   06 operations that fail, are missing, or write a newline
  *   07 the XPC door: the grammar of the socket, and the peer check before it
+ *   08 `version` (T-M7-167): the exact reply, without any operation or check
  */
 #include <stdlib.h>
 
@@ -125,12 +126,34 @@ static void test_commands(void)
 	CHECK_EQ_INT(run(&g, "{\"cmd\":\"doctor\"}"), NTFSMAC_DMN_OK);
 }
 
+/* U-CTL-HANDLE-08: the daemon answers from itself; no operation is there, none is called */
+static void test_version(void)
+{
+	static const char want[] = "{\"ok\":true,\"version\":\"" NTFSMAC_TEST_VERSION "\",\"protocol\":1}";
+	rig g;
+
+	rig_init(&g);
+	g.o.status = NTFSMAC_DMN_E_STATE; /* what an operation would answer */
+	CHECK_EQ_INT(run(&g, "{\"cmd\":\"version\"}"), NTFSMAC_DMN_OK);
+	CHECK(strcmp(g.reply, want) == 0);
+	check_reply_shape(&g);
+	CHECK_EQ_INT(fake_total_calls(&g.o), 0);
+	CHECK_EQ_INT(g.s.proc_calls + g.s.signed_calls + g.s.authz_calls + g.s.right_calls, 0);
+	memset(&g.ops, 0, sizeof g.ops);
+	CHECK_EQ_INT(run(&g, "{\"cmd\":\"version\"}"), NTFSMAC_DMN_OK);
+	CHECK(strcmp(g.reply, want) == 0);
+
+	/* a field is refused as for `list`, and the reply has no version */
+	CHECK_EQ_INT(run(&g, "{\"cmd\":\"version\",\"bsd\":\"disk4\"}"), NTFSMAC_DMN_E_INVAL);
+	CHECK(strcmp(g.reply, "{\"ok\":false,\"error\":\"bad_field\"}") == 0);
+}
+
 static void test_gate(void)
 {
 	static const char *const lines[] = {
 		"{\"cmd\":\"list\"}", "{\"cmd\":\"status\",\"bsd\":\"disk4\"}",
 		"{\"cmd\":\"mount\",\"bsd\":\"disk4\"}", "{\"cmd\":\"unmount\",\"bsd\":\"disk4\"}",
-		"{\"cmd\":\"doctor\"}", LINE_JC(AUTH_FIELD), LINE_REPAIR(AUTH_FIELD), LINE_MIRROR(AUTH_FIELD),
+		"{\"cmd\":\"doctor\"}", "{\"cmd\":\"version\"}", LINE_JC(AUTH_FIELD), LINE_REPAIR(AUTH_FIELD), LINE_MIRROR(AUTH_FIELD),
 		"garbage", "", "{\"cmd\":\"nope\"}"};
 	size_t i;
 
@@ -389,7 +412,8 @@ static void test_channels_and_fallback(void)
 	rig g;
 	static const char *const plain[] = {"{\"cmd\":\"list\"}", "{\"cmd\":\"status\",\"bsd\":\"disk4\"}",
 					    "{\"cmd\":\"mount\",\"bsd\":\"disk4\",\"mode\":\"ro\"}",
-					    "{\"cmd\":\"unmount\",\"bsd\":\"disk4\"}", "{\"cmd\":\"doctor\"}"};
+					    "{\"cmd\":\"unmount\",\"bsd\":\"disk4\"}", "{\"cmd\":\"doctor\"}",
+					    "{\"cmd\":\"version\"}"};
 	size_t i;
 
 	/* the socket refuses both privileged commands before any check runs and before any operation */
@@ -529,6 +553,7 @@ static void test_xpc_grammar(void)
 int main(void)
 {
 	test_commands();
+	test_version();
 	test_gate();
 	test_privileged_each_check();
 	test_reply_and_errors();

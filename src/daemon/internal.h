@@ -2232,7 +2232,7 @@ typedef struct ntfsmac_ctl_peer {
  * request line and calls the matching function. Each writes one JSON reply
  * line into `reply` (at most `cap` bytes, NUL terminated) and returns the
  * status. `journal_clear` and `repair` are reached only after the checks of
- * section 3.4 (ADR-019).
+ * section 3.4 (ADR-019). `version` has no function here: ctl.c answers it.
  */
 typedef struct ntfsmac_ctl_ops {
 	ntfsmac_dmn_status (*list)(void *ctx, char *reply, size_t cap);

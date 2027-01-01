@@ -83,6 +83,7 @@ static const struct {
 	[NTFSMAC_CTL_CMD_MOUNT] = {BIT(F_BSD), BIT(F_MODE)},
 	[NTFSMAC_CTL_CMD_UNMOUNT] = {BIT(F_BSD), BIT(F_FORCE)},
 	[NTFSMAC_CTL_CMD_DOCTOR] = {0, 0},
+	[NTFSMAC_CTL_CMD_VERSION] = {0, 0},
 	/* `auth` is optional here on purpose: a missing form is a refusal of check 4
 	 * (reason no_authorization), after checks 1 to 3, not a malformed request. */
 	[NTFSMAC_CTL_CMD_JOURNAL_CLEAR] = {BIT(F_BSD) | BIT(F_CONFIRM_LABEL) | BIT(F_CONFIRM_SERIAL),

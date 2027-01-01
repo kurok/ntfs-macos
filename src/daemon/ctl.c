@@ -32,6 +32,7 @@
 
 #include "../common/mono.h"
 #include "ctl_priv.h"
+#include "ntfsmac/version.h"
 
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0 /* macOS: SO_NOSIGPIPE is set on the socket instead */
@@ -102,6 +103,10 @@ static ntfsmac_dmn_status run_op(const ntfsmac_ctl_ops *ops, void *ctx,
 				    : NTFSMAC_DMN_E_NOTIMPL;
 	case NTFSMAC_CTL_CMD_DOCTOR:
 		return ops->doctor ? ops->doctor(ctx, reply, cap) : NTFSMAC_DMN_E_NOTIMPL;
+	case NTFSMAC_CTL_CMD_VERSION: /* fixed text: no operation of the daemon, so nothing to wait for */
+		snprintf(reply, cap, "{\"ok\":true,\"version\":\"%s\",\"protocol\":%d}", NTFSMAC_VERSION_TEXT,
+			 NTFSMAC_CTL_PROTOCOL);
+		return NTFSMAC_DMN_OK;
 	case NTFSMAC_CTL_CMD_JOURNAL_CLEAR:
 		return ops->journal_clear
 			       ? ops->journal_clear(ctx, peer, req->bsd, req->confirm_label,

@@ -24,6 +24,12 @@ static void test_valid(void)
 	CHECK_EQ_INT(r.cmd, NTFSMAC_CTL_CMD_LIST);
 	CHECK_EQ_INT(P("  {  \"cmd\" : \"doctor\" }  \t"), NTFSMAC_CTL_PARSE_OK);
 	CHECK_EQ_INT(r.cmd, NTFSMAC_CTL_CMD_DOCTOR);
+	/* T-M7-167: no fields, as `list` and `doctor` */
+	CHECK_EQ_INT(P("{\"cmd\":\"version\"}"), NTFSMAC_CTL_PARSE_OK);
+	CHECK(strcmp(ntfsmac_ctl_cmd_name(r.cmd), "version") == 0);
+	CHECK_EQ_INT(P("{\"cmd\":\"version\",\"bsd\":\"disk4s1\"}"), NTFSMAC_CTL_PARSE_BAD_FIELD);
+	CHECK_EQ_INT(P("{\"cmd\":\"version\",\"force\":true}"), NTFSMAC_CTL_PARSE_BAD_FIELD);
+	CHECK_EQ_INT(P("{\"cmd\":\"version\",\"protocol\":\"1\"}"), NTFSMAC_CTL_PARSE_BAD_FIELD);
 
 	CHECK_EQ_INT(P("{\"cmd\":\"status\",\"bsd\":\"disk4s1\"}"), NTFSMAC_CTL_PARSE_OK);
 	CHECK_EQ_INT(r.cmd, NTFSMAC_CTL_CMD_STATUS);
@@ -313,7 +319,7 @@ static void test_wire_words(void)
 {
 #define X2(id, word) word " "
 #define X1(word) word " "
-	CHECK(strcmp(NTFSMAC_CTL_CMD_LIST(X2), "list status mount unmount doctor journal_clear repair ") == 0);
+	CHECK(strcmp(NTFSMAC_CTL_CMD_LIST(X2), "list status mount unmount doctor version journal_clear repair ") == 0);
 	CHECK(strcmp(NTFSMAC_CTL_REPAIR_ACTION_LIST(X2), "clear_dirty sync_mirror ") == 0);
 	CHECK(strcmp(NTFSMAC_CTL_ERROR_LIST(X2), "bad_json line_too_long unknown_command bad_field denied "
 						 "not_implemented failed internal ") == 0);

@@ -69,11 +69,11 @@ check() { # check DESCRIPTION COMMAND... (true means pass)
 	if "$@"; then pass "$desc"; else fail "$desc"; fi
 }
 
-cc -std=c17 -Wall -Wextra -Werror -O2 -I include -I src/daemon -o "$work/xpc_vm" tests/integration/daemon/xpc_vm.c \
+cc -std=c17 -Wall -Wextra -Werror -O2 -DNTFSMAC_VERSION=test -I include -I src/daemon -o "$work/xpc_vm" tests/integration/daemon/xpc_vm.c \
 	src/daemon/ctl.c src/daemon/ctl_peer.c src/daemon/ctl_sys.c src/daemon/ctl_parse.c src/daemon/ctl_xpc.c \
 	src/daemon/instance.c src/daemon/trusted_file.c \
 	src/daemon/status.c src/common/label_cp.c -framework Security -framework CoreFoundation
-cc -std=c17 -Wall -Wextra -Werror -O2 -I include -I src/daemon -I src/cli -o "$work/ntfsmac" \
+cc -std=c17 -Wall -Wextra -Werror -O2 -DNTFSMAC_VERSION=test -I include -I src/daemon -I src/cli -o "$work/ntfsmac" \
 	src/cli/authz.c src/cli/cli.c src/cli/client.c src/cli/cmd_journal.c src/cli/cmd_repair.c src/cli/json.c \
 	src/cli/priv.c src/cli/reasons.c src/cli/render.c src/cli/req.c src/cli/xpc_client.c src/cli/main.c \
 	src/daemon/ctl_parse.c src/daemon/reason_text.c src/common/label_cp.c -framework Security -framework CoreFoundation

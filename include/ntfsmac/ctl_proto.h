@@ -40,6 +40,12 @@ extern "C" {
 #define NTFSMAC_CTL_XPC_KEY_REQUEST "request"
 #define NTFSMAC_CTL_XPC_KEY_REPLY "reply"
 
+/*
+ * The number of this protocol, in the reply to `version` (section 3.4, T-M7-167). A daemon that is older than
+ * that request answers it with `unknown_command`.
+ */
+#define NTFSMAC_CTL_PROTOCOL 1
+
 /* One request line: at most 4096 bytes without the newline. */
 #define NTFSMAC_CTL_LINE_MAX 4096u
 
@@ -72,6 +78,7 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
 	X(MOUNT, "mount")                  \
 	X(UNMOUNT, "unmount")              \
 	X(DOCTOR, "doctor")                \
+	X(VERSION, "version")              \
 	X(JOURNAL_CLEAR, "journal_clear")  \
 	X(REPAIR, "repair")
 

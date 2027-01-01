@@ -5,6 +5,7 @@
  * U-CTL-CLI-11 (T-M7-141): docs/REASONS.md has every reason word of the code, and no other.
  * U-CTL-CLI-12 (T-M7-104): the help text fits the build, and one time limit for the socket.
  * U-CTL-CLI-13 (T-M7-106): a wrong disk name is a usage error of every command, and nothing is sent.
+ * U-CTL-CLI-15 (T-M7-167): `--version` is answered by the command itself.
  *   01 reason, refusal and error text tables cover every code
  *   02 request builder: escaping and the size limit
  *   03 safe printing of strings that are not trustworthy
@@ -1404,6 +1405,10 @@ static void test_end_to_end(void)
 	RUN("unmount", "disk4", "disk5");
 	CHECK_EQ_INT(rc, 2);
 	cap_free(&c);
+	/* there is no command `version`, only the option (test_version) */
+	RUN("version");
+	CHECK_EQ_INT(rc, 2);
+	cap_free(&c);
 	RUN("help");
 	CHECK_EQ_INT(rc, 0);
 	CHECK(strstr(c.out, "usage:") != NULL);
@@ -2280,6 +2285,65 @@ static void test_disk_names(void)
 		}
 }
 
+/* ---------------- 15 ---------------- */
+
+/*
+ * U-CTL-CLI-15 (T-M7-167): `--version` prints one line on stdout and exits 0, for anybody and without a
+ * daemon. With a listener at the path of --socket, no connection arrives. The help text names the option.
+ */
+static void test_version(void)
+{
+	static const char want[] = "ntfsmac " NTFSMAC_TEST_VERSION ", protocol 1\n";
+	const char *t = getenv("TMPDIR");
+	struct sockaddr_un sa;
+	char *plain[] = {"ntfsmac", "--version"};
+	char *sock[] = {"ntfsmac", "--socket", sa.sun_path, "--version"};
+	char *extra[] = {"ntfsmac", "--version", "list"};
+	char *help[] = {"ntfsmac", "--help"};
+	char d[128];
+	cap c;
+	int fd;
+
+	cap_open(&c);
+	CHECK_EQ_INT(ntfsmac_cli_main(2, plain, c.ctx.out, c.ctx.err), NTFSMAC_CLI_EXIT_OK);
+	cap_close(&c);
+	CHECK(strcmp(c.out, want) == 0);
+	CHECK_EQ_INT(c.errlen, 0);
+	cap_free(&c);
+
+	snprintf(d, sizeof d, "%s%sntfsmac-ver-XXXXXX", t != NULL ? t : "/tmp",
+		 (t != NULL && t[strlen(t) - 1] == '/') ? "" : "/");
+	REQUIRE(mkdtemp(d) != NULL);
+	memset(&sa, 0, sizeof sa);
+	sa.sun_family = AF_UNIX;
+	REQUIRE(snprintf(sa.sun_path, sizeof sa.sun_path, "%s/s", d) < (int)sizeof sa.sun_path);
+	fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	REQUIRE(fd >= 0 && bind(fd, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(fd, 4) == 0);
+	CHECK(fcntl(fd, F_SETFL, O_NONBLOCK) == 0);
+	cap_open(&c);
+	CHECK_EQ_INT(ntfsmac_cli_main(4, sock, c.ctx.out, c.ctx.err), NTFSMAC_CLI_EXIT_OK);
+	cap_close(&c);
+	CHECK(strcmp(c.out, want) == 0);
+	cap_free(&c);
+	CHECK(accept(fd, NULL, NULL) < 0 && (errno == EAGAIN || errno == EWOULDBLOCK));
+	close(fd);
+	unlink(sa.sun_path);
+	rmdir(d);
+
+	cap_open(&c);
+	CHECK_EQ_INT(ntfsmac_cli_main(3, extra, c.ctx.out, c.ctx.err), NTFSMAC_CLI_EXIT_USAGE);
+	cap_close(&c);
+	CHECK_EQ_INT(c.outlen, 0);
+	CHECK(strstr(c.err, "--version takes no arguments") != NULL);
+	cap_free(&c);
+
+	cap_open(&c);
+	CHECK_EQ_INT(ntfsmac_cli_main(2, help, c.ctx.out, c.ctx.err), NTFSMAC_CLI_EXIT_OK);
+	cap_close(&c);
+	CHECK(strstr(c.out, "ntfsmac --version") != NULL);
+	cap_free(&c);
+}
+
 int main(void)
 {
 	test_tables();
@@ -2293,6 +2357,7 @@ int main(void)
 	test_privileged();
 	test_help_and_limit();
 	test_disk_names();
+	test_version();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

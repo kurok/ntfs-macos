@@ -41,6 +41,7 @@ static unsigned pick(unsigned n)
 static const char *const seeds[] = {
 	"{\"cmd\":\"list\"}",
 	"{\"cmd\":\"doctor\"}",
+	"{\"cmd\":\"version\"}",
 	"{\"cmd\":\"status\",\"bsd\":\"disk4s1\"}",
 	"{\"cmd\":\"mount\",\"bsd\":\"disk4s1\",\"mode\":\"ro\"}",
 	"{\"cmd\":\"unmount\",\"bsd\":\"disk4s1\",\"force\":true}",

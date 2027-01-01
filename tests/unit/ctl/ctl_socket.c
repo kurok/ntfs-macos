@@ -268,6 +268,18 @@ static void test_framing(void)
 	CHECK_EQ_INT(v.o.calls[NTFSMAC_CTL_CMD_DOCTOR], 1);
 	close(fd);
 
+	/* T-M7-167: `version`, the whole line, and no operation runs for it */
+	{
+		int before = fake_total_calls(&v.o);
+
+		fd = dial();
+		send_str(fd, "{\"cmd\":\"version\"}\n", 18);
+		slurp(fd, buf, sizeof buf, 1, 2000, &eof);
+		CHECK(strcmp(buf, "{\"ok\":true,\"version\":\"" NTFSMAC_TEST_VERSION "\",\"protocol\":1}\n") == 0);
+		CHECK_EQ_INT(fake_total_calls(&v.o), before);
+		close(fd);
+	}
+
 	/* a request cut in two writes */
 	fd = dial();
 	send_str(fd, "{\"cmd\":", 7);

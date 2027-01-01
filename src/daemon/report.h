@@ -104,8 +104,13 @@ typedef struct ntfsmac_report_unmount {
  */
 ntfsmac_dmn_status ntfsmac_report_unmount_reply(const ntfsmac_report_unmount *a, char *buf, size_t cap);
 
-/* {"ok":true,"findings":[{"code":N,"ok":bool,"value":N},..]} from the doctor findings. */
+/* The most findings in one reply of `doctor`; U-DMN-RP-09 checks that they fit in NTFSMAC_CTL_REPLY_MAX. */
+#define NTFSMAC_REPORT_DOCTOR_MAX 64
+/* {"ok":true,"findings":[{"code":N,"ok":bool,"value":N,"name":S},..]} from the doctor findings. */
 size_t ntfsmac_report_doctor(const ntfsmac_doctor_finding *f, size_t n, char *buf, size_t cap);
+
+/* The fixed name of a finding (ntfsmac_doctor_code), "unknown" for any other number. Never NULL. */
+const char *ntfsmac_report_doctor_name(int code);
 
 /* Fixed wire tokens. Never NULL; "" for NONE. */
 const char *ntfsmac_report_vreason_token(ntfsmac_vol_reason r);

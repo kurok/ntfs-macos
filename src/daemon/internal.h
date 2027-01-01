@@ -1963,7 +1963,7 @@ int ntfsmac_version_cmp(const ntfsmac_version *a, const ntfsmac_version *b);
 bool ntfsmac_plist_string(const char *buf, size_t len, const char *key, char *out,
 			  size_t cap);
 
-/* Codes of `doctor` findings. The CLI maps them to text. */
+/* Codes of `doctor` findings. The CLI maps them to text; ntfsmac_report_doctor_name() gives each its name. */
 typedef enum ntfsmac_doctor_code {
 	NTFSMAC_DOCTOR_MACFUSE_INSTALLED = 1, /* macfuse.fs bundle present */
 	NTFSMAC_DOCTOR_MACFUSE_VERSION,       /* value = major * 10000 + minor * 100 + patch */

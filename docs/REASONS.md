@@ -11,7 +11,8 @@ compare them. The sentence that `ntfsmac` prints after a word is for people and 
   each.
 - A failed `mount` prints the sentence and then the word in brackets.
 
-`U-CTL-CLI-11` compares the first column of both tables with the words that the code has a text for.
+`U-CTL-CLI-11` compares the first column of both tables with the words that the code has a text for, and the
+table of the `doctor` findings at the end with the names and codes that the daemon sends.
 
 ## Back to read/write
 
@@ -118,3 +119,47 @@ table; here they are about the command.
 | `authorization_right_invalid` | `journal-clear`, `repair` | The administrator right of `ntfsmac` is missing or changed. Install the package again. |
 | `check_unavailable` | `journal-clear`, `repair` | The daemon could not verify who sent the request, so it refused it. |
 | `wrong_channel` | `journal-clear`, `repair` | The request was sent to the wrong connection. Use the `ntfsmac` command. |
+
+## Findings of `ntfsmac doctor`
+
+`ntfsmac doctor` prints a sentence for each finding. In the reply on the control socket a finding is
+`{"code":N,"ok":bool,"value":N,"name":"<name>"}`. `ok` is false when there is a problem. A reply has only the
+findings that apply. A code that the daemon has no name for has the name `unknown`.
+
+| Name | Code | Meaning (when `ok` is true, if it can be) | `value` |
+|---|---|---|---|
+| `macfuse_installed` | 1 | macFUSE is installed. | not used |
+| `macfuse_version` | 2 | The version of macFUSE is supported. | major * 10000 + minor * 100 + patch; 0: it could not be read |
+| `macfuse_extension` | 3 | The file system extension of macFUSE is on. | 1 on; not `ok`: 0 it could not be determined, 2 turned off, 3 not known to macOS |
+| `conflict_none` | 4 | No other NTFS driver is installed. | not used |
+| `conflict_paragon` | 5 | Paragon NTFS is installed. Never `ok`. | not used |
+| `conflict_tuxera` | 6 | Tuxera NTFS is installed. Never `ok`. | not used |
+| `conflict_other` | 7 | Another NTFS driver is installed. Never `ok`. | not used |
+| `conflict_unreadable` | 8 | The folder of file system drivers could not be read. Never `ok`. | not used |
+| `journal_entries` | 9 | No volume was left open by this Mac. | the number of volumes that were left open; only the listed entries count when the journal has more than one listing holds (then `journal_large` is sent too) |
+| `journal_corrupt` | 10 | Every entry of the session journal could be read. | the number of entries that could not be read; of the listed ones, as for `journal_entries` |
+| `journal_cleared` | 11 | Cleared journal entries that are kept. Always `ok`. | their number |
+| `journal_unreadable` | 12 | The session journal could not be opened. Never `ok`. | not used |
+| `notify_delivery` | 13 | The last notification was shown, or none was sent yet. | state * 1000 + exit status of the helper; the state is 0 none yet, 1 shown, 2 helper not started, 3 refused by `sudo`, 4 timed out, 5 helper failed |
+| `journal_large` | 14 | The session journal has more entries than expected. Never `ok`. | the number of entries |
+| `reconcile_left_mounted` | 15 | No read/write volume was left mounted at the last start of the daemon. | the number of volumes that were |
+| `libfuse_root_only` | 16 | Only root can replace the library of macFUSE. | 0 when `ok`, else the first thing that is wrong, in the next table |
+| `reconcile_incomplete` | 17 | The last start of the daemon read the session journal and the list of mounts. | the number of entries that were skipped; 0 and not `ok`: the whole check failed |
+| `disk_access` | 18 | The daemon has Full Disk Access, or it is not known. | 0 yes, 1 no, 2 macOS refused the last disk, 3 not known |
+
+## Values of `libfuse_root_only`
+
+The `value` of this finding says what is wrong with
+`/usr/local/lib/libfuse.2.dylib`, the folders on its path or, when it is a link, the file that it names:
+
+| `value` | What is wrong |
+|---|---|
+| 1 | A path is not a plain absolute path, or is too long. |
+| 2 | A part of the path could not be read. |
+| 3 | A folder on the path is a symbolic link. |
+| 4 | A part of the path that should be a folder is not one. |
+| 5 | A folder on the path has another owner than root, or its group or others may write to it. |
+| 6 | The library is a relative link that is not just a name in its own folder. |
+| 7 | The library is a link to another link. |
+| 8 | The library is missing, or is not a regular file. |
+| 9 | The library has another owner than root, or its group or others may write to it. |

@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-RP-01..07: the replies of `list`, `status`, `doctor`, `mount` and `unmount` and the fixed reason tokens
+ * U-DMN-RP-01..09: the replies of `list`, `status`, `doctor`, `mount` and `unmount` and the fixed reason tokens
  * (src/daemon/report.c, T-M4-08). Every reply is parsed back with the CLI's own reader, so the
  * test shows that the CLI can read what the daemon writes.
  */
+#include <limits.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "check.h"
@@ -179,25 +181,99 @@ static void test_status_cut(void)
 	json_free(d);
 }
 
+/* The codes and the names of the `doctor` findings, written out: a client compares them. */
+static const struct {
+	int code;
+	const char *name;
+} doctor_names[] = {
+	{1, "macfuse_installed"}, {2, "macfuse_version"}, {3, "macfuse_extension"},
+	{4, "conflict_none"}, {5, "conflict_paragon"}, {6, "conflict_tuxera"},
+	{7, "conflict_other"}, {8, "conflict_unreadable"}, {9, "journal_entries"},
+	{10, "journal_corrupt"}, {11, "journal_cleared"}, {12, "journal_unreadable"},
+	{13, "notify_delivery"}, {14, "journal_large"}, {15, "reconcile_left_mounted"},
+	{16, "libfuse_root_only"}, {17, "reconcile_incomplete"}, {18, "disk_access"},
+};
+#define DOCTOR_NAMES (sizeof doctor_names / sizeof doctor_names[0])
+
 /* U-DMN-RP-04: doctor findings. */
 static void test_doctor(void)
 {
 	char buf[512];
 	ntfsmac_doctor_finding f[2] = {{NTFSMAC_DOCTOR_MACFUSE_INSTALLED, true, 0},
 				       {NTFSMAC_DOCTOR_JOURNAL_ENTRIES, false, 3}};
-	json_doc *d;
-	const json_node *root, *list;
+	size_t n = ntfsmac_report_doctor(f, 2, buf, sizeof buf);
 
-	CHECK(ntfsmac_report_doctor(f, 2, buf, sizeof buf) > 0);
-	root = parse(buf, &d);
-	CHECK(root != NULL);
-	if (root != NULL) {
-		list = json_member(root, "findings");
-		CHECK(list != NULL && list->first != NULL && list->first->next != NULL);
-		CHECK(list->first->next->first->text != NULL);
-	}
-	json_free(d);
+	CHECK_EQ_INT(n, strlen(buf));
+	CHECK(strcmp(buf, "{\"ok\":true,\"findings\":["
+			  "{\"code\":1,\"ok\":true,\"value\":0,\"name\":\"macfuse_installed\"},"
+			  "{\"code\":9,\"ok\":false,\"value\":3,\"name\":\"journal_entries\"}]}") == 0);
 	CHECK_EQ_INT(ntfsmac_report_doctor(f, 2, buf, 30), 0);
+	CHECK(buf[0] == '\0');
+}
+
+/* U-DMN-RP-08 (T-M7-168): every finding has its own name; a code that is not known has the name "unknown". */
+static void test_doctor_names(void)
+{
+	static const int bad[] = {INT_MIN, -1, 0, (int)DOCTOR_NAMES + 1, INT_MAX};
+	char buf[256];
+	size_t i;
+
+	for (i = 0; i < DOCTOR_NAMES; i++) {
+		const char *t = ntfsmac_report_doctor_name(doctor_names[i].code);
+
+		CHECK_EQ_INT(doctor_names[i].code, (int)i + 1);
+		if (strcmp(t, doctor_names[i].name) != 0)
+			fprintf(stderr, "code %d: \"%s\", want \"%s\"\n", doctor_names[i].code, t, doctor_names[i].name);
+		CHECK(strcmp(t, doctor_names[i].name) == 0);
+		CHECK(t[0] != '\0' && strspn(t, "abcdefghijklmnopqrstuvwxyz0123456789_") == strlen(t));
+	}
+	for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+		ntfsmac_doctor_finding f = {bad[i], false, 7};
+		json_doc *d;
+		const json_node *root;
+
+		CHECK(strcmp(ntfsmac_report_doctor_name(bad[i]), "unknown") == 0);
+		CHECK(ntfsmac_report_doctor(&f, 1, buf, sizeof buf) > 0);
+		CHECK(strstr(buf, ",\"ok\":false,\"value\":7,\"name\":\"unknown\"}]}") != NULL);
+		root = parse(buf, &d);
+		CHECK(root != NULL && json_member(root, "findings") != NULL);
+		json_free(d);
+	}
+}
+
+/*
+ * U-DMN-RP-09 (T-M7-168): as many findings as the daemon keeps, each with the longest numbers and any of the
+ * names, fit in a reply with its newline and end, and the CLI's reader takes them.
+ */
+static void test_doctor_longest(void)
+{
+	static char buf[NTFSMAC_CTL_REPLY_MAX];
+	static ntfsmac_doctor_finding f[NTFSMAC_REPORT_DOCTOR_MAX];
+	size_t longest = 0, i, k, n;
+
+	CHECK(DOCTOR_NAMES <= NTFSMAC_REPORT_DOCTOR_MAX);
+	for (k = 0; k <= DOCTOR_NAMES; k++) {
+		json_doc *d;
+		const json_node *root, *list, *c;
+
+		for (i = 0; i < NTFSMAC_REPORT_DOCTOR_MAX; i++)
+			f[i] = (ntfsmac_doctor_finding){k == 0 ? INT_MIN : (int)k, false, LONG_MIN};
+		n = ntfsmac_report_doctor(f, NTFSMAC_REPORT_DOCTOR_MAX, buf, sizeof buf - 2);
+		CHECK(n > 0);
+		if (n > longest)
+			longest = n;
+		root = parse(buf, &d);
+		list = root != NULL ? json_member(root, "findings") : NULL;
+		CHECK(list != NULL);
+		for (i = 0, c = list != NULL ? list->first : NULL; c != NULL; c = c->next) {
+			const char *t = json_member_str(c, "name");
+
+			i += t != NULL && strcmp(t, ntfsmac_report_doctor_name(f[0].code)) == 0;
+		}
+		CHECK_EQ_INT(i, NTFSMAC_REPORT_DOCTOR_MAX);
+		json_free(d);
+	}
+	printf("longest doctor reply: %zu of %u bytes\n", longest, NTFSMAC_CTL_REPLY_MAX);
 }
 
 /* U-DMN-RP-05: every token of the three enums has a fixed text; NONE has no token (T-M7-23: no_console_user). */
@@ -456,6 +532,8 @@ int main(void)
 	test_status();
 	test_status_cut();
 	test_doctor();
+	test_doctor_names();
+	test_doctor_longest();
 	test_tokens();
 	test_mount_reply();
 	test_unmount_reply();

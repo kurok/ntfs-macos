@@ -210,17 +210,25 @@ that the job could not be unloaded, the daemon may run now: run
 
 ## First use
 
-1. **Approve macFUSE once.** After you install macFUSE, turn its file system extension on in System
-   Settings > General > Login Items & Extensions. Mounts fail with "File system extension not enabled"
-   until you do.
-2. **Check the installation.**
+1. **Turn macFUSE on once.** In System Settings > General > Login Items & Extensions, open "File System
+   Extensions" (in the view "By Category") and turn on both macFUSE and macFUSE (local). Nothing is
+   mounted until you do.
+2. **Give the daemon Full Disk Access.** macOS lets only programs with this permission read a USB disk,
+   also when they run as root. In System Settings > Privacy & Security > Full Disk Access click `+`,
+   press Cmd+Shift+G, enter `/usr/local/libexec/ntfs-macos/ntfsmacd`, and turn the new entry on. Then
+   restart the Mac. The permission lets the daemon read every file on this Mac; it opens only disks
+   that can hold NTFS, and its own files. Without it a USB disk stays with macOS, read-only, and
+   `ntfsmac list` shows it `Failed` with the reason `disk_access`. Not tested yet: if the permission
+   survives an upgrade. If `disk_access` comes back after one, remove the entry and add it again.
+3. **Check the installation.**
 
    ```sh
    ntfsmac doctor
    ```
 
-   Every finding should be ok. A finding that says the macFUSE extension is not approved is step 1.
-3. **Attach an NTFS drive.** When the daemon runs it takes over the drive before Apple's own
+   Every finding should be ok. A finding about the macFUSE extension is step 1, one about Full Disk
+   Access is step 2.
+4. **Attach an NTFS drive.** When the daemon runs it takes over the drive before Apple's own
    read-only NTFS driver does, probes it (read-only) and mounts it under `/Volumes`. A clean volume
    mounts read/write. A volume that is dirty, hibernated (Windows Fast Startup), has an unclean log,
    or was left open by an earlier session of this product mounts read-only. Eject in Finder: this
@@ -233,7 +241,7 @@ that the job could not be unloaded, the daemon may run now: run
    What happens to a mounted volume at
    logout and at fast user switching is not examined yet; unmount it first
    ([LIMITATIONS.md](LIMITATIONS.md)).
-4. **Commands.** `ntfsmac` talks to the daemon; BSD names such as `disk4s1` come from `list`.
+5. **Commands.** `ntfsmac` talks to the daemon; BSD names such as `disk4s1` come from `list`.
 
    | Command | What it does |
    |---|---|
@@ -249,7 +257,7 @@ that the job could not be unloaded, the daemon may run now: run
    `journal-clear` and `repair` ask for the label shown by `list` and the last 8 hex digits of the
    serial. They need `sudo` in the current release. Use them only when you know why a volume is
    read-only; Windows `chkdsk` is the safer way to make a volume clean again.
-5. **Always unmount or eject before you unplug.** Unmount writes all data the file system
+6. **Always unmount or eject before you unplug.** Unmount writes all data the file system
    received and asks the drive to flush; whether the drive confirmed it is shown by the session
    report ([LIMITATIONS.md](LIMITATIONS.md), N1 to N5). If unmount says the volume is busy, close the
    programs that use it; `--force` unmounts anyway, and the volume may then be mounted read-only next time.

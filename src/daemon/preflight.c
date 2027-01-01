@@ -27,6 +27,8 @@ ntfsmac_preflight_result ntfsmac_preflight_decide(bool installed, bool version_k
 		return NTFSMAC_PREFLIGHT_MACFUSE_VERSION;
 	if (ext == NTFSMAC_EXT_NOT_APPROVED)
 		return NTFSMAC_PREFLIGHT_EXT_NOT_APPROVED;
+	if (ext == NTFSMAC_EXT_NOT_FOUND)
+		return NTFSMAC_PREFLIGHT_EXT_NOT_FOUND;
 	/* ENABLED; and UNKNOWN by the owner decision of 2026-12-01: proceed as before */
 	return NTFSMAC_PREFLIGHT_GO;
 }
@@ -38,12 +40,13 @@ const char *ntfsmac_preflight_result_name(ntfsmac_preflight_result r)
 	case NTFSMAC_PREFLIGHT_MACFUSE_MISSING: return "macFUSE is not installed";
 	case NTFSMAC_PREFLIGHT_MACFUSE_VERSION: return "the macFUSE version is unreadable or too old";
 	case NTFSMAC_PREFLIGHT_EXT_NOT_APPROVED: return "the macFUSE extension is not approved";
+	case NTFSMAC_PREFLIGHT_EXT_NOT_FOUND: return "macOS does not know the macFUSE extension";
 	default: return "unknown";
 	}
 }
 
 /*
- * The kept ENABLED answer and the console user it was given for (the election is per user: after
+ * The kept ENABLED answer and the console user it was given for (the approval is per user: after
  * a switch to another user the kept answer does not count). g_ext_mu is never held while the
  * helper runs.
  */

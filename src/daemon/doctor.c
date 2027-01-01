@@ -17,7 +17,9 @@
 #include "trusted_file.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,62 +30,49 @@
 
 /* ---- pure helpers ---- */
 
+static bool line_is(const char *l, size_t n, const char *want)
+{
+	return n == strlen(want) && memcmp(l, want, n) == 0;
+}
+
 /*
- * The output of `pluginkit -m -v -i <id>` (macOS 27.2, tests/results/evidence/m4-gate/doctor_ext.txt):
- *   "+    <id>((null))\t<uuid>\t<date>\t<path of the .appex>\n (1 plug-in)\n"
- * Column 0 is the election: '+' use, '-' ignore, ' ' not elected. No match prints "  (no matches)".
+ * The answers of NTFSMAC_EXT_QUERY_ARGV (macOS 27.2, T-M7-163):
+ *   on               "mount: Probing resource: <text>\nmount: Unable to invoke task\n"
+ *   off              "Module <id> is disabled!\nmount: Unable to invoke task\n"
+ *   not registered   "mount: Unable to invoke task\n"
+ * <text> is a message of the system in the user's language, so it is not looked at. Lines of other
+ * programs of the chain (launchctl, sudo) can come before; only "not registered" needs the output alone.
  */
 ntfsmac_doctor_ext_state ntfsmac_doctor_ext_parse(const char *buf, size_t len)
 {
-	static const char id[] = NTFSMAC_EXT_MODULE_ID;
-	static const char trailer[] = " (1 plug-in)";
-	static const char bundle[] = "\t/Library/Filesystems/macfuse.fs/";
-	size_t i = 0, idlen = sizeof id - 1, tlen = sizeof trailer - 1;
-	char mark = 0;
-	unsigned lines_mod = 0, lines_trl = 0;
+	static const char off[] = "Module " NTFSMAC_EXT_MODULE_ID " is disabled!";
+	static const char probing[] = "mount: Probing resource: ";
+	static const char end[] = "mount: Unable to invoke task";
+	unsigned n_off = 0, n_probing = 0, n_end = 0, n_other = 0;
+	size_t i, n;
 
-	if (buf == NULL || len == 0 || len > NTFSMAC_EXT_OUT_MAX)
+	if (buf == NULL || len == 0 || len > NTFSMAC_EXT_OUT_MAX || buf[len - 1] != '\n')
 		return NTFSMAC_EXT_UNKNOWN;
-	for (i = 0; i < len; i++) {
-		unsigned char c = (unsigned char)buf[i];
-
-		if (c != '\n' && c != '\t' && (c < 0x20 || c > 0x7e))
-			return NTFSMAC_EXT_UNKNOWN;
-	}
-	if (buf[len - 1] != '\n')
-		return NTFSMAC_EXT_UNKNOWN;
-	for (i = 0; i < len;) {
+	for (i = 0; i < len; i += n + 1) {
 		const char *l = buf + i;
-		size_t n = 0, k;
-		bool has_bundle = false;
 
-		while (i + n < len && l[n] != '\n')
-			n++;
-		i += n + 1;
-		if (n == tlen && memcmp(l, trailer, tlen) == 0) {
-			lines_trl++;
-			continue;
-		}
-		if (n > idlen + 5 && memcmp(l + 1, "    ", 4) == 0 && memcmp(l + 5, id, idlen) == 0 &&
-		    l[5 + idlen] == '(') {
-			for (k = 5 + idlen; k + sizeof bundle - 1 <= n; k++)
-				if (memcmp(l + k, bundle, sizeof bundle - 1) == 0)
-					has_bundle = true;
-			if (!has_bundle)
-				return NTFSMAC_EXT_UNKNOWN;
-			mark = l[0];
-			lines_mod++;
-			continue;
-		}
-		return NTFSMAC_EXT_UNKNOWN;
+		n = (size_t)((const char *)memchr(l, '\n', len - i) - l); /* there is one: the last byte */
+		if (line_is(l, n, off))
+			n_off++;
+		else if (line_is(l, n, end))
+			n_end++;
+		else if (n > sizeof probing - 1 && memcmp(l, probing, sizeof probing - 1) == 0)
+			n_probing++;
+		else
+			n_other++;
 	}
-	if (lines_mod != 1 || lines_trl != 1)
+	if (n_end != 1 || n_off + n_probing > 1)
 		return NTFSMAC_EXT_UNKNOWN;
-	if (mark == '+')
-		return NTFSMAC_EXT_ENABLED;
-	if (mark == '-' || mark == ' ')
+	if (n_off == 1)
 		return NTFSMAC_EXT_NOT_APPROVED;
-	return NTFSMAC_EXT_UNKNOWN;
+	if (n_probing == 1)
+		return NTFSMAC_EXT_ENABLED;
+	return n_other == 0 ? NTFSMAC_EXT_NOT_FOUND : NTFSMAC_EXT_UNKNOWN;
 }
 
 bool ntfsmac_version_parse(const char *s, ntfsmac_version *out)
@@ -553,10 +542,45 @@ static int check_reconcile_incomplete(ntfsmac_doctor_cb cb, void *ctx)
 		    !inc ? 0 : skipped > (size_t)LONG_MAX ? LONG_MAX : (long)skipped);
 }
 
+/* ---- T-M7-162: may the daemon read the devices of external disks? ---- */
+
+static atomic_bool g_disk_refused;
+
+void ntfsmac_disk_access_note(bool refused)
+{
+	atomic_store(&g_disk_refused, refused);
+}
+
+/*
+ * 0, or the errno of an open of a file that macOS gives only to a program with Full Disk Access, whoever
+ * runs it. Nothing is read from it.
+ */
+static int access_probe(void)
+{
+	int fd = open("/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+
+	if (fd < 0)
+		return errno;
+	close(fd);
+	return 0;
+}
+
+static int check_disk_access(const ntfsmac_doctor_env *env, ntfsmac_doctor_cb cb, void *ctx)
+{
+	int e = env->access_fn != NULL ? env->access_fn() : access_probe();
+	ntfsmac_disk_access a = e == 0 ? NTFSMAC_ACCESS_OK : e == EPERM ? NTFSMAC_ACCESS_MISSING
+									 : NTFSMAC_ACCESS_UNKNOWN;
+
+	if (atomic_load(&g_disk_refused)) /* a fact about a disk counts more than the sign */
+		a = NTFSMAC_ACCESS_REFUSED;
+	return emit(cb, ctx, NTFSMAC_DOCTOR_DISK_ACCESS, a == NTFSMAC_ACCESS_OK || a == NTFSMAC_ACCESS_UNKNOWN,
+		    (long)a);
+}
+
 ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env, ntfsmac_doctor_cb cb,
 					  void *ctx)
 {
-	static const ntfsmac_doctor_env defaults = {NULL, NULL, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
+	static const ntfsmac_doctor_env defaults = {NULL, NULL, NULL, NULL, 0, 0, NULL, 0, NULL, NULL, NULL};
 	const char *fs_dir, *journal_dir;
 
 	if (cb == NULL)
@@ -569,7 +593,8 @@ ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env, ntfsmac
 	if (check_macfuse(env, fs_dir, cb, ctx) || check_libfuse(env, fs_dir, cb, ctx) ||
 	    check_conflicts(fs_dir, cb, ctx) ||
 	    check_journal(env, journal_dir, cb, ctx) || check_notify(cb, ctx) ||
-	    check_left_mounted(cb, ctx) || check_reconcile_incomplete(cb, ctx))
+	    check_left_mounted(cb, ctx) || check_reconcile_incomplete(cb, ctx) ||
+	    check_disk_access(env, cb, ctx))
 		return NTFSMAC_DMN_OK; /* the callback stopped the run */
 	return NTFSMAC_DMN_OK;
 }

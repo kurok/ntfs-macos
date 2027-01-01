@@ -5,7 +5,7 @@
  *
  *   01 macFUSE missing: no session
  *   02 version too old or unreadable: no session
- *   03 extension NOT_APPROVED: no session; ENABLED and UNKNOWN (owner decision 2026-12-01): go
+ *   03 extension NOT_APPROVED or NOT_FOUND: no session; ENABLED and UNKNOWN (owner decision 2026-12-01): go
  *   04 the facts: the bundle and its version under a temporary directory, the helper asked only
  *      when the bundle passes, its ENABLED answer kept for 30 s for one console uid only, no other
  *      answer kept, and an older answer never replacing a newer kept one
@@ -20,7 +20,7 @@
 #include "internal.h"
 
 static const ntfsmac_doctor_ext_state g_all_ext[] = {NTFSMAC_EXT_UNKNOWN, NTFSMAC_EXT_ENABLED,
-						     NTFSMAC_EXT_NOT_APPROVED};
+						     NTFSMAC_EXT_NOT_APPROVED, NTFSMAC_EXT_NOT_FOUND};
 
 static void test_missing(void)
 {
@@ -65,6 +65,9 @@ static void test_extension(void)
 	/* U-DMN-ATT-03 */
 	CHECK_EQ_INT(ntfsmac_preflight_decide(true, true, &v, NTFSMAC_EXT_NOT_APPROVED),
 		     NTFSMAC_PREFLIGHT_EXT_NOT_APPROVED);
+	CHECK_EQ_INT(ntfsmac_preflight_decide(true, true, &v, NTFSMAC_EXT_NOT_FOUND),
+		     NTFSMAC_PREFLIGHT_EXT_NOT_FOUND);
+	CHECK(strstr(ntfsmac_preflight_result_name(NTFSMAC_PREFLIGHT_EXT_NOT_FOUND), "does not know") != NULL);
 	CHECK_EQ_INT(ntfsmac_preflight_decide(true, true, &v, NTFSMAC_EXT_ENABLED), NTFSMAC_PREFLIGHT_GO);
 	CHECK_EQ_INT(ntfsmac_preflight_decide(true, true, &v, NTFSMAC_EXT_UNKNOWN), NTFSMAC_PREFLIGHT_GO);
 	/* every result has a name for the log; GO is 0 */

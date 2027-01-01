@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The decisions of an attach, see attach_rules.h (T-M7-86). */
+#include <errno.h>
+
 #include "attach_rules.h"
 
 #include "report.h"
@@ -45,6 +47,11 @@ ntfsmac_vol_reason ntfsmac_attach_fail_reason(ntfsmac_dmn_status st, bool marked
 	if (st == NTFSMAC_DMN_E_DENIED)
 		return NTFSMAC_VREASON_ARGV_REJECTED;
 	return st == NTFSMAC_DMN_E_TIMEOUT ? NTFSMAC_VREASON_MOUNT_TIMEOUT : NTFSMAC_VREASON_SPAWN;
+}
+
+ntfsmac_vol_reason ntfsmac_attach_open_reason(int err)
+{
+	return err == EPERM ? NTFSMAC_VREASON_DISK_ACCESS : NTFSMAC_VREASON_PROBE_FAILED;
 }
 
 static ntfsmac_attach_notice notice_of(ntfsmac_vol_reason why)

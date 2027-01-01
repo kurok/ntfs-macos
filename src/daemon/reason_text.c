@@ -13,6 +13,7 @@ static const struct reason_row {
 	const char *text;
 } rows[] = {
 	{"probe_failed", false, "the volume could not be checked"},
+	{"disk_access", false, "macOS does not let ntfsmacd read the disk: give it Full Disk Access in System Settings > Privacy & Security, then restart the Mac; see `ntfsmac doctor`"},
 	{"policy_refused", false, "the daemon could not decide if the volume is safe to mount"},
 	{"binding", false, "the disk changed while it was being checked"},
 	{"session_binding", false, "the disk changed while it was being checked"},
@@ -25,7 +26,7 @@ static const struct reason_row {
 	{"stray_mount", false, "the program that serves the volume mounted another file system"},
 	{"mounts_unchecked", false, "the mounts on this Mac could not be checked, so its session counts as not clean"},
 	{NTFSMAC_CTL_REASON_NOT_NTFS, false, "the volume is not NTFS (the system's own driver handles it), so ntfsmac does not mount it"},
-	{"macfuse", false, "macFUSE is missing, too old, or its file system extension is not approved; run ntfsmac doctor"},
+	{"macfuse", false, "macFUSE is missing, too old, or its file system extension is turned off; run ntfsmac doctor"},
 	{"no_console_user", true, "no user is logged in, so the volume is left to the system; it is attached when a user logs in"},
 	{NTFSMAC_CTL_REASON_PASSIVE_MODE, false, "another NTFS driver is installed, so ntfsmac does not mount volumes. `ntfsmac doctor` names it"},
 	{NTFSMAC_CTL_REASON_STOPPING, true, "the daemon is stopping; try again after it starts"},

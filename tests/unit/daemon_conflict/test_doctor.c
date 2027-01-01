@@ -121,7 +121,7 @@ static void test_no_macfuse_no_journal(void)
 	char fs[PATH_MAX], jd[PATH_MAX];
 	char base[PATH_MAX];
 	collected c = {.n = 0};
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL, NULL};
 	struct stat st;
 
 	tmp_make(base, sizeof base);
@@ -158,7 +158,7 @@ static void banner_record(const ntfsmac_banner_outcome *o)
 static void test_notify_delivery(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL, NULL};
 	ntfsmac_banner_outcome ok = {NTFSMAC_BANNER_OK, 0};
 	ntfsmac_banner_outcome sr = {NTFSMAC_BANNER_SUDO_REFUSED, 1};
 	ntfsmac_banner_outcome to = {NTFSMAC_BANNER_TIMEOUT, 0};
@@ -190,7 +190,7 @@ static void test_notify_delivery(void)
 static void test_left_mounted(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL, NULL};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -215,7 +215,7 @@ static void test_left_mounted(void)
 static void test_reconcile_incomplete(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL, NULL};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -240,7 +240,7 @@ static void test_reconcile_incomplete(void)
 static void test_macfuse(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX], p[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, ext_enabled, NULL, 0, 0, NULL, 0, NULL, NULL};
+	ntfsmac_doctor_env env = {fs, jd, ext_enabled, NULL, 0, 0, NULL, 0, NULL, NULL, NULL};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -302,12 +302,10 @@ static void test_macfuse(void)
 	tmp_rmrf(base);
 }
 
-/* U-DMN-DOC-08: the pluginkit parser, with the outputs recorded in a macOS 27.2 guest. */
-#define PK_LINE(mark)                                                                          \
-	mark "    io.macfuse.app.fsmodule.macfuse-local((null))\tAAF1FA77-228C-4AB8-BD8C-96CAF4E8AC24\t" \
-	"2026-11-14 10:39:39 +0000\t/Library/Filesystems/macfuse.fs/Contents/Resources/macfuse.app/" \
-	"Contents/Extensions/io.macfuse.app.fsmodule.macfuse-local.appex\n"
-#define PK_TRAILER " (1 plug-in)\n"
+/* U-DMN-DOC-08 (T-M7-163): the answers of NTFSMAC_EXT_QUERY_ARGV, as recorded in a macOS 27.2 guest. */
+#define MT_END "mount: Unable to invoke task\n"
+#define MT_ON "mount: Probing resource: The operation couldn\xe2\x80\x99t be completed. No such file or directory\n"
+#define MT_OFF "Module io.macfuse.app.fsmodule.macfuse-local is disabled!\n"
 
 static ntfsmac_doctor_ext_state ext_parse(const char *s)
 {
@@ -316,48 +314,91 @@ static ntfsmac_doctor_ext_state ext_parse(const char *s)
 
 static void test_ext_parse(void)
 {
-	char big[NTFSMAC_EXT_OUT_MAX + 64];
+	static char big[NTFSMAC_EXT_OUT_MAX + 64];
+	char *argv[] = NTFSMAC_EXT_QUERY_ARGV;
+	size_t n;
 
-	CHECK_EQ_INT(ext_parse(PK_LINE("+") PK_TRAILER), NTFSMAC_EXT_ENABLED);
-	CHECK_EQ_INT(ext_parse(PK_LINE("-") PK_TRAILER), NTFSMAC_EXT_NOT_APPROVED);
-	CHECK_EQ_INT(ext_parse(PK_LINE(" ") PK_TRAILER), NTFSMAC_EXT_NOT_APPROVED);
-	/* unexpected mark, no match, empty, NULL, no trailing newline */
-	CHECK_EQ_INT(ext_parse(PK_LINE("!") PK_TRAILER), NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ext_parse("  (no matches)\n"), NTFSMAC_EXT_UNKNOWN);
+	CHECK_EQ_INT(ext_parse(MT_ON MT_END), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(ext_parse("mount: Probing resource: in another language\n" MT_END), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(ext_parse(MT_OFF MT_END), NTFSMAC_EXT_NOT_APPROVED);
+	CHECK_EQ_INT(ext_parse(MT_END), NTFSMAC_EXT_NOT_FOUND);
+	/* a line of sudo or launchctl before the answer; alone with the end it is no "not registered" */
+	CHECK_EQ_INT(ext_parse("sudo: a warning\n" MT_ON MT_END), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(ext_parse("sudo: a warning\n" MT_OFF MT_END), NTFSMAC_EXT_NOT_APPROVED);
+	CHECK_EQ_INT(ext_parse("sudo: a warning\n" MT_END), NTFSMAC_EXT_UNKNOWN);
+	/* nothing, no end, a cut end, both answers, an answer twice, two ends */
 	CHECK_EQ_INT(ext_parse(""), NTFSMAC_EXT_UNKNOWN);
+	CHECK_EQ_INT(ext_parse("\n"), NTFSMAC_EXT_UNKNOWN);
 	CHECK_EQ_INT(ntfsmac_doctor_ext_parse(NULL, 5), NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ntfsmac_doctor_ext_parse("+", 0), NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ext_parse(PK_LINE("+") " (1 plug-in)"), NTFSMAC_EXT_UNKNOWN);
-	/* no trailer, two trailers, a second module line, a foreign line, plural trailer */
-	CHECK_EQ_INT(ext_parse(PK_LINE("+")), NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ext_parse(PK_LINE("+") PK_TRAILER PK_TRAILER), NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ext_parse(PK_LINE("+") PK_LINE("+") PK_TRAILER), NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ext_parse(PK_LINE("+") "warning: something\n" PK_TRAILER), NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ext_parse(PK_LINE("+") " (2 plug-ins)\n"), NTFSMAC_EXT_UNKNOWN);
-	/* another module id, an id that only starts like ours, a bundle outside macfuse.fs */
-	CHECK_EQ_INT(ext_parse("+    com.apple.fskit.exfat((null))\t260C94B1\t2026\t/System/x.appex\n"
-			       PK_TRAILER), NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ext_parse("+    io.macfuse.app.fsmodule.macfuse-localx((null))\tx\ty\t"
-			       "/Library/Filesystems/macfuse.fs/z\n" PK_TRAILER), NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ext_parse("+    io.macfuse.app.fsmodule.macfuse-local((null))\tx\ty\t/tmp/evil.appex\n"
-			       PK_TRAILER), NTFSMAC_EXT_UNKNOWN);
-	/* a control byte, a NUL inside the length, a byte above 0x7e */
-	CHECK_EQ_INT(ext_parse(PK_LINE("+") "\x1b" PK_TRAILER), NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ntfsmac_doctor_ext_parse(PK_LINE("+") PK_TRAILER, strlen(PK_LINE("+") PK_TRAILER) + 1),
-		     NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ext_parse(PK_LINE("+") "\xc3\xa9\n" PK_TRAILER), NTFSMAC_EXT_UNKNOWN);
-	/* oversized: a valid text padded past the cap is refused, not truncated */
-	memset(big, ' ', sizeof big);
-	memcpy(big, PK_LINE("+") PK_TRAILER, strlen(PK_LINE("+") PK_TRAILER));
+	CHECK_EQ_INT(ext_parse(MT_ON), NTFSMAC_EXT_UNKNOWN);
+	CHECK_EQ_INT(ext_parse(MT_OFF), NTFSMAC_EXT_UNKNOWN);
+	CHECK_EQ_INT(ext_parse(MT_OFF "mount: Unable to invoke task"), NTFSMAC_EXT_UNKNOWN);
+	CHECK_EQ_INT(ext_parse(MT_ON MT_OFF MT_END), NTFSMAC_EXT_UNKNOWN);
+	CHECK_EQ_INT(ext_parse(MT_OFF MT_OFF MT_END), NTFSMAC_EXT_UNKNOWN);
+	CHECK_EQ_INT(ext_parse(MT_END MT_END), NTFSMAC_EXT_UNKNOWN);
+	/* another module, and the text inside a longer line */
+	CHECK_EQ_INT(ext_parse("Module io.macfuse.app.fsmodule.macfuse is disabled!\n" MT_END), NTFSMAC_EXT_UNKNOWN);
+	CHECK_EQ_INT(ext_parse("x" MT_OFF MT_END), NTFSMAC_EXT_UNKNOWN);
+	CHECK_EQ_INT(ext_parse("usage: mount\n"), NTFSMAC_EXT_UNKNOWN);
+	/* the mark of pluginkit says nothing */
+	CHECK_EQ_INT(ext_parse("+    io.macfuse.app.fsmodule.macfuse-local((null))\tx\n (1 plug-in)\n"), NTFSMAC_EXT_UNKNOWN);
+	/* too long */
+	memset(big, 'x', sizeof big);
+	n = strlen(MT_OFF MT_END);
+	memcpy(big, MT_OFF MT_END, n);
 	big[sizeof big - 1] = '\n';
+	CHECK_EQ_INT(ntfsmac_doctor_ext_parse(big, n), NTFSMAC_EXT_NOT_APPROVED);
 	CHECK_EQ_INT(ntfsmac_doctor_ext_parse(big, sizeof big), NTFSMAC_EXT_UNKNOWN);
-	CHECK_EQ_INT(ntfsmac_doctor_ext_parse(big, NTFSMAC_EXT_OUT_MAX + 1), NTFSMAC_EXT_UNKNOWN);
+	/* the question can mount nothing: its source is below a directory of root, and is not there */
+	CHECK(strcmp(argv[0], "/sbin/mount") == 0 && strcmp(argv[4], "/var/empty/none") == 0 && argv[6] == NULL);
+}
+
+static int g_access_errno;
+static int access_answer(void)
+{
+	return g_access_errno;
+}
+
+/* U-DMN-DOC-16 (T-M7-162): Full Disk Access, by the sign and by what happened to the last disk. */
+static void test_disk_access(void)
+{
+	static const struct {
+		int e;
+		bool refused, ok;
+		ntfsmac_disk_access value;
+	} t[] = {
+		{0, false, true, NTFSMAC_ACCESS_OK},
+		{EPERM, false, false, NTFSMAC_ACCESS_MISSING},
+		{EACCES, false, true, NTFSMAC_ACCESS_UNKNOWN}, /* not root, as in this test without the hook */
+		{ENOENT, false, true, NTFSMAC_ACCESS_UNKNOWN},
+		{0, true, false, NTFSMAC_ACCESS_REFUSED},
+		{EPERM, true, false, NTFSMAC_ACCESS_REFUSED},
+		{ENOENT, true, false, NTFSMAC_ACCESS_REFUSED},
+	};
+	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL, access_answer};
+	collected c;
+	size_t i;
+
+	tmp_make(base, sizeof base);
+	PATHF(fs, "%s/fs", base);
+	PATHF(jd, "%s/journal", base);
+	tmp_mkdir(base, "fs");
+	for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+		g_access_errno = t[i].e;
+		ntfsmac_disk_access_note(t[i].refused);
+		memset(&c, 0, sizeof c);
+		CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
+		EXPECT(c, NTFSMAC_DOCTOR_DISK_ACCESS, t[i].ok, t[i].value);
+	}
+	ntfsmac_disk_access_note(false);
+	tmp_rmrf(base);
 }
 
 static void test_conflicts(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL, NULL};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -410,7 +451,7 @@ static void make_journal_entry(ntfsmac_journal *j, uint64_t serial)
 static void test_journal(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX], name[NTFSMAC_JOURNAL_NAME_SIZE];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL, NULL};
 	ntfsmac_journal *j = NULL;
 	collected c;
 
@@ -477,7 +518,7 @@ static void test_journal_read_only(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX], p[PATH_MAX];
 	char tmp[NTFSMAC_JOURNAL_IDTMPNAME_SIZE];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL, NULL};
 	ntfsmac_journal *j = NULL;
 	struct stat st;
 	collected c;
@@ -518,7 +559,7 @@ static bool in_use_7x(void *ctx, const ntfsmac_journal_entry *e)
 static void test_journal_in_use(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL, NULL};
 	ntfsmac_journal *j = NULL;
 	ntfsmac_journal_entry e;
 	unsigned asked = 0;
@@ -631,7 +672,7 @@ static void lib_case(const char *what, const char *path, uid_t owner, bool want_
 {
 	ntfsmac_lib_check c;
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, path, owner, NULL, NULL};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, path, owner, NULL, NULL, NULL};
 	collected col;
 	bool ok = ntfsmac_lib_root_only(path, owner, &c);
 
@@ -761,7 +802,7 @@ static void test_libfuse_root_only(void)
 static void test_run_control(void)
 {
 	char fs[PATH_MAX], jd[PATH_MAX], base[PATH_MAX];
-	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL};
+	ntfsmac_doctor_env env = {fs, jd, NULL, NULL, 0, 0, NULL, 0, NULL, NULL, NULL};
 	collected c;
 
 	tmp_make(base, sizeof base);
@@ -788,6 +829,7 @@ int main(void)
 	test_reconcile_incomplete();
 	test_macfuse();
 	test_ext_parse();
+	test_disk_access();
 	test_conflicts();
 	test_journal();
 	test_journal_read_only();

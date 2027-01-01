@@ -434,6 +434,10 @@ static void test_helper_ends(void)
 	CHECK(end.len == 3 && memcmp(out, "abc", 3) == 0);
 	CHECK(WIFEXITED(end.wst) && WEXITSTATUS(end.wst) == 3);
 
+	/* stderr too: some tools say only there what is wrong (T-M7-163) */
+	end = run_sh("echo ab >&2; exit 1", 20000u, out, sizeof out);
+	CHECK(end.output_ok && end.len == 3 && memcmp(out, "ab\n", 3) == 0);
+
 	/* as many bytes as there is room for; then one more, from a helper that would run on */
 	end = run_sh("printf abcd", 20000u, out, 4);
 	CHECK(end.output_ok && end.len == 4 && memcmp(out, "abcd", 4) == 0);
@@ -446,7 +450,7 @@ static void test_helper_ends(void)
 
 	/* the output ends, the helper does not: it has 1 s for its exit */
 	t0 = nt_now_ms();
-	end = run_sh("printf ab; exec sleep 60 >&-", 20000u, out, sizeof out);
+	end = run_sh("printf ab; exec sleep 60 >&- 2>&-", 20000u, out, sizeof out);
 	CHECK(end.output_ok && end.len == 2);
 	CHECK(end.timed_out && end.reaped && WIFSIGNALED(end.wst) && WTERMSIG(end.wst) == SIGKILL);
 	CHECK(nt_now_ms() - t0 < 20000u);

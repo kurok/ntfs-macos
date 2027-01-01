@@ -139,7 +139,11 @@ enum {
 	NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY, /* value = what failed (ntfsmac_lib_fail), 0 when ok (T-M7-50) */
 	NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE, /* value = journal entries skipped at the restart, 0 for a
 						  * failed run (T-M7-43) */
-	NTFSMAC_CLI_DOCTOR_EXT_NOT_APPROVED = 2 /* the `value` of EXTENSION: ntfsmac_doctor_ext_state */
+	NTFSMAC_CLI_DOCTOR_DISK_ACCESS,       /* value = ntfsmac_disk_access (T-M7-162) */
+	NTFSMAC_CLI_DOCTOR_EXT_NOT_APPROVED = 2, /* the `value` of EXTENSION: ntfsmac_doctor_ext_state */
+	NTFSMAC_CLI_DOCTOR_EXT_NOT_FOUND = 3,
+	NTFSMAC_CLI_DOCTOR_ACCESS_REFUSED = 2, /* the `value` of DISK_ACCESS */
+	NTFSMAC_CLI_DOCTOR_ACCESS_UNKNOWN = 3
 };
 #define NTFSMAC_CLI_BANNER_WAIT_S 10 /* NTFSMAC_BANNER_WAIT_MS / 1000, asserted in tests/unit/ctl/ctl_cli.c */
 #define NTFSMAC_CLI_MACFUSE_MIN_MAJOR 5

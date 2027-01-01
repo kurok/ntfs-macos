@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-ATR-01..03 (T-M7-86): the decisions of an attach (attach_rules.c), which attach_run() in
+ * U-DMN-ATR-01..04 (T-M7-86, T-M7-162): the decisions of an attach (attach_rules.c), which attach_run() in
  * main.c calls: the one retry of the worker start, the reason word of a read-only mount, and the
  * reason of a failed start.
  */
+#include <errno.h>
+
 #include <string.h>
 
 #include "attach_rules.h"
@@ -152,6 +154,17 @@ static void test_ro_token(void)
 	}
 }
 
+/* U-DMN-ATR-04 (T-M7-162): only EPERM is the privacy protection of macOS. */
+static void test_open_reason(void)
+{
+	static const int other[] = {0, EIO, EBUSY, EACCES, ENOENT, ENXIO, EINVAL};
+	size_t i;
+
+	CHECK_EQ_INT(ntfsmac_attach_open_reason(EPERM), NTFSMAC_VREASON_DISK_ACCESS);
+	for (i = 0; i < sizeof other / sizeof other[0]; i++)
+		CHECK_EQ_INT(ntfsmac_attach_open_reason(other[i]), NTFSMAC_VREASON_PROBE_FAILED);
+}
+
 /* U-DMN-ATR-03: every status, without and with a mount of another worker at the mount point. */
 static void test_fail_reason(void)
 {
@@ -182,6 +195,7 @@ int main(void)
 	test_retry();
 	test_ro_token();
 	test_fail_reason();
+	test_open_reason();
 	if (g_failures != 0) {
 		fprintf(stderr, "attach_rules_test: %d failure(s)\n", g_failures);
 		return 1;

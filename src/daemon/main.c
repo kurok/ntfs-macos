@@ -3079,12 +3079,21 @@ static void attach_run(void *arg)
 	}
 
 	/* Step 4: descriptor A, the first 4096 bytes, the disk's identity, the probe. */
+	errno = 0; /* a read that is too short sets none */
 	fd = g_real.open_device(g_real.ctx, v->bsd, false);
 	if (fd < 0 || g_real.read_block0(g_real.ctx, fd, in->block0) != 0) {
-		NTFSMAC_LOGW("%s: the device could not be opened or read (errno %d)", v->bsd, errno);
-		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_PROBE_FAILED, NULL, false);
+		int e = errno;
+
+		why = ntfsmac_attach_open_reason(e);
+		NTFSMAC_LOGW("%s: the device could not be opened or read (errno %d)%s", v->bsd, e,
+			     why == NTFSMAC_VREASON_DISK_ACCESS ? ": macOS refused it, the daemon needs Full Disk Access"
+								: "");
+		if (why == NTFSMAC_VREASON_DISK_ACCESS)
+			ntfsmac_disk_access_note(true);
+		device_free = attach_refuse(rq, fd, &mp, rd, wr, why, NULL, false);
 		goto out;
 	}
+	ntfsmac_disk_access_note(false);
 	st = da_describe(v->bsd, &info);
 	if (st != NTFSMAC_DMN_OK) {
 		/* a Disk Arbitration status, not an errno (E_STATE: Disk Arbitration was stopped) */
@@ -4461,18 +4470,17 @@ static int doctor_cb(const ntfsmac_doctor_finding *f, void *ctx)
 #define EXT_QUERY_WAIT_MS 3000u /* under the 5 s of the control socket */
 
 /*
- * The macFUSE extension state (doctor.c asks for a hook; ARCHITECTURE.md section 8.4). The election
+ * The macFUSE extension state (doctor.c asks for a hook; ARCHITECTURE.md section 8.4). The approval
  * of an FSKit module is per user, so the query runs as the user at the console, in their session
- * (`pluginkit -m -v -i <id>`, helper.h). The end of its output must come within EXT_QUERY_WAIT_MS.
- * Nobody at the console, a failed start, a timeout, a non-zero exit, a lost status or more than
+ * (NTFSMAC_EXT_QUERY_ARGV, helper.h). The end of its output must come within EXT_QUERY_WAIT_MS.
+ * Nobody at the console, a failed start, a timeout, an exit 0, a lost status or more than
  * NTFSMAC_EXT_OUT_MAX bytes of output: unknown. `ctx` NULL asks for the user at the console now;
  * otherwise it points to the uid_t to ask for (the attach pre-flight passes the user its worker would
  * run as).
  */
 static ntfsmac_doctor_ext_state ext_state_cb(void *ctx)
 {
-	char *tool[] = {(char *)"/usr/bin/pluginkit", (char *)"-m", (char *)"-v", (char *)"-i",
-			(char *)NTFSMAC_EXT_MODULE_ID, NULL};
+	char *tool[] = NTFSMAC_EXT_QUERY_ARGV;
 	char out[NTFSMAC_EXT_OUT_MAX];
 	ntfsmac_helper_end end;
 	uid_t uid;
@@ -4483,7 +4491,8 @@ static ntfsmac_doctor_ext_state ext_state_cb(void *ctx)
 	else if (!console_ids(&uid, &gid))
 		return NTFSMAC_EXT_UNKNOWN;
 	ntfsmac_helper_run_as(uid, tool, EXT_QUERY_WAIT_MS, out, sizeof out, &end); /* never as root */
-	if (!end.output_ok || !end.reaped || !WIFEXITED(end.wst) || WEXITSTATUS(end.wst) != 0)
+	/* the question always ends as a failed mount */
+	if (!end.output_ok || !end.reaped || !WIFEXITED(end.wst) || WEXITSTATUS(end.wst) == 0)
 		return NTFSMAC_EXT_UNKNOWN;
 	return ntfsmac_doctor_ext_parse(out, end.len);
 }

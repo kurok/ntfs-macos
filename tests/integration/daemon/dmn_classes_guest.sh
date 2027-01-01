@@ -200,39 +200,59 @@ use_probe real
 
 # I-DMN-28 (T-M7-21, T-M7-50): the attach pre-flight refuses before any session, so nothing is
 # written: no journal entry, no volmark, no worker, the image keeps its SHA-256.
-#   a  the macFUSE extension disabled for the console user (pluginkit -e ignore, as pkg_vm_guest.sh
-#      does for doctor): reason macfuse. The guest suites need the extension enabled, so a mark
-#      other than '+' before the case is a failure and part a is not run.
+#   a  the macFUSE extension turned off for the console user, as System Settings does: reason
+#      macfuse. The guest suites need the extension on, so one that is off before the case is a
+#      failure and part a is not run.
+#   c  the extension on, whatever the election mark of pluginkit is: mounted (T-M7-163).
 #   b  /usr/local/lib given to the guest user (a Homebrew moved from an Intel Mac): only root may
 #      be able to replace macFUSE's libfuse, which every worker loads; reason spawn, the log names
 #      /usr/local/lib.
 # Then, with everything restored, a fresh attach is mounted rw and unmounts clean. What a part
-# changes (the election mark, the owner and mode of /usr/local/lib) is restored on every way out
+# changes (the switch, the election mark, the owner and mode of /usr/local/lib) is restored on every way out
 # (the trap) and checked afterwards, so a later suite finds the guest as before. A new daemon is
 # started after the extension change, so it keeps no earlier answer of the helper; a worker that
 # did start anyway would end within the 30 s mount wait, which the settle wait of 120 s covers.
 EXT=io.macfuse.app.fsmodule.macfuse-local
 LIBDIR=/usr/local/lib
-# ext_mark: the election mark of the module for this user ('+' enabled, '-' or ' ' not approved)
+EXT_SET="$HOME/Library/Group Containers/group.com.apple.fskit.settings/enabledModules.plist"
+# ext_mark: the election mark of the module for this user ('+', '-' or ' '); it is not the switch
 ext_mark() { pluginkit -m -v -i "$EXT" 2>/dev/null | awk -v id="$EXT" 'index($0, id) == 6 { print substr($0, 1, 1); exit }'; }
-# ext_wait MARK: up to 20 s until the election mark is MARK (pluginkit applies a change late)
+# ext_state: on, off or unknown, asked as the daemon does; nothing can be mounted (no such source)
+ext_state() {
+	case $(/sbin/mount -F -t macfuse-local /var/empty/none /var/empty 2>&1) in
+	*"Module $EXT is disabled!"*) echo off ;;
+	*"mount: Probing resource: "*) echo on ;;
+	*) echo unknown ;;
+	esac
+}
+# ext_wait STATE: up to 20 s until the state is STATE
 ext_wait() {
 	_n=0
-	while [ "$(ext_mark)" != "$1" ] && [ "$_n" -lt 20 ]; do sleep 1; _n=$((_n + 1)); done
-	[ "$(ext_mark)" = "$1" ]
+	while [ "$(ext_state)" != "$1" ] && [ "$_n" -lt 20 ]; do sleep 1; _n=$((_n + 1)); done
+	[ "$(ext_state)" = "$1" ]
 }
-# ext_restore: the election recorded in ext_was, then a bounded wait for it; nothing when the
-# mark could not be read (no module line) or nothing was changed
+# fskit_reread: FSKit reads its settings when its agents start
+fskit_reread() { killall fskit_agent 2>/dev/null; sudo -n killall fskitd 2>/dev/null; sleep 1; }
+# ext_off: the switch off, with the settings as they were kept in $work/fskit_enabled.plist
+ext_off() {
+	cp "$EXT_SET" "$work/fskit_enabled.plist" || return 1
+	ext_changed=1
+	plutil -convert xml1 -o - "$work/fskit_enabled.plist" | grep -vF "<string>$EXT</string>" >"$work/fskit_off.plist"
+	plutil -lint -s "$work/fskit_off.plist" && cat "$work/fskit_off.plist" >"$EXT_SET" && fskit_reread && ext_wait off
+}
+# ext_restore: the switch and the election mark as before; nothing when nothing was changed
 ext_restore() {
-	[ "${ext_changed:-0}" = 1 ] || return 0
-	case $ext_was in
+	case ${mark_was:-none} in
 	+) pluginkit -e use -i "$EXT" >/dev/null 2>&1 ;;
 	-) pluginkit -e ignore -i "$EXT" >/dev/null 2>&1 ;;
 	' ') pluginkit -e default -i "$EXT" >/dev/null 2>&1 ;;
-	*) return 0 ;;
 	esac
+	mark_was=none
+	[ "${ext_changed:-0}" = 1 ] || return 0
+	cat "$work/fskit_enabled.plist" >"$EXT_SET" || return 1
 	ext_changed=0
-	ext_wait "$ext_was"
+	fskit_reread
+	ext_wait on
 }
 # lib_restore: owner, group and mode of $LIBDIR as recorded in lib_was ("UID GID MODE"); the
 # record file of the guest ($LIB_RECORD, which prepare() of dmn_lib.sh also reads after a run
@@ -280,33 +300,48 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 	trap 'i28_restore; exit 2' INT TERM HUP PIPE
 
 	echo "== I-DMN-28 a: the macFUSE extension is not approved: no session, nothing written"
-	ext_was=$(ext_mark)
-	pluginkit -m -v -i "$EXT"
-	if [ "$ext_was" != + ]; then
-		failf "I-DMN-28 a: the extension must be enabled for $(id -un) before the case (mark '$ext_was'); part a not run"
+	mark_was=none
+	x=$(ext_state)
+	if [ "$x" != on ]; then
+		failf "I-DMN-28 a: the extension must be on for $(id -un) before the case (it is '$x'); parts a and c not run"
 		start_daemon
 	else
-		ext_changed=1
-		pluginkit -e ignore -i "$EXT"
-		ext_wait - || true
-		pluginkit -m -v -i "$EXT"
-		m=$(ext_mark)
-		check "I-DMN-28 a: the extension is no longer elected for $(id -un) (mark '$m')" [ "$m" != + ]
+		check "I-DMN-28 a: the extension is off for $(id -un) (mark of pluginkit '$(ext_mark)')" ext_off
 		start_daemon
 		"$CLI" doctor >"$work/i28_doctor.out" 2>&1
 		check "I-DMN-28 a: doctor says the extension is not approved (the daemon's helper sees it)" grep -q '^problem: The macFUSE file system extension is not approved' "$work/i28_doctor.out"
 		i28_refused a macfuse "the macFUSE extension is not approved: no session"
-		echo "-- I-DMN-28 a: the election restored ('$ext_was')"
-		check "I-DMN-28 a: the extension is elected again within 20 s" ext_restore
-		pluginkit -m -v -i "$EXT"
+		check "I-DMN-28 a: the extension is on again within 20 s" ext_restore
+
+		echo "== I-DMN-28 c: the extension on, whatever the mark of pluginkit says (T-M7-163)"
+		mark_was=$(ext_mark)
+		for e in default ignore; do
+			pluginkit -e "$e" -i "$EXT"
+			sleep 2
+			m=$(ext_mark)
+			check "I-DMN-28 c: $e: the mark is not '+' ('$m')" [ "$m" != + ]
+			start_daemon # it keeps no earlier answer
+			"$CLI" doctor >"$work/i28c_doctor.out" 2>&1
+			check "I-DMN-28 c: $e: doctor says the extension is enabled" grep -q '^ok: The macFUSE file system extension is enabled' "$work/i28c_doctor.out"
+		done
+		img=$(fresh_image clean-64m-4k)
+		bsd=$(attach_image "$img") || { failf "I-DMN-28 c: hdiutil attach failed"; bsd=; }
+		if [ -n "$bsd" ]; then
+			wait_settled 120 "$bsd" || true
+			eq "I-DMN-28 c: the volume is mounted rw with the mark '$(ext_mark)'" "$(state_of "$bsd") $(mount_of "$bsd")" "Mounted rw"
+			detach_image "$bsd"
+			check "I-DMN-28 c: the journal entry is gone after the clean unmount" [ "$(journal_count)" = 0 ]
+		fi
+		rm -f "$img"
+		ext_restore
 	fi
 
 	echo "== I-DMN-28 b: $LIBDIR owned by $(id -un): no session, nothing written (T-M7-50)"
 	lib_now=$(stat -f '%u %g %Lp' "$LIBDIR" 2>/dev/null)
-	m=$(ext_mark)
-	if [ "$m" != + ]; then
-		note "I-DMN-28 b: the extension mark is '$m', not '+': an attach would be refused for macfuse first"
-		failf "I-DMN-28 b: the extension must be enabled for $(id -un) (mark '$m'); part b not run"
+	x=$(ext_state)
+	if [ "$x" != on ]; then
+		note "I-DMN-28 b: the extension is '$x': an attach would be refused for macfuse first"
+		failf "I-DMN-28 b: the extension must be on for $(id -un) (it is '$x'); part b not run"
 	elif [ -z "$lib_now" ]; then
 		failf "I-DMN-28 b: $LIBDIR cannot be read; part b not run"
 	elif ! printf '%s\n' "$lib_now" | sudo -n tee "$LIB_RECORD" >/dev/null; then

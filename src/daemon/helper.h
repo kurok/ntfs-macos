@@ -32,7 +32,7 @@ typedef struct ntfsmac_helper_end {
 /*
  * Run argv[0], an absolute path, and wait for it at most `wait_ms`; then its process group gets SIGKILL. No
  * shell, a fixed environment, a process group of its own, and no descriptor of the daemon but 0 to 2, which are
- * /dev/null. With `out`, its stdout is read into `out`, which has room for `cap` bytes: then `wait_ms` is the
+ * /dev/null. With `out`, its stdout and stderr are read into `out`, which has room for `cap` bytes: then `wait_ms` is the
  * limit for the end of the output, and the exit must follow within 1 s. A killed helper that is not gone after 1 s
  * goes on the list of unreaped children (unreaped.h): the call never waits without a limit.
  */

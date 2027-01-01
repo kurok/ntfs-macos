@@ -30,6 +30,7 @@ static const struct end_row {
 	 REASON, false},
 	{"no memory, another driver's mount, the device cannot be opened, read or described",
 	 NTFSMAC_VREASON_PROBE_FAILED, false, false, NO, true},
+	{"macOS refused the daemon the disk", NTFSMAC_VREASON_DISK_ACCESS, false, false, REASON, true},
 	{"nobody at the console, or somebody else than at the start", NTFSMAC_VREASON_NO_CONSOLE_USER, false, false, NO,
 	 true},
 	{"not NTFS, by the kind or by the probe", NTFSMAC_VREASON_NOT_NTFS, false, false, NO, true},

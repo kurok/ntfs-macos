@@ -33,6 +33,8 @@ Status values: **Accepted**, **Accepted, gated** (a named task can overturn it),
 | 026 | Carry fixes for the reported NTFS-3G advisories | Patches 0010 to 0013, 0015 (added 2026-11-23, F8) and 0016 (added 2026-11-25, F9) reject malformed on-disk security descriptors and reparse data in `libntfs-3g` (F3, F4, F1, F6), boot sector record sizes above 4096 bytes (F8) and an `INDEX_ROOT.index_block_size` that is not a power of two from 512 to 4096 (F9); each is dropped when a pinned upstream release has an equivalent fix, checked by `fuzz.findings.F1`, `F3`, `F4`, `F8` and `F9` against `--no-patches` (F6 has no replay) | Accepted (owner decision 2026-11-16; patches 0010 to 0013) and Accepted (owner decision 2026-11-23; 0015); the extension to 0016 (2026-11-25, F9) is **Proposed (owner decision pending)**; gated by T-M3-25 |
 | 027 | Directory listing on the FSKit backend | Patch 0014: each open directory handle keeps a snapshot of its listing, read once from position 0, and READDIR passes offsets (position + 1) served from it, so no reply ends inside an entry and no listing buffer is shared; avoids `EINVAL` from `readdir`, `ls` and `getattrlistbulk` and a crash of the macFUSE FSKit module; fuse-lite (Linux) gets the matching `seekdir` fix | Accepted (owner decision 2026-11-22: this design, with the concurrent-lister limit as a known macFUSE defect) |
 | 028 | Spotlight and Quick Look on NTFS volumes | Allowed. No `nobrowse`, no `.metadata_never_index`, no `mdutil`; `ntfsmac unmount` waits up to 60 s while every holder is `mds`, `mds_*`, `mdworker*` or Quick Look | Proposed (owner decision pending), also its amendment of 2026-12-22 (T-M7-80). Amendment 2026-12-23 (T-M7-140, `busy` at once when a look at a process fails): Accepted (owner decision 2026-12-23) |
+| 029 | Eject of the whole disk after Finder's eject | Every unmount of a volume that is asked through Disk Arbitration counts as an eject; the daemon then ejects the whole disk. `ntfsmac unmount`, `umount` (with one exception) and the daemon's own unmounts are no eject | Accepted (owner decision 2026-12-23) |
+| 030 | Contract of the control protocol | One number, `protocol`, rises only when a client of the old form would break. Requests, reply members, words and findings may be added without a new number, so a client tolerates what it does not know; existing ones keep name, type and meaning. Covers `list`, `status`, `mount`, `unmount`, `doctor` and `version`, not the privileged requests and not the texts | Proposed (owner decision pending) |
 
 ---
 
@@ -764,3 +766,110 @@ How the wait works (`src/daemon/main.c`, `unmount_run`, `um_retry`, `shutdown_vo
 The eject approval comes after every unmount, because macFUSE ejects its own disk, so it says nothing. `DADiskEject` on the whole disk after the session worked 10 of 10 times (10 to 93 ms). With a mounted APFS neighbour macOS refused it (`0xC010`) and the neighbour stayed mounted.
 
 **Consequences.** The package upgrade and the uninstall use `umount`, so they leave the disk attached. The exception: macOS does not tell the daemon when it refuses an eject because the volume is in use, so a `umount` within 60 s after that, also one of an upgrade or an uninstall, still counts as the eject (LIMITATIONS.md). The safeguards of the rule hold then too. An unmount in Disk Utility will eject the disk too, once macFUSE lets it work. Measured with one USB stick on macOS 27.3.1: Finder's eject ejected the disk 2 of 2 times, and `ntfsmac unmount` left it attached (`tests/results/evidence/hardware-2026-12-31-usb-stick/`). An SSD or hard disk is not measured yet (HARDWARE_TEST_PROTOCOL.md, H-FND-01 step 6).
+
+## ADR-030 Contract of the daemon's control protocol
+
+**Status.** Proposed (owner decision pending), T-M7-169. Nothing here is promised to a client before the owner accepts it.
+
+**Context.** A Mac app is planned (SwiftUI, in this repository). It will talk to `ntfsmacd` over the Unix socket of ARCHITECTURE.md section 3.4, and it can meet a daemon that is older or newer than itself. Until now the only client was `ntfsmac`, which the same package installs. Section 3.4 and [REASONS.md](REASONS.md) describe the protocol, but nothing says what stays the same. Since T-M7-167 the daemon answers `version` with its product version and the number of the protocol, now 1. Since T-M7-168 each finding of `doctor` has a fixed name.
+
+| Option | Assessment |
+|---|---|
+| A. No contract; the app and the daemon must have the same version | Simple, but the app then refuses to work after each half-done update, also when nothing it uses has changed. Rejected. |
+| B. Compare the product version | The product version also changes when the protocol does not, so each client would need a table of versions. Rejected. |
+| C. One number that rises with each addition | A client could not tell an addition from a break, and would have to refuse each newer daemon. Rejected. |
+| D. Two numbers, or a list of features in the reply to `version` | Tells a client about additions before it uses them. Not needed now: the answers `unknown_command` and `bad_field` already tell it, and nothing was done then. Such a member can be added later without a new number. |
+| E. A daemon that serves several numbers | A request has no field that selects a number, so this needs a new request form and a second set of replies to test. Rejected until there is a real need. |
+| F. One number for breaks only, and clients that tolerate additions (chosen) | One comparison, no change to the code of today. |
+
+**Decision.**
+
+**1. Who and what.** The contract is for any local client that the daemon accepts on the socket; the app is the first one. It covers `list`, `status`, `mount`, `unmount`, `doctor` and `version`. It does not cover `journal_clear` and `repair`. Only the privileged service runs them, and only for the installed `ntfsmac` (ADR-019); the socket answers them with `denied`, reason `wrong_channel`. This contract promises nothing about them. The tests `U-CTL-WIRE-01` to `03` guard their form for an `ntfsmac` and a daemon of two versions.
+
+The contract starts with the first release whose daemon answers `version`. If the owner takes open point e, that release needs the full list of the reply members in section 3.4 first. Until then, the form of protocol 1 can still change.
+
+**2. What may be added with the same number.**
+
+| Addition | What the client does with one it does not know |
+|---|---|
+| A request | It never sees it |
+| An optional request field, or a value of an existing field | See rule 5 |
+| A member of a reply, or of an object in a reply | Ignores it. It reads members by name, in any order |
+| A word in `error`, `reason`, `status`, `result`, `state` or in the `probe` and `journal` objects | Shows a general text and the word. It never takes it for success, for a writable volume or for "safe to unplug" |
+| A finding, with a new name and a new code | Ignores it when `ok` is true. Otherwise it shows "a problem that this app does not know" and the name |
+
+- An unknown `result` with `"ok":true` means: ask `list` for the state.
+- A new word may take over a part of the cases of an older, wider word, as `disk_access` did with `probe_failed` (T-M7-162). The older word keeps its meaning for the rest. A word that carries a warning is not split: an older client would lose the warning. So each volume in the state `Unmounting` keeps the reason `unmount_running`, as today: its data may still be being written.
+- Some members are not always there today: `probe`, `journal` and the two `restart_` members of `status`, `marker` and `left_open` in `journal`, `volume` in the reply to `mount`, and in a failed reply `reason`, `status` and `busy_pid`. A client works without them.
+- A finding can be missing too, and that is not a good result: a reply has only the findings that apply.
+- The name `unknown` is for a code that the daemon has no name for. The client treats such a finding as one it does not know. Two findings can have this name; their codes differ. The reason `unknown` of a volume is something else: a normal word with an entry in REASONS.md.
+
+**3. What never changes with the same number.** The open points a to d and f below are left out of this until the owner decides them.
+
+- The form: one JSON object per line in each direction, at most one reply per request, in the order of the requests, UTF-8.
+- The name, the required and optional fields and the meaning of a request, and what it means to leave out an optional field.
+- The name, the type and the meaning of a reply member, and that it is always there if it is always there today.
+- The meaning of a word in its place. The same word can mean something else in another place: `probe_failed`, `binding` and `journal` are reasons of a volume and of a refused command. So the client looks at the request, the member and the word.
+- The name, the code and the meaning of `ok` of a finding. A name or code that is no longer used is never given to another finding; the same holds for words.
+- The values of `mount` (`rw`, `ro`, `none`) and of `ok`. These two sets are closed, because a client decides from them whether a volume is writable and whether a request failed.
+- `mount` = `none` means only that `ntfsmac` shows no mount of its own for the volume. It does not mean that the disk may be unplugged: `none` is also shown while a mount is being made, for a mount that stayed after a failed end of a session, and when macOS's own driver has the volume mounted. No member and no state says that a disk may be unplugged. The answer of macOS to an eject of the mounted volume does not say it either: that ejects only macFUSE's own small disk, and after heavy writes the mount can be gone while the data is still being written (ARCHITECTURE.md section 4.5).
+- So a client never tells a person that a disk may be unplugged (open point f). It shows `Unmounting` as "do not unplug". The daemon sends its own notification when the session has ended. After a clean read/write session it says "unmounted, all data written" or "ejected, all data written", and adds when the drive did not confirm that its cache was flushed. It is about one volume, not about the whole disk. There is none after a plain unmount of a read-only volume, and macOS may not show it (finding `notify_delivery`). A client does not take a missing notification for a good or a bad end.
+- The limits that a client builds on: the longest request line does not get shorter, and the longest reply line does not get longer.
+- `bad_json`, `line_too_long`, `bad_field` and `unknown_command` mean that the request was not run. The parser answers them before any operation starts.
+
+Any other change needs a new number: to remove or rename something, to change a type or a meaning, to require a new field, or to make a valid form of a request invalid. `NTFSMAC_CTL_PROTOCOL` then rises by 1. Three things stay the same under every number, because a client needs them to find out the number: the path of the socket, one JSON object per line, and `{"cmd":"version"}` with `ok` and the integer `protocol` in the reply.
+
+**4. How versions are compared.** The client sends `version` first and compares only `protocol`. It shows `version` to people and never decides from it. It asks again on each new connection, because an update can replace the daemon while the client runs.
+
+| Answer | What the client does |
+|---|---|
+| `protocol` is a number the client supports | Works normally |
+| Lower than every number it supports | Sends nothing else and asks for an update of the service |
+| Higher than every number it supports | Sends nothing else and asks for an update of the app |
+| `unknown_command` to `version` | The daemon is older than the contract: as for a lower number |
+| No integer `protocol`, or a reply that is not JSON | An error, not a version: it sends nothing else and says that the service gave an answer it cannot read |
+| The connection closes without a reply | Says nothing about the version: rule 6 |
+
+A daemon serves exactly one number. When the number rises, a client can support the old and the new one for a time. `ntfsmac` does not ask for the number: the same package installs it with the daemon.
+
+**5. Requests are strict.** The parser refuses each field and each value that it does not know, so an addition to a request is not invisible to an older daemon, as an addition to a reply is to an older client. This stays so: a daemon that runs as root must not ignore a part of a request, for example a wish for read-only that is spelled wrong.
+
+- For the daemon: a new field is always optional, and a request without it means exactly what it meant before. A new field or value needs no new number.
+- For the client: a daemon of the same number can answer a newer request with `unknown_command`, and a request with a newer field or value with `bad_field`. A newer request that has a field of a new name also gets `bad_field`, because the parser meets the field before it looks at the command. So both answers mean "this daemon is too old for this", as long as the client sends only valid values. Nothing was done.
+- The client may then send the request without the addition only when that does what the user asked for, or less. When the addition makes an action safer or narrower, the client does not leave it out. It says that the service needs an update.
+- The client sends a newer field only when it needs it.
+
+**6. Limits a client respects.** The numbers are in ARCHITECTURE.md section 3.4. Single times can change with the same number. One promise stays: after the connect, and with the wait for its turn, an exchange ends in less than 20 seconds, with a reply or with a closed connection. A client waits at least 20 seconds before it gives up.
+
+- One thread serves all clients, one connection after the other. A connection that stays open without a request holds that thread until its time is over. So the client keeps none open: it connects, asks, reads the last reply and closes.
+- It asks outside its user interface thread and shows that it is waiting. It sends the next request only after the reply to the last one.
+- A connection can close without a reply: the daemon was busy, stopped, or does not accept this user. The daemon does not say which. The client tries again after a pause, and only a few times.
+- After a closed connection, or when the client's own time is over, a `mount` or `unmount` may have run or may still run. The client does not repeat it blindly. It asks `list` first.
+- `bsd` names a disk only while it is attached. Another disk can get the same name later. So before the client repeats a request, it checks with `status` that `serial` in `probe` is the one it saw before. If it differs, if it is 0 (not read), or if there is no `probe` now or there was none before, the client does not repeat the request by itself: it shows the volumes of `list` again and lets the person choose. A cloned disk has the same serial number, so this check cannot tell a clone from the first disk.
+- A connection takes only a few requests, and a slow request is the last one on its connection. The next request then needs a new connection.
+- `started` and `unmounting` are not the end. The client asks `list` for the result, again and again for some seconds: until the request has its turn, `list` still shows the state from before it. That can be the `Failed` of an earlier `mount`, or `Mounted` after an `unmount`. So the client reports such a state as the result only when it stays.
+- After an `unmount`, `Unmounting` means that it still runs. `Mounted` that stays means that it was refused, `Failed` that the session did not end as it should. `Appeared` means that it ended and the disk is still attached; no entry in `list` means that the disk is gone. Neither says that all data was written.
+- `doctor` can start a helper as the user at the console and can take seconds. It runs when a person asks for it or when a page that shows it opens, never on a timer. For a regular look, `list` is the request: it does not wait for anything.
+
+**7. Texts are not part of the contract; the words are.** The sentences of `ntfsmac`, of the notifications and of REASONS.md can change at any time. So can the log. A client compares words, never sentences, and does not read the output of `ntfsmac`. `label` and `mountpoint` are values to show or to open, not words to compare. `label` is the sanitised form (ADR-016) and does not identify a volume.
+
+**8. The app is a client like any other.** It never runs as root, never opens a disk device and never changes a volume itself. The daemon makes each decision, and a "no" of the daemon is final: the app explains it and offers no way around it. As `ntfsmac` does, the app checks before it sends a byte that the process behind the socket runs as root. The app gets no rights that another program of the same user does not have. Whether a setup may download and install macFUSE is a separate open decision about ADR-013 and not part of this one.
+
+**Open points for the owner.**
+
+| # | Point | Recommendation |
+|---|---|---|
+| a | For six findings the name does not tell the cause, and for some not the fix either; only the number in `value` does. Four have a number for each cause: `macfuse_extension` (not `ok`: 0 not determined, 2 turned off, 3 not known to macOS), `libfuse_root_only` (1 to 9, with three different fixes), `notify_delivery` (state * 1000 + exit status) and `disk_access` (not `ok`: 1 no access, 2 the last disk refused; `ok`: 0 access, but also 3 not known). In `macfuse_version` and `reconcile_incomplete`, a 0 that is not `ok` has a meaning of its own | Give each cause a fixed name, in a new member of the finding, before the contract covers `value`. Until then only this is promised: `value` is there and is an integer. Its meaning is not |
+| b | A failed reply has its word in `reason` or in `status`. In `status` only `busy` is a planned word. The others are names of internal status codes with spaces, for example `I/O error` or `timeout` (`ntfsmac_dmn_status_name()`), and are not in REASONS.md | Send fixed words in place of these before the first release with the contract. Until then only `busy` is promised; the client treats any other `status` as "failed" |
+| c | `state` gives the names of the daemon's internal state machine. `Appeared` is a volume that was just seen and also one that was unmounted and is still attached. A change inside the daemon would become a change of the contract | Promise the meaning of four states only: `Mounted`, `Unmounting`, `Failed`, and `Appeared`: the disk is attached, `ntfsmac` has no session on it, and `mount` may be asked; it was just seen or was unmounted. `mount` is accepted only in `Appeared` and `Failed`. Each other state means "working, ask again" |
+| d | `status` of each volume can have `restart_left_mounted` and `restart_reconcile_incomplete`, which are about the whole daemon. `doctor` has the same facts as findings | Keep the two members for `ntfsmac`, but leave them out of the contract. Clients use the findings |
+| e | The exact form of the replies is written only in `src/daemon/report.h`, `report.c` and `ctl_journal.c`. Section 3.4 does not name the members of `probe` and `journal`, `busy_pid`, or the members that can be missing | Make the full list in section 3.4 a condition for the first release with the contract, best together with tests that hold recorded replies. Otherwise the contract promises a form that no document shows |
+| f | An app needs a reliable answer to "may I unplug the disk?", and the protocol has none. At the end of a session the daemon knows whether all data was written, whether the drive confirmed the flush and whether a program still holds the device (`vol_teardown()`), but it tells only its notification and its log. `Appeared` comes without a reason after a clean and after most unclean ends, and after an eject the volume is not in `list` any more | For: a new member from the daemon, with a design of its own. It gives the facts of the last session in fixed words (clean, clean but flush not confirmed, not clean) and whether another volume of the same disk is in use. It must still be there for some time after the disk was ejected. An app cannot work this out itself, and a wrong guess costs data. It is an addition, so the first release with the contract need not wait for it; until then the app says only "do not unplug" |
+
+**Consequences.**
+
+- No code changes with this ADR. If the owner takes the recommendations a, b and e, they are work of their own, before the first release that has `version`. No release has it yet.
+- Each change of a reply needs one question in the review: addition or break? `U-CTL-WIRE-01` guards the word lists of `ctl_proto.h`, but not the words of `result` and `mode` (`started`, `mounted`, `unmounting`, `ro`, `auto`), and `U-CTL-WIRE-02` the `journal` member of `status`. No test for the daemon and the app together guards the rest of the form yet; recorded replies that both use have to do that. Until they exist, only the review does.
+- Names, words and codes that are bad stay until the next number.
+- An app that meets an unknown word is less helpful than `ntfsmac` of the same package, but it is not wrong.
+- A new number cuts off each older client at once, because a daemon serves only one. It is for the case where nothing else works.

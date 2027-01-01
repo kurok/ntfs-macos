@@ -187,6 +187,22 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
 	X(REASON, NTFSMAC_CTL_REASON_VOLMARK_FAILED, REPAIR)      \
 	X(STATUS, NTFSMAC_CTL_STATUS_BUSY, UNMOUNT)
 
+/*
+ * The member `status` of a failed reply (T-M7-171): X(ID, word), ID the suffix of NTFSMAC_DMN_E_* in the
+ * daemon's internal.h. A status that is missing here does not compile in status.c. `busy` of an `unmount` has
+ * a meaning of its own, see above. NTFSMAC_CTL_STATUS_UNKNOWN stands for a number that is no status: a fault.
+ */
+#define NTFSMAC_CTL_STATUS_LIST(X)          \
+	X(NOTIMPL, "not_implemented")       \
+	X(INVAL, "invalid_argument")        \
+	X(STATE, "wrong_state")             \
+	X(BUSY, NTFSMAC_CTL_STATUS_BUSY)    \
+	X(IO, "io_error")                   \
+	X(TIMEOUT, "timeout")               \
+	X(DENIED, "denied")                 \
+	X(RANGE, "over_limit")
+#define NTFSMAC_CTL_STATUS_UNKNOWN "unknown"
+
 /* A reason of a volume that the CLI looks for too: nobody is logged in, the attach waits (T-M7-23). */
 #define NTFSMAC_CTL_REASON_NO_CONSOLE_USER "no_console_user"
 

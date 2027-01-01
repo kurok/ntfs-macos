@@ -55,6 +55,8 @@ typedef enum ntfsmac_dmn_status {
 
 /* Fixed name of the status, for logs. Never NULL. */
 const char *ntfsmac_dmn_status_name(ntfsmac_dmn_status s);
+/* The word of the status in the member `status` of a failed reply (NTFSMAC_CTL_STATUS_LIST). Never NULL. */
+const char *ntfsmac_dmn_status_word(ntfsmac_dmn_status s);
 
 /* ------------------------------------------------------------------ */
 /* Volume state machine (volume.c; section 5)                          */

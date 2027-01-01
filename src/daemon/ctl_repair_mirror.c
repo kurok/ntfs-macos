@@ -125,6 +125,6 @@ ntfsmac_dmn_status ntfsmac_priv_repair_mirror(ntfsmac_priv *p, const char *bsd,
 	}
 	snprintf(reply, cap,
 		 "{\"ok\":false,\"error\":\"%s\",\"status\":\"%s\",\"reason\":\"%s\",\"state\":\"%s\"}",
-		 ntfsmac_ctl_error_name(NTFSMAC_CTL_ERR_FAILED), ntfsmac_dmn_status_name(ws), reason, state);
+		 ntfsmac_ctl_error_name(NTFSMAC_CTL_ERR_FAILED), ntfsmac_dmn_status_word(ws), reason, state);
 	return ws;
 }

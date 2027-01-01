@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-CTL-REC-01..03 (T-M7-172): the recorded replies in tests/replies, which the daemon, the CLI and a later
- * Mac app share (ADR-030).
+ * U-CTL-REC-01..04 (T-M7-172, T-M7-173): the recorded replies in tests/replies, which the daemon, the CLI and
+ * a later Mac app share (ADR-030).
  *   01 the daemon: each reply, made by the functions of the daemon from fixed input, is the file byte for byte;
  *      each word that these requests can get has a file, and each file is used
  *   02 the client: the CLI reads and shows every file
  *   03 the client: replies of a newer daemon do not stop it
+ *   04 the document: the table of the members in docs/ARCHITECTURE.md, section 3.4, and the files agree
  * Nothing here writes a file. A test that fails prints the line that it got.
  */
 #include <dirent.h>
@@ -694,11 +695,211 @@ static void test_newer(void)
 		CHECK(load("newer", newer[i].name));
 }
 
+/* ---------------- 04: the document ---------------- */
+
+#define COLS 5
+enum { OBJECT, MEMBER, TYPE, MISSING, VALUES };
+
+/* One row of the table, and what the files say about it. */
+typedef struct doc_row {
+	char col[COLS][1024];
+	size_t objects; /* how often its object is in the files */
+	size_t present; /* how often with this member */
+	size_t typed;   /* how often its type was seen: an empty array has no type */
+	uint32_t words; /* the words of "One of:" that were seen */
+} doc_row;
+
+static doc_row g_rows[64];
+static size_t g_nrows;
+
+/* Reads the table: its head is fixed, each row has COLS cells, a member is in backticks. */
+static void read_table(void)
+{
+	static const char head[] = "\n| Object | Member | Type | Can be missing | Values |\n|---|---|---|---|---|\n";
+	static char doc[512 * 1024];
+	FILE *f = fopen(NTFSMAC_ARCHITECTURE_DOC, "r");
+	char *at;
+	size_t n;
+
+	REQUIRE(f != NULL);
+	n = fread(doc, 1, sizeof doc - 1, f);
+	fclose(f);
+	REQUIRE(n < sizeof doc - 1);
+	doc[n] = '\0';
+	at = strstr(doc, head);
+	if (at == NULL) {
+		fprintf(stderr, "docs/ARCHITECTURE.md: no table of the members of the replies\n");
+		CHECK(!"table");
+		return;
+	}
+	for (at += sizeof head - 1; *at == '|'; at += strcspn(at, "\n"), at += *at == '\n') {
+		doc_row *r = &g_rows[g_nrows];
+		const char *c = at;
+		int i;
+
+		REQUIRE(g_nrows < sizeof g_rows / sizeof g_rows[0]);
+		for (i = 0; i < COLS; i++) {
+			size_t len = strcspn(++c, "|\n"); /* " text " */
+
+			REQUIRE(len >= 2 && len - 2 < sizeof r->col[i] && c[len] == '|');
+			snprintf(r->col[i], sizeof r->col[i], "%.*s", (int)(len - 2), c + 1);
+			c += len;
+		}
+		CHECK(c[1] == '\n');
+		g_nrows++;
+	}
+}
+
+/* The bit of `word` in a cell "One of: `a`, `b`. ..."; 0 when it is not there. `all`: the bits of each word. */
+static uint32_t word_bit(const char *cell, const char *word, uint32_t *all)
+{
+	const char *end = cell + strcspn(cell, "."), *c = cell;
+	uint32_t bit = 1, found = 0;
+
+	*all = 0;
+	while ((c = strchr(c, '`')) != NULL && c < end) {
+		size_t n = strcspn(++c, "`");
+
+		REQUIRE(bit != 0);
+		if (strlen(word) == n && strncmp(word, c, n) == 0)
+			found = bit;
+		*all |= bit;
+		bit <<= 1;
+		c += n + 1;
+	}
+	return found;
+}
+
+/* One value of a member: its words, when the row lists them all. */
+static void member_word(const char *name, doc_row *r, const json_node *v)
+{
+	uint32_t all, bit;
+
+	if (strncmp(r->col[VALUES], "One of: ", 8) != 0)
+		return;
+	REQUIRE(v->type == JSON_STRING);
+	bit = word_bit(r->col[VALUES], v->text, &all);
+	if (bit == 0)
+		fprintf(stderr, "%s: %s of `%s` has no word `%s` in docs/ARCHITECTURE.md\n", name, r->col[MEMBER],
+			r->col[OBJECT], v->text);
+	CHECK(bit != 0);
+	r->words |= bit;
+}
+
+static const char *type_of(const json_node *v, const char *key)
+{
+	switch (v->type) {
+	case JSON_BOOL: return "boolean";
+	case JSON_STRING: return "string";
+	case JSON_NUMBER: return strpbrk(v->text, ".eE") == NULL ? "integer" : "number";
+	case JSON_OBJECT: return key; /* the name of the object in the table */
+	case JSON_NULL:
+	case JSON_ARRAY: break;
+	}
+	return "?";
+}
+
+/* The members of one object of a file against the rows of `object`. */
+static void members(const char *name, const char *object, const json_node *o)
+{
+	const json_node *m, *e;
+	size_t i;
+
+	for (i = 0; i < g_nrows; i++)
+		if (strcmp(g_rows[i].col[OBJECT], object) == 0)
+			g_rows[i].objects++;
+	for (m = o->first; m != NULL; m = m->next) {
+		char type[64], quoted[64];
+		doc_row *r = NULL;
+
+		snprintf(quoted, sizeof quoted, "`%s`", m->key);
+		for (i = 0; i < g_nrows; i++)
+			if (strcmp(g_rows[i].col[OBJECT], object) == 0 && strcmp(g_rows[i].col[MEMBER], quoted) == 0)
+				r = &g_rows[i];
+		if (r == NULL) {
+			/* `ok` of the line itself has one row for all replies */
+			if (strcmp(m->key, "ok") == 0 && strcmp(object, "finding") != 0)
+				continue;
+			fprintf(stderr, "%s: the member `%s` of `%s` is not in docs/ARCHITECTURE.md\n", name, m->key,
+				object);
+			CHECK(!"documented");
+			continue;
+		}
+		r->present++;
+		if (m->type == JSON_ARRAY) {
+			for (e = m->first; e != NULL; e = e->next) {
+				const char *of = e->type == JSON_OBJECT && strncmp(r->col[TYPE], "array of ", 9) == 0
+							 ? r->col[TYPE] + 9
+							 : type_of(e, "object");
+
+				snprintf(type, sizeof type, "array of %s", of);
+				CHECK(strcmp(type, r->col[TYPE]) == 0);
+				r->typed++;
+				member_word(name, r, e);
+				if (e->type == JSON_OBJECT)
+					members(name, of, e);
+			}
+			CHECK(strncmp(r->col[TYPE], "array of ", 9) == 0);
+			continue;
+		}
+		if (strcmp(type_of(m, m->key), r->col[TYPE]) != 0)
+			fprintf(stderr, "%s: `%s` of `%s` is %s, in docs/ARCHITECTURE.md %s\n", name, m->key, object,
+				type_of(m, m->key), r->col[TYPE]);
+		CHECK(strcmp(type_of(m, m->key), r->col[TYPE]) == 0);
+		r->typed++;
+		member_word(name, r, m);
+		if (m->type == JSON_OBJECT)
+			members(name, m->key, m);
+	}
+}
+
+static void document_has(const char *name)
+{
+	const json_node *ok;
+	json_doc *d;
+	int cmd = request_of(name);
+
+	if (!load("daemon", name))
+		return;
+	d = json_parse(g_file, strlen(g_file));
+	ok = json_member(json_root(d), "ok");
+	REQUIRE(ok != NULL);
+	REQUIRE(!ok->boolean || cmd >= 0);
+	members(name, "every reply", &(json_node){.first = &(json_node){.type = ok->type, .key = "ok"}});
+	members(name, ok->boolean ? ntfsmac_ctl_cmd_name((ntfsmac_ctl_cmd)cmd) : "failed reply", json_root(d));
+	json_free(d);
+}
+
+/* U-CTL-REC-04 (T-M7-173) */
+static void test_document(void)
+{
+	size_t i;
+
+	read_table();
+	each_file("daemon", document_has);
+	for (i = 0; i < g_nrows; i++) {
+		const doc_row *r = &g_rows[i];
+		bool never = strcmp(r->col[MISSING], "never") == 0, good;
+		uint32_t all = 0;
+
+		if (strncmp(r->col[VALUES], "One of: ", 8) == 0)
+			(void)word_bit(r->col[VALUES], "", &all);
+		/* in a file, with a type; always there when it is never missing, else also missing once */
+		good = r->typed > 0 && (r->present == r->objects) == never && r->words == all;
+		if (!good)
+			fprintf(stderr, "docs/ARCHITECTURE.md: %s of `%s` (can be missing: %s) is in %zu of %zu "
+				"recorded objects; words that no file has: %#x\n", r->col[MEMBER], r->col[OBJECT],
+				r->col[MISSING], r->present, r->objects, (unsigned)(all & ~r->words));
+		CHECK(good);
+	}
+}
+
 int main(void)
 {
 	test_daemon();
 	test_client();
 	test_newer();
+	test_document();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

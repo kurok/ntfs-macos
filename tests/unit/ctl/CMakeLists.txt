@@ -22,7 +22,8 @@ endforeach()
 # U-CTL-CLI-11 (T-M7-141) compares the tables of this document with the words in the code
 target_compile_definitions(ctl_cli PRIVATE NTFSMAC_REASONS_DOC="${PROJECT_SOURCE_DIR}/docs/REASONS.md")
 # T-M7-172: the recorded replies that the daemon, the CLI and a later Mac app share
-target_compile_definitions(ctl_replies PRIVATE NTFSMAC_REPLIES_DIR="${PROJECT_SOURCE_DIR}/tests/replies")
+target_compile_definitions(ctl_replies PRIVATE NTFSMAC_REPLIES_DIR="${PROJECT_SOURCE_DIR}/tests/replies"
+  NTFSMAC_ARCHITECTURE_DOC="${PROJECT_SOURCE_DIR}/docs/ARCHITECTURE.md")
 # the library brings code that calls kill(): kill_guard.c takes its place (U-SPN-59)
 target_sources(ctl_replies PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn/kill_guard.c)
 target_include_directories(ctl_replies PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn)

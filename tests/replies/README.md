@@ -33,7 +33,8 @@ the file. Nothing writes the files: change them by hand, and only after this que
 
 **Is the change an addition or a break?**
 
-- An addition (a new member, word or finding) keeps the number of the protocol. Change the file or add one.
+- An addition (a new member, word or finding) keeps the number of the protocol. Change the file or add one, and the
+  table of the members in section 3.4 of [ARCHITECTURE.md](../../docs/ARCHITECTURE.md): `U-CTL-REC-04` compares both.
 - Anything else (another name, type, meaning or word, or a member that is gone) is a break. It needs a new number,
   `NTFSMAC_CTL_PROTOCOL`, and a decision. Another order is no break for a client, but no reason to change it either.
 

@@ -1,0 +1,35 @@
+# Lines of /var/log/ntfsmacd.log, volume serial removed. disk4 is the stick.
+## 1. Eject button in Finder, 2026-12-31, commit d5d98a48
+INFO: disk4s1: an unmount was asked through Disk Arbitration: it counts as an eject
+INFO: disk4s1: UNMOUNT -> Unmounting
+INFO: journal: entry <volume serial>-000000000007FFFF removed by path 1 (clean-session), tombstone <volume serial>-20261231T221433Z
+INFO: disk4s1: UNMOUNTED -> Appeared
+INFO: disk4s1: the volume was ejected: macOS is asked to eject the disk
+INFO: disk4s1: DISK_GONE -> Gone
+INFO: disk4s1: the disk was ejected
+INFO: notification: clean256m4k ejected, all data written.
+
+## 2. ntfsmac unmount, 2026-12-31, commit d5d98a48
+INFO: disk4s1: UNMOUNT -> Unmounting
+INFO: disk4s1: unmount requested by cli (plain)
+INFO: disk4s1: unmount by cli: status ok, child exit 0, errno 0, 33 ms, mount gone afterwards
+INFO: journal: entry <volume serial>-000000000007FFFF removed by path 1 (clean-session), tombstone <volume serial>-20261231T221702Z
+INFO: notification: clean256m4k unmounted, all data written.
+INFO: disk4s1: UNMOUNTED -> Appeared
+
+## 3. Eject button in Finder, 2027-01-01, commit 021ba333
+INFO: disk4s1: an unmount was asked through Disk Arbitration: it counts as an eject
+INFO: disk4s1: UNMOUNT -> Unmounting
+INFO: journal: entry <volume serial>-000000000007FFFF removed by path 1 (clean-session), tombstone <volume serial>-20270101T140614Z
+INFO: disk4s1: UNMOUNTED -> Appeared
+INFO: disk4s1: the volume was ejected: macOS is asked to eject the disk
+INFO: disk4s1: DISK_GONE -> Gone
+INFO: disk4s1: the disk was ejected
+INFO: notification: clean256m4k ejected, all data written.
+
+## 4. Full Disk Access given only to the earlier build, 2027-01-01, commit 021ba333
+# (the next line is from `ntfsmac list`)
+disk4s1  -      Failed  none   -           disk_access
+WARN: disk4s1: the device could not be opened or read (errno 1): macOS refused it, the daemon needs Full Disk Access
+INFO: disk4s1: PROBE_FAILED -> Failed
+INFO: notification: the volume was not mounted: macOS does not let ntfsmacd read the disk: give it Full Disk Access in System Settings > Privacy & Security, then restart the Mac; see `ntfsmac doctor`.

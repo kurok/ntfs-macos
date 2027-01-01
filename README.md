@@ -8,8 +8,9 @@ filesystem.
 > are done, and milestone 5 is done except its performance report (blocked on macFUSE 5.5.0): the daemon mounts NTFS volumes
 > read/write (read-only when a volume is dirty, hibernated or unknown), the `ntfsmac` command and
 > Finder work, and the release package installs, upgrades and
-> uninstalls cleanly. Everything is tested in macOS virtual machines on disk images; it has not been
-> run against real USB drives yet (`docs/HARDWARE_TEST_PROTOCOL.md`). Milestone 7 (release
+> uninstalls cleanly. Everything is tested in macOS virtual machines on disk images. On real
+> hardware only one USB stick was tried by hand (mount, copy a file, eject); the hardware test
+> (`docs/HARDWARE_TEST_PROTOCOL.md`) has not been run yet. Milestone 7 (release
 > readiness) is done. Do not use this on a drive that holds data you care about.
 
 ## Status

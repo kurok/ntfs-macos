@@ -72,7 +72,7 @@ The brief closes with two rules:
 
 ## 3. Verified, partly verified, untested
 
-"Verified" here means in the VM. Nothing is verified on hardware. The first table follows the README status
+"Verified" here means in the VM. Nothing is verified on hardware; one USB stick was tried by hand. The first table follows the README status
 table at the time of writing (full suite at `ac5cf2b`). The README table is generated from the newest results, so it
 can show a later commit.
 
@@ -100,7 +100,7 @@ can show a later commit.
 
 | Untested | Case or source |
 |---|---|
-| Any physical drive: insert, eject, unplug, sleep and wake | `H-USB-01` to `H-USB-04`, `H-USB-06` |
+| Any physical drive (only mount and Finder eject were tried, with one USB stick, by hand): insert, eject, unplug, sleep and wake | `H-USB-01` to `H-USB-04`, `H-USB-06` |
 | Windows: `chkdsk`, files exchanged with Windows, real hibernation and Fast Startup, BitLocker disks | `H-USB-01`, `-02`, `-05`, `-07` to `-11`, `H-NAME-01`, `-02` |
 | Whether a flush reaches the medium of a real drive | `H-SYNC-01`, R-30 |
 | Probe time on a real spinning disk or SSD | `H-PERF-02`, N23 |

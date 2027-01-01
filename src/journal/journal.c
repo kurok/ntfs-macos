@@ -875,9 +875,10 @@ enum kind { KIND_ENTRY, KIND_TMP, KIND_TOMB };
 
 /*
  * Collect the parsed values of all names of one grammar in a directory. The directory is opened again
- * through its descriptor ("." is that directory, whatever its path names now), because a duplicate of
- * the descriptor shares the read position with every other listing of the handle: two at once then
- * miss names, or get EINVAL on APFS (T-M7-170).
+ * through its descriptor ("." is that directory, also when its path was renamed, names another directory
+ * or is a link now; not tried with a file system mounted over it, which only root can do), because a
+ * duplicate of the descriptor shares the read position with every other listing of the handle: two at
+ * once then miss names, or get EINVAL on APFS (T-M7-170).
  */
 static int collect(int fd, enum kind kind, size_t max, struct vec *out)
 {

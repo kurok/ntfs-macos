@@ -38,7 +38,7 @@ typedef struct ntfsmac_report_vol {
 size_t ntfsmac_report_list(const ntfsmac_report_vol *vols, size_t n, char *buf, size_t cap);
 
 /*
- * {"ok":true,"volume":{...as above plus "serial"...},"probe":{...},"journal":{...}}
+ * {"ok":true,"volume":{...as above...},"probe":{..."serial":..,...},"journal":{...}}
  * `last` (the last probe verdict of the volume) and `je` (its journal entry) may be NULL: the
  * member is then left out. The `journal` member is the text of ntfsmac_priv_journal_member() for an
  * entry that was read.

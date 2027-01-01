@@ -251,7 +251,7 @@ that the job could not be unloaded, the daemon may run now: run
    read-only NTFS driver does, probes it (read-only) and mounts it under `/Volumes`. A clean volume
    mounts read/write. A volume that is dirty, hibernated (Windows Fast Startup), has an unclean log,
    or was left open by an earlier session of this product mounts read-only. Eject in Finder: this
-   also ejects the disk, unless another volume on it is in use, and a notification says which.
+   also ejects the disk, unless another volume on it is in use. A notification, if macOS shows it, says which.
    `ntfsmac unmount` only unmounts the volume; the disk stays attached. A drive that is connected when the Mac starts, or plugged in at the
    login window, is mounted when a user logs in: until then `ntfsmac list` shows it `Failed` with
    the reason `no_console_user`, and nothing needs to be done. A `ntfsmac mount` made while nobody
@@ -281,6 +281,15 @@ that the job could not be unloaded, the daemon may run now: run
    received and asks the drive to flush; whether the drive confirmed it is shown by the session
    report ([LIMITATIONS.md](LIMITATIONS.md), N1 to N5). If unmount says the volume is busy, close the
    programs that use it; `--force` unmounts anyway, and the volume may then be mounted read-only next time.
+   Do not unplug the disk while `ntfsmac list` shows any volume on it as `Unmounting` or with a
+   mount point, or while another volume on it is mounted. If `ntfsmac list` cannot reach the daemon,
+   it does not tell you that the disk is free. After a read/write mount `ntfsmac` sends a
+   notification. Only one that says "all data written" means that the session ended cleanly. macOS
+   may not show it, and a missing one says nothing, good or bad. A volume that was mounted read-only
+   has no such notification.
+   An unmount after heavy writes can take an hour or more: wait as long as you can. Only if it still
+   does not end, shut down the Mac and unplug the disk when the Mac is off. This stops the unmount:
+   data that was not written yet can be lost, and the volume may then be mounted read-only next time.
 
 `diskutil mount` is not routed to this product; use `ntfsmac mount`.
 

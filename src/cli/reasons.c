@@ -239,13 +239,13 @@ const char *ntfsmac_cli_gate_text_cmd(ntfsmac_ctl_cmd cmd, const char *id)
 {
 	if (id != NULL && strcmp(id, NTFSMAC_CTL_REASON_UNMOUNT_RUNNING) == 0) {
 		if (cmd == NTFSMAC_CTL_CMD_MOUNT)
-			return "An unmount of this volume is still running, so it cannot be mounted now. Do "
-			       "not unplug the disk; try again when `ntfsmac list` no longer shows it as "
-			       "Unmounting.";
+			return "An unmount of this volume is still running, so it cannot be mounted now. Try "
+			       "again when `ntfsmac list` no longer shows it as Unmounting. Do not unplug the "
+			       "disk now.";
 		if (cmd == NTFSMAC_CTL_CMD_UNMOUNT)
 			return "The volume is already unmounting. Its data may still be being written to the "
-			       "disk: do not unplug the disk until `ntfsmac list` no longer shows it as "
-			       "Unmounting.";
+			       "disk: do not unplug the disk while `ntfsmac list` shows any volume on it as "
+			       "Unmounting or with a mount point, or while another volume on it is mounted.";
 		return NULL;
 	}
 	if (id != NULL && strcmp(id, NTFSMAC_CTL_REASON_WRONG_STATE) == 0) {

@@ -90,16 +90,18 @@ static ntfsmac_dmn_status run_op(const ntfsmac_ctl_ops *ops, void *ctx,
 				 const ntfsmac_ctl_peer *peer, const ntfsmac_ctl_request *req,
 				 char *reply, size_t cap)
 {
+	const uint64_t *serial = req->has_serial ? &req->serial : NULL;
+
 	switch (req->cmd) {
 	case NTFSMAC_CTL_CMD_LIST:
 		return ops->list ? ops->list(ctx, reply, cap) : NTFSMAC_DMN_E_NOTIMPL;
 	case NTFSMAC_CTL_CMD_STATUS:
 		return ops->status ? ops->status(ctx, req->bsd, reply, cap) : NTFSMAC_DMN_E_NOTIMPL;
 	case NTFSMAC_CTL_CMD_MOUNT:
-		return ops->mount ? ops->mount(ctx, req->bsd, req->read_only, reply, cap)
+		return ops->mount ? ops->mount(ctx, req->bsd, req->read_only, serial, reply, cap)
 				  : NTFSMAC_DMN_E_NOTIMPL;
 	case NTFSMAC_CTL_CMD_UNMOUNT:
-		return ops->unmount ? ops->unmount(ctx, req->bsd, req->force, reply, cap)
+		return ops->unmount ? ops->unmount(ctx, req->bsd, req->force, serial, reply, cap)
 				    : NTFSMAC_DMN_E_NOTIMPL;
 	case NTFSMAC_CTL_CMD_DOCTOR:
 		return ops->doctor ? ops->doctor(ctx, reply, cap) : NTFSMAC_DMN_E_NOTIMPL;

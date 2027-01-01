@@ -35,6 +35,18 @@ extern "C" {
 
 typedef struct vol vol;
 
+/*
+ * The disk that a `mount` or an `unmount` request named by its serial number (T-M7-174). `gone_seq` is that of the
+ * record when the request came: it changes when disk_gone_run() has handled that the disk went. From then on a disk
+ * with the name is another one for the request, also when it has the same serial number (a clone). A clone that takes
+ * the name before that is not noticed here.
+ */
+typedef struct vol_ask {
+	bool set; /* false: the request named no disk, and each one is right */
+	uint64_t serial;
+	uint64_t gone_seq;
+} vol_ask;
+
 struct vol {
 	vol *next;
 	char bsd[32];
@@ -78,6 +90,8 @@ struct vol {
 					       * an attach no request asked for leaves it (T-M7-37) */
 	unsigned mount_rq_skipped;            /* (m) the id of the last request whose attach ended
 					       * without starting (the state refused it) */
+	unsigned mount_rq_changed;            /* (m) the id of the last request whose attach ended because
+					       * the disk was not the one it named (T-M7-174) */
 	bool wk_live;                         /* (m) a worker process is running */
 	uid_t wk_uid;                         /* (m) the user it runs as */
 	gid_t wk_gid;                         /* (m) and its group */
@@ -89,6 +103,7 @@ struct vol {
 	char next_bsd[32];                    /* (m) the new name while `recycled` */
 	bool console_retry;                   /* (m) an attach for a new console user is queued or runs (T-M7-23) */
 	ntfsmac_console_ask console_ask;      /* (m) what the attach that ended NO_CONSOLE_USER was asked */
+	vol_ask console_disk;                 /* (m) and for which disk */
 	ntfsmac_unmount_ev uev;               /* (m) this session's evidence of its unmount (rule 3) */
 	ntfsmac_eject_ask eject;              /* (m) did the user ask for an eject of this session's volume (T-M7-98) */
 
@@ -131,6 +146,16 @@ vol *vol_find(const char *bsd);
 vol *vol_get_or_create(const char *bsd);
 vol *vol_hold(const char *bsd);
 void vol_release(vol *v);
+
+/*
+ * The disk that a request names; `serial` NULL: it names none. And: is the disk of the record that one now? Only when
+ * it is there, its last check read a serial number and the number is the same. Ask under the same g_mu, or on the
+ * volume's queue, as what depends on the answer: a disk goes and appears only on that queue.
+ */
+vol_ask vol_ask_locked(const vol *v, const uint64_t *serial);
+bool vol_is_asked_locked(const vol *v, const vol_ask *a);
+/* What became of the attach of the `mount` request `id`, which named `a`. */
+ntfsmac_mount_rq_state vol_mount_rq_locked(const vol *v, unsigned id, const vol_ask *a);
 
 /* An event of the state machine: the record part, the log part, and both. `token` NULL: the one of the reason. */
 ntfsmac_vol_result sm_apply_locked(vol *v, ntfsmac_vol_event ev, ntfsmac_vol_mode mode, ntfsmac_vol_reason reason,

@@ -43,6 +43,8 @@ typedef struct fake_ops_state {
 	char serial[16];
 	ntfsmac_ctl_repair_action action;
 	bool read_only, force;
+	bool named;          /* mount, unmount: the request named a disk by its serial number ... */
+	uint64_t vol_serial; /* ... this one */
 	ntfsmac_ctl_peer peer;
 	/* what the next operation does */
 	ntfsmac_dmn_status status;
@@ -105,21 +107,29 @@ static inline ntfsmac_dmn_status f_status(void *ctx, const char *bsd, char *repl
 	return fake_finish(s, NTFSMAC_CTL_CMD_STATUS, reply, cap);
 }
 
-static inline ntfsmac_dmn_status f_mount(void *ctx, const char *bsd, bool ro, char *reply,
-					 size_t cap)
+static inline void fake_named(fake_ops_state *s, const uint64_t *serial)
+{
+	s->named = serial != NULL;
+	s->vol_serial = serial != NULL ? *serial : 0;
+}
+
+static inline ntfsmac_dmn_status f_mount(void *ctx, const char *bsd, bool ro, const uint64_t *serial,
+					 char *reply, size_t cap)
 {
 	fake_ops_state *s = ctx;
 
+	fake_named(s, serial);
 	snprintf(s->bsd, sizeof s->bsd, "%s", bsd);
 	s->read_only = ro;
 	return fake_finish(s, NTFSMAC_CTL_CMD_MOUNT, reply, cap);
 }
 
-static inline ntfsmac_dmn_status f_unmount(void *ctx, const char *bsd, bool force, char *reply,
-					   size_t cap)
+static inline ntfsmac_dmn_status f_unmount(void *ctx, const char *bsd, bool force, const uint64_t *serial,
+					   char *reply, size_t cap)
 {
 	fake_ops_state *s = ctx;
 
+	fake_named(s, serial);
 	snprintf(s->bsd, sizeof s->bsd, "%s", bsd);
 	s->force = force;
 	return fake_finish(s, NTFSMAC_CTL_CMD_UNMOUNT, reply, cap);

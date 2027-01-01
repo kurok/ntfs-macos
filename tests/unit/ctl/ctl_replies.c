@@ -339,6 +339,8 @@ static void make_mount(void)
 	v = (ntfsmac_report_vol){"disk4s1", "", ntfsmac_vol_state_name(NTFSMAC_VOL_GONE), "none", "", ""};
 	mount(MOUNT, NTFSMAC_VOL_GONE, NTFSMAC_MOUNT_RQ_BEGUN, NULL, &v, "mount-started-gone");
 	mount(MOUNT, NTFSMAC_VOL_GONE, NTFSMAC_MOUNT_RQ_NOT_STARTED, "wrong_state", &v, "mount-failed-gone");
+	/* another disk has the name that the request gave with a serial number: its volume is not in the reply */
+	mount(MOUNT, NTFSMAC_VOL_APPEARED, NTFSMAC_MOUNT_RQ_DISK_CHANGED, NULL, &v, "mount-failed-disk_changed");
 }
 
 static void unmount(ntfsmac_report_unmount a, const char *name)
@@ -355,6 +357,7 @@ static void make_unmount(void)
 	unmount((ntfsmac_report_unmount){.st = NTFSMAC_DMN_E_BUSY}, "unmount-failed-busy_no_pid");
 	unmount((ntfsmac_report_unmount){.st = NTFSMAC_DMN_E_STATE}, "unmount-failed-wrong_state");
 	unmount((ntfsmac_report_unmount){.st = NTFSMAC_DMN_E_STATE, .running = true}, "unmount-failed-unmount_running");
+	unmount((ntfsmac_report_unmount){.st = NTFSMAC_DMN_E_STATE, .changed = true}, "unmount-failed-disk_changed");
 	unmount((ntfsmac_report_unmount){.st = NTFSMAC_DMN_E_STATE, .stopping = true}, "unmount-failed-stopping");
 	unmount((ntfsmac_report_unmount){.st = NTFSMAC_DMN_E_TIMEOUT}, "error-failed-timeout");
 }

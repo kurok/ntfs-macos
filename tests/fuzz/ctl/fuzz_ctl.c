@@ -141,6 +141,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			for (i = 0; i < NTFSMAC_CTL_SERIAL_DIGITS; i++)
 				ORACLE(hexdig(req.confirm_serial[i]));
 		}
+		ORACLE(req.has_serial ? req.cmd == NTFSMAC_CTL_CMD_MOUNT || req.cmd == NTFSMAC_CTL_CMD_UNMOUNT : req.serial == 0);
 		ORACLE(strlen(req.confirm_label) <= NTFSMAC_CTL_LABEL_MAX);
 		ORACLE(memchr(req.confirm_label, '\0', sizeof req.confirm_label) != NULL);
 	}

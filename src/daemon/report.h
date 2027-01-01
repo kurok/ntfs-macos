@@ -58,13 +58,16 @@ size_t ntfsmac_report_status_ex(const ntfsmac_report_vol *vol, const ntfsmac_pro
 typedef enum ntfsmac_mount_rq_state {
 	NTFSMAC_MOUNT_RQ_WAITING = 0, /* not started yet: queued behind another job of the volume */
 	NTFSMAC_MOUNT_RQ_BEGUN,       /* started: every state since is this request's */
-	NTFSMAC_MOUNT_RQ_NOT_STARTED  /* ended without starting: the volume's state refused it */
+	NTFSMAC_MOUNT_RQ_NOT_STARTED, /* ended without starting: the volume's state refused it */
+	NTFSMAC_MOUNT_RQ_DISK_CHANGED /* the disk is not the one that the request named (T-M7-174) */
 } ntfsmac_mount_rq_state;
 
 /*
  * The reply of `mount` after its short wait (T-M7-37), from the volume's state at that moment and
  * what became of this request's attach (`rs`):
- *   Mounted (any rs)          {"ok":true,"result":"mounted","volume":{...}}        NTFSMAC_DMN_OK
+ *   DISK_CHANGED (any state)  {"ok":false,"error":"failed","reason":"disk_changed"}  NTFSMAC_DMN_E_STATE
+ *                             (no `volume`: the one that is there is not the one that was asked for)
+ *   Mounted (any other rs)    {"ok":true,"result":"mounted","volume":{...}}        NTFSMAC_DMN_OK
  *   Failed, BEGUN             {"ok":false,"error":"failed","reason":<rv->reason>,"volume":{...}}
  *                             (no `reason` member when rv->reason is NULL or "") NTFSMAC_DMN_E_STATE
  *   not Mounted, NOT_STARTED  {"ok":false,"error":"failed","reason":<refusal>,"volume":{...}},
@@ -93,13 +96,15 @@ typedef struct ntfsmac_report_unmount {
 	bool waiting;  /* OK: not made yet (the queue is busy, or Spotlight or Quick Look holds the volume) */
 	bool running;  /* E_STATE because an unmount of the volume is still running */
 	bool stopping; /* E_STATE because the daemon stops */
+	bool changed;  /* E_STATE because the disk is not the one that the request named (T-M7-174) */
 } ntfsmac_report_unmount;
 
 /*
  * The reply of `unmount`; returns `a->st`:
  *   OK        {"ok":true,"result":"unmounting"}, or "started" when `waiting`
  *   E_BUSY    {"ok":false,"error":"failed","status":"busy","busy_pid":N}
- *   E_STATE   {"ok":false,"error":"failed","reason":R}: "stopping", "unmount_running" or "wrong_state"
+ *   E_STATE   {"ok":false,"error":"failed","reason":R}: "stopping", "disk_changed",
+ *             "unmount_running" or "wrong_state"
  *   any other an empty string: the control socket writes the reply from the status
  */
 ntfsmac_dmn_status ntfsmac_report_unmount_reply(const ntfsmac_report_unmount *a, char *buf, size_t cap);

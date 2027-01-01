@@ -158,6 +158,9 @@ static const struct {
 	const char *text;
 } gate_text[] = {
 	{NTFSMAC_CTL_REASON_NO_VOLUME, "The daemon does not know this volume. Check the name with `ntfsmac list`."},
+	{NTFSMAC_CTL_REASON_DISK_CHANGED,
+	 "The disk that has this name now is not the one that was asked for, or the daemon could not tell. The "
+	 "request was not carried out. See `ntfsmac list`."},
 	{NTFSMAC_CTL_REASON_JOURNAL_BUSY,
 	 "The daemon is busy with the session journal (a repair or a mount is running). Try again in a "
 	 "moment."},

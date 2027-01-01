@@ -80,6 +80,7 @@ static void disk_facts_forget_locked(vol *v)
 	memset(&v->relook, 0, sizeof v->relook);
 	v->volmark_held = false;                /* T-M7-30: the hold of a volmark ends with its disk */
 	memset(&v->console_ask, 0, sizeof v->console_ask); /* the next disk gets the automatic attach */
+	memset(&v->console_disk, 0, sizeof v->console_disk);
 }
 
 /*
@@ -220,6 +221,33 @@ void vol_release(vol *v)
 	if (v->holds > 0)
 		v->holds--;
 	pthread_mutex_unlock(&g_mu);
+}
+
+vol_ask vol_ask_locked(const vol *v, const uint64_t *serial)
+{
+	return (vol_ask){ .set = serial != NULL, .serial = serial != NULL ? *serial : 0, .gone_seq = v->gone_seq };
+}
+
+bool vol_is_asked_locked(const vol *v, const vol_ask *a)
+{
+	const ntfsmac_probe_verdict *pv = ntfsmac_volrec_verdict(&v->rec);
+
+	if (!a->set)
+		return true;
+	return v->sm.state != NTFSMAC_VOL_GONE && v->gone_seq == a->gone_seq && pv != NULL && pv->serial != 0 &&
+	       pv->serial == a->serial;
+}
+
+ntfsmac_mount_rq_state vol_mount_rq_locked(const vol *v, unsigned id, const vol_ask *a)
+{
+	if (v->mount_rq_changed == id) /* before `started`: the attach can find it out after its start */
+		return NTFSMAC_MOUNT_RQ_DISK_CHANGED;
+	if (v->mount_rq_started == id)
+		return NTFSMAC_MOUNT_RQ_BEGUN;
+	if (v->mount_rq_skipped == id)
+		return NTFSMAC_MOUNT_RQ_NOT_STARTED;
+	/* still queued, and its disk went: it will not start, and what the record shows is another disk's */
+	return vol_is_asked_locked(v, a) ? NTFSMAC_MOUNT_RQ_WAITING : NTFSMAC_MOUNT_RQ_DISK_CHANGED;
 }
 
 /* The record part of sm_apply(). Caller holds g_mu; `*before` is the state the event found. */

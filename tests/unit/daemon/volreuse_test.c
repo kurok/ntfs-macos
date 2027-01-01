@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-DMN-VR-01..07 (T-M7-15, T-M7-91): the registry of the volumes (src/daemon/registry.c) and the reuse of a record
+ * U-DMN-VR-01..08 (T-M7-15, T-M7-91, T-M7-174): the registry of the volumes (src/daemon/registry.c) and the reuse of a record
  * when its table (64 records) is full. A scripted sequence of appearances and disappearances goes through the
  * functions that main.c calls for them; only the queue of a volume is this thread.
  *   01 after 64 distinct BSD names appeared and went, a 65th disk is handled (gets a record)
@@ -11,6 +11,7 @@
  *      old disk, its session and its deferred jobs are forgotten
  *   06 a disk that comes back, one that is known already, and one that goes while its teardown runs
  *   07 what `list` and `status` show of a record
+ *   08 is the disk of a record the one that a request named by its serial number, now and when its turn comes
  * The rule behind 02 and 03 (ntfsmac_vol_reuse_pick()) is also tested alone, on every system; the rest is macOS only
  * (each record has a dispatch queue).
  */
@@ -190,7 +191,7 @@ static void test_takeover(void)
 	v->session_id = 77;
 	v->session_mode = NTFSMAC_VMODE_RW;
 	v->volmark_held = v->device_busy = v->apple_mounted = true;
-	v->keep.busy = v->relook.wanted = v->console_ask.manual = true;
+	v->keep.busy = v->relook.wanted = v->console_ask.manual = v->console_disk.set = true;
 	v->uev.requested = true;
 	copy_str(v->label, sizeof v->label, "OLD");
 	v->want_unmount = v->write_error_noted = true;
@@ -211,7 +212,7 @@ static void test_takeover(void)
 	CHECK_EQ_INT(vol_state(v), NTFSMAC_VOL_GONE);
 	CHECK(v->session_id == 0 && v->session_mode == NTFSMAC_VMODE_NONE && !v->uev.requested);
 	CHECK(!v->volmark_held && !v->device_busy && !v->apple_mounted && v->label[0] == '\0');
-	CHECK(!v->keep.busy && !v->relook.wanted && !v->console_ask.manual);
+	CHECK(!v->keep.busy && !v->relook.wanted && !v->console_ask.manual && !v->console_disk.set);
 
 	memset(&ap, 0, sizeof ap);
 	ap.v = v;
@@ -294,6 +295,79 @@ static void test_view(void)
 	SHOWN("Appeared", "none", "");
 }
 
+/* The check of the disk ends: what attach_run() stores. */
+static void checked(vol *v, uint64_t serial)
+{
+	static ntfsmac_probe_verdict pv;
+
+	ntfsmac_probe_verdict_unknown(&pv);
+	pv.is_ntfs = true;
+	pv.serial = serial;
+	CHECK_EQ_INT(ntfsmac_volrec_set_verdict(&v->rec, &pv), NTFSMAC_DMN_OK);
+}
+
+static bool asked(const vol *v, uint64_t serial)
+{
+	vol_ask a = vol_ask_locked(v, &serial);
+
+	return vol_is_asked_locked(v, &a);
+}
+
+static void test_asked_disk(void)
+{
+	const uint64_t mine = 0x0123456789ABCDEFull, other = 0x0123456789ABCDEEull;
+	vol *v = g_second;
+	vol_ask a, none;
+
+	/* 08: at the request. The disk was not checked yet, its number was not read, it is another one, it is the one */
+	gone(v);
+	CHECK(appear("disk96s1") == v);
+	CHECK(!asked(v, mine) && !asked(v, 0));
+	checked(v, 0);
+	CHECK(!asked(v, mine) && !asked(v, 0));
+	checked(v, other);
+	CHECK(!asked(v, mine) && !asked(v, 0));
+	checked(v, mine);
+	CHECK(asked(v, mine) && !asked(v, other) && !asked(v, 0));
+
+	/* between the request and its turn the check of the same disk can change its number */
+	a = vol_ask_locked(v, &mine);
+	none = vol_ask_locked(v, NULL);
+	CHECK(vol_is_asked_locked(v, &a) && vol_is_asked_locked(v, &none));
+	checked(v, other);
+	CHECK(!vol_is_asked_locked(v, &a) && vol_is_asked_locked(v, &none));
+	checked(v, mine);
+	CHECK(vol_is_asked_locked(v, &a));
+
+	/* what became of a `mount` request: this one, an earlier one, and each end */
+	v->mount_rq_started = v->mount_rq_skipped = v->mount_rq_changed = 6;
+	CHECK_EQ_INT(vol_mount_rq_locked(v, 7, &a), NTFSMAC_MOUNT_RQ_WAITING);
+	v->mount_rq_skipped = 7;
+	CHECK_EQ_INT(vol_mount_rq_locked(v, 7, &a), NTFSMAC_MOUNT_RQ_NOT_STARTED);
+	v->mount_rq_skipped = 6;
+	v->mount_rq_started = 7;
+	CHECK_EQ_INT(vol_mount_rq_locked(v, 7, &a), NTFSMAC_MOUNT_RQ_BEGUN);
+	v->mount_rq_changed = 7; /* found out after the start */
+	CHECK_EQ_INT(vol_mount_rq_locked(v, 7, &a), NTFSMAC_MOUNT_RQ_DISK_CHANGED);
+	v->mount_rq_started = v->mount_rq_changed = 6;
+
+	/* the disk goes: also while the record still has its verdict */
+	CHECK_EQ_INT(sm_apply(v, NTFSMAC_VEV_DISK_GONE, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL), NTFSMAC_DMN_OK);
+	CHECK(!vol_is_asked_locked(v, &a) && !asked(v, mine));
+	CHECK(vol_is_asked_locked(v, &none));
+	vol_gone_forget(v);
+	CHECK(!vol_is_asked_locked(v, &a));
+	/* another disk gets the name, and then it is a clone with the same number: not the disk of that request */
+	CHECK(appear("disk96s1") == v);
+	CHECK(!vol_is_asked_locked(v, &a));
+	checked(v, mine);
+	CHECK(!vol_is_asked_locked(v, &a) && vol_is_asked_locked(v, &none));
+	CHECK_EQ_INT(vol_mount_rq_locked(v, 7, &a), NTFSMAC_MOUNT_RQ_DISK_CHANGED);
+	CHECK_EQ_INT(vol_mount_rq_locked(v, 7, &none), NTFSMAC_MOUNT_RQ_WAITING);
+	/* a request that comes now names what has the name now: the number cannot tell a clone from the first disk */
+	CHECK(asked(v, mine));
+}
+
 #endif /* __APPLE__ */
 
 int main(void)
@@ -306,6 +380,7 @@ int main(void)
 	test_takeover();
 	test_same_name();
 	test_view();
+	test_asked_disk();
 #endif
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);

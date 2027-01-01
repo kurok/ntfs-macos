@@ -127,6 +127,8 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
  *   unmount_running  mount, unmount: the volume is Unmounting, an unmount of it is still running
  *                 (T-M7-60); also the `reason` of a volume in `list` and `status` while it is
  *                 Unmounting
+ *   disk_changed  mount, unmount with the field `serial` (T-M7-174): the disk that has the name now is not
+ *                 the one with that serial number, or the daemon does not know its number
  *   passive_mode  mount (with "error":"denied"): another NTFS driver is installed (section 8.4)
  *   device_busy   repair (with "error":"denied"): a process may still hold the device (a volmark
  *                 killed and not reaped, or a device not proven free: a program has it open, the
@@ -147,6 +149,7 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
 #define NTFSMAC_CTL_REASON_NOT_NTFS "not_ntfs"
 #define NTFSMAC_CTL_REASON_WRONG_STATE "wrong_state"
 #define NTFSMAC_CTL_REASON_UNMOUNT_RUNNING "unmount_running"
+#define NTFSMAC_CTL_REASON_DISK_CHANGED "disk_changed"
 #define NTFSMAC_CTL_REASON_PASSIVE_MODE "passive_mode"
 #define NTFSMAC_CTL_REASON_DEVICE_BUSY "device_busy"
 #define NTFSMAC_CTL_REASON_PROBE_FAILED "probe_failed"
@@ -176,6 +179,8 @@ bool ntfsmac_ctl_bsd_valid(const char *s);
 	X(REASON, NTFSMAC_CTL_REASON_WRONG_STATE, UNMOUNT)        \
 	X(REASON, NTFSMAC_CTL_REASON_UNMOUNT_RUNNING, MOUNT)      \
 	X(REASON, NTFSMAC_CTL_REASON_UNMOUNT_RUNNING, UNMOUNT)    \
+	X(REASON, NTFSMAC_CTL_REASON_DISK_CHANGED, MOUNT)         \
+	X(REASON, NTFSMAC_CTL_REASON_DISK_CHANGED, UNMOUNT)       \
 	X(REASON, NTFSMAC_CTL_REASON_PASSIVE_MODE, MOUNT)         \
 	X(REASON, NTFSMAC_CTL_REASON_DEVICE_BUSY, REPAIR)         \
 	X(REASON, NTFSMAC_CTL_REASON_PROBE_FAILED, JOURNAL_CLEAR) \

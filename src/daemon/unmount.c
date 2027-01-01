@@ -587,11 +587,13 @@ ntfsmac_umw_after ntfsmac_umwait_after(ntfsmac_umwait *w, const ntfsmac_umwait_o
 	return act == NTFSMAC_UMW_ABORT ? NTFSMAC_UMA_STOPPING : NTFSMAC_UMA_BUSY;
 }
 
-ntfsmac_um_request ntfsmac_unmount_request_decide(bool stopping, ntfsmac_vol_state state, bool waiting, bool force,
-						  bool mounted_here)
+ntfsmac_um_request ntfsmac_unmount_request_decide(bool stopping, bool same_disk, ntfsmac_vol_state state,
+						  bool waiting, bool force, bool mounted_here)
 {
 	if (stopping)
 		return NTFSMAC_UMRQ_STOPPING;
+	if (!same_disk)
+		return NTFSMAC_UMRQ_DISK_CHANGED;
 	if (state == NTFSMAC_VOL_UNMOUNTING) {
 		if (!waiting)
 			return NTFSMAC_UMRQ_RUNNING;

@@ -83,10 +83,12 @@ These are recorded in the repository and are not part of the table above.
   eject to finish before you unplug the drive, even if it takes many minutes. While the eject
   still runs, `ntfsmac list` and `ntfsmac status` show the volume as `Unmounting` with the reason
   `unmount_running` and say not to unplug the drive, also when the volume is already gone from
-  Finder and from `mount`. If the drive is
-  unplugged before the volume was closed cleanly, it may be dirty or have an unclean log; it is
-  then mounted read-only until a Windows `chkdsk /f` and, after it, `ntfsmac journal-clear`, or
-  `ntfsmac repair` where it applies (section "Other behaviour that follows from the design").
+  Finder and from `mount`. The end of `Unmounting` alone does not mean that the drive may be
+  unplugged: the unmount can have failed, and another volume on the drive can still be mounted. If
+  the drive is unplugged before the volume was closed cleanly, it may be dirty or have an unclean
+  log; it is then mounted read-only until a Windows `chkdsk /f` and, after it, `ntfsmac
+  journal-clear`, or `ntfsmac repair` where it applies (section "Other behaviour that follows from
+  the design").
 - **Behaviour.** In the test environment that runs through the macFUSE module, an unmount right
   after a write phase with an fsync at the end sometimes does not finish. The daemon's bounded
   unmount gives up after 7 s while the unmount call stays blocked in the kernel and the FSKit

@@ -55,7 +55,7 @@ A volume that is mounted read-only because of an unclean end is safest checked b
 | `no_console_user` | not mounted | Nobody is logged in at the Mac. | Log in: the volume is then attached. |
 | `passive_mode` | not mounted | Another NTFS driver is installed, so `ntfsmac` mounts nothing. | `ntfsmac doctor` names the driver. Use that one, or remove it. |
 | `stopping` | not mounted | The daemon is stopping. | Wait until it runs again. |
-| `unmount_running` | being unmounted | The volume is being unmounted, and its data may still be being written. | Do not unplug the disk. Wait until `list` no longer shows `Unmounting`. |
+| `unmount_running` | being unmounted | The volume is being unmounted, and its data may still be being written. | Do not unplug the disk while `list` shows any volume on it as `Unmounting` or with a mount point, or while another volume on it is mounted. After a read/write mount, also look for the notification that all data was written; macOS may not show it. |
 | `ro_requested` | ro | You asked for read-only: `mount --ro`, or read-only automount. | For read/write: unmount, then `ntfsmac mount <bsd>`. |
 | `external_check` | ro | The last session on this Mac did not end cleanly, and another system has checked the volume since. The rule that finds this out is switched off in this version, so the word does not occur. | Attach the disk again, or unmount it and run `ntfsmac mount <bsd>`. |
 | `same_serial` | ro | Another attached volume has the same serial number, for example a clone. | Detach one of them, or give one a new serial number on Windows. See [LIMITATIONS.md](LIMITATIONS.md). |
@@ -83,7 +83,7 @@ table; here they are about the command.
 |---|---|---|
 | `no_volume` | all with a volume | The daemon does not know this volume. `ntfsmac list` shows the names. |
 | `wrong_state` | `mount`, `unmount` | `mount`: the volume is already mounted, or is being mounted, or the disk went away during the request. `unmount`: `ntfsmac` has not mounted it. |
-| `unmount_running` | `mount`, `unmount` | An unmount of the volume is still running. Do not unplug the disk. |
+| `unmount_running` | `mount`, `unmount` | An unmount of the volume is still running. Do not unplug the disk; when it has to stay connected is in the table above. |
 | `disk_changed` | `mount`, `unmount` | The request named a disk by its serial number, and the disk that has this name now is another one, or the daemon does not know its number. Nothing was mounted or unmounted. `ntfsmac` itself does not send the number. |
 | `busy` | `unmount` | The volume is in use. This word is in the member `status` of the reply, with one process that holds it in `busy_pid`, or 0 when none is known. |
 | `not_ntfs` | `mount` | The volume is not NTFS. |

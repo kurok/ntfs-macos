@@ -34,8 +34,9 @@ static const struct reason_row {
 	 * 159 bytes of reason */
 	{NTFSMAC_CTL_REASON_UNMOUNT_RUNNING, true,
 	 "the volume is being unmounted, and its data may still be being written to the disk. Do not "
-	 "unplug the disk until `ntfsmac list` no longer shows the volume as Unmounting; after heavy "
-	 "writes this can take several minutes"},
+	 "unplug the disk while `ntfsmac list` shows any volume on it as Unmounting or with a mount point, "
+	 "or while another volume on it is mounted. After heavy writes this can take many minutes. After a "
+	 "read/write mount, also look for the notification that all data was written; macOS may not show it"},
 	{"ro_requested", false, "read-only was requested"},
 	{"external_check", false, "checked on another system; re-attach or `ntfsmac mount` for read/write"},
 	{"same_serial", false, "another attached volume has the same serial number (a clone?); this one is read-only. Detach one of them, or give one a new serial number on Windows"},

@@ -34,6 +34,11 @@
 #include "internal.h"
 #include "report.h"
 
+/* T-M7-177: when a disk must stay connected, in each text of `unmount_running` that says so */
+#define UNPLUG_WHILE                                                                     \
+	"while `ntfsmac list` shows any volume on it as Unmounting or with a mount point, " \
+	"or while another volume on it is mounted"
+
 /* the doctor codes and the oldest macFUSE of the CLI are those of the daemon (M6) */
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_MACFUSE_INSTALLED == (int)NTFSMAC_DOCTOR_MACFUSE_INSTALLED, "doctor code");
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_MACFUSE_VERSION == (int)NTFSMAC_DOCTOR_MACFUSE_VERSION, "doctor code");
@@ -727,6 +732,10 @@ static void test_render(void)
 	CHECK(strstr(c.out, "\ndisk4s1  A      Unmounting  rw     /Volumes/A  unmount_running\n") != NULL);
 	CHECK(strstr(c.out, "\nunmount_running: The volume is being unmounted, and its data may still be "
 			    "being written to the disk. Do not unplug the disk") != NULL);
+	/* T-M7-177: the end of Unmounting alone does not say that the disk may be unplugged */
+	CHECK(strstr(c.out, "Do not unplug the disk " UNPLUG_WHILE) != NULL);
+	CHECK(strstr(c.out, "no longer shows") == NULL);
+	CHECK(strstr(c.out, "also look for the notification that all data was written; macOS may not show it") != NULL);
 	cap_free(&c);
 	cap_open(&c);
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_STATUS,
@@ -734,6 +743,7 @@ static void test_render(void)
 	cap_close(&c);
 	CHECK_EQ_INT(rc, 0);
 	CHECK(strstr(c.out, "  reason: unmount_running: The volume is being unmounted") != NULL);
+	CHECK(strstr(c.out, "Do not unplug the disk " UNPLUG_WHILE) != NULL);
 	cap_free(&c);
 	cap_open(&c);
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,
@@ -741,7 +751,8 @@ static void test_render(void)
 	cap_close(&c);
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
 	CHECK(strncmp(c.err, "ntfsmac: An unmount of this volume is still running, so it cannot be mounted now. "
-			     "Do not unplug the disk", 98) == 0);
+			     "Try again when", 96) == 0);
+	CHECK(strstr(c.err, "Do not unplug the disk now.") != NULL);
 	CHECK(strstr(c.err, "(reason: unmount_running)\n") != NULL);
 	CHECK(strstr(c.err, "  unmount_running:") == NULL);
 	CHECK_EQ_INT(c.outlen, 0);
@@ -752,7 +763,8 @@ static void test_render(void)
 	cap_close(&c);
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
 	CHECK(strncmp(c.err, "ntfsmac: The volume is already unmounting.", 42) == 0);
-	CHECK(strstr(c.err, "do not unplug the disk") != NULL);
+	CHECK(strstr(c.err, "do not unplug the disk " UNPLUG_WHILE) != NULL); /* T-M7-177 */
+	CHECK(strstr(c.err, "no longer shows") == NULL);
 	CHECK(strstr(c.err, "  unmount_running:") == NULL);
 	cap_free(&c);
 	CHECK(ntfsmac_cli_gate_text_cmd(NTFSMAC_CTL_CMD_LIST, "unmount_running") == NULL);

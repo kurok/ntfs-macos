@@ -368,6 +368,10 @@ d3=$(at "$dev" 'if ! lib_root_only "$libfuse"; then')
 if [ "$d3" -gt 0 ] && [ "$d3" -lt "$d2" ]; then pass "dev-install.sh checks the macFUSE library with lib_root_only before it builds"; else bad "dev-install.sh: lib_root_only at $d3, build at $d2"; fi
 sed -n "$((d3 + 1))p" "$dev" | grep -q -F 'die "the macFUSE library $(ro_show "$libfuse") is not root-only: $(ro_show "$ro_bad") $ro_why.' ||
 	bad "dev-install.sh: the line after the lib_root_only call is not the refusal that names the component through ro_show"
+# T-M7-165: both refusals name the common cause and the page with the command
+for s in "$pre" "$dev"; do
+	if grep -F 'is not root-only: $(ro_show "$ro_bad") $ro_why.' "$s" | grep -F 'Homebrew' | grep -q -F 'docs/INSTALL.md'; then pass "${s##*/} names Homebrew and docs/INSTALL.md"; else bad "${s##*/}: the refusal of the macFUSE library does not name Homebrew and docs/INSTALL.md"; fi
+done
 sc_bad=0
 for s in $scripts; do
 	if grep -n -E 'sudo (chown|chmod)' "$root/$s"; then bad "$s suggests a sudo chown or chmod command"; sc_bad=1; fi

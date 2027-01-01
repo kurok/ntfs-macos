@@ -61,12 +61,13 @@ static void check_raw(const char *label, size_t len)
 {
 	char *raw = malloc(len + 1);
 	char *mp = malloc(len + 16);
+	char *opt = malloc(len + 256);
 	ntfsmac_argv_expect ex;
 	const char *argv[NTFSMAC_WORKER_ARGC];
 	size_t rl;
 	bool accepted, valid;
 
-	if (raw == NULL || mp == NULL)
+	if (raw == NULL || mp == NULL || opt == NULL)
 		abort();
 	memcpy(raw, label, len);
 	raw[len] = '\0';
@@ -81,8 +82,11 @@ static void check_raw(const char *label, size_t len)
 	argv[1] = "/dev/fd/5";
 	argv[2] = mp;
 	argv[3] = "-o";
-	argv[4] = "backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,"
-		  "streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022,ro";
+	/* the raw label as the volume name too: accepted only when it is a leaf of ADR-016 */
+	snprintf(opt, len + 256,
+		 "backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,"
+		 "streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022,ro,volname=%s", raw);
+	argv[4] = opt;
 	accepted = ntfsmac_argv_check_text(argv, NTFSMAC_WORKER_ARGC, &ex) == NTFSMAC_ARGV_OK;
 	valid = oracle_leaf_violation(raw, rl) == NULL;
 	if (accepted && !valid)
@@ -91,6 +95,7 @@ static void check_raw(const char *label, size_t len)
 		FAIL("argv_check refused a leaf that ADR-016 allows");
 	free(raw);
 	free(mp);
+	free(opt);
 }
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);

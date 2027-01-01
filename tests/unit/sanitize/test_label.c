@@ -579,7 +579,7 @@ static void cp_exhaustive(void)
 static ntfsmac_argv_status leaf_status(const char *leaf)
 {
 	ntfsmac_argv_expect ex;
-	char mp[256];
+	char mp[256], opt[512];
 	const char *argv[NTFSMAC_WORKER_ARGC];
 
 	snprintf(mp, sizeof(mp), "/Volumes/%s", leaf);
@@ -592,8 +592,9 @@ static ntfsmac_argv_status leaf_status(const char *leaf)
 	argv[1] = "/dev/fd/5";
 	argv[2] = mp;
 	argv[3] = "-o";
-	argv[4] = "backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,"
-		  "streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022,ro";
+	snprintf(opt, sizeof(opt), "backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,"
+		 "streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022,ro,volname=%s", leaf);
+	argv[4] = opt;
 	return ntfsmac_argv_check_text(argv, NTFSMAC_WORKER_ARGC, &ex);
 }
 

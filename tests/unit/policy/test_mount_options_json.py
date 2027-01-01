@@ -11,6 +11,7 @@ import sys
 import unittest
 
 ARGS = None
+LEAF = "Test Vol"  # as in argv_tool.c
 
 
 def run_tool(lines):
@@ -152,6 +153,7 @@ class MountOptions(unittest.TestCase):
         for o in self.doc["always"]:
             tok = o["option"]
             tok = tok.replace("<console uid>", "501").replace("<console gid>", "20")
+            tok = tok.replace("<leaf>", LEAF)
             toks = base.split(",")
             self.assertIn(tok, toks)
             toks.remove(tok)

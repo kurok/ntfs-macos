@@ -16,7 +16,7 @@ and access control included.
 |---|---|
 | Mac | Apple silicon (arm64). Intel Macs are not supported by this package. |
 | macOS | 27 or newer |
-| macFUSE | 5.5.0 or newer, installed, with its file system extension turned on in System Settings (General > Login Items & Extensions). Get it from <https://macfuse.github.io/>. ntfs-macos does not bundle or download macFUSE. |
+| macFUSE | 5.5.0 or newer, installed, with its file system extension turned on in System Settings (General > Login Items & Extensions). Get the installer from <https://macfuse.github.io/>. After an install or update with Homebrew one more command is needed, see "If the installer refuses". ntfs-macos does not bundle or download macFUSE. |
 | Other NTFS drivers | A Paragon or Tuxera driver, another `*ntfs*.fs` file system bundle or an `*ntfs*.kext` makes the installer refuse (owner decision of 2026-11-26; see "If the installer refuses"). Apple's own read-only NTFS driver is not a conflict. |
 
 The installer stops with a reason if a requirement is not met (see "If the installer refuses"). It
@@ -177,13 +177,28 @@ The package checks the Mac before it copies anything and stops with a reason in 
 | The target is not the startup volume | Install onto the startup volume (`-target /`). |
 | macFUSE missing, below 5.5.0, or `/usr/local/lib/libfuse.2.dylib` missing | Install or update macFUSE from <https://macfuse.github.io/>, turn its extension on, run the installer again. |
 | A Paragon or Tuxera NTFS driver, another `*ntfs*.fs` bundle, or an `*ntfs*.kext` is installed. The installer refuses (owner decision of 2026-11-26): two drivers could write to one volume | Remove the other driver with its own uninstaller, then install again. This project never removes another vendor's driver. |
-| `/usr/local/lib/libfuse.2.dylib`, the macFUSE library that the ntfs-macos worker loads for every NTFS volume, is not root-only: `/usr/local/lib` or a directory above it is owned by a user (for example a Homebrew moved from an Intel Mac by Migration Assistant), is writable by group or others, has an access control entry that allows changes, or is a symbolic link; or the library is not owned by root, is writable by group or others, or is a link other than one to an absolute path or to a name in `/usr/local/lib` whose directory and file pass the same test. `dev-install.sh` refuses the same before it builds | Do not force it: whoever can write that directory could replace the code that runs for every NTFS volume. The message names the directory or file that failed; give the directory to root and remove the write permission of group and others, or reinstall macFUSE, then install again. Unlike `/usr/local/bin` above, a user-owned `/usr/local/lib` blocks the install. |
+| `/usr/local/lib/libfuse.2.dylib`, the macFUSE library that the ntfs-macos worker loads for every NTFS volume, is not root-only: `/usr/local/lib` or a directory above it is owned by a user (after `brew install --cask macfuse`, or a Homebrew moved from an Intel Mac by Migration Assistant), is writable by group or others, has an access control entry that allows changes, or is a symbolic link; or the library is not owned by root, is writable by group or others, or is a link other than one to an absolute path or to a name in `/usr/local/lib` whose directory and file pass the same test. `dev-install.sh` refuses the same before it builds | Do not force it: whoever can write that directory could replace the code that runs for every NTFS volume. The message names the directory or file that failed; give the directory to root and remove the write permission of group and others, then install again. After an install of macFUSE with Homebrew, see "macFUSE from Homebrew" below. Unlike `/usr/local/bin` above, a user-owned `/usr/local/lib` blocks the install. |
 | A path of the package already belongs to other software, a symbolic link stands at one of its paths, or a directory above them (`/usr/local/libexec`, `/usr/local`, `/Library/Application Support`, `/Library/LaunchDaemons` and their parents) is a symbolic link or is not root-only (owned by root and not writable by group or others). A link is refused even when it points to a root-only directory. A user-owned `/usr/local/bin` does not block the install; the package then makes no `ntfsmac` link | Do not force it. A user-writable `/usr/local/libexec`, or a link there in a user-writable `/usr/local`, would let a user plant a program that runs as root. The message names the directory; replace a link by a real directory, or give the directory to root and remove the write permission of group and others, or move the other software, then install again. |
 | An NTFS volume is in use: a program has a file open on it, or a copy to it runs. The upgrade first unmounts the volumes that ntfs-macos has mounted and refuses when one cannot be unmounted, with nothing installed or removed and the running version still serving the volume | Quit the program or wait for the copy to end, eject the volume in Finder, then run the installer again. Volumes that the installer had already unmounted are named in the message; attach them again or run `ntfsmac mount`. |
 
 An upgrade over an install of this package is not refused for any other reason. Idle NTFS volumes
 are unmounted before the upgrade and mounted again by the new version. A USB disk is mounted
 again only after you have given the new version Full Disk Access ("First use", step 2).
+
+### macFUSE from Homebrew
+
+`brew install --cask macfuse` makes you the owner of `/usr/local/lib` and `/usr/local/include`. Any
+program that you run could then replace the macFUSE library that is loaded for every NTFS volume, so
+the installer refuses. Give both directories back to root, then run the installer again:
+
+```sh
+sudo chown root:wheel /usr/local/lib /usr/local/include
+```
+
+An update of macFUSE with Homebrew can change the owner again. ntfs-macos then mounts no volume:
+`ntfsmac list` shows it `Failed` with the reason `spawn`, and `ntfsmac doctor` names
+`/usr/local/lib/libfuse.2.dylib`. Run the same command and attach the disk again. If you use a Homebrew
+in `/usr/local` (moved from an Intel Mac), it can no longer write to these directories after the command.
 
 ### If the installation fails after the files are copied
 
@@ -214,7 +229,7 @@ that the job could not be unloaded, the daemon may run now: run
 
 1. **Turn macFUSE on once.** In System Settings > General > Login Items & Extensions, open "File System
    Extensions" (in the view "By Category") and turn on both macFUSE and macFUSE (local). Nothing is
-   mounted until you do.
+   mounted until you do. If they are not in the list, see "Problems".
 2. **Give the daemon Full Disk Access.** macOS lets only programs with this permission read a USB disk,
    also when they run as root. In System Settings > Privacy & Security > Full Disk Access click `+`,
    press Cmd+Shift+G, enter `/usr/local/libexec/ntfs-macos/ntfsmacd`, and turn the new entry on. Then
@@ -405,6 +420,29 @@ VM: Xcode tools, SDK, macFUSE headers); see "Reproducibility" in
 `build-pkg.sh` for a build from the archive.
 
 ## Problems
+
+### macFUSE is not in the list of file system extensions
+
+Seen on one Mac after an install of macFUSE 5.5.0 with Homebrew. Look again after each step, in System
+Settings > General > Login Items & Extensions, in the view "By Category", at "File System Extensions".
+In the view "By App" the switches may not work.
+
+1. Restart the Mac.
+2. Register the two extensions, as your own user without `sudo`, then restart once more:
+
+   ```sh
+   cd /Library/Filesystems/macfuse.fs/Contents/Resources/macfuse.app/Contents/Extensions
+   pluginkit -a "$PWD/io.macfuse.app.fsmodule.macfuse.appex"
+   pluginkit -a "$PWD/io.macfuse.app.fsmodule.macfuse-local.appex"
+   ```
+
+3. Install macFUSE again from <https://macfuse.github.io/>.
+
+On that Mac the extensions could be turned on after step 2; which part of it helped is not known.
+`ntfsmac doctor` says "macOS does not know the macFUSE file system extension" when the extension that
+ntfs-macos uses, macFUSE (local), is missing, and "not approved" when it is there and turned off.
+
+### Everything else
 
 Open an issue at <https://github.com/kurok/ntfs-macos/issues>. Include the contents of
 `BUILD-INFO`, your macOS version, your macFUSE version and the output of `ntfsmac doctor`. Do not

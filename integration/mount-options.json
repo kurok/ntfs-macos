@@ -84,6 +84,11 @@
       "option": "dmask=0022",
       "class": "effective",
       "note": "directories show drwxr-xr-x"
+    },
+    {
+      "option": "volname=<leaf>",
+      "class": "effective",
+      "note": "the name of the volume for getattrlist ATTR_VOL_NAME, NSURLVolumeNameKey and displayNameAtPath, and so for Finder (T-M7-164, measured 2027-01-01 on macOS 27.2 with macFUSE 5.5.0; also with spaces, non-ASCII letters and ro). Without it every volume is called macFUSE Volume. Not in mount output, diskutil info or df. The value is exactly the sanitised leaf. T-M2-04 had classed it ignored: its test asked getattrlist for ATTR_VOL_SIGNATURE (0x2) in place of ATTR_VOL_NAME (0x2000)"
     }
   ],
   "opt_in": [
@@ -114,10 +119,6 @@
     {
       "option": "big_writes",
       "note": "consumed by the engine, not passed to libfuse; FSKit issues 1 MiB writes with and without it; also inactive below 4 GiB volumes in NTFS-3G"
-    },
-    {
-      "option": "volname=<name>",
-      "note": "passed to libfuse, no effect on mount output, diskutil info, df or getattrlist ATTR_VOL_NAME"
     },
     {
       "option": "noappledouble",

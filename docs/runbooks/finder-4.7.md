@@ -87,8 +87,8 @@ Total time: about 10 to 15 minutes with `--deps-tar`.
     SHA-256 of each file, for the source, the volume and the copy-out.
 - Output: `/tmp/finder-4.7.out` (the `--out` file).
 - Look at the two PNG files before you accept 4.7: the check only proves that a screenshot was taken, a
-  person judges that the volume icon and the sidebar entry show in it. If the volume shows under another
-  name than the mount point leaf (`macFUSE Volume`, U14), that is expected.
+  person judges that the volume icon and the sidebar entry show in it. The volume must show under the
+  name of the mount point leaf (T-M7-164); before 2027-01-01 it was `macFUSE Volume`.
 
 ## Pass rule
 

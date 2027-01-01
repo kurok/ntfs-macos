@@ -518,14 +518,16 @@ echo "-- T-M7-63: the same with a non-ASCII label (Café in NFC, then Q + U+0307
 # an install with the volume idle unmounts it itself, and with a writer on it the install and
 # uninstall.sh are refused with the volume named and nothing changed. Afterwards the label is set
 # back to clean64m4k for I-PKG-04.
-st_bsd() { list | awk -v b="$1" '$1 == b { print $3 }'; }
-md_bsd() { list | awk -v b="$1" '$1 == b { print $4 }'; }
+# from `ntfsmac status`, one field a line: a label with a space shifts the columns of `ntfsmac list`
+f_bsd() { "$CLI" status "$1" 2>/dev/null | sed -n "s/^  $2: //p" | head -n 1; } # BSD FIELD
+st_bsd() { f_bsd "$1" state; }
+md_bsd() { f_bsd "$1" mount; }
 at_rw() { [ "$(st_bsd "$bsd")" = Mounted ] && [ "$(md_bsd "$bsd")" = rw ] && mount | LC_ALL=C grep -qF " on $1 (macfuse,"; }
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 cur_mp=/Volumes/$VOL
 relabel_to() { # LABEL: 0 when the volume was unmounted, relabelled and is mounted rw at /Volumes/LABEL again
 	"$CLI" unmount "$bsd" >"$work/rl.out" 2>&1
-	wait_for 60 sh -c "[ \"\$('$CLI' list 2>&1 | awk -v b=$bsd '\$1 == b { print \$3 }')\" = Appeared ]" ||
+	wait_for 60 sh -c "'$CLI' status $bsd 2>&1 | grep -qx '  state: Appeared'" ||
 		{ echo "  not settled after ntfsmac unmount: $(tr '\n' ' ' <"$work/rl.out")"; ls /Volumes | od -c; return 1; }
 	# the daemon removes its mount point; an old directory left there would make the next one "LEAF 2"
 	if ! wait_for 10 sh -c "[ ! -e '$cur_mp' ]"; then
@@ -544,8 +546,8 @@ relabel_to() { # LABEL: 0 when the volume was unmounted, relabelled and is mount
 		return 1
 	fi
 	cur_mp=/Volumes/$1
-	rl_lab=$(list | awk -v b="$bsd" '$1 == b { print $2 }')
-	[ "$rl_lab" = "$1" ] || { echo "  ntfsmac list names the label $(hex "$rl_lab"), want $(hex "$1")"; return 1; }
+	rl_lab=$(f_bsd "$bsd" label)
+	[ "$rl_lab" = "$1" ] || { echo "  ntfsmac status names the label $(hex "$rl_lab"), want $(hex "$1")"; return 1; }
 }
 run_install() { # TAG: rc and $work/scripts-TAG.log
 	logmark=$(sudo -n wc -l </var/log/install.log | tr -d ' ')
@@ -555,8 +557,9 @@ run_install() { # TAG: rc and $work/scripts-TAG.log
 	sudo -n tail -n "+$((logmark + 1))" /var/log/install.log | grep -E 'ntfs-macos (pre|post)install' | sed -E 's/^.*(ntfs-macos (pre|post)install:)/  \1/' >"$work/scripts-$1.log"
 	cat "$work/scripts-$1.log"
 }
-for form in nfc mark; do
-	case $form in nfc) L=$(printf 'Caf\303\251') ;; mark) L=$(printf 'Q\314\207') ;; esac
+# space (T-M7-164): the worker's options end with volname=LABEL, so they hold a space too
+for form in space nfc mark; do
+	case $form in space) L='My Disk 2' ;; nfc) L=$(printf 'Caf\303\251') ;; mark) L=$(printf 'Q\314\207') ;; esac
 	mp=/Volumes/$L
 	shown=$(printf '%s' "$mp" | LC_ALL=C tr -c 'A-Za-z0-9 /._,:@+=-' '?')
 	note "$form: label bytes $(hex "$L"), mount point $mp in messages as \"$shown\""
@@ -565,14 +568,14 @@ for form in nfc mark; do
 	# the bytes: ps under LC_ALL=en_US.UTF-8, ps in the C locale, the mount table
 	env -i LC_ALL=en_US.UTF-8 /bin/ps -axww -o args= | grep -F "$LIBEXEC/ntfsmac-worker" | grep -v grep >"$work/ps-utf8.$form"
 	env -i /bin/ps -axww -o args= | grep -F "$LIBEXEC/ntfsmac-worker" | grep -v grep >"$work/ps-c.$form"
-	note "$form: ps under en_US.UTF-8: $(LC_ALL=C sed -n "s|^$LIBEXEC/ntfsmac-worker /dev/fd/[0-9]* \(.*\) -o [^ ]*\$|\1|p" "$work/ps-utf8.$form" | while IFS= read -r x; do hex "$x"; echo; done | tr '\n' ' ')"
-	note "$form: ps in the C locale: $(LC_ALL=C sed -n "s|^$LIBEXEC/ntfsmac-worker /dev/fd/[0-9]* \(.*\) -o [^ ]*\$|\1|p" "$work/ps-c.$form" | tr '\n' ' ')"
+	note "$form: ps under en_US.UTF-8: $(LC_ALL=C sed -n "s|^$LIBEXEC/ntfsmac-worker /dev/fd/[0-9]* \(.*\) -o [^ ]*,volname=.*\$|\1|p" "$work/ps-utf8.$form" | while IFS= read -r x; do hex "$x"; echo; done | tr '\n' ' ')"
+	note "$form: ps in the C locale: $(LC_ALL=C sed -n "s|^$LIBEXEC/ntfsmac-worker /dev/fd/[0-9]* \(.*\) -o [^ ]*,volname=.*\$|\1|p" "$work/ps-c.$form" | tr '\n' ' ')"
 	note "$form: mount table: $(mount | LC_ALL=C grep -F '(macfuse,' | LC_ALL=C sed -n 's|^.* on \(/Volumes/[^/]*\) (macfuse,.*$|\1|p' | while IFS= read -r x; do hex "$x"; echo; done | tr '\n' ' ')"
 	same=0
 	LC_ALL=C grep -qF " $mp -o " "$work/ps-utf8.$form" && mount | LC_ALL=C grep -qF " on $mp (macfuse," && same=1
 	if [ "$same" -eq 1 ]; then
 		pass "$form: the worker's mount point under LC_ALL=en_US.UTF-8 has the bytes of the mount table"
-	elif [ "$form" = nfc ]; then
+	elif [ "$form" != mark ]; then
 		failf "$form: ps under LC_ALL=en_US.UTF-8 does not show the bytes of the mount table"
 	else
 		note "$form: ps under LC_ALL=en_US.UTF-8 shows the mount point otherwise (a code point it does not count as printable); the scripts must refuse (fail closed)"

@@ -131,7 +131,7 @@ unmount_case() {
 echo "== start the job"
 start_daemon
 unmount_case I-DMN-10 unmounted '"$CLI" unmount "$bsd" 2>&1'
-unmount_case I-DMN-11 unmounted 'diskutil unmount "/Volumes/$leaf" 2>&1' "diskutil unmount of the worker's mount answers 'Volume macFUSE Volume on diskNs1 failed to unmount' (the unified log shows macFUSE's FSKit module answering access checks with error 45 at that moment); the same without the daemon loaded, on a plain ntfs-3g mount (evidence diskutil_unmount-without-daemon.txt), so it is the FSKit mount on this macOS and not the daemon; umount and ntfsmac unmount work"
+unmount_case I-DMN-11 unmounted 'diskutil unmount "/Volumes/$leaf" 2>&1' "diskutil unmount of the worker's mount answers 'Volume NAME on diskNs1 failed to unmount' (the unified log shows macFUSE's FSKit module answering access checks with error 45 at that moment); the same without the daemon loaded, on a plain ntfs-3g mount (evidence diskutil_unmount-without-daemon.txt), so it is the FSKit mount on this macOS and not the daemon; umount and ntfsmac unmount work"
 unmount_case I-DMN-12 unmounted 'umount "/Volumes/$leaf" 2>&1'
 
 echo "== I-DMN-13: Finder eject"

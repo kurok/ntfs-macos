@@ -16,12 +16,12 @@
 
 #define WORKER "/usr/local/libexec/ntfs-macos/ntfsmac-worker"
 #define LEAF "Backup Disk (2)"
-#define MAXTOK 16
+#define MAXTOK 20
 
 /* Independent copies of the lists: the test must not share code with the unit under test. */
 static const char *const banned[] = {
 	"recover", "remove_hiberfile", "fsname", "rdonly", "no_def_opts", "dev", "suid",
-	"allow_root", "efs_raw", "big_writes", "volname", "allow_other", "nonempty",
+	"allow_root", "efs_raw", "big_writes", "allow_other", "nonempty",
 	"default_permissions", "blkdev", "blksize", "noowners", "noappledouble",
 	"noapplexattr", "nobrowse", "daemon_timeout", "iosize", "sync", "async",
 	"user_xattr", "umask", "rw",
@@ -31,6 +31,7 @@ static const char *const banned[] = {
 static const char *const allowed[] = {
 	"backend", "local", "norecover", "noatime", "windows_names", "nocompression", "no_detach",
 	"streams_interface", "uid", "gid", "fmask", "dmask", "ro", "hide_hid_files", "permissions", "usermapping",
+	"volname",
 };
 #define NALLOWED (sizeof(allowed) / sizeof(allowed[0]))
 
@@ -119,7 +120,8 @@ static void test_golden(void)
 	CHECK_EQ_INT(ntfsmac_options_build(&in, &w), NTFSMAC_OPTIONS_OK);
 	CHECK(strcmp(w.optstr,
 		     "backend=fskit,local,norecover,noatime,windows_names,"
-		     "nocompression,no_detach,streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022") == 0);
+		     "nocompression,no_detach,streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022,"
+		     "volname=" LEAF) == 0);
 	CHECK(strcmp(w.argv[0], WORKER) == 0);
 	CHECK(strcmp(w.argv[1], "/dev/fd/5") == 0);
 	CHECK(strcmp(w.argv[2], "/Volumes/" LEAF) == 0);
@@ -133,7 +135,7 @@ static void test_golden(void)
 	CHECK(strcmp(w.optstr,
 		     "backend=fskit,local,norecover,noatime,windows_names,"
 		     "nocompression,no_detach,streams_interface=openxattr,uid=501,gid=20,fmask=0133,dmask=0022,"
-		     "ro,hide_hid_files,usermapping=/usr/local/etc/ntfs-macos/UserMapping") == 0);
+		     "ro,hide_hid_files,usermapping=/usr/local/etc/ntfs-macos/UserMapping,volname=" LEAF) == 0);
 
 	/* permissions omits uid, gid, fmask, dmask (ADR-017 / T-M2-04). */
 	in = base_input(NTFSMAC_POLICY_RW);
@@ -141,7 +143,7 @@ static void test_golden(void)
 	CHECK_EQ_INT(ntfsmac_options_build(&in, &w), NTFSMAC_OPTIONS_OK);
 	CHECK(strcmp(w.optstr,
 		     "backend=fskit,local,norecover,noatime,windows_names,"
-		     "nocompression,no_detach,streams_interface=openxattr,permissions") == 0);
+		     "nocompression,no_detach,streams_interface=openxattr,permissions,volname=" LEAF) == 0);
 	CHECK(strstr(w.optstr, "uid") == NULL && strstr(w.optstr, "gid") == NULL &&
 	      strstr(w.optstr, "fmask") == NULL && strstr(w.optstr, "dmask") == NULL);
 
@@ -215,6 +217,10 @@ static void test_errors(void)
 	in.leaf = "a/b";
 	CHECK_EQ_INT(ntfsmac_options_build(&in, &w), NTFSMAC_OPTIONS_ERR_LEAF);
 	in.leaf = "/";
+	CHECK_EQ_INT(ntfsmac_options_build(&in, &w), NTFSMAC_OPTIONS_ERR_LEAF);
+	in.leaf = "a,recover"; /* the leaf is the value of volname: no byte that splits or escapes */
+	CHECK_EQ_INT(ntfsmac_options_build(&in, &w), NTFSMAC_OPTIONS_ERR_LEAF);
+	in.leaf = "a\\";
 	CHECK_EQ_INT(ntfsmac_options_build(&in, &w), NTFSMAC_OPTIONS_ERR_LEAF);
 	memset(longleaf, 'a', 67);
 	longleaf[67] = '\0';
@@ -320,7 +326,10 @@ static void test_builder_property(void)
 		CHECK(strstr(w.optstr, "recover") == w.optstr + (strstr(w.optstr, "norecover") - w.optstr) + 2);
 		CHECK(strstr(w.optstr, "remove_hiberfile") == NULL);
 		CHECK(strstr(w.optstr, "fsname") == NULL);
-		CHECK(strstr(w.optstr, leaves[l]) == NULL || strlen(leaves[l]) < 2);
+		/* the leaf is in the string once, as the whole value of the last token */
+		CHECK(strncmp(tok[n - 1], "volname=", 8) == 0 && strcmp(tok[n - 1] + 8, leaves[l]) == 0);
+		CHECK(strlen(leaves[l]) < 2 ||
+		      strstr(w.optstr, leaves[l]) == w.optstr + strlen(w.optstr) - strlen(leaves[l]));
 		{
 			ntfsmac_argv_expect ex = expect_for(&in);
 
@@ -454,6 +463,8 @@ static int is_mandatory(variant *x, const char *tok)
 		return 1;
 	if (strcmp(tok, "permissions") == 0)
 		return 1; /* its removal leaves uid..dmask missing */
+	if (strncmp(tok, "volname=", 8) == 0)
+		return 1;
 	return 0;
 }
 
@@ -480,6 +491,9 @@ static void test_mutations(void)
 		"usermapping=/usr/local/etc/ntfs-macos/User Mapping",
 		"usermapping=/usr/local/etc/ntfs-macos/UserMapping=1",
 		"bogus", "bogus=1", "Ro", "NORECOVER", "=1", "=", "ro,", "volname=X",
+		"volname", "volname=", "volname=" LEAF "x", "volname=Backup Disk (2", "volname=" LEAF " ",
+		"volname=" LEAF "=1", "volname=" LEAF "\\", "volname=" LEAF ",recover", "volname=\xC3\xA9",
+		"volname =" LEAF, " volname=" LEAF, "xvolname=" LEAF, "VOLNAME=" LEAF,
 		"streams_interface=none,x",
 	};
 	static const char inj[] = { ',', '=', '\\', ' ', '\t', '\n', '\r', 0x01, 0x1F, 0x7F, '\0' };

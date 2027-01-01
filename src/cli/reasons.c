@@ -355,7 +355,7 @@ const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, si
 		if (value == NTFSMAC_CLI_DOCTOR_EXT_NOT_FOUND)
 			return "macOS does not know the macFUSE file system extension, so no NTFS volume is mounted. "
 			       "Restart the Mac, then turn on macFUSE and macFUSE (local) in " EXT_SETTINGS ". If they are "
-			       "not there, reinstall macFUSE.";
+			       "not there, see INSTALL.md, \"Problems\".";
 		return "It could not be determined if the macFUSE file system extension is on. If volumes do not "
 		       "mount, look at macFUSE (local) in " EXT_SETTINGS ".";
 	case NTFSMAC_CLI_DOCTOR_CONFLICT_NONE:
@@ -456,8 +456,10 @@ const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, si
 			       "mounted. Replace the link by the real folder or file, or reinstall macFUSE.";
 		return "The macFUSE library /usr/local/lib/libfuse.2.dylib, or a folder on its path, can be "
 		       "replaced by a user other than root. The NTFS worker loads this library for every "
-		       "NTFS volume, so no NTFS volume is mounted. Give the folder to root and remove the "
-		       "write permission of group and others, or reinstall macFUSE.";
+		       "NTFS volume, so no NTFS volume is mounted. Homebrew is a common cause: when it "
+		       "installs or updates macFUSE it makes you the owner of /usr/local/lib. Give the folder "
+		       "to root and remove the write permission of group and others; the command is in "
+		       "INSTALL.md, \"If the installer refuses\".";
 	case NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE:
 		/* T-M7-43 */
 		if (ok)

@@ -20,7 +20,7 @@ Status values: **Accepted**, **Accepted, gated** (a named task can overturn it),
 | 013 | macFUSE distribution | Prerequisite, never bundled | Accepted |
 | 014 | Device sync | Upstream `ntfs_fsync()` uses `F_FULLFSYNC`, which every device node refuses (T-M3-10); a failed drive flush is reported, not hidden; `sync` option stays off; patch 0002 withdrawn | Accepted; amended by ADR-022 |
 | 015 | Local-only CI | `scripts/ci-local.sh`; no GitHub-hosted CI, no published binaries | Accepted |
-| 016 | Disk-derived strings | Sanitised label as mount-point leaf only, never in the option string (`volname` dropped); final argv validator; strict probe-verdict parser with a grammar for every field; file names only from parsed integers; reason codes instead of text | Accepted |
+| 016 | Disk-derived strings | Sanitised label only, as the mount-point leaf and (amendment T-M7-164, proposed) as `volname`; final argv validator; strict probe-verdict parser with a grammar for every field; file names only from parsed integers; reason codes instead of text | Accepted |
 | 017 | Clearing the session journal; repair | Four clearing paths; evidence rule off until verified; repair through `ntfsmac-volmark`, not `ntfsfix` | Accepted (evidence rule gated by U12; U13 confirmed by T-M3-01) |
 | 018 | Device-error reporting and clean-session proof | Patch 0006 session channel: positive `S` and `U` records, `E` and `W` records, bounded, `FD_CLOEXEC`; silence is never clean | Accepted, gated by T-M3-18 |
 | 019 | Authorising journal clearing and repair | Peer is not a spawned process, is the signed CLI, and an administrator authenticates per request through Authorization Services; typed confirmation is only a guard against mistakes | Accepted; amended 2026-11-16: privileged requests over XPC, sandbox denies spawned processes (T-M4-04 review) |
@@ -347,7 +347,7 @@ What reaches the worker [V: T-M2-06]: an application's `fsync` and `F_FULLFSYNC`
 |---|---|
 | Escape the label inside `-o` | Not possible: `ntfs-3g`'s own `strsep` split has no escape, so `\,` still splits. Rejected. |
 | Never use the label; name every mount point `NTFS-<serial>` | Safe, but every volume looks alike in Finder. Kept as the fallback name. |
-| Sanitise to an allow-listed leaf, use it only as the mount-point name, and re-validate the final argv (chosen) | Keeps a readable name; the allow-list excludes every byte that is special to either option parser or to paths. |
+| Sanitise to an allow-listed leaf, use it only as the mount-point name (since 2027-01-01 also as the volume name, amendment below), and re-validate the final argv (chosen) | Keeps a readable name; the allow-list excludes every byte that is special to either option parser or to paths. |
 
 **Decision.**
 
@@ -369,7 +369,13 @@ What reaches the worker [V: T-M2-06]: an application's `fsync` and `F_FULLFSYNC`
 3. The sanitised leaf is the only form of the label that leaves the sanitiser: mount point, journal, `list` replies, CLI output and notifications. The raw label is not logged except hex-encoded in debug logs. No other probe string leaves the parser at all (decision 1), except the non-NFC paths of ADR-023, shown only in `status` output after their own sanitiser.
 4. `argv_check()` re-parses the complete worker vector before every spawn and refuses it unless it matches the allow-list and per-key grammars (ARCHITECTURE.md section 3.3, rules 1 to 7). It is independent of the option builder: different source file (`src/options/argv_check.c` next to `options.c`, T-M3-03), written against the same specification, and fuzzed. Its text rules 1 to 6 (`ntfsmac_argv_check_text()`) do no I/O; rule 7 adds the one `fcntl(F_GETFL)` (`ntfsmac_argv_check()`). T-M3-19 adds the verdict parser and the label sanitiser in `src/sanitize/` and reuses these two functions; it does not duplicate them.
 
-**No label in the option string.** `volname` is not passed: the FSKit backend ignores it (T-M2-04, U14), so the label never enters `-o`, and `argv_check()` rule 3 allows only bytes `0x21..0x7E` there. The leaf is a separate `argv` element. The path metacharacters are `/`, NUL and, in Finder, `:`; none is in the sanitiser's output alphabet.
+**The label in the option string (amendment of 2027-01-01, T-M7-164, issue #241; proposed, needs the owner's OK).** Until then `volname` was not passed, because T-M2-04 had found that the FSKit backend ignores it. That was a fault of its test: `volname` works, and without it macOS calls every volume `macFUSE Volume`, so two disks cannot be told apart in Finder. The option string now ends with `volname=<leaf>`. The raw label still never enters `-o`:
+
+- The value is the sanitised leaf, the same bytes as the mount point. Its alphabet has no `,`, `=`, `\`, `/`, quote, control byte or NUL, so neither option parser can split or unescape it. Spaces and non-ASCII bytes are not special to either.
+- The builder refuses a leaf with `,` or `\`. `argv_check()` takes the value only if it is byte for byte the leaf that its rule 2 has checked, and requires the token. Every other token keeps the byte rule `0x21..0x7E`.
+- The worker, and so macFUSE, gets one more copy of a string that it already has as the mount point.
+
+The leaf is also a separate `argv` element. The path metacharacters are `/`, NUL and, in Finder, `:`; none is in the sanitiser's output alphabet.
 
 **Accepted display risk.** Look-alikes other than slash and colon stay allowed: Cyrillic or full-width letters that imitate another name (`Macintosh HD`), full-width comma and similar. All such bytes are `0x80` or above, so no option or path injection follows (rules 2 and 3 of `argv_check()` hold), but notifications and the typed confirmation of ADR-017 and ADR-019 can show an attacker-chosen name. The confirmation also asks for the last 8 hex digits of the serial, which the label does not control, and `list` shows the BSD name; no further filtering is done because a confusables table is never complete. NFC and NFD forms of one name differ in bytes but collide in APFS name comparison; the `mkdirat` `EEXIST` rule gives the second one a suffix (`U-LABEL-08`).
 

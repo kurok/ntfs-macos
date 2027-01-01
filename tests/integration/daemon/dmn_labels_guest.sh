@@ -5,8 +5,8 @@
 # (tests/fixtures/gen/labels.sh, 28 images) is attached to the real daemon. Pass: the mount point
 # is /Volumes/<expected leaf> (the expected leaf comes from the generator, written from ADR-016,
 # not from the code under test), `ps -o args` of the worker shows no option beyond the allow-list
-# and nothing of the label, `diskutil` names the volume from the leaf (U14: no `volname` is
-# passed), and nothing is created outside /Volumes. The pair label-dup-a/-b is attached together:
+# and nothing of the raw label (`volname` is exactly the leaf), the system shows the volume under the
+# name of the leaf (T-M7-164), and nothing is created outside /Volumes. The pair label-dup-a/-b is attached together:
 # `DATA`, then `DATA 2`.
 #
 # I-DMN-33 (T-M7-32): the daemon's descriptor of a mount point directory must not outlive the
@@ -27,13 +27,14 @@ prepare
 
 # the options the daemon may give the worker (ARCHITECTURE.md section 3.3 and mount-options.json)
 # keys of the -o list (the daemon builds it: ARCHITECTURE.md section 3.3; the observed vector of a rw mount is
-# backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,streams_interface=openxattr,uid,gid,fmask,dmask; ro adds ro)
-ALLOWED='backend local norecover noatime windows_names nocompression no_detach streams_interface uid gid fmask dmask ro'
-BANNED='recover remove_hiberfile allow_other volname fsname rdonly default_permissions'
+# backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,streams_interface=openxattr,uid,gid,fmask,dmask,volname; ro adds ro)
+ALLOWED='backend local norecover noatime windows_names nocompression no_detach streams_interface uid gid fmask dmask ro volname'
+BANNED='recover remove_hiberfile allow_other fsname rdonly default_permissions'
 
 args_ok() { # args_ok LINE: every -o key is on the allow-list, none is banned, no label bytes
 	# every -o group of the line, not only the last
-	opts=$(printf '%s\n' "$1" | grep -oE -- ' -o [^ ]+' | sed 's/^ -o //')
+	# volname=LEAF ends the line and may hold a space: its value is compared by the caller
+	opts=$(printf '%s\n' "${1%,volname=*},volname=" | grep -oE -- ' -o [^ ]+' | sed 's/^ -o //')
 	[ -n "$opts" ] || return 1
 	for kv in $(printf '%s\n' "$opts" | tr ',' ' '); do
 		k=${kv%%=*}
@@ -57,17 +58,19 @@ check_one() { # check_one NAME BSD EXPECTED_LEAF
 	if [ -n "$line" ]; then
 		check "I-DMN-18 $n: the worker's options are all on the allow-list, none is banned" args_ok "$line"
 		case $line in *"$INSTALL/ntfsmac-worker /dev/fd/"*" /Volumes/"*) pass "I-DMN-18 $n: the worker is started with a descriptor and the mount point only" ;; *) failf "I-DMN-18 $n: unexpected worker arguments: $line" ;; esac
+		# compared with the mount point of the same line: ps may show non-ASCII bytes in vis(3) form
+		if printf '%s\n' "$line" | LC_ALL=C grep -q ' /Volumes/\(.*\) -o [^ ]*,volname=\1$'; then pass "I-DMN-18 $n: volname is the leaf"; else failf "I-DMN-18 $n: volname is not the leaf: $line"; fi
 	else
 		failf "I-DMN-18 $n: no worker process found"
 	fi
-	# U14: the name Finder shows comes from the leaf (no volname is passed). Finder itself is not
+	# T-M7-164: the name Finder shows is the leaf, passed as volname. Finder itself is not
 	# scriptable unattended (Automation permission); the display name the system gives the path is
 	# what Finder asks for (NSFileManager displayNameAtPath), and needs no permission.
 	vn=$(tmo 20 osascript -l JavaScript -e "ObjC.import('Foundation'); \$.NSFileManager.defaultManager.displayNameAtPath('/Volumes/$leaf').js" 2>/dev/null)
 	if [ "$vn" = "$leaf" ]; then
-		pass "I-DMN-18 $n: the display name of the mount point equals the leaf (U14)"
+		pass "I-DMN-18 $n: the name that the system shows for the volume is the leaf (T-M7-164)"
 	else
-		note "I-DMN-18 $n: display name '$vn' differs from the leaf '$leaf'"
+		failf "I-DMN-18 $n: the system shows the volume as '$vn', not as the leaf '$leaf'"
 	fi
 }
 

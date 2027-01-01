@@ -801,7 +801,8 @@ ntfsmac_dmn_status ntfsmac_mw_force_unmount(const char *path, unsigned timeout_m
 ntfsmac_dmn_status ntfsmac_mw_unmount_as_user(const char *path, uid_t uid, gid_t gid, unsigned timeout_ms)
 {
 	um_arg a;
-	int code;
+	int code = -1;
+	ntfsmac_dmn_status rs;
 
 	if (path == NULL || path[0] != '/' || strlen(path) >= NTFSMAC_MW_PATH_MAX || uid == 0)
 		return NTFSMAC_DMN_E_INVAL;
@@ -812,5 +813,6 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_as_user(const char *path, uid_t uid, gid_t
 	a.drop = true;
 	a.uid = uid;
 	a.gid = gid;
-	return um_map(ntfsmac_mw_run_child(do_unmount, &a, timeout_ms, CHILD_END_MS, NULL, &code), code);
+	rs = ntfsmac_mw_run_child(do_unmount, &a, timeout_ms, CHILD_END_MS, NULL, &code);
+	return um_map(rs, code);
 }

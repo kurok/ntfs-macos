@@ -23,6 +23,18 @@
  *
  * The on-disk byte format of an entry is private to the implementation. The
  * contract is the field set below and the naming and durability rules.
+ *
+ * Threads (T-M7-170): calls on one handle may run at the same time, except
+ * ntfsmac_journal_close(), which must be the last call. No call locks anything:
+ *   - create, update and remove of one entry: the caller puts them in order (the
+ *     daemon runs them on its journal queue). An update beside a remove can bring
+ *     the entry back.
+ *   - a listing does not move the read position of another one, but it is no
+ *     snapshot: an entry that is created, updated or removed meanwhile is listed or
+ *     not. On APFS, two listings beside a write rarely miss or repeat an untouched
+ *     name too, in a directory of more than about 100 names. A caller that needs
+ *     every entry lets nothing write meanwhile, as the daemon does: at its start
+ *     before anything else runs, and then on its journal queue.
  */
 
 #include <stdbool.h>

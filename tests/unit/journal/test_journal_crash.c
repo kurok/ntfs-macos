@@ -5,7 +5,7 @@
  * passes. The parent then checks that the journal holds the old or the new
  * state, never anything partial, and that a leftover temporary file is
  * ignored and cleaned. U-JRN-CONC-01: a read-only open inside a write does
- * not break it.
+ * not break it. U-JRN-CONC-02: a listing inside a listing.
  *
  * Linked against ntfsmac_journal_testhooks, the only build of the library
  * with the kill-point hook. A process kill leaves the page cache intact, so
@@ -584,6 +584,55 @@ static void test_concurrent_reader(void)
 	printf("journal.crash: a read-only open inside a write leaves it intact\n");
 }
 
+/*
+ * U-JRN-CONC-02 (T-M7-170): two listings of one handle at the same time. The hook runs a second whole
+ * listing when the first has opened the directory and read nothing. Both must list everything; with one
+ * read position for both, the first one finds no name and still returns OK.
+ */
+static ntfsmac_journal *g_ll_j;
+static int g_ll_fired;
+
+static unsigned ll_count(int tombs)
+{
+	struct tcount t;
+	unsigned n = 0;
+
+	memset(&t, 0, sizeof(t));
+	if (tombs) {
+		REQUIRE_ST(ntfsmac_journal_list_tombstones(g_ll_j, tomb_cb, &t), NTFSMAC_JOURNAL_OK);
+		return t.n;
+	}
+	REQUIRE_ST(ntfsmac_journal_list_ex(g_ll_j, 0, count_cb, &n, NULL), NTFSMAC_JOURNAL_OK);
+	return n;
+}
+
+static void ll_hook(const char *point)
+{
+	if (strcmp(point, "list.opened") != 0)
+		return;
+	ntfsmac_journal_testhook = NULL; /* the inner listings run unhooked */
+	g_ll_fired++;
+	REQUIRE(ll_count(0) == 2);
+	REQUIRE(ll_count(1) == 32);
+}
+
+static void test_list_in_list(void)
+{
+	char base[PATH_MAX_T], jdir[PATH_MAX_T];
+
+	jt_jdir(base, sizeof(base), jdir, sizeof(jdir));
+	REQUIRE_ST(ntfsmac_journal_open(jdir, &g_ll_j), NTFSMAC_JOURNAL_OK);
+	setup_remove_full(g_ll_j, jdir); /* 2 entries, 32 tombstones */
+	ntfsmac_journal_testhook = ll_hook;
+	REQUIRE(ll_count(0) == 2);
+	ntfsmac_journal_testhook = ll_hook;
+	REQUIRE(ll_count(1) == 32);
+	REQUIRE(g_ll_fired == 2);
+	ntfsmac_journal_close(g_ll_j);
+	jt_rmrf(base);
+	printf("journal.crash: a listing inside a listing, both complete\n");
+}
+
 int main(void)
 {
 	static char names[MAX_POINTS][40];
@@ -622,6 +671,7 @@ int main(void)
 	}
 	test_remove_race();
 	test_concurrent_reader();
+	test_list_in_list();
 	printf("journal.crash: %d kills in %zu scenarios\n", total_kills,
 	       sizeof(SCENARIOS) / sizeof(SCENARIOS[0]));
 	return 0;

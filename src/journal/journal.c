@@ -873,23 +873,28 @@ static void vec_push(struct vec *vec, uint64_t serial, uint64_t total_sectors, i
 
 enum kind { KIND_ENTRY, KIND_TMP, KIND_TOMB };
 
-/* Collect the parsed values of all names of one grammar in a directory. */
+/*
+ * Collect the parsed values of all names of one grammar in a directory. The directory is opened again
+ * through its descriptor ("." is that directory, whatever its path names now), because a duplicate of
+ * the descriptor shares the read position with every other listing of the handle: two at once then
+ * miss names, or get EINVAL on APFS (T-M7-170).
+ */
 static int collect(int fd, enum kind kind, size_t max, struct vec *out)
 {
 	DIR *d;
 	struct dirent *de;
-	int dupfd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+	int own = openat(fd, ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 
 	memset(out, 0, sizeof(*out));
 	out->max = max;
-	if (dupfd < 0)
+	if (own < 0)
 		return -1;
-	d = fdopendir(dupfd);
+	d = fdopendir(own);
 	if (d == NULL) {
-		close(dupfd);
+		close(own);
 		return -1;
 	}
-	rewinddir(d);
+	JRN_POINT("list.opened");
 	errno = 0;
 	while ((de = readdir(d)) != NULL) {
 		uint64_t serial, ts = 0;

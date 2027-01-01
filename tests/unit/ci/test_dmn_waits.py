@@ -147,11 +147,15 @@ class Helpers(unittest.TestCase):
             os.chmod(p, os.stat(p).st_mode | stat.S_IXUSR)
 
     def sh(self, cli, code, source=None, **env):
-        """run CODE in a shell that has sourced the helpers, with the stand-in CLI -> (exit status, stdout)"""
+        """run CODE in a shell that has sourced the helpers, with the stand-in CLI -> (exit status, stdout)
+
+        Only a stand-in that hangs gets the short limit: one that answers can need more than 1 s on a busy host (T-M7-176).
+        """
+        ask, attach = ("1" if h else "20" for h in (cli.endswith("hang"), env.get("FAKE_HDIUTIL") == "hang"))
         asked = os.path.join(self.t, "asked")
         if os.path.exists(asked):
             os.unlink(asked)
-        e = dict(os.environ, PATH=self.bin + ":" + os.environ.get("PATH", "/usr/bin:/bin"), T=self.t, DMN_ASK_S="1", DMN_ATTACH_S="1",
+        e = dict(os.environ, PATH=self.bin + ":" + os.environ.get("PATH", "/usr/bin:/bin"), T=self.t, DMN_ASK_S=ask, DMN_ATTACH_S=attach,
                  CLI=os.path.join(self.bin, "cli-" + cli), INSTALL="/opt/x", LABEL="org.example.job")
         e.update(env)
         pre = 'set -u\n. "$0" || exit 99\n' if source is None else source
@@ -265,9 +269,10 @@ class Waits(Helpers):
         self.assertGreaterEqual(time.time() - t0, 2, "a wait is never shorter than its number")
 
     def test_a_check_with_a_deadline_does_not_change_the_wait(self):
-        # tmo and wait_for in one shell: with a shared variable the 1 s of the question became the end of the wait
+        # tmo and wait_for in one shell: with a shared variable the limit of the question became the end of the wait. This
+        # stand-in only prints an error, so the short limit here costs no answer.
         t0 = time.time()
-        self.false("error", "wait_for 4 gone disk9")
+        self.false("error", "wait_for 4 gone disk9", DMN_ASK_S="1")
         dt = time.time() - t0
         self.assertTrue(4 <= dt < 15, dt)
 

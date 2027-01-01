@@ -3,11 +3,13 @@
 #include <string.h>
 
 #include "cli.h"
+#include "ntfsmac/version.h"
 
 /* `root_only`: how this build's daemon takes the two privileged commands, ntfsmac_cli_ctx_root_only(). */
 static void usage(FILE *f, bool root_only)
 {
 	fputs("usage: ntfsmac [--socket PATH] <command>\n"
+	      "       ntfsmac --version        show the version of this command and its protocol number\n"
 	      "\n"
 	      "commands:\n"
 	      "  list                         show NTFS volumes\n"
@@ -91,6 +93,12 @@ int ntfsmac_cli_main_hooks(int argc, char **argv, FILE *out, FILE *err,
 	if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0 ||
 	    strcmp(argv[i], "help") == 0) {
 		usage(out, ntfsmac_cli_ctx_root_only(&ctx));
+		return NTFSMAC_CLI_EXIT_OK;
+	}
+	if (strcmp(argv[i], "--version") == 0) { /* of this command: the daemon is not asked */
+		if (i + 1 != argc)
+			return bad_usage(&ctx, "--version takes no arguments");
+		fprintf(out, "ntfsmac %s, protocol %d\n", NTFSMAC_VERSION_TEXT, NTFSMAC_CTL_PROTOCOL);
 		return NTFSMAC_CLI_EXIT_OK;
 	}
 	cmd = argv[i++];

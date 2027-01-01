@@ -19,6 +19,8 @@ add_library(ntfsmac_cli STATIC
   render.c
   req.c
   xpc_client.c)
+# T-M7-167: the product version, for include/ntfsmac/version.h
+set_source_files_properties(cli.c PROPERTIES COMPILE_DEFINITIONS NTFSMAC_VERSION=${PROJECT_VERSION})
 target_include_directories(ntfsmac_cli PUBLIC ${PROJECT_SOURCE_DIR}/include
                            ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ntfsmac_cli PUBLIC ntfsmac_daemon PRIVATE ntfsmac_options)

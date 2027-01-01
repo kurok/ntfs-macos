@@ -15,6 +15,10 @@ foreach(t parse peer handle fuzz socket cli xpc)
   target_link_libraries(ctl_${t} PRIVATE ntfsmac_cli ntfsmac_options)
   add_test(NAME ctl.${t} COMMAND ctl_${t})
 endforeach()
+# T-M7-167: the version that the replies and `ntfsmac --version` must give
+foreach(t handle socket cli)
+  target_compile_definitions(ctl_${t} PRIVATE NTFSMAC_TEST_VERSION="${PROJECT_VERSION}")
+endforeach()
 # U-CTL-CLI-11 (T-M7-141) compares the tables of this document with the words in the code
 target_compile_definitions(ctl_cli PRIVATE NTFSMAC_REASONS_DOC="${PROJECT_SOURCE_DIR}/docs/REASONS.md")
 set_tests_properties(ctl.socket PROPERTIES TIMEOUT 60)

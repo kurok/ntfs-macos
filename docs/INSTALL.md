@@ -269,6 +269,7 @@ that the job could not be unloaded, the daemon may run now: run
    | `ntfsmac mount [--ro] <bsd>` | mount a volume (read-only with `--ro`). It waits up to 3 s and exits 0 when the volume is mounted, 1 when this mount failed or could not start (the reason and the volume are printed on stderr), and 0 with `result: started` when the mount is still in progress or has not begun yet; `ntfsmac list` then shows the final state |
    | `ntfsmac unmount [--force] <bsd>` | unmount a volume |
    | `ntfsmac doctor` | check the installation |
+   | `ntfsmac --version` | show the version of this command and its protocol number (`ntfsmac <version>, protocol 1`); the daemon is not asked |
    | `sudo ntfsmac journal-clear [--label TEXT --serial HEX8] <bsd>` | clear a session journal entry (administrator) |
    | `sudo ntfsmac repair --clear-dirty [--label TEXT --serial HEX8] <bsd>` | clear the dirty flag (administrator) |
    | `sudo ntfsmac repair --sync-mirror [--label TEXT --serial HEX8] <bsd>` | repair a stale MFT mirror (administrator) |

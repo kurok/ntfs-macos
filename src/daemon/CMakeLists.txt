@@ -12,6 +12,9 @@
 file(GLOB NTFSMAC_DAEMON_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.c)
 list(FILTER NTFSMAC_DAEMON_SOURCES EXCLUDE REGEX "/main\\.c$")
 
+# T-M7-167: the product version, for include/ntfsmac/version.h
+set_source_files_properties(ctl.c PROPERTIES COMPILE_DEFINITIONS NTFSMAC_VERSION=${PROJECT_VERSION})
+
 find_package(Threads REQUIRED) # spawn.c (T-M4-01) uses a mutex around fork
 
 add_library(ntfsmac_daemon STATIC ${NTFSMAC_DAEMON_SOURCES})

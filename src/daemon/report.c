@@ -326,6 +326,32 @@ ntfsmac_dmn_status ntfsmac_report_unmount_reply(const ntfsmac_report_unmount *a,
 /* Doctor                                                              */
 /* ------------------------------------------------------------------ */
 
+/* No default: a code of the enum without a name here must not compile (-Wswitch). */
+const char *ntfsmac_report_doctor_name(int code)
+{
+	switch ((ntfsmac_doctor_code)code) {
+	case NTFSMAC_DOCTOR_MACFUSE_INSTALLED: return "macfuse_installed";
+	case NTFSMAC_DOCTOR_MACFUSE_VERSION: return "macfuse_version";
+	case NTFSMAC_DOCTOR_MACFUSE_EXTENSION: return "macfuse_extension";
+	case NTFSMAC_DOCTOR_CONFLICT_NONE: return "conflict_none";
+	case NTFSMAC_DOCTOR_CONFLICT_PARAGON: return "conflict_paragon";
+	case NTFSMAC_DOCTOR_CONFLICT_TUXERA: return "conflict_tuxera";
+	case NTFSMAC_DOCTOR_CONFLICT_OTHER: return "conflict_other";
+	case NTFSMAC_DOCTOR_CONFLICT_UNREADABLE: return "conflict_unreadable";
+	case NTFSMAC_DOCTOR_JOURNAL_ENTRIES: return "journal_entries";
+	case NTFSMAC_DOCTOR_JOURNAL_CORRUPT: return "journal_corrupt";
+	case NTFSMAC_DOCTOR_JOURNAL_CLEARED: return "journal_cleared";
+	case NTFSMAC_DOCTOR_JOURNAL_UNREADABLE: return "journal_unreadable";
+	case NTFSMAC_DOCTOR_NOTIFY_DELIVERY: return "notify_delivery";
+	case NTFSMAC_DOCTOR_JOURNAL_LARGE: return "journal_large";
+	case NTFSMAC_DOCTOR_RECONCILE_LEFT_MOUNTED: return "reconcile_left_mounted";
+	case NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY: return "libfuse_root_only";
+	case NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE: return "reconcile_incomplete";
+	case NTFSMAC_DOCTOR_DISK_ACCESS: return "disk_access";
+	}
+	return "unknown";
+}
+
 size_t ntfsmac_report_doctor(const ntfsmac_doctor_finding *f, size_t n, char *buf, size_t cap)
 {
 	jw w;
@@ -336,8 +362,8 @@ size_t ntfsmac_report_doctor(const ntfsmac_doctor_finding *f, size_t n, char *bu
 	for (i = 0; i < n; i++) {
 		if (i > 0)
 			jw_raw(&w, ",");
-		jw_fmt(&w, "{\"code\":%d,\"ok\":%s,\"value\":%ld}", f[i].code,
-		       f[i].ok ? "true" : "false", f[i].value);
+		jw_fmt(&w, "{\"code\":%d,\"ok\":%s,\"value\":%ld,\"name\":\"%s\"}", f[i].code,
+		       f[i].ok ? "true" : "false", f[i].value, ntfsmac_report_doctor_name(f[i].code));
 	}
 	jw_raw(&w, "]}");
 	return jw_done(&w);

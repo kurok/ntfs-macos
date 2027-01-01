@@ -4454,7 +4454,7 @@ static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_
 }
 
 typedef struct doctor_acc {
-	ntfsmac_doctor_finding f[64];
+	ntfsmac_doctor_finding f[NTFSMAC_REPORT_DOCTOR_MAX];
 	size_t n;
 } doctor_acc;
 

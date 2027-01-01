@@ -10,6 +10,7 @@
 
 #include "check.h"
 #include "internal.h"
+#include "report.h"
 
 #include "ntfsmac/journal.h"
 
@@ -25,6 +26,7 @@ static int collect(const ntfsmac_doctor_finding *f, void *ctx)
 {
 	collected *c = ctx;
 
+	CHECK(strcmp(ntfsmac_report_doctor_name(f->code), "unknown") != 0); /* T-M7-168 */
 	if (c->n < MAXF)
 		c->f[c->n++] = *f;
 	return c->stop_after != 0 && c->n >= c->stop_after;

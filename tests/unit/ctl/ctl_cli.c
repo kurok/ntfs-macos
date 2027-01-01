@@ -5,6 +5,7 @@
  * U-CTL-CLI-11 (T-M7-141): docs/REASONS.md has every reason word of the code, and no other.
  * U-CTL-CLI-12 (T-M7-104): the help text fits the build, and one time limit for the socket.
  * U-CTL-CLI-13 (T-M7-106): a wrong disk name is a usage error of every command, and nothing is sent.
+ * U-CTL-CLI-16 (T-M7-168): `doctor` prints the same with and without the names of the findings.
  * U-CTL-CLI-15 (T-M7-167): `--version` is answered by the command itself.
  *   01 reason, refusal and error text tables cover every code
  *   02 request builder: escaping and the size limit
@@ -574,6 +575,26 @@ static void test_render(void)
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, false, 9000, b, sizeof b), "not known") != NULL);
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, false, -5, b, sizeof b), "delivery is unknown") != NULL);
 	}
+	/* U-CTL-CLI-16: a daemon from before T-M7-168 sends no names; the text is the same with any or none */
+	{
+		cap n;
+
+		cap_open(&c);
+		rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_DOCTOR,
+			"{\"ok\":true,\"findings\":[{\"code\":1,\"ok\":true,\"value\":0},{\"code\":9,\"ok\":false,\"value\":2},"
+			"{\"code\":99,\"ok\":false,\"value\":7}]}");
+		cap_close(&c);
+		cap_open(&n);
+		CHECK_EQ_INT(ntfsmac_cli_render(&n.ctx, NTFSMAC_CTL_CMD_DOCTOR,
+			"{\"ok\":true,\"findings\":[{\"code\":1,\"ok\":true,\"value\":0,\"name\":\"macfuse_installed\"},"
+			"{\"code\":9,\"ok\":false,\"value\":2,\"name\":\"journal_entries\"},"
+			"{\"code\":99,\"ok\":false,\"value\":7,\"name\":\"unknown\"}]}"), rc);
+		cap_close(&n);
+		CHECK(strstr(c.out, "ok: macFUSE is installed.\n") != NULL);
+		CHECK(strcmp(c.out, n.out) == 0 && strcmp(c.err, n.err) == 0);
+		cap_free(&c);
+		cap_free(&n);
+	}
 	/* codes outside 1..1000 or below 1 are not findings: the reply is dumped, nothing is half printed */
 	cap_open(&c);
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_DOCTOR,
@@ -1095,11 +1116,12 @@ static void doc_want(const char *doc, const char *head, const char *w)
 
 /*
  * U-CTL-CLI-11 (T-M7-141): each word of the code has one row in its table of docs/REASONS.md, and the
- * tables have no other row.
+ * tables have no other row. The same for the names of the `doctor` findings.
  */
 static void test_reasons_doc(void)
 {
-	static const char vol[] = "\n## Reasons of a volume\n", cmd[] = "\n## Reasons of a refused command\n";
+	static const char vol[] = "\n## Reasons of a volume\n", cmd[] = "\n## Reasons of a refused command\n",
+			  find[] = "\n## Findings of `ntfsmac doctor`\n";
 	static const char *const op[] = {
 #define X(member, word, c) word,
 		NTFSMAC_CTL_OP_WORD_LIST(X)
@@ -1147,6 +1169,21 @@ static void test_reasons_doc(void)
 			rows++;
 	}
 	CHECK_EQ_INT(doc_rows(doc, cmd), rows);
+
+	/* the names of the `doctor` findings, each in the row of its code (T-M7-168); 1000: the most that the CLI takes */
+	for (k = 1, rows = 0; k <= 1000; k++) {
+		char row[80];
+
+		w = ntfsmac_report_doctor_name((int)k);
+		if (strcmp(w, "unknown") == 0)
+			continue; /* the numbers can have a gap */
+		rows++;
+		doc_want(doc, find, w);
+		snprintf(row, sizeof row, "\n| `%s` | %zu |", w, k);
+		CHECK(strstr(doc, row) != NULL);
+	}
+	CHECK(rows >= (int)NTFSMAC_DOCTOR_DISK_ACCESS);
+	CHECK_EQ_INT(doc_rows(doc, find), rows);
 }
 
 /* ---------------- 05 ---------------- */

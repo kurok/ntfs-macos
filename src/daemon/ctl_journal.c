@@ -97,7 +97,7 @@ ntfsmac_dmn_status ntfsmac_priv_failed(char *reply, size_t cap, ntfsmac_dmn_stat
 				       const char *reason)
 {
 	snprintf(reply, cap, "{\"ok\":false,\"error\":\"%s\",\"status\":\"%s\",\"reason\":\"%s\"}",
-		 ntfsmac_ctl_error_name(NTFSMAC_CTL_ERR_FAILED), ntfsmac_dmn_status_name(st), reason);
+		 ntfsmac_ctl_error_name(NTFSMAC_CTL_ERR_FAILED), ntfsmac_dmn_status_word(st), reason);
 	return st;
 }
 

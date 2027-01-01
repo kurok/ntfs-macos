@@ -11,8 +11,9 @@ compare them. The sentence that `ntfsmac` prints after a word is for people and 
   each.
 - A failed `mount` prints the sentence and then the word in brackets.
 
-`U-CTL-CLI-11` compares the first column of both tables with the words that the code has a text for, and the
-table of the `doctor` findings at the end with the names and codes that the daemon sends.
+`U-CTL-CLI-11` compares the first column of both tables with the words that the code has a text for, the table of
+the words in `status` with the list in the code, and the table of the `doctor` findings at the end with the names
+and codes that the daemon sends.
 
 ## Back to read/write
 
@@ -119,6 +120,24 @@ table; here they are about the command.
 | `authorization_right_invalid` | `journal-clear`, `repair` | The administrator right of `ntfsmac` is missing or changed. Install the package again. |
 | `check_unavailable` | `journal-clear`, `repair` | The daemon could not verify who sent the request, so it refused it. |
 | `wrong_channel` | `journal-clear`, `repair` | The request was sent to the wrong connection. Use the `ntfsmac` command. |
+
+## Words in `status` of a failed reply
+
+When a request fails and no word of the tables above says why, the failed reply has the member `status` with one of
+these. `ntfsmac` prints `The request failed.` and the word. Some words are also in a table above; here they say only
+what kind of failure it was. The log of the daemon has more.
+
+| Word | Meaning | What to do |
+|---|---|---|
+| `not_implemented` | This daemon cannot do this. The member `error` has the same word. | Install the current version. |
+| `invalid_argument` | The daemon gave itself a wrong value. This is an internal failure. | See the log of the daemon. |
+| `wrong_state` | The volume or the daemon was in a state that does not allow this. | See `ntfsmac list`, then try again. |
+| `busy` | Something is still in use. For `unmount`: the volume, and `busy_pid` names a process. | Close the programs that use the volume, or wait a minute, then try again. |
+| `io_error` | A call to the system failed, there was no memory for the request, or the answer was too long. | Try again. If it stays, see the log of the daemon. |
+| `timeout` | A step did not end in its time. It can still be running. | See `ntfsmac list` before you try again. |
+| `denied` | macOS, or a check of the daemon, refused it. | See the log of the daemon. |
+| `over_limit` | There is more of something than the daemon can handle, for example mounts. | See the log of the daemon. |
+| `unknown` | The daemon has no word for the failure. This is an internal failure. | See the log of the daemon. |
 
 ## Findings of `ntfsmac doctor`
 

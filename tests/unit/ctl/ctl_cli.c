@@ -930,6 +930,14 @@ static void test_render(void)
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
 	CHECK(strcmp(c.err, "ntfsmac: The request failed. (status: timeout)\n") == 0);
 	cap_free(&c);
+	/* T-M7-171: the words of `status` are shown in the same way */
+	cap_open(&c);
+	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,
+				"{\"ok\":false,\"error\":\"failed\",\"status\":\"io_error\"}");
+	cap_close(&c);
+	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+	CHECK(strcmp(c.err, "ntfsmac: The request failed. (status: io_error)\n") == 0);
+	cap_free(&c);
 	/* "busy" of another command than unmount has no text of its own: shown as it came */
 	cap_open(&c);
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,
@@ -946,7 +954,7 @@ static void test_render(void)
 	/* the status word of not_implemented repeats the text: not shown */
 	cap_open(&c);
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_DOCTOR,
-				"{\"ok\":false,\"error\":\"not_implemented\",\"status\":\"not implemented\"}");
+				"{\"ok\":false,\"error\":\"not_implemented\",\"status\":\"not_implemented\"}");
 	cap_close(&c);
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_UNAVAILABLE);
 	CHECK(strcmp(c.err, "ntfsmac: The daemon does not implement this command yet.\n") == 0);
@@ -1116,12 +1124,18 @@ static void doc_want(const char *doc, const char *head, const char *w)
 
 /*
  * U-CTL-CLI-11 (T-M7-141): each word of the code has one row in its table of docs/REASONS.md, and the
- * tables have no other row. The same for the names of the `doctor` findings.
+ * tables have no other row. The same for the words in `status` and the names of the `doctor` findings.
  */
 static void test_reasons_doc(void)
 {
 	static const char vol[] = "\n## Reasons of a volume\n", cmd[] = "\n## Reasons of a refused command\n",
+			  status[] = "\n## Words in `status` of a failed reply\n",
 			  find[] = "\n## Findings of `ntfsmac doctor`\n";
+	static const char *const st[] = {
+#define X(id, word) word,
+		NTFSMAC_CTL_STATUS_LIST(X) NTFSMAC_CTL_STATUS_UNKNOWN
+#undef X
+	};
 	static const char *const op[] = {
 #define X(member, word, c) word,
 		NTFSMAC_CTL_OP_WORD_LIST(X)
@@ -1169,6 +1183,10 @@ static void test_reasons_doc(void)
 			rows++;
 	}
 	CHECK_EQ_INT(doc_rows(doc, cmd), rows);
+
+	for (i = 0; i < sizeof st / sizeof st[0]; i++) /* T-M7-171 */
+		doc_want(doc, status, st[i]);
+	CHECK_EQ_INT(doc_rows(doc, status), (int)i);
 
 	/* the names of the `doctor` findings, each in the row of its code (T-M7-168); 1000: the most that the CLI takes */
 	for (k = 1, rows = 0; k <= 1000; k++) {

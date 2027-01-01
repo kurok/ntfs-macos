@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-CTL-HANDLE-01..08: ntfsmac_ctl_handle_line_env() end to end with fake
+ * U-CTL-HANDLE-01..09: ntfsmac_ctl_handle_line_env() end to end with fake
  * operations and fake system facts.
  *   01 every command reaches its operation with the right arguments
  *   02 gate: a peer that is neither console user nor admin gets nothing
@@ -11,6 +11,7 @@
  *   06 operations that fail, are missing, or write a newline
  *   07 the XPC door: the grammar of the socket, and the peer check before it
  *   08 `version` (T-M7-167): the exact reply, without any operation or check
+ *   09 an operation that fails without a reply: the word of each status (T-M7-171)
  */
 #include <stdlib.h>
 
@@ -352,8 +353,7 @@ static void test_reply_and_errors(void)
 	rig_init(&g);
 	g.o.status = NTFSMAC_DMN_E_STATE;
 	CHECK_EQ_INT(run(&g, "{\"cmd\":\"unmount\",\"bsd\":\"disk4\"}"), NTFSMAC_DMN_E_STATE);
-	CHECK(strcmp(g.reply, "{\"ok\":false,\"error\":\"failed\",\"status\":\"E_STATE\"}") == 0 ||
-	      reply_has(&g, "\"error\":\"failed\""));
+	CHECK(strcmp(g.reply, "{\"ok\":false,\"error\":\"failed\",\"status\":\"wrong_state\"}") == 0);
 	check_reply_shape(&g);
 	/* with a reply of its own, that reply is kept */
 	g.o.reply = "{\"ok\":false,\"error\":\"failed\",\"reason\":\"FLAG_DIRTY\"}";
@@ -400,6 +400,37 @@ static void test_reply_and_errors(void)
 		CHECK_EQ_INT(run(&g, "{\"cmd\":\"list\"}"), NTFSMAC_DMN_OK);
 		CHECK(memchr(g.reply, '\0', sizeof g.reply) != NULL);
 	}
+}
+
+/* U-CTL-HANDLE-09 (T-M7-171): `status` of a failed reply has one fixed word for each status, written out here. */
+static void test_status_words(void)
+{
+	static const struct {
+		ntfsmac_dmn_status st;
+		const char *word;
+	} c[] = {
+		{NTFSMAC_DMN_E_INVAL, "invalid_argument"}, {NTFSMAC_DMN_E_STATE, "wrong_state"},
+		{NTFSMAC_DMN_E_BUSY, "busy"},		   {NTFSMAC_DMN_E_IO, "io_error"},
+		{NTFSMAC_DMN_E_TIMEOUT, "timeout"},	   {NTFSMAC_DMN_E_DENIED, "denied"},
+		{NTFSMAC_DMN_E_RANGE, "over_limit"},	   {(ntfsmac_dmn_status)99, "unknown"},
+	};
+	char want[128];
+	size_t i;
+	rig g;
+
+	for (i = 0; i < sizeof c / sizeof c[0]; i++) {
+		rig_init(&g);
+		g.o.status = c[i].st;
+		CHECK_EQ_INT(run(&g, "{\"cmd\":\"list\"}"), c[i].st);
+		snprintf(want, sizeof want, "{\"ok\":false,\"error\":\"failed\",\"status\":\"%s\"}", c[i].word);
+		if (strcmp(g.reply, want) != 0)
+			fprintf(stderr, "status %d: %s\n", (int)c[i].st, g.reply);
+		CHECK(strcmp(g.reply, want) == 0);
+	}
+	rig_init(&g);
+	g.o.status = NTFSMAC_DMN_E_NOTIMPL;
+	CHECK_EQ_INT(run(&g, "{\"cmd\":\"list\"}"), NTFSMAC_DMN_E_NOTIMPL);
+	CHECK(strcmp(g.reply, "{\"ok\":false,\"error\":\"not_implemented\",\"status\":\"not_implemented\"}") == 0);
 }
 
 /*
@@ -557,6 +588,7 @@ int main(void)
 	test_gate();
 	test_privileged_each_check();
 	test_reply_and_errors();
+	test_status_words();
 	test_channels_and_fallback();
 	test_xpc_grammar();
 	if (g_failures != 0) {

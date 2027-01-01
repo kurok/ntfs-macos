@@ -1530,7 +1530,7 @@ static void test_wire(void)
 	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"cleared\",\"warning\":\"none\"}");
 	make_entry(&r, NTFSMAC_JOURNAL_MARKER_SET, NTFSMAC_JOURNAL_STATE_OPEN, 0x1234, 10);
 	CHECK_EQ_INT(jc(&r, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_IO); /* the tombstone of this second is there */
-	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"failed\",\"status\":\"I/O error\",\"reason\":\"journal\"}");
+	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"failed\",\"status\":\"io_error\",\"reason\":\"journal\"}");
 	r.f.later = 1;
 	CHECK_EQ_INT(jc(&r, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);
 	CHECK_STR(r.reply, "{\"ok\":true,\"result\":\"cleared\",\"warning\":\"lost_flush\"}");
@@ -1557,7 +1557,7 @@ static void test_wire(void)
 	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"denied\",\"reason\":\"volmark_refused\"}");
 	r.f.clear_exit = 12;
 	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_E_IO);
-	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"failed\",\"status\":\"I/O error\",\"reason\":\"volmark_failed\"}");
+	CHECK_STR(r.reply, "{\"ok\":false,\"error\":\"failed\",\"status\":\"io_error\",\"reason\":\"volmark_failed\"}");
 	r.f.clear_status = NTFSMAC_DMN_OK;
 	r.f.clear_exit = 0;
 	CHECK_EQ_INT(rp(&r, CLEAR_DIRTY, GOOD_LABEL, GOOD_SERIAL), NTFSMAC_DMN_OK);

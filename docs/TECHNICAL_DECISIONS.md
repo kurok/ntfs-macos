@@ -769,7 +769,7 @@ The eject approval comes after every unmount, because macFUSE ejects its own dis
 
 ## ADR-030 Contract of the daemon's control protocol
 
-**Status.** Accepted by the owner, 2027-01-01 (T-M7-169), with the recommendations of all six points a to f. The points a, b, e and f are decided but not built yet; the table of the points says what each of them waits for. The contract itself starts later: rule 1.
+**Status.** Accepted by the owner, 2027-01-01 (T-M7-169), with the recommendations of all six points a to f. The points a, e and f are decided but not built yet; the table of the points says what each of them waits for. Point b is done (T-M7-171). The contract itself starts later: rule 1.
 
 **Context.** A Mac app is planned (SwiftUI, in this repository). It will talk to `ntfsmacd` over the Unix socket of ARCHITECTURE.md section 3.4, and it can meet a daemon that is older or newer than itself. Until now the only client was `ntfsmac`, which the same package installs. Section 3.4 and [REASONS.md](REASONS.md) describe the protocol, but nothing says what stays the same. Since T-M7-167 the daemon answers `version` with its product version and the number of the protocol, now 1. Since T-M7-168 each finding of `doctor` has a fixed name.
 
@@ -786,7 +786,7 @@ The eject approval comes after every unmount, because macFUSE ejects its own dis
 
 **1. Who and what.** The contract is for any local client that the daemon accepts on the socket; the app is the first one. It covers `list`, `status`, `mount`, `unmount`, `doctor` and `version`. It does not cover `journal_clear` and `repair`. Only the privileged service runs them, and only for the installed `ntfsmac` (ADR-019); the socket answers them with `denied`, reason `wrong_channel`. This contract promises nothing about them. The tests `U-CTL-WIRE-01` to `03` guard their form for an `ntfsmac` and a daemon of two versions.
 
-The contract starts with the first release whose daemon answers `version`. That release needs two things first, and neither is done yet: fixed words in `status` of a failed reply (point b) and the full list of the reply members in section 3.4 (point e). No release answers `version` yet. Until that first release nothing is promised, and the form of protocol 1 can still change.
+The contract starts with the first release whose daemon answers `version`. That release needs two things first: fixed words in `status` of a failed reply (point b, done) and the full list of the reply members in section 3.4 (point e, not done yet). No release answers `version` yet. Until that first release nothing is promised, and the form of protocol 1 can still change.
 
 **2. What may be added with the same number.**
 
@@ -804,10 +804,9 @@ The contract starts with the first release whose daemon answers `version`. That 
 - A finding can be missing too, and that is not a good result: a reply has only the findings that apply.
 - The name `unknown` is for a code that the daemon has no name for. The client treats such a finding as one it does not know. Two findings can have this name; their codes differ. The reason `unknown` of a volume is something else: a normal word with an entry in REASONS.md.
 
-**3. What never changes with the same number.** Four things are not promised, or less is:
+**3. What never changes with the same number.** Three things are not promised, or less is:
 
 - `value` of a finding: only that it is there and is an integer, not what it means, until the causes have names (point a).
-- `status` of a failed reply: only the word `busy`, until the other words are fixed (point b).
 - `state`: only the meaning of `Mounted`, `Unmounting`, `Failed` and `Appeared` (point c).
 - `restart_left_mounted` and `restart_reconcile_incomplete` in `status`: nothing (point d).
 
@@ -867,7 +866,7 @@ A daemon serves exactly one number. When the number rises, a client can support 
 | # | Point | Decision | State |
 |---|---|---|---|
 | a | For six findings the name does not tell the cause, and for some not the fix either; only the number in `value` does. Four have a number for each cause: `macfuse_extension` (not `ok`: 0 not determined, 2 turned off, 3 not known to macOS), `libfuse_root_only` (1 to 9, with three different fixes), `notify_delivery` (state * 1000 + exit status) and `disk_access` (not `ok`: 1 no access, 2 the last disk refused; `ok`: 0 access, but also 3 not known). In `macfuse_version` and `reconcile_incomplete`, a 0 that is not `ok` has a meaning of its own | Each cause gets a fixed name, in a new member of the finding, before the contract covers `value`. Until then only this is promised: `value` is there and is an integer. Its meaning is not | **Not built yet** |
-| b | A failed reply has its word in `reason` or in `status`. In `status` only `busy` is a planned word. The others are names of internal status codes with spaces, for example `I/O error` or `timeout` (`ntfsmac_dmn_status_name()`), and are not in REASONS.md | Fixed words take the place of these before the first release with the contract. Until then only `busy` is promised; the client treats any other `status` as "failed" | **Not built yet**; needed before the first release with the contract |
+| b | A failed reply has its word in `reason` or in `status`. In `status` only `busy` is a planned word. The others are names of internal status codes with spaces, for example `I/O error` or `timeout` (`ntfsmac_dmn_status_name()`), and are not in REASONS.md | Fixed words take the place of these before the first release with the contract. Until then only `busy` is promised; the client treats any other `status` as "failed" | Done (T-M7-171): `NTFSMAC_CTL_STATUS_LIST` in `include/ntfsmac/ctl_proto.h` has one word for each status, and [REASONS.md](REASONS.md) lists them. The contract covers all of them like every other word; the log keeps the internal names |
 | c | `state` gives the names of the daemon's internal state machine. `Appeared` is a volume that was just seen and also one that was unmounted and is still attached. A change inside the daemon would become a change of the contract | The meaning of four states only is promised: `Mounted`, `Unmounting`, `Failed`, and `Appeared`: the disk is attached, `ntfsmac` has no session on it, and `mount` may be asked; it was just seen or was unmounted. `mount` is accepted only in `Appeared` and `Failed`. Each other state means "working, ask again" | Holds as it is; no code needed |
 | d | `status` of each volume can have `restart_left_mounted` and `restart_reconcile_incomplete`, which are about the whole daemon. `doctor` has the same facts as findings | The two members stay for `ntfsmac`, but they are not part of the contract. Clients use the findings | Holds as it is; no code needed |
 | e | The exact form of the replies is written only in `src/daemon/report.h`, `report.c` and `ctl_journal.c`. Section 3.4 does not name the members of `probe` and `journal`, `busy_pid`, or the members that can be missing | The full list in section 3.4 is a condition for the first release with the contract, best together with tests that hold recorded replies. Otherwise the contract promises a form that no document shows | **Not written yet**; needed before the first release with the contract |
@@ -875,7 +874,7 @@ A daemon serves exactly one number. When the number rises, a client can support 
 
 **Consequences.**
 
-- No code changes with this ADR itself. The points a, b, e and f are work of their own. b and e come before the first release that answers `version`. a comes before the contract covers `value`. f needs its own design and can come later.
+- No code changes with this ADR itself. The points a, b, e and f are work of their own. b is done; e comes before the first release that answers `version`. a comes before the contract covers `value`. f needs its own design and can come later.
 - Each change of a reply needs one question in the review: addition or break? `U-CTL-WIRE-01` guards the word lists of `ctl_proto.h`, but not the words of `result` and `mode` (`started`, `mounted`, `unmounting`, `ro`, `auto`), and `U-CTL-WIRE-02` the `journal` member of `status`. No test for the daemon and the app together guards the rest of the form yet; recorded replies that both use have to do that. Until they exist, only the review does.
 - Names, words and codes that are bad stay until the next number.
 - An app that meets an unknown word is less helpful than `ntfsmac` of the same package, but it is not wrong.

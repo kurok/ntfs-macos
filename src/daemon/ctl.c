@@ -68,7 +68,7 @@ static void put_failed(char *reply, size_t cap, ntfsmac_dmn_status st)
 	snprintf(reply, cap, "{\"ok\":false,\"error\":\"%s\",\"status\":\"%s\"}",
 		 ntfsmac_ctl_error_name(st == NTFSMAC_DMN_E_NOTIMPL ? NTFSMAC_CTL_ERR_NOT_IMPLEMENTED
 								    : NTFSMAC_CTL_ERR_FAILED),
-		 ntfsmac_dmn_status_name(st));
+		 ntfsmac_dmn_status_word(st));
 }
 
 /* A reply must stay one line: an operation that wrote a newline gets a space instead. */

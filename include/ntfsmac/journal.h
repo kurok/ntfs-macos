@@ -34,7 +34,9 @@
  *     not. On APFS, two listings beside a write rarely miss or repeat an untouched
  *     name too, in a directory of more than about 100 names. A caller that needs
  *     every entry lets nothing write meanwhile, as the daemon does: at its start
- *     before anything else runs, and then on its journal queue.
+ *     before anything else runs, and then on its journal queue. `doctor` does not:
+ *     it lists with a handle of its own beside that queue, so its counts can rarely
+ *     be wrong in such a directory.
  */
 
 #include <stdbool.h>

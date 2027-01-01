@@ -136,8 +136,9 @@ The other criteria of M1 to M6 are recorded as met in the gate audits, and 7.1 a
 
 The release check, the I-PKG cases and the reproducibility check on the release commit must also be recorded first
 (section 2, items 1, 2, 4, 6, 7, 8 and 10). The first release from a commit that has the `version` request (T-M7-167)
-is the first one under the contract of ADR-030, so it also needs the points b and e of that ADR (T-M7-169). b is done
-(T-M7-171), e is not done yet. Passing 5.8 alone does not make the product production-ready: 5.6 and the limits below stay open.
+is the first one under the contract of ADR-030, so it also needed the points b and e of that ADR (T-M7-169). Both are done
+(T-M7-171, T-M7-173); the points a and f stay open and do not hold up a release. Passing 5.8 alone does not make the
+product production-ready: 5.6 and the limits below stay open.
 
 ### Top known limits
 

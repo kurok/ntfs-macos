@@ -34,18 +34,20 @@ enum {
 	K_HIDE_HID,
 	K_PERMISSIONS,
 	K_USERMAPPING,
+	K_VOLNAME,
 	K_COUNT
 };
 
 static const char *const allowed_keys[K_COUNT] = {
 	"backend", "local", "norecover", "noatime", "windows_names", "nocompression", "no_detach",
 	"streams_interface", "uid", "gid", "fmask", "dmask", "ro", "hide_hid_files", "permissions", "usermapping",
+	"volname",
 };
 
 /* Banned list of section 3.3 (banned and rejected-as-useless), exact match. */
 static const char *const banned_keys[] = {
 	"recover", "remove_hiberfile", "fsname", "rdonly", "no_def_opts", "dev", "suid",
-	"allow_root", "efs_raw", "big_writes", "volname", "allow_other", "nonempty",
+	"allow_root", "efs_raw", "big_writes", "allow_other", "nonempty",
 	"default_permissions", "blkdev", "blksize", "noowners", "noappledouble",
 	"noapplexattr", "nobrowse", "daemon_timeout", "iosize", "sync", "async",
 	"user_xattr", "umask", "rw",
@@ -175,6 +177,10 @@ static ntfsmac_argv_status check_value(int k, const char *val, size_t vlen, int 
 		return has_val && streq_n(val, vlen, NTFSMAC_USERMAPPING_PATH)
 			       ? NTFSMAC_ARGV_OK
 			       : NTFSMAC_ARGV_ERR_VALUE;
+	case K_VOLNAME:
+		/* exactly the leaf, which rule 2 has checked; so no byte of it can end or escape the token */
+		return has_val && streq_n(val, vlen, ex->leaf) ? NTFSMAC_ARGV_OK
+							       : NTFSMAC_ARGV_ERR_VALUE;
 	default:
 		/* local, norecover, noatime, windows_names, nocompression, no_detach, ro, hide_hid_files,
 		 * permissions */
@@ -188,9 +194,10 @@ ntfsmac_argv_status ntfsmac_argv_check_text(const char *const *argv, size_t argc
 	static const unsigned always = BIT(K_BACKEND) | BIT(K_LOCAL) | BIT(K_NORECOVER) |
 				       BIT(K_NOATIME) | BIT(K_WINDOWS_NAMES) | BIT(K_NOCOMPRESSION) |
 				       BIT(K_NO_DETACH) |
-				       BIT(K_STREAMS);
+				       BIT(K_STREAMS) | BIT(K_VOLNAME);
 	static const unsigned ownership = BIT(K_UID) | BIT(K_GID) | BIT(K_FMASK) | BIT(K_DMASK);
 	static const char vol[] = NTFSMAC_VOLUMES_PREFIX;
+	static const char volname[] = "volname=";
 	const char *opt;
 	const char *leaf;
 	size_t optlen, pos, i;
@@ -232,6 +239,12 @@ ntfsmac_argv_status ntfsmac_argv_check_text(const char *const *argv, size_t argc
 	for (i = 0; i < optlen; i++) {
 		unsigned char c = (unsigned char)opt[i];
 
+		/* the value of volname may hold spaces and UTF-8; rule 5 compares it with the leaf */
+		if ((i == 0 || opt[i - 1] == ',') && strncmp(opt + i, volname, sizeof(volname) - 1u) == 0) {
+			while (i + 1u < optlen && opt[i + 1u] != ',')
+				i++;
+			continue;
+		}
 		if (c < 0x21 || c > 0x7E || c == '\\')
 			return NTFSMAC_ARGV_ERR_OPT_BYTE;
 	}

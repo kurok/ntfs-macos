@@ -3,8 +3,9 @@
  * Worker option builder (docs/ARCHITECTURE.md section 3.3, ADR-005, ADR-016).
  *
  * The only producer of the worker vector. Every token is a string literal or
- * a number formatted here; nothing from the disk enters the option string,
- * and there is no code path that can emit `recover`, `remove_hiberfile`,
+ * a number formatted here, except the value of `volname`: the sanitised leaf,
+ * the one thing in the option string that comes from the disk (T-M7-164).
+ * There is no code path that can emit `recover`, `remove_hiberfile`,
  * `fsname` or any other banned key.
  */
 #include "ntfsmac/options.h"
@@ -43,7 +44,8 @@ ntfsmac_options_status ntfsmac_options_build(const ntfsmac_options_input *in,
 	if (leaf_len == 0 || leaf_len > NTFSMAC_LEAF_MAX_BYTES)
 		return fail(out, NTFSMAC_OPTIONS_ERR_LEAF);
 	for (i = 0; i < leaf_len; i++) {
-		if (in->leaf[i] == '/')
+		/* ',' and '\\' are special to the option parsers (volname below); the sanitiser makes neither */
+		if (in->leaf[i] == '/' || in->leaf[i] == ',' || in->leaf[i] == '\\')
 			return fail(out, NTFSMAC_OPTIONS_ERR_LEAF);
 	}
 
@@ -92,6 +94,15 @@ ntfsmac_options_status ntfsmac_options_build(const ntfsmac_options_input *in,
 			len += xl;
 		}
 	}
+
+	/*
+	 * The name that Finder shows (T-M7-164). Without it macOS calls every volume "macFUSE Volume". The
+	 * leaf is the sanitised label (ADR-016): no byte of it is special to either option parser. Last, so
+	 * that a reader of `ps` sees the fixed options first.
+	 */
+	n = snprintf(out->optstr + len, sizeof(out->optstr) - len, ",volname=%s", in->leaf);
+	if (n < 0 || (size_t)n >= sizeof(out->optstr) - len)
+		return fail(out, NTFSMAC_OPTIONS_ERR_INVALID);
 
 	out->argv[0] = in->worker_path;
 	out->argv[1] = out->devpath;

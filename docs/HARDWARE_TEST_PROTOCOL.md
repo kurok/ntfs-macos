@@ -423,7 +423,7 @@ Pass: no mount by the product, message shown and understandable (words recorded)
 Devices: F+S (the flash drive is the minimum). A GUI session is needed. Goal: ordinary Finder use works and leaves what Windows can read. Resolves: part of R-26 (what macOS writes onto the volume), the open question of `mdutil -i off` and `.metadata_never_index` (RISK_REGISTER.md R-26: "needs a GUI session, T-M5-10").
 
 Steps
-1. Win: P3, eject. Mac: plug; the volume appears in the Finder sidebar (record that and the name Finder shows; U14: it may be the mount-point leaf). P4, P4rw (Finder can only write to a `rw` volume).
+1. Win: P3, eject. Mac: plug; the volume appears in the Finder sidebar (record that; the name must be the label of the volume, T-M7-164). P4, P4rw (Finder can only write to a `rw` volume).
 2. Finder: drag-copy a folder (use `~/hwstage/tree-1g/medium` or any 200 MB folder) onto the volume; rename the folder; rename a file inside; copy a second folder; move one file to the Trash; Empty Trash (Finder, Empty Trash); then click the eject button next to the volume in the Finder sidebar. Note any dialog or error at each action and its wording.
 3. Before the eject: `ls -la "$MP"`, `ls -la "$MP/.Trashes" 2>&1 | head`, `mdutil -s "$MP"`, `xattr -l "$MP"/*`. Record the extra files macOS created (`.DS_Store`, `._*`, `.fseventsd`, `.Spotlight-V100`, `.Trashes`).
 4. After the eject the disk is ejected too (T-M7-98): do step 6 first, then unplug and plug the drive again and `ntfsmac unmount $SLICE`. Mac: `ntfsmac list` (record), P6 tag `fnd-ejected` (expected clean flag, no journal entry). `tail -n 40 /var/log/ntfsmacd.log` (the eject came through the product's unmount path: record that it ended clean).

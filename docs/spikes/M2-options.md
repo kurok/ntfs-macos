@@ -16,7 +16,7 @@ Machine-readable result: `integration/mount-options.json`.
 ## Answer in four lines
 
 1. The backend and libfuse reject almost nothing: of the option variants that the engine does not parse itself, only `allow_root` was refused. Unknown tokens (`bogusopt`, `bogusopt=1`, an empty token) and malformed values for macFUSE options (`iosize=abc`, `daemon_timeout=abc`) mount fine. `argv_check()` is therefore the only guard; nothing downstream will catch a bad option.
-2. `volname` has no effect (U14: the backend does not use it). `big_writes`, `iosize`, `daemon_timeout`, `noappledouble`, `noapplexattr`, `nobrowse`, `sync`, `async`, `dev`, `suid` are accepted and ignored.
+2. **Corrected 2027-01-01 (T-M7-164): `volname` works.** It sets the name that `ATTR_VOL_NAME`, and so Finder, shows. The statement here was "no effect": the test asked for attribute `0x2` (`ATTR_VOL_SIGNATURE`) in place of `0x2000` (`ATTR_VOL_NAME`). What the table and the recommendations below say about `volname` is out of date. `big_writes`, `iosize`, `daemon_timeout`, `noappledouble`, `noapplexattr`, `nobrowse`, `sync`, `async`, `dev`, `suid` are accepted and ignored.
 3. `streams_interface=xattr` is the wrong value on macOS: it only stores `user.*` names and fails every `com.apple.*` name with `ENOTSUP`. `streams_interface=openxattr` stores all names and keeps them across a remount.
 4. `uid`/`gid` are accepted but invisible (the mount is `noowners` and always shows the mounting user), and they switch the engine into a mode in which `permissions` does nothing. `permissions` only works without `uid`, `gid`, `fmask`, `dmask`.
 

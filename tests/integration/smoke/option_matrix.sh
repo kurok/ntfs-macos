@@ -256,7 +256,7 @@ class AL(ctypes.Structure):
     _fields_ = [("bitmapcount", ctypes.c_ushort), ("reserved", ctypes.c_ushort), ("commonattr", ctypes.c_uint32),
                 ("volattr", ctypes.c_uint32), ("dirattr", ctypes.c_uint32), ("fileattr", ctypes.c_uint32),
                 ("forkattr", ctypes.c_uint32)]
-al = AL(5, 0, 0, 0x80000002, 0, 0, 0)  # ATTR_VOL_INFO | ATTR_VOL_NAME
+al = AL(5, 0, 0, 0x80002000, 0, 0, 0)  # ATTR_VOL_INFO | ATTR_VOL_NAME (0x2 is ATTR_VOL_SIGNATURE: T-M7-164)
 buf = ctypes.create_string_buffer(1024)
 r = libc.getattrlist(sys.argv[1].encode(), ctypes.byref(al), buf, 1024, 0)
 if r != 0:

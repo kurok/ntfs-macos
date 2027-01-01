@@ -453,10 +453,10 @@ vk_tables() {
 200|1|/usr/local/libexec/ntfs-macos/ntfsmacd
 301|200|$evline
 302|200|$W /dev/fd/4 /Volumes/second $O
-250|200|/bin/launchctl asuser 501 /usr/local/libexec/ntfs-macos/ntfsmacd --exec-as 501 20 /usr/bin/sandbox-exec -p x $W /dev/fd/12 /Volumes/My Disk $O
-251|250|/usr/bin/sandbox-exec -p x $W /dev/fd/12 /Volumes/My Disk $O
-303|251|$W /dev/fd/12 /Volumes/My Disk $O
-304|200|$W /dev/fd/13 /Volumes/x -o y $O
+250|200|/bin/launchctl asuser 501 /usr/local/libexec/ntfs-macos/ntfsmacd --exec-as 501 20 /usr/bin/sandbox-exec -p x $W /dev/fd/12 /Volumes/My Disk $O,volname=My Disk
+251|250|/usr/bin/sandbox-exec -p x $W /dev/fd/12 /Volumes/My Disk $O,volname=My Disk
+303|251|$W /dev/fd/12 /Volumes/My Disk $O,volname=My Disk
+304|200|$W /dev/fd/13 /Volumes/x -o y $O,volname=x -o y
 800|1|/bin/zsh -l
 900|800|$W /dev/fd/3 /Volumes/notme $O
 901|1|$W /dev/fd/3 /Volumes/notme $O
@@ -474,7 +474,7 @@ vk_tables() {
 315|200|$W /dev/fd/14 /private/tmp/notme $O
 316|200|$W /dev/fd/15 /Volumes/notme
 317|200|$W /dev/fd/16 /Volumes/notme -o a b
-318|200|$W /dev/fd/17 $cafe $O
+318|200|$W /dev/fd/17 $cafe $O,volname=Caf$eacute
 VK_EOF
 	cat >"$tmp/mount.table" <<'VK_EOF'
 /dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)
@@ -513,6 +513,13 @@ keep_only() {
 	for ko in "$@"; do grep -F -e "$ko" "$tmp/ps.table" | grep -v -F -e "$W /dev/fd/12" >>"$tmp/ps.new"; done
 	mv "$tmp/ps.new" "$tmp/ps.table"
 }
+# T-M7-164: the worker line of this version (volname, which may hold a space) and of an older one
+for vl in DATA 'My Disk' 'DATA 2' 'x -o y' "Caf$eacute 2"; do
+	for vl_o in "$O" "$O,volname=$vl"; do
+		vl_got=$(printf '%s\n' "$W /dev/fd/5 /Volumes/$vl $vl_o" | vm_leaf)
+		if [ "$vl_got" = "/Volumes/$vl" ]; then pass "vm_leaf: '$vl' from '${vl_o##*gid=20}'"; else bad "vm_leaf: '$vl' with '${vl_o##*gid=20}' gives '$vl_got'"; vk=1; fi
+	done
+done
 vk_tables
 printf '%s\n' /Volumes/clean64m4k /Volumes/second "/Volumes/My Disk" "/Volumes/x -o y" /Volumes/a..b "$cafe" >"$tmp/sm.want"
 (unset LC_ALL LC_CTYPE LANG; served_mounts) >"$tmp/sm.got"

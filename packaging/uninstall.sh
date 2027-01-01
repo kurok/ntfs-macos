@@ -239,8 +239,10 @@ vm_job=org.ntfs-macos.ntfsmacd
 # vm_workers: one line for each mount point that a real worker of the running daemon serves. The
 # daemon starts the worker with a fixed vector (ARCHITECTURE.md section 3.3):
 #   /usr/local/libexec/ntfs-macos/ntfsmac-worker /dev/fd/N /Volumes/LEAF -o OPTIONS
-# where OPTIONS hold no space; `ps -o args=` of an installed worker shows exactly that line
-# (I-PKG-03, worker.args). The mount point is the text between "/dev/fd/N " and the last " -o ".
+# where OPTIONS end with ",volname=LEAF", the one option that may hold a space (T-M7-164); an older
+# version has no volname, and its worker can still run during an upgrade. `ps -o args=` of an installed
+# worker shows exactly that line (I-PKG-03, worker.args). vm_leaf takes the mount point whose name
+# volname repeats; without volname, the text between "/dev/fd/N " and the last " -o ".
 # A real worker descends from the daemon (the pid that launchctl prints for the job): the chain is
 # launchctl asuser, ntfsmacd --exec-as and sandbox-exec, each of which is expected to exec, but the
 # parent links are walked up to 6 steps in case one of them forks. A process of any other user
@@ -289,7 +291,9 @@ vm_wlines() {
 # vm_leaf: for each line of worker arguments on stdin, the mount point that vm_workers accepts,
 # or nothing
 vm_leaf() {
-	LC_ALL=C /usr/bin/sed -n 's|^/usr/local/libexec/ntfs-macos/ntfsmac-worker /dev/fd/[0-9][0-9]* \(.*\) -o [^ ][^ ]*$|\1|p' |
+	LC_ALL=C /usr/bin/sed -n \
+		-e 's|^/usr/local/libexec/ntfs-macos/ntfsmac-worker /dev/fd/[0-9][0-9]* /Volumes/\(.*\) -o [^ ][^ ]*,volname=\1$|/Volumes/\1|p' -e t \
+		-e 's|^/usr/local/libexec/ntfs-macos/ntfsmac-worker /dev/fd/[0-9][0-9]* \(.*\) -o [^ ][^ ]*$|\1|p' |
 		while IFS= read -r vm_p; do
 			case $vm_p in
 			*[[:cntrl:]]* | /Volumes/*/* | /Volumes/. | /Volumes/..) continue ;;

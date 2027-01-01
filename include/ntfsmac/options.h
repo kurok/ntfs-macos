@@ -8,7 +8,7 @@
  *
  * Source of truth: docs/ARCHITECTURE.md section 3.3 (option sets, banned list,
  * `argv_check()` rules 1 to 7) as corrected by T-M2-04 (streams_interface
- * `openxattr`, no `volname`, `permissions` excludes uid/gid/fmask/dmask,
+ * `openxattr`, `permissions` excludes uid/gid/fmask/dmask,
  * mandatory backend=fskit,local,norecover), ADR-005 (`recover` and
  * `remove_hiberfile` unreachable), ADR-016 (allow-list, independent
  * re-check), integration/mount-options.json (machine-readable allow-list).
@@ -67,16 +67,18 @@ extern "C" {
  *
  *   backend=fskit,local,norecover,noatime,windows_names,nocompression,no_detach,
  *   streams_interface=openxattr[,uid=<U>,gid=<G>,fmask=0133,dmask=0022]
- *   [,ro][,hide_hid_files][,permissions][,usermapping=<path>]
+ *   [,ro][,hide_hid_files][,permissions][,usermapping=<path>],volname=<leaf>
  *
- * (one line, no spaces). The bracketed uid..dmask group is omitted when
- * `permissions` is chosen. Nothing from the disk enters the string: no label,
- * no volname, no fsname, no `recover`, no `remove_hiberfile`.
+ * (one line). The bracketed uid..dmask group is omitted when `permissions` is
+ * chosen. The only thing that comes from the disk is the sanitised leaf in
+ * `volname` (T-M7-164, ADR-016 amendment): it has no ',', '=' or '\\', and
+ * argv_check() accepts only the leaf itself. No raw label, no fsname, no
+ * `recover`, no `remove_hiberfile`.
  */
 typedef struct ntfsmac_options_input {
 	const char *worker_path;   /* install manifest path; absolute; not copied, must outlive the result */
 	int device_fd;             /* N of /dev/fd/N, 3..255 */
-	const char *leaf;          /* sanitised mount-point leaf, 1..67 bytes, no '/' */
+	const char *leaf;          /* sanitised mount-point leaf, 1..67 bytes, no '/', ',' or '\\' */
 	ntfsmac_policy_decision decision; /* RW or RO; REFUSE is an error */
 	uint32_t console_uid;      /* decimal, no sign, no leading zero */
 	uint32_t console_gid;
@@ -106,7 +108,7 @@ typedef enum ntfsmac_options_status {
 	NTFSMAC_OPTIONS_ERR_DECISION, /* decision is REFUSE or out of range */
 	NTFSMAC_OPTIONS_ERR_WORKER,   /* worker_path empty or not absolute */
 	NTFSMAC_OPTIONS_ERR_FD,       /* outside 3..255 */
-	NTFSMAC_OPTIONS_ERR_LEAF      /* empty, too long, or contains '/' or NUL */
+	NTFSMAC_OPTIONS_ERR_LEAF      /* empty, too long, or contains '/', ',', '\\' or NUL */
 } ntfsmac_options_status;
 
 /*
@@ -143,7 +145,7 @@ typedef enum ntfsmac_argv_status {
 	NTFSMAC_ARGV_ERR_DASH_O,        /* rule 1: [3] is not "-o" */
 	NTFSMAC_ARGV_ERR_LEAF,          /* rule 2: label rules, or not the created name */
 	NTFSMAC_ARGV_ERR_OPT_LENGTH,    /* rule 3: over 1024 bytes */
-	NTFSMAC_ARGV_ERR_OPT_BYTE,      /* rule 3: byte outside 0x21..0x7E */
+	NTFSMAC_ARGV_ERR_OPT_BYTE,      /* rule 3: byte outside 0x21..0x7E, other than in the value of volname */
 	NTFSMAC_ARGV_ERR_EMPTY_TOKEN,   /* rule 4 */
 	NTFSMAC_ARGV_ERR_BANNED,        /* rules 4 and 6: banned key */
 	NTFSMAC_ARGV_ERR_UNKNOWN_KEY,   /* rule 4: key not in the allow-list */
@@ -161,7 +163,7 @@ typedef enum ntfsmac_argv_status {
  * mount-options.json also make `backend=fskit` and `local` mandatory, and the
  * builder-vs-checker mutation test requires every token of the Always row to
  * be present): `backend=fskit`, `local`, `norecover`, `noatime`,
- * `windows_names`, `nocompression`, `no_detach`, `streams_interface=openxattr|none`, and `uid`, `gid`,
+ * `windows_names`, `nocompression`, `no_detach`, `streams_interface=openxattr|none`, `volname=<leaf>`, and `uid`, `gid`,
  * `fmask`, `dmask` unless `permissions` is present. Order is not checked.
  * Safe to fuzz.
  */

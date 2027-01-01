@@ -8,8 +8,8 @@
 # `--guided` for the steps that need a person. Usage: finder_guest.sh DIR [--guided].
 #
 #   I-FND-01  the volume is visible to Finder (`tell Finder to get name of every disk`) and is an
-#             item of the desktop; the name Finder shows is recorded (U14: no `volname` is passed,
-#             and the system names every worker mount "macFUSE Volume"). Two screenshots
+#             item of the desktop; the name Finder shows is the leaf of the mount point
+#             (T-M7-164: passed as `volname`). Two screenshots
 #             (`screencapture -x`) are kept as evidence: the desktop with the volume icon, and a
 #             Finder window of the volume with the sidebar
 #   I-FND-02  copy in and out with Finder (`duplicate`): a generated tree of exactly 1,000 files
@@ -121,11 +121,10 @@ echo "-- mount point '$mp'"
 echo "== what does not need Finder"
 check "I-FND-01 the mount point is /Volumes/<leaf> and is a directory" test -d "$mp"
 check "I-FND-01 the volume is listed by diskutil under its disk" sh -c "diskutil list | grep -q '$bsd' || diskutil info '$mp' >/dev/null 2>&1"
-# U14: the name that the system (and so Finder) shows for the volume. No volname is passed, so the
-# leaf of the mount point is not necessarily the name: this records what the system says.
+# T-M7-164: the name that the system (and so Finder) shows for the volume is the leaf of the mount point.
 sysname=$(tmo 20 osascript -l JavaScript -e "ObjC.import('Foundation'); \$.NSFileManager.defaultManager.displayNameAtPath('$mp').js" 2>/dev/null)
 echo "RESULT U14: display name of $mp is '$sysname' (the leaf is '$leaf')"
-note "U14: the system's display name for the worker's mount is '$sysname', the leaf is '$leaf'"
+eq "I-FND-01 the system's name for the volume is the leaf (T-M7-164)" "$sysname" "$leaf"
 note "mdls kMDItemDisplayName: $(mdls -name kMDItemDisplayName "$mp" 2>&1 | head -1)"
 note "Finder running: $(pgrep -x Finder | head -1 || true) (empty: no Finder in this session)"
 
@@ -155,7 +154,6 @@ fi
 if [ "$runnable" -eq 1 ]; then
 	echo "== I-FND-01: visibility"
 	fname=$leaf
-	contains "$out" "$leaf" || fname="macFUSE Volume"
 	check "I-FND-01 Finder lists the volume (as '$fname'; the leaf is '$leaf')" contains "$out" "$fname"
 	fn=$(asc "tell application \"Finder\" to get name of disk \"$fname\"")
 	note "I-FND-01 the name Finder shows for the disk: '$fn' (U14: the leaf is '$leaf')"
@@ -251,7 +249,7 @@ if [ "$guided" -eq 1 ]; then
 	mp=$(mpoint_of "$bsd")
 	ask() { printf '%s [y/n] ' "$1"; read -r a </dev/tty; case $a in y | Y) pass "guided: $1" ;; *) failf "guided: $1" ;; esac; }
 	echo "The volume is mounted at $mp. In Finder:"
-	ask "The volume appears in the sidebar and on the desktop (write down the name it shows; the mount point leaf is '${mp#/Volumes/}', the system's display name is expected to be 'macFUSE Volume', U14)?"
+	ask "The volume appears in the sidebar and on the desktop under the name '${mp#/Volumes/}' (T-M7-164)?"
 	ask "Dragging a folder from the desktop onto the volume copies it without an error?"
 	ask "The copy can be opened, renamed, and moved to the Trash, and the Trash empties without an error?"
 	ask "The eject button next to the volume ejects it, the volume disappears, and a banner says that it was ejected?"

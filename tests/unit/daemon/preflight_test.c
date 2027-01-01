@@ -248,11 +248,66 @@ static void test_facts(void)
 }
 #endif
 
+/* U-DMN-ATT-05 (T-M7-163): the repeated question, on a clock of its own. */
+static uint64_t g_ask_now;
+static unsigned g_ask_n, g_ask_cost, g_ask_found_at, g_ask_last_wait;
+static ntfsmac_doctor_ext_state g_ask_then;
+static uint64_t ask_now(void)
+{
+	return g_ask_now;
+}
+static void ask_sleep(unsigned ms)
+{
+	g_ask_now += ms;
+}
+/* NOT_FOUND until try `g_ask_found_at`, then `g_ask_then`; a try that gets less time than it costs: no answer */
+static ntfsmac_doctor_ext_state ask_query(void *ctx, unsigned wait_ms)
+{
+	CHECK(ctx == &g_ask_n);
+	g_ask_n++;
+	g_ask_last_wait = wait_ms;
+	g_ask_now += wait_ms < g_ask_cost ? wait_ms : g_ask_cost;
+	if (wait_ms < g_ask_cost)
+		return NTFSMAC_EXT_UNKNOWN;
+	return g_ask_found_at != 0 && g_ask_n >= g_ask_found_at ? g_ask_then : NTFSMAC_EXT_NOT_FOUND;
+}
+static ntfsmac_doctor_ext_state ask_all(unsigned cost, unsigned found_at, ntfsmac_doctor_ext_state then)
+{
+	g_ask_now = 1000;
+	g_ask_n = 0;
+	g_ask_cost = cost;
+	g_ask_found_at = found_at;
+	g_ask_then = then;
+	return ntfsmac_ext_ask(ask_query, &g_ask_n, 3000u, ask_now, ask_sleep);
+}
+static void test_ext_ask(void)
+{
+	unsigned cost;
+
+	/* a clear answer, and none at all: one question */
+	CHECK_EQ_INT(ask_all(50, 1, NTFSMAC_EXT_ENABLED), NTFSMAC_EXT_ENABLED);
+	CHECK(g_ask_n == 1 && g_ask_last_wait == 3000u);
+	CHECK_EQ_INT(ask_all(50, 1, NTFSMAC_EXT_NOT_APPROVED), NTFSMAC_EXT_NOT_APPROVED);
+	CHECK_EQ_INT(ask_all(50, 1, NTFSMAC_EXT_UNKNOWN), NTFSMAC_EXT_UNKNOWN);
+	CHECK(g_ask_n == 1);
+	CHECK_EQ_INT(ask_all(4000, 0, NTFSMAC_EXT_UNKNOWN), NTFSMAC_EXT_UNKNOWN);
+	/* FSKit was starting */
+	CHECK_EQ_INT(ask_all(50, 3, NTFSMAC_EXT_ENABLED), NTFSMAC_EXT_ENABLED);
+	CHECK_EQ_INT(ask_all(50, 3, NTFSMAC_EXT_NOT_APPROVED), NTFSMAC_EXT_NOT_APPROVED);
+	CHECK(g_ask_n == 3);
+	/* it stays: not found for every length of a question, also when the last one gets too little time */
+	for (cost = 1; cost <= 3000; cost++) {
+		CHECK_EQ_INT(ask_all(cost, 0, NTFSMAC_EXT_UNKNOWN), NTFSMAC_EXT_NOT_FOUND);
+		CHECK(g_ask_now <= 1000 + 3000u + NTFSMAC_EXT_PAUSE_MS);
+	}
+}
+
 int main(void)
 {
 	test_missing();
 	test_version();
 	test_extension();
+	test_ext_ask();
 #if defined(NTFSMAC_TEST_SEAMS)
 	test_facts();
 #endif

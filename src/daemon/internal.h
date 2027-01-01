@@ -1997,7 +1997,7 @@ typedef enum ntfsmac_doctor_code {
 					       * REFUSED */
 } ntfsmac_doctor_code;
 
-/* May the daemon read the devices of external disks (Full Disk Access, section 8.5)? */
+/* May the daemon read the devices of external disks (Full Disk Access, section 8.4)? */
 typedef enum ntfsmac_disk_access {
 	NTFSMAC_ACCESS_OK = 0,
 	NTFSMAC_ACCESS_MISSING,    /* the daemon has no Full Disk Access */
@@ -2011,7 +2011,7 @@ typedef enum ntfsmac_doctor_ext_state {
 	NTFSMAC_EXT_UNKNOWN = 0,   /* could not be determined */
 	NTFSMAC_EXT_ENABLED,
 	NTFSMAC_EXT_NOT_APPROVED,  /* the switch in System Settings is off */
-	NTFSMAC_EXT_NOT_FOUND      /* macOS does not know the module (not registered) */
+	NTFSMAC_EXT_NOT_FOUND      /* macOS gives no module of that name (not registered, or FSKit has an error) */
 } ntfsmac_doctor_ext_state;
 
 /*
@@ -2021,6 +2021,15 @@ typedef enum ntfsmac_doctor_ext_state {
  * not one of the known answers, or is over NTFSMAC_EXT_OUT_MAX bytes: NTFSMAC_EXT_UNKNOWN. The election mark
  * of `pluginkit` is not used: it says nothing about the switch.
  */
+/*
+ * Asks `query` (which gets the time that is left, in ms) for the state, for `wait_ms` in all. "Not found" is also
+ * what mount says while FSKit starts or has another error, so it is asked again every NTFSMAC_EXT_PAUSE_MS. One
+ * that stays is the answer, also when the last try was too slow to say anything: the worker's mount would ask
+ * FSKit the same, and would leave the volume with an open session.
+ */
+#define NTFSMAC_EXT_PAUSE_MS 500u
+ntfsmac_doctor_ext_state ntfsmac_ext_ask(ntfsmac_doctor_ext_state (*query)(void *ctx, unsigned wait_ms), void *ctx,
+					 unsigned wait_ms, uint64_t (*now_ms)(void), void (*sleep_ms)(unsigned ms));
 #define NTFSMAC_EXT_OUT_MAX 4096u
 #define NTFSMAC_EXT_MODULE_ID "io.macfuse.app.fsmodule.macfuse-local"
 #define NTFSMAC_EXT_QUERY_ARGV \

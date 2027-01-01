@@ -265,18 +265,32 @@ if [ "$problems" = 0 ] && grep -q '^ok: The macFUSE file system extension is ena
 EXT=io.macfuse.app.fsmodule.macfuse-local
 EXT_SET="$HOME/Library/Group Containers/group.com.apple.fskit.settings/enabledModules.plist"
 echo "-- doctor with the macFUSE extension turned off for $(id -un)"
-cp "$EXT_SET" "$work/fskit_enabled.plist"
-plutil -convert xml1 -o - "$work/fskit_enabled.plist" | grep -vF "<string>$EXT</string>" >"$work/fskit_off.plist"
-cat "$work/fskit_off.plist" >"$EXT_SET"
-killall fskit_agent 2>/dev/null; sudo -n killall fskitd 2>/dev/null
-sleep 2
+# ext_wait TEXT: FSKit reads its settings when its agents start; up to 20 s until mount(8) says TEXT
+ext_wait() {
+	killall fskit_agent 2>/dev/null
+	sudo -n killall fskitd 2>/dev/null
+	_n=0
+	until /sbin/mount -F -t macfuse-local /var/empty/none /var/empty 2>&1 | grep -qF "$1"; do
+		[ "$_n" -lt 20 ] || return 1
+		sleep 1
+		_n=$((_n + 1))
+	done
+}
+if cp "$EXT_SET" "$work/fskit_enabled.plist" &&
+	plutil -convert xml1 -o "$work/fskit_all.plist" "$work/fskit_enabled.plist" &&
+	grep -vF "<string>$EXT</string>" "$work/fskit_all.plist" >"$work/fskit_off.plist" &&
+	plutil -lint -s "$work/fskit_off.plist"; then
+	cat "$work/fskit_off.plist" >"$EXT_SET"
+	check "the extension is off" ext_wait "Module $EXT is disabled!"
+else
+	failf "the settings of FSKit could not be read; the extension stays on"
+fi
 "$CLI" doctor >"$work/doctor_off.out" 2>&1
 cat "$work/doctor_off.out"
 check "doctor says the extension is not approved" grep -q '^problem: The macFUSE file system extension is not approved' "$work/doctor_off.out"
 echo "-- doctor with the extension turned on again"
-cat "$work/fskit_enabled.plist" >"$EXT_SET"
-killall fskit_agent 2>/dev/null; sudo -n killall fskitd 2>/dev/null
-sleep 2
+[ ! -s "$work/fskit_off.plist" ] || cat "$work/fskit_enabled.plist" >"$EXT_SET"
+check "the extension is on again" ext_wait "mount: Probing resource: "
 "$CLI" doctor >"$work/doctor_on.out" 2>&1
 cat "$work/doctor_on.out"
 check "doctor is green again" sh -c "! grep -q '^problem:' $work/doctor_on.out && grep -q '^ok: The macFUSE file system extension is enabled' $work/doctor_on.out"

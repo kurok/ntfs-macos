@@ -4467,22 +4467,34 @@ static int doctor_cb(const ntfsmac_doctor_finding *f, void *ctx)
 	return 0;
 }
 
-#define EXT_QUERY_WAIT_MS 3000u /* under the 5 s of the control socket */
+#define EXT_QUERY_WAIT_MS 3000u /* all tries together, under the 5 s of the control socket */
 
 /*
- * The macFUSE extension state (doctor.c asks for a hook; ARCHITECTURE.md section 8.4). The approval
- * of an FSKit module is per user, so the query runs as the user at the console, in their session
- * (NTFSMAC_EXT_QUERY_ARGV, helper.h). The end of its output must come within EXT_QUERY_WAIT_MS.
- * Nobody at the console, a failed start, a timeout, an exit 0, a lost status or more than
- * NTFSMAC_EXT_OUT_MAX bytes of output: unknown. `ctx` NULL asks for the user at the console now;
- * otherwise it points to the uid_t to ask for (the attach pre-flight passes the user its worker would
- * run as).
+ * One question for the macFUSE extension state (ARCHITECTURE.md section 8.4), to the user `*ctx`. The
+ * approval of an FSKit module is per user, so the query runs as the user at the console, in their
+ * session (NTFSMAC_EXT_QUERY_ARGV, helper.h). A failed start, a timeout, an exit 0, a lost status or
+ * more than NTFSMAC_EXT_OUT_MAX bytes of output: unknown.
  */
-static ntfsmac_doctor_ext_state ext_state_cb(void *ctx)
+static ntfsmac_doctor_ext_state ext_query(void *ctx, unsigned wait_ms)
 {
 	char *tool[] = NTFSMAC_EXT_QUERY_ARGV;
 	char out[NTFSMAC_EXT_OUT_MAX];
 	ntfsmac_helper_end end;
+
+	ntfsmac_helper_run_as(*(const uid_t *)ctx, tool, wait_ms, out, sizeof out, &end); /* never as root */
+	/* the question always ends as a failed mount */
+	if (!end.output_ok || !end.reaped || !WIFEXITED(end.wst) || WEXITSTATUS(end.wst) == 0)
+		return NTFSMAC_EXT_UNKNOWN;
+	return ntfsmac_doctor_ext_parse(out, end.len);
+}
+
+/*
+ * The hook of doctor.c and of the attach pre-flight. `ctx` NULL asks for the user at the console now
+ * (nobody: unknown); otherwise it points to the uid_t to ask for (the attach pre-flight passes the user
+ * its worker would run as).
+ */
+static ntfsmac_doctor_ext_state ext_state_cb(void *ctx)
+{
 	uid_t uid;
 	gid_t gid;
 
@@ -4490,11 +4502,7 @@ static ntfsmac_doctor_ext_state ext_state_cb(void *ctx)
 		uid = *(const uid_t *)ctx;
 	else if (!console_ids(&uid, &gid))
 		return NTFSMAC_EXT_UNKNOWN;
-	ntfsmac_helper_run_as(uid, tool, EXT_QUERY_WAIT_MS, out, sizeof out, &end); /* never as root */
-	/* the question always ends as a failed mount */
-	if (!end.output_ok || !end.reaped || !WIFEXITED(end.wst) || WEXITSTATUS(end.wst) == 0)
-		return NTFSMAC_EXT_UNKNOWN;
-	return ntfsmac_doctor_ext_parse(out, end.len);
+	return ntfsmac_ext_ask(ext_query, &uid, EXT_QUERY_WAIT_MS, ntfsmac_mono_ms, ntfsmac_sleep_ms);
 }
 
 static ntfsmac_dmn_status op_doctor(void *ctx, char *reply, size_t cap)

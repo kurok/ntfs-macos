@@ -216,8 +216,9 @@ that the job could not be unloaded, the daemon may run now: run
 2. **Give the daemon Full Disk Access.** macOS lets only programs with this permission read a USB disk,
    also when they run as root. In System Settings > Privacy & Security > Full Disk Access click `+`,
    press Cmd+Shift+G, enter `/usr/local/libexec/ntfs-macos/ntfsmacd`, and turn the new entry on. Then
-   restart the Mac. The permission lets the daemon read every file on this Mac; it opens only disks
-   that can hold NTFS, and its own files. Without it a USB disk stays with macOS, read-only, and
+   restart the Mac. The permission lets the daemon read every file on this Mac. It uses it only for
+   disks that can hold NTFS; `ntfsmac doctor` also opens the system's privacy database to see if the
+   permission is there, and reads nothing from it. Without it a USB disk stays with macOS, read-only, and
    `ntfsmac list` shows it `Failed` with the reason `disk_access`. Not tested yet: if the permission
    survives an upgrade. If `disk_access` comes back after one, remove the entry and add it again.
 3. **Check the installation.**

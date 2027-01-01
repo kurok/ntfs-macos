@@ -39,7 +39,9 @@ static bool line_is(const char *l, size_t n, const char *want)
  * The answers of NTFSMAC_EXT_QUERY_ARGV (macOS 27.2, T-M7-163):
  *   on               "mount: Probing resource: <text>\nmount: Unable to invoke task\n"
  *   off              "Module <id> is disabled!\nmount: Unable to invoke task\n"
- *   not registered   "mount: Unable to invoke task\n"
+ *   not registered   "mount: Unable to invoke task\n", also for any other error of FSKit, so the caller asks
+ *                    again; or only "mount: File system named <name> not found\n" (from the program text of
+ *                    mount(8), not seen in a run)
  * <text> is a message of the system in the user's language, so it is not looked at. Lines of other
  * programs of the chain (launchctl, sudo) can come before; only "not registered" needs the output alone.
  */
@@ -48,7 +50,8 @@ ntfsmac_doctor_ext_state ntfsmac_doctor_ext_parse(const char *buf, size_t len)
 	static const char off[] = "Module " NTFSMAC_EXT_MODULE_ID " is disabled!";
 	static const char probing[] = "mount: Probing resource: ";
 	static const char end[] = "mount: Unable to invoke task";
-	unsigned n_off = 0, n_probing = 0, n_end = 0, n_other = 0;
+	static const char absent[] = "mount: File system named macfuse-local not found";
+	unsigned n_off = 0, n_probing = 0, n_absent = 0, n_end = 0, n_other = 0;
 	size_t i, n;
 
 	if (buf == NULL || len == 0 || len > NTFSMAC_EXT_OUT_MAX || buf[len - 1] != '\n')
@@ -61,18 +64,22 @@ ntfsmac_doctor_ext_state ntfsmac_doctor_ext_parse(const char *buf, size_t len)
 			n_off++;
 		else if (line_is(l, n, end))
 			n_end++;
+		else if (line_is(l, n, absent))
+			n_absent++;
 		else if (n > sizeof probing - 1 && memcmp(l, probing, sizeof probing - 1) == 0)
 			n_probing++;
 		else
 			n_other++;
 	}
-	if (n_end != 1 || n_off + n_probing > 1)
+	if (n_absent == 1 && n_end + n_off + n_probing == 0)
+		return NTFSMAC_EXT_NOT_FOUND;
+	if (n_end != 1 || n_off + n_probing + n_absent > 1)
 		return NTFSMAC_EXT_UNKNOWN;
 	if (n_off == 1)
 		return NTFSMAC_EXT_NOT_APPROVED;
 	if (n_probing == 1)
 		return NTFSMAC_EXT_ENABLED;
-	return n_other == 0 ? NTFSMAC_EXT_NOT_FOUND : NTFSMAC_EXT_UNKNOWN;
+	return n_absent + n_other == 0 ? NTFSMAC_EXT_NOT_FOUND : NTFSMAC_EXT_UNKNOWN;
 }
 
 bool ntfsmac_version_parse(const char *s, ntfsmac_version *out)

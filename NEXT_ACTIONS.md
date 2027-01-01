@@ -47,7 +47,8 @@ Decisions that are open. None of them stops the M7 work in the list below.
 1. Milestone 7 (`docs/AGENT_TASKS.md` section M7, criteria 7.1 to 7.4 in `docs/IMPLEMENTATION_PLAN.md`):
    - **T-M7-02:** done (2026-12-15): M7-F01 to M7-F11 fixed in PRs #108 to #113, M7-F01 re-verified by role E.
    - **T-M7-03:** done (2026-12-17): `docs/RELEASE_READINESS.md` and the release check at `fc2d047`
-     (`docs/audits/M7.md` section 7). No agent task of M7 is open; what remains is listed under "Blocked on the owner".
+     (`docs/audits/M7.md` section 7). No agent task of M7 was open then; what remained is listed under "Blocked on
+     the owner". Newer work is in item 4.
 2. M5 follow-up, blocked: criterion 5.6 is recorded as blocked on macFUSE 5.5.0 (owner decision 2026-12-11). Criterion
    run 1 on 58f6687 lost a repetition to a stall of about 52 minutes; criterion run 2 on c4bc6d2 stalled for 3152 s in
    repetition 1, then in repetition 2 a 1 GiB write ran at 0.1 MiB/s for 2.8 hours and the next remount did not recover
@@ -58,3 +59,10 @@ Decisions that are open. None of them stops the M7 work in the list below.
    decision 2026-12-10, `docs/LIMITATIONS.md`) stay. No product code changes.
 3. Run `scripts/ci-local.sh --quick` before every push (ADR-015). Packages are built locally and published, if
    at all, only by the owner as a GitHub pre-release.
+4. ADR-030, the contract of the control protocol (T-M7-169): accepted on 2027-01-01 with the points a to f. Still to do:
+   - **b:** fixed words in `status` of a failed reply. Before the first release whose daemon answers `version`.
+   - **e:** the full list of the reply members in `docs/ARCHITECTURE.md` section 3.4, best together with tests that
+     hold recorded replies. Before the same release.
+   - **a:** a fixed name for each cause of a `doctor` finding. Before the contract covers `value`.
+   - **f:** a member with the facts of the last session, for "may I unplug the disk?". Needs a design first; can
+     come later.

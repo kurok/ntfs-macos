@@ -359,11 +359,21 @@ static bool render_doctor(FILE *f, const json_node *root)
 		const char *text;
 
 		text = ntfsmac_cli_doctor_text((int)code, ok, value, buf, sizeof buf);
+		if (text == NULL && ok)
+			continue; /* a finding of a newer daemon that is no problem (ADR-030, rule 2) */
 		fprintf(f, "%s: ", ok ? "ok" : "problem");
-		if (text != NULL)
+		if (text != NULL) {
 			ntfsmac_cli_print_safe(f, text);
-		else
-			fprintf(f, "finding %ld (value %ld)", code, value);
+		} else { /* its name says more than its number */
+			const char *name = json_member_str(c, "name");
+
+			fprintf(f, "finding %ld", code);
+			if (name != NULL && strcmp(name, "unknown") != 0) {
+				fputs(", ", f);
+				ntfsmac_cli_print_safe(f, name);
+			}
+			fprintf(f, " (value %ld)", value);
+		}
 		fputc('\n', f);
 	}
 	return true;

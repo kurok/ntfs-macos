@@ -1,0 +1,1 @@
+{"ok":true,"volume":{"bsd":"disk4s1","label":"Disk","state":"Mounted","mount":"ro","mountpoint":"/Volumes/Disk","reason":"unclean_session"},"probe":{"state":"unsupported","serial":"0x123456789ABCDEF0","reason_codes":[],"logfile":"unclean","hiberfile":"inactive","volume_flags":[],"nonnfc_count":0,"nonnfc_paths":[]}}

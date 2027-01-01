@@ -111,6 +111,20 @@ static void test_commands(void)
 	CHECK(g.o.force);
 	CHECK_EQ_INT(g.o.calls[NTFSMAC_CTL_CMD_UNMOUNT], 1);
 
+	/* T-M7-174: the disk that a request names reaches the operation; a request without one says so */
+	CHECK(!g.o.named);
+	CHECK_EQ_INT(run(&g, "{\"cmd\":\"mount\",\"bsd\":\"disk4s1\",\"serial\":\"0x0123456789ABCDEF\"}"), NTFSMAC_DMN_OK);
+	CHECK(g.o.named && g.o.vol_serial == 0x0123456789ABCDEFull);
+	CHECK_EQ_INT(run(&g, "{\"cmd\":\"mount\",\"bsd\":\"disk4s1\"}"), NTFSMAC_DMN_OK);
+	CHECK(!g.o.named);
+	CHECK_EQ_INT(run(&g, "{\"cmd\":\"unmount\",\"bsd\":\"disk4s1\",\"force\":true,\"serial\":\"0x0000000000000000\"}"), NTFSMAC_DMN_OK);
+	CHECK(g.o.force && g.o.named && g.o.vol_serial == 0);
+	CHECK_EQ_INT(g.o.calls[NTFSMAC_CTL_CMD_MOUNT] + g.o.calls[NTFSMAC_CTL_CMD_UNMOUNT], 6);
+	/* a wrong form reaches nothing: it is never the same as no field */
+	CHECK(run(&g, "{\"cmd\":\"unmount\",\"bsd\":\"disk4s1\",\"force\":true,\"serial\":\"0x0123456789abcdef\"}") != NTFSMAC_DMN_OK);
+	CHECK(strcmp(g.reply, "{\"ok\":false,\"error\":\"bad_field\"}") == 0);
+	CHECK_EQ_INT(g.o.calls[NTFSMAC_CTL_CMD_MOUNT] + g.o.calls[NTFSMAC_CTL_CMD_UNMOUNT], 6);
+
 	CHECK_EQ_INT(run(&g, "{\"cmd\":\"doctor\"}"), NTFSMAC_DMN_OK);
 	CHECK_EQ_INT(g.o.calls[NTFSMAC_CTL_CMD_DOCTOR], 1);
 

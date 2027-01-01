@@ -45,6 +45,8 @@ static const char *const seeds[] = {
 	"{\"cmd\":\"status\",\"bsd\":\"disk4s1\"}",
 	"{\"cmd\":\"mount\",\"bsd\":\"disk4s1\",\"mode\":\"ro\"}",
 	"{\"cmd\":\"unmount\",\"bsd\":\"disk4s1\",\"force\":true}",
+	"{\"cmd\":\"mount\",\"bsd\":\"disk4s1\",\"serial\":\"0x0123456789ABCDEF\"}",
+	"{\"cmd\":\"unmount\",\"bsd\":\"disk4s1\",\"force\":true,\"serial\":\"0x0123456789ABCDEF\"}",
 	"{\"cmd\":\"journal_clear\",\"bsd\":\"disk3s2\",\"confirm_label\":\"My Disk\","
 	"\"confirm_serial\":\"0A1B2C3D\",\"auth\":\"" GOOD_AUTH "\"}",
 	"{\"cmd\":\"repair\",\"bsd\":\"disk3s2\",\"action\":\"sync_mirror\",\"confirm_label\":"
@@ -227,6 +229,10 @@ int main(void)
 				for (i = 0; i < NTFSMAC_CTL_SERIAL_DIGITS; i++)
 					CHECK(hexdig(req.confirm_serial[i]));
 			}
+			if (req.has_serial)
+				CHECK(req.cmd == NTFSMAC_CTL_CMD_MOUNT || req.cmd == NTFSMAC_CTL_CMD_UNMOUNT);
+			else
+				CHECK(req.serial == 0);
 			CHECK(strlen(req.confirm_label) <= NTFSMAC_CTL_LABEL_MAX);
 			CHECK(memchr(req.confirm_label, '\0', sizeof req.confirm_label) != NULL);
 		}

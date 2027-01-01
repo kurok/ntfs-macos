@@ -282,6 +282,8 @@ ntfsmac_dmn_status ntfsmac_report_mount_reply(ntfsmac_vol_state state, ntfsmac_m
 {
 	const char *failed = NULL;
 
+	if (rs == NTFSMAC_MOUNT_RQ_DISK_CHANGED)
+		return ntfsmac_report_failed(NTFSMAC_DMN_E_STATE, NTFSMAC_CTL_REASON_DISK_CHANGED, buf, cap);
 	if (state == NTFSMAC_VOL_FAILED && rs == NTFSMAC_MOUNT_RQ_BEGUN)
 		failed = rv != NULL && rv->reason != NULL ? rv->reason : "";
 	else if (state != NTFSMAC_VOL_MOUNTED && rs == NTFSMAC_MOUNT_RQ_NOT_STARTED)
@@ -314,6 +316,7 @@ ntfsmac_dmn_status ntfsmac_report_unmount_reply(const ntfsmac_report_unmount *a,
 			 (int)a->busy);
 	} else if (a->st == NTFSMAC_DMN_E_STATE) {
 		return ntfsmac_report_failed(a->st, a->stopping ? NTFSMAC_CTL_REASON_STOPPING
+						    : a->changed ? NTFSMAC_CTL_REASON_DISK_CHANGED
 						    : a->running ? NTFSMAC_CTL_REASON_UNMOUNT_RUNNING
 								 : NTFSMAC_CTL_REASON_WRONG_STATE, buf, cap);
 	} else {

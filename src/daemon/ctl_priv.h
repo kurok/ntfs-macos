@@ -33,6 +33,7 @@ extern "C" {
 #define NTFSMAC_CTL_BSD_MAX 31u
 #define NTFSMAC_CTL_LABEL_MAX 255u /* decoded bytes of confirm_label */
 #define NTFSMAC_CTL_SERIAL_DIGITS 8u
+#define NTFSMAC_CTL_VOLUME_SERIAL_LEN 18u /* `serial`: "0x" and 16 upper-case hex digits */
 
 typedef enum ntfsmac_ctl_parse_result {
 	NTFSMAC_CTL_PARSE_OK = 0,
@@ -47,6 +48,8 @@ typedef struct ntfsmac_ctl_request {
 	char bsd[NTFSMAC_CTL_BSD_MAX + 1];
 	bool read_only;                    /* mount: mode is "ro" */
 	bool force;                        /* unmount */
+	bool has_serial;                   /* mount, unmount: the `serial` field was present (T-M7-174) */
+	uint64_t serial;                   /* its number; 0 is a valid form that no disk matches */
 	ntfsmac_ctl_repair_action action;  /* repair */
 	char confirm_label[NTFSMAC_CTL_LABEL_MAX + 1];
 	char confirm_serial[NTFSMAC_CTL_SERIAL_DIGITS + 1];
@@ -61,9 +64,10 @@ typedef struct ntfsmac_ctl_request {
  * rejected); raw control bytes and invalid UTF-8 are rejected. A decoded
  * value (other than `cmd`) with a code point below U+0020, U+007F or in
  * U+0080..U+009F is BAD_FIELD. Keys:
- * cmd, bsd, mode ("auto" or "ro"), force, action, confirm_label,
+ * cmd, bsd, mode ("auto" or "ro"), force, serial (the form of `probe` in the
+ * reply to `status`, upper case only), action, confirm_label,
  * confirm_serial, auth. A key may appear once. Each command takes exactly the
- * fields of docs/ARCHITECTURE.md section 3.4 (mode and force are optional);
+ * fields of docs/ARCHITECTURE.md section 3.4 (mode, force and serial are optional);
  * any other field is BAD_FIELD. `out` is zeroed first and is meaningful only
  * on NTFSMAC_CTL_PARSE_OK. `line` need not be NUL terminated.
  */

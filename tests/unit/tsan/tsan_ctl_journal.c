@@ -330,22 +330,25 @@ static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, siz
 	return NTFSMAC_DMN_OK;
 }
 
-static ntfsmac_dmn_status op_mount(void *ctx, const char *bsd, bool ro, char *reply, size_t cap)
+static ntfsmac_dmn_status op_mount(void *ctx, const char *bsd, bool ro, const uint64_t *serial, char *reply,
+				   size_t cap)
 {
 	(void)ctx;
 	(void)bsd;
 	(void)ro;
+	(void)serial;
 	ops_count(NTFSMAC_CTL_CMD_MOUNT);
 	snprintf(reply, cap, "{\"ok\":true}");
 	return NTFSMAC_DMN_OK;
 }
 
-static ntfsmac_dmn_status op_unmount(void *ctx, const char *bsd, bool force, char *reply,
-				     size_t cap)
+static ntfsmac_dmn_status op_unmount(void *ctx, const char *bsd, bool force, const uint64_t *serial,
+				     char *reply, size_t cap)
 {
 	(void)ctx;
 	(void)bsd;
 	(void)force;
+	(void)serial;
 	ops_count(NTFSMAC_CTL_CMD_UNMOUNT);
 	snprintf(reply, cap, "{\"ok\":true}");
 	return NTFSMAC_DMN_OK;

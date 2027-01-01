@@ -469,6 +469,12 @@ static void test_mount_reply(void)
 				json_free(d);
 			}
 		}
+		/* T-M7-174: another disk than the one the request named: in each state the same line, without that disk */
+		for (k = 0; k < sizeof all / sizeof all[0]; k++) {
+			CHECK_EQ_INT(ntfsmac_report_mount_reply(all[k], NTFSMAC_MOUNT_RQ_DISK_CHANGED, "not_ntfs", &v, buf, sizeof buf),
+				     NTFSMAC_DMN_E_STATE);
+			CHECK(strcmp(buf, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"disk_changed\"}") == 0);
+		}
 		/* no refusal token: wrong_state */
 		CHECK_EQ_INT(ntfsmac_report_mount_reply(NTFSMAC_VOL_GONE, NTFSMAC_MOUNT_RQ_NOT_STARTED, NULL, &v, buf, sizeof buf),
 			     NTFSMAC_DMN_E_STATE);
@@ -501,6 +507,8 @@ static void test_unmount_reply(void)
 		  "{\"ok\":false,\"error\":\"failed\",\"reason\":\"stopping\"}" },
 		{ { .st = NTFSMAC_DMN_E_STATE, .running = true },
 		  "{\"ok\":false,\"error\":\"failed\",\"reason\":\"unmount_running\"}" },
+		{ { .st = NTFSMAC_DMN_E_STATE, .changed = true },
+		  "{\"ok\":false,\"error\":\"failed\",\"reason\":\"disk_changed\"}" },
 		{ { .st = NTFSMAC_DMN_E_STATE }, "{\"ok\":false,\"error\":\"failed\",\"reason\":\"wrong_state\"}" },
 		{ { .st = NTFSMAC_DMN_E_TIMEOUT }, "" },
 		{ { .st = NTFSMAC_DMN_E_IO }, "" },

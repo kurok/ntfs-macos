@@ -577,7 +577,8 @@ static void test_one_search_per_step(void)
 
 /*
  * U-DMN-UM-12 (T-M7-148): the decision that unmount_run() in main.c makes when the queue comes to a request.
- * Once the stop began no request makes an unmount call, whatever it finds.
+ * Once the stop began no request makes an unmount call, whatever it finds. Nor does one that named another disk
+ * (T-M7-174), in any state, also with force and also during the wait for an indexer.
  */
 static void test_request_decide(void)
 {
@@ -601,12 +602,16 @@ static void test_request_decide(void)
 	size_t i;
 
 	for (i = 0; i < sizeof row / sizeof row[0]; i++) {
-		CHECK_EQ_INT(ntfsmac_unmount_request_decide(false, row[i].state, row[i].waiting, row[i].force,
+		CHECK_EQ_INT(ntfsmac_unmount_request_decide(false, true, row[i].state, row[i].waiting, row[i].force,
 							    row[i].mounted_here),
 			     row[i].want);
-		CHECK_EQ_INT(ntfsmac_unmount_request_decide(true, row[i].state, row[i].waiting, row[i].force,
+		CHECK_EQ_INT(ntfsmac_unmount_request_decide(false, false, row[i].state, row[i].waiting, row[i].force,
 							    row[i].mounted_here),
-			     NTFSMAC_UMRQ_STOPPING);
+			     NTFSMAC_UMRQ_DISK_CHANGED);
+		for (int same = 0; same < 2; same++)
+			CHECK_EQ_INT(ntfsmac_unmount_request_decide(true, same != 0, row[i].state, row[i].waiting,
+								    row[i].force, row[i].mounted_here),
+				     NTFSMAC_UMRQ_STOPPING);
 	}
 }
 

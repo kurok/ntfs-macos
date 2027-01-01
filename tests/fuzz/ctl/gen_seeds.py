@@ -19,6 +19,8 @@ LINES = {
     "status": '{"cmd":"status","bsd":"disk4s1"}',
     "mount": '{"cmd":"mount","bsd":"disk4s1","mode":"ro"}',
     "unmount": '{"cmd":"unmount","bsd":"disk4s1","force":true}',
+    "mount_serial": '{"cmd":"mount","bsd":"disk4s1","serial":"0x0123456789ABCDEF"}',
+    "unmount_serial": '{"cmd":"unmount","bsd":"disk4s1","force":true,"serial":"0x0123456789ABCDEF"}',
     "journal_clear": '{"cmd":"journal_clear","bsd":"disk3s2","confirm_label":"My Disk",'
                      '"confirm_serial":"0A1B2C3D","auth":"%s"}' % AUTH,
     "repair": '{"cmd":"repair","bsd":"disk3s2","action":"sync_mirror","confirm_label":'

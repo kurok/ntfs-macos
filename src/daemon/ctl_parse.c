@@ -50,6 +50,7 @@ enum field {
 	F_BSD,
 	F_MODE,
 	F_FORCE,
+	F_SERIAL,
 	F_ACTION,
 	F_CONFIRM_LABEL,
 	F_CONFIRM_SERIAL,
@@ -66,6 +67,7 @@ static const struct {
 	[F_BSD] = {"bsd", false, NTFSMAC_CTL_BSD_MAX},
 	[F_MODE] = {"mode", false, 7},
 	[F_FORCE] = {"force", true, 0},
+	[F_SERIAL] = {"serial", false, NTFSMAC_CTL_VOLUME_SERIAL_LEN},
 	[F_ACTION] = {"action", false, 15},
 	[F_CONFIRM_LABEL] = {"confirm_label", false, NTFSMAC_CTL_LABEL_MAX},
 	[F_CONFIRM_SERIAL] = {"confirm_serial", false, NTFSMAC_CTL_SERIAL_DIGITS},
@@ -80,8 +82,8 @@ static const struct {
 } cmd_fields[NTFSMAC_CTL_CMD_COUNT_] = {
 	[NTFSMAC_CTL_CMD_LIST] = {0, 0},
 	[NTFSMAC_CTL_CMD_STATUS] = {BIT(F_BSD), 0},
-	[NTFSMAC_CTL_CMD_MOUNT] = {BIT(F_BSD), BIT(F_MODE)},
-	[NTFSMAC_CTL_CMD_UNMOUNT] = {BIT(F_BSD), BIT(F_FORCE)},
+	[NTFSMAC_CTL_CMD_MOUNT] = {BIT(F_BSD), BIT(F_MODE) | BIT(F_SERIAL)},
+	[NTFSMAC_CTL_CMD_UNMOUNT] = {BIT(F_BSD), BIT(F_FORCE) | BIT(F_SERIAL)},
 	[NTFSMAC_CTL_CMD_DOCTOR] = {0, 0},
 	[NTFSMAC_CTL_CMD_VERSION] = {0, 0},
 	/* `auth` is optional here on purpose: a missing form is a refusal of check 4
@@ -345,6 +347,24 @@ static bool normalise_serial(char *s)
 	return true;
 }
 
+/* Exactly the form of `serial` in `status` (put_probe() in report.c): "0x" and 16 upper-case hex digits. */
+static bool decode_serial(const char *s, uint64_t *out)
+{
+	size_t i;
+
+	if (strlen(s) != NTFSMAC_CTL_VOLUME_SERIAL_LEN || s[0] != '0' || s[1] != 'x')
+		return false;
+	*out = 0;
+	for (i = 2; i < NTFSMAC_CTL_VOLUME_SERIAL_LEN; i++) {
+		int h = ntfsmac_hex_digit((unsigned char)s[i]);
+
+		if (h < 0 || (s[i] >= 'a' && s[i] <= 'f'))
+			return false;
+		*out = *out * 16 + (uint64_t)h;
+	}
+	return true;
+}
+
 /* ------------------------------------------------------------------ */
 /* Parser                                                              */
 /* ------------------------------------------------------------------ */
@@ -479,6 +499,11 @@ ntfsmac_ctl_parse_result ntfsmac_ctl_parse_request(const char *line, size_t len,
 	}
 	if (seen & BIT(F_FORCE))
 		out->force = boolean[F_FORCE];
+	if (seen & BIT(F_SERIAL)) {
+		if (!decode_serial(str[F_SERIAL], &out->serial))
+			goto bad;
+		out->has_serial = true;
+	}
 	if (seen & BIT(F_ACTION)) {
 		unsigned a = NTFSMAC_CTL_REPAIR_NONE + 1;
 

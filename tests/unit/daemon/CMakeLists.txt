@@ -41,6 +41,15 @@ endforeach()
 # wait_hook.c takes the place of waitpid() and waitid() (U-SPN-62).
 target_sources(mountwatch_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn/wait_hook.c)
 
+# U-DMN-RD-* (T-M7-174): mount and unmount of one disk in main.c, which the test includes; macOS only, as the program.
+# It sets the console user through a test seam, so the preset `product` has no such test.
+if(APPLE AND NTFSMAC_TEST_SEAMS)
+  add_executable(request_disk_test request_disk_test.c ${PROJECT_SOURCE_DIR}/tests/unit/spawn/kill_guard.c)
+  target_include_directories(request_disk_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn)
+  target_link_libraries(request_disk_test PRIVATE ntfsmac_daemon ntfsmac_options ${CMAKE_DL_LIBS})
+  add_test(NAME daemon.request_disk COMMAND request_disk_test)
+endif()
+
 # T-M7-75, T-M7-121: check.h itself: test_kill(), which the unit tests use in place of kill(), CHECK and REQUIRE.
 add_executable(check_test check_test.c)
 target_include_directories(check_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -54,7 +63,7 @@ target_link_libraries(privops_test PRIVATE ntfsmac_cli ntfsmac_daemon ntfsmac_op
 target_link_libraries(privops_test PRIVATE ntfsmac_journal_testhooks) # U-DMN-PRV-13, as for session_test above
 add_test(NAME daemon.privops COMMAND privops_test)
 
-# U-DMN-UM-11 (T-M7-80): main.c, which no test links, asks for a holder only where the answer is read.
+# U-DMN-UM-11 (T-M7-80): main.c asks for a holder only where the answer is read.
 add_test(NAME daemon.unmount_search_lint COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/unmount_search_lint.sh
          ${PROJECT_SOURCE_DIR}/src/daemon/main.c)
 set_tests_properties(daemon.unmount_search_lint PROPERTIES LABELS scripts)

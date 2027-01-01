@@ -1137,8 +1137,9 @@ ntfsmac_umw_after ntfsmac_umwait_after(ntfsmac_umwait *w, const ntfsmac_umwait_o
  * What happens to an `unmount` request when the queue of the volume comes to it; unmount_run() in main.c does
  * what this function answers. Only CALL and FORCE_WAITING make an unmount call. Once the stop of the daemon
  * began, no request makes one, in any state (T-M7-148): shutdown_vol() is behind it on the same queue, with
- * its own calls and the time limit of the stop. `waiting`: the indexer wait runs. `mounted_here`: the record
- * has a mount point.
+ * its own calls and the time limit of the stop. `same_disk`: the disk is the one that the request named, or the
+ * request named none (vol_is_asked_locked(), T-M7-174). `waiting`: the indexer wait runs. `mounted_here`: the
+ * record has a mount point.
  */
 typedef enum ntfsmac_um_request {
 	NTFSMAC_UMRQ_CALL = 0,      /* mounted: the unmount call */
@@ -1146,11 +1147,12 @@ typedef enum ntfsmac_um_request {
 	NTFSMAC_UMRQ_WAITING,       /* a plain request during that wait: it is under way already */
 	NTFSMAC_UMRQ_RUNNING,       /* an unmount runs, and its own end decides (T-M7-60) */
 	NTFSMAC_UMRQ_WRONG_STATE,   /* not mounted by this daemon */
-	NTFSMAC_UMRQ_STOPPING       /* the daemon stops: left to shutdown_vol() */
+	NTFSMAC_UMRQ_STOPPING,      /* the daemon stops: left to shutdown_vol() */
+	NTFSMAC_UMRQ_DISK_CHANGED   /* not the disk that the request named */
 } ntfsmac_um_request;
 
-ntfsmac_um_request ntfsmac_unmount_request_decide(bool stopping, ntfsmac_vol_state state, bool waiting, bool force,
-						  bool mounted_here);
+ntfsmac_um_request ntfsmac_unmount_request_decide(bool stopping, bool same_disk, ntfsmac_vol_state state,
+						  bool waiting, bool force, bool mounted_here);
 
 /*
  * After the first write error of a session the daemon wants the volume unmounted (section 7). This function
@@ -2239,10 +2241,14 @@ typedef struct ntfsmac_ctl_peer {
 typedef struct ntfsmac_ctl_ops {
 	ntfsmac_dmn_status (*list)(void *ctx, char *reply, size_t cap);
 	ntfsmac_dmn_status (*status)(void *ctx, const char *bsd, char *reply, size_t cap);
-	ntfsmac_dmn_status (*mount)(void *ctx, const char *bsd, bool read_only, char *reply,
-				    size_t cap);
-	ntfsmac_dmn_status (*unmount)(void *ctx, const char *bsd, bool force, char *reply,
-				      size_t cap);
+	/*
+	 * `serial`: act only on the disk with this serial number, and only while the name is its name; any other
+	 * answer is `disk_changed` (T-M7-174). NULL: the request did not say.
+	 */
+	ntfsmac_dmn_status (*mount)(void *ctx, const char *bsd, bool read_only, const uint64_t *serial,
+				    char *reply, size_t cap);
+	ntfsmac_dmn_status (*unmount)(void *ctx, const char *bsd, bool force, const uint64_t *serial,
+				      char *reply, size_t cap);
 	ntfsmac_dmn_status (*doctor)(void *ctx, char *reply, size_t cap);
 	/*
 	 * Called only after checks 1 to 4 of ADR-019 passed. Check 5 (volume gate,

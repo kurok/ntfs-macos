@@ -2290,6 +2290,7 @@ typedef struct attach_req {
 	bool request_ro;
 	bool console_retry;        /* the attach at login (console_retry_run, T-M7-23); only it sets this */
 	unsigned mount_rq;         /* the `mount` request it serves (vol.mount_rq_next), or 0 */
+	vol_ask ask;               /* the disk that the request named (T-M7-174) */
 	dispatch_semaphore_t done; /* signalled at the end; may be NULL. Retained by the sender. */
 } attach_req;
 
@@ -2898,6 +2899,7 @@ static void no_console_end(vol *v, const attach_req *rq, ntfsmac_vol_event ev)
 	if (r == NTFSMAC_VRES_OK) {
 		v->console_ask.manual = !rq->automatic;
 		v->console_ask.request_ro = rq->request_ro;
+		v->console_disk = rq->ask;
 		if (rq->console_retry)
 			v->console_retry = false;
 	}
@@ -2964,7 +2966,7 @@ static void attach_run(void *arg)
 	const char *ro_token;
 	ntfsmac_policy_decision dec;
 	ntfsmac_vol_reason why;
-	bool accepted, device_free = true, vm_held, kept;
+	bool accepted, same_disk, device_free = true, vm_held, kept;
 	kept_left left;
 	char label[NTFSMAC_LABEL_PART_SIZE];
 
@@ -2972,8 +2974,13 @@ static void attach_run(void *arg)
 	memset(&mp, 0, sizeof mp);
 	mp.dirfd = -1;
 	pthread_mutex_lock(&g_mu);
+	same_disk = vol_is_asked_locked(v, &rq->ask);
 	accepted = ntfsmac_volume_accepts_mount(&v->sm);
 	pthread_mutex_unlock(&g_mu);
+	if (!same_disk) { /* T-M7-174: the disk went while the request was queued */
+		NTFSMAC_LOGW("%s: the disk is not the one that the mount request named: nothing is done", v->bsd);
+		goto skipped;
+	}
 	if (!accepted) {
 		NTFSMAC_LOGW("%s: attach ignored in state %s", v->bsd, ntfsmac_vol_state_name(vol_state(v)));
 		goto skipped;
@@ -3117,9 +3124,25 @@ static void attach_run(void *arg)
 	pthread_mutex_lock(&g_mu);
 	(void)ntfsmac_volrec_set_verdict(&v->rec, pv); /* the one place a verdict is stored */
 	copy_str(v->label, sizeof v->label, label);
+	/*
+	 * T-M7-174: the same question for the disk that descriptor A really has open, before anything is mounted or
+	 * written: another disk can have the name before macOS has told the daemon. From here on the session
+	 * compares each new descriptor with the boot sector of this one.
+	 */
+	same_disk = vol_is_asked_locked(v, &rq->ask);
+	if (!same_disk && rq->mount_rq != 0)
+		v->mount_rq_changed = rq->mount_rq;
 	pthread_mutex_unlock(&g_mu);
 	/* After the verdict: a repair that finds the disk not Probing knows its codes (T-M7-81). */
 	(void)sm_apply(v, NTFSMAC_VEV_PROBE_DONE, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
+	if (!same_disk) {
+		NTFSMAC_LOGW("%s: the disk that was opened is not the one that the mount request named: not mounted",
+			     v->bsd);
+		device_free = attach_refuse(rq, fd, &mp, rd, wr,
+					    pv->serial != 0 ? NTFSMAC_VREASON_BINDING : NTFSMAC_VREASON_PROBE_FAILED,
+					    NULL, false);
+		goto out;
+	}
 
 	/* Step 5: the policy, with the journal (on the journal queue). */
 	memset(&da, 0, sizeof da);
@@ -3489,7 +3512,10 @@ skipped:
 	/* T-M7-37: the request that asked for this attach is told that nothing was started */
 	if (rq->mount_rq != 0) {
 		pthread_mutex_lock(&g_mu);
-		v->mount_rq_skipped = rq->mount_rq;
+		if (same_disk)
+			v->mount_rq_skipped = rq->mount_rq;
+		else
+			v->mount_rq_changed = rq->mount_rq;
 		pthread_mutex_unlock(&g_mu);
 	}
 out:
@@ -3534,11 +3560,13 @@ static void disk_gone_run(void *arg)
 typedef struct unmount_req {
 	vol *v;
 	bool force;
+	vol_ask ask; /* the disk that the request named (T-M7-174) */
 	ntfsmac_dmn_status st;
 	pid_t busy;
 	bool waiting; /* the volume waits for Spotlight / Quick Look: answer "started" */
 	bool running; /* E_STATE because the volume is already Unmounting: answer "unmount_running" */
 	bool stopping; /* E_STATE because the daemon stops: answer "stopping" */
+	bool changed;  /* E_STATE because it is not the disk of the request: answer "disk_changed" */
 } unmount_req;
 
 /* The real operations of the indexer wait (ADR-028). */
@@ -3663,8 +3691,17 @@ static void unmount_run(void *arg)
 {
 	unmount_req *u = arg;
 	vol *v = u->v;
+	bool same_disk;
 
-	switch (ntfsmac_unmount_request_decide(stopping(), vol_state(v), v->um.waiting, u->force, v->mp_valid)) {
+	/*
+	 * T-M7-174: asked here, on the queue on which a disk goes and appears. What is unmounted below is the mount
+	 * that this record made for the disk of its verdict, never what has the BSD name now.
+	 */
+	pthread_mutex_lock(&g_mu);
+	same_disk = vol_is_asked_locked(v, &u->ask);
+	pthread_mutex_unlock(&g_mu);
+	switch (ntfsmac_unmount_request_decide(stopping(), same_disk, vol_state(v), v->um.waiting, u->force,
+					       v->mp_valid)) {
 	case NTFSMAC_UMRQ_CALL:
 		unmount_error_again(v);
 		break;
@@ -3698,6 +3735,11 @@ static void unmount_run(void *arg)
 			     v->bsd);
 		u->st = NTFSMAC_DMN_E_STATE;
 		u->stopping = true;
+		return;
+	case NTFSMAC_UMRQ_DISK_CHANGED:
+		NTFSMAC_LOGW("%s: the disk is not the one that the unmount request named: nothing is done", v->bsd);
+		u->st = NTFSMAC_DMN_E_STATE;
+		u->changed = true;
 		return;
 	}
 	(void)sm_apply(v, NTFSMAC_VEV_UNMOUNT, NTFSMAC_VMODE_NONE, NTFSMAC_VREASON_NONE, NULL);
@@ -3785,6 +3827,7 @@ static void console_retry_run(void *arg)
 	attach_req *rq = NULL;
 	ntfsmac_volume sm;
 	ntfsmac_console_ask ask;
+	vol_ask disk;
 	ntfsmac_console_plan plan;
 	ntfsmac_vol_reason end;
 	bool apple, passive_ok, held, waits, automatic = true, request_ro = false, ran = false;
@@ -3792,6 +3835,7 @@ static void console_retry_run(void *arg)
 	pthread_mutex_lock(&g_mu);
 	sm = v->sm;
 	ask = v->console_ask;
+	disk = v->console_disk;
 	apple = v->apple_mounted;
 	pthread_mutex_unlock(&g_mu);
 	/* passive mode, as for the kind of attach that was asked (cb_disk_appeared, op_mount_held) */
@@ -3822,6 +3866,7 @@ static void console_retry_run(void *arg)
 			     automatic ? "automatic" : "the earlier mount request",
 			     request_ro ? ", read-only" : "");
 		rq->console_retry = true;
+		rq->ask = disk; /* the disk that the earlier request named; an automatic attach named none */
 		attach_run(rq); /* already on the volume's queue; attach_run frees rq */
 		rq = NULL;
 		ran = true;
@@ -4317,8 +4362,8 @@ static ntfsmac_dmn_status op_status(void *ctx, const char *bsd, char *reply, siz
  * flow and waits a short time. A reply with result "started" means: look at `list`; a volume that
  * is Failed by then gives a failed reply with its reason (ntfsmac_report_mount_reply()).
  */
-static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only, char *reply,
-					size_t cap);
+static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only, const uint64_t *serial,
+					char *reply, size_t cap);
 
 /* The answer to a request that comes, or whose turn comes, once the daemon stops. */
 static ntfsmac_dmn_status stopping_reply(char *reply, size_t cap)
@@ -4326,7 +4371,14 @@ static ntfsmac_dmn_status stopping_reply(char *reply, size_t cap)
 	return ntfsmac_report_failed(NTFSMAC_DMN_E_STATE, NTFSMAC_CTL_REASON_STOPPING, reply, cap);
 }
 
-static ntfsmac_dmn_status op_mount(void *ctx, const char *bsd, bool read_only, char *reply, size_t cap)
+/* T-M7-174: what a request is told when the disk is not the one that it named. */
+static ntfsmac_dmn_status disk_changed_reply(char *reply, size_t cap)
+{
+	return ntfsmac_report_failed(NTFSMAC_DMN_E_STATE, NTFSMAC_CTL_REASON_DISK_CHANGED, reply, cap);
+}
+
+static ntfsmac_dmn_status op_mount(void *ctx, const char *bsd, bool read_only, const uint64_t *serial, char *reply,
+				   size_t cap)
 {
 	vol *v = vol_hold(bsd); /* not taken over by another name while the request runs (T-M7-15) */
 	ntfsmac_dmn_status st;
@@ -4334,26 +4386,31 @@ static ntfsmac_dmn_status op_mount(void *ctx, const char *bsd, bool read_only, c
 	(void)ctx;
 	if (v == NULL)
 		return no_volume(reply, cap);
-	st = op_mount_held(v, bsd, read_only, reply, cap);
+	st = op_mount_held(v, bsd, read_only, serial, reply, cap);
 	vol_release(v);
 	return st;
 }
 
-static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only, char *reply,
-					size_t cap)
+static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only, const uint64_t *serial,
+					char *reply, size_t cap)
 {
 	dispatch_semaphore_t done;
 	attach_req *rq;
+	vol_ask ask;
 	unsigned rq_id;
-	bool apple;
+	bool apple, same_disk;
 	const char *refusal;
 
 	if (stopping()) /* T-M7-28: no new attach while the daemon stops */
 		return stopping_reply(reply, cap);
 	pthread_mutex_lock(&g_mu);
+	ask = vol_ask_locked(v, serial);
+	same_disk = vol_is_asked_locked(v, &ask); /* asked again when its turn comes (attach_run) */
 	refusal = ntfsmac_volume_mount_refusal(&v->sm); /* a fixed string */
 	apple = v->apple_mounted;
 	pthread_mutex_unlock(&g_mu);
+	if (!same_disk) /* before the state, which is that of another disk */
+		return disk_changed_reply(reply, cap);
 	if (refusal != NULL) /* not_ntfs (T-M7-11) or wrong_state: no unmount, no dissent */
 		return ntfsmac_report_failed(NTFSMAC_DMN_E_STATE, refusal, reply, cap);
 	if (!passive_mode_allows(true, apple))
@@ -4377,6 +4434,7 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 	rq_id = v->mount_rq_next;
 	pthread_mutex_unlock(&g_mu);
 	rq->mount_rq = rq_id;
+	rq->ask = ask;
 	/* A request is not an automatic attach (section 3.2, `automatic` false). Our dissent stays. */
 	(void)da_dissent(bsd);
 	dispatch_async_f(v->q, rq, attach_run); /* which frees `rq` */
@@ -4387,7 +4445,7 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 		vol_view view;
 		ntfsmac_report_vol rv;
 		ntfsmac_vol_state s;
-		ntfsmac_mount_rq_state rs = NTFSMAC_MOUNT_RQ_WAITING;
+		ntfsmac_mount_rq_state rs;
 
 		pthread_mutex_lock(&g_mu);
 		vol_view_locked(v, &view);
@@ -4401,10 +4459,7 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 		 * not_ntfs, the disk went) ends at once without starting. An attach of the system
 		 * leaves the started id alone, so a Failed seen after the start is this request's own.
 		 */
-		if (v->mount_rq_started == rq_id)
-			rs = NTFSMAC_MOUNT_RQ_BEGUN;
-		else if (v->mount_rq_skipped == rq_id)
-			rs = NTFSMAC_MOUNT_RQ_NOT_STARTED;
+		rs = vol_mount_rq_locked(v, rq_id, &ask);
 		pthread_mutex_unlock(&g_mu);
 		vol_view_report(&view, &rv);
 		/* T-M7-37: an attach that ended Failed is a failed request (exit status 1 of the CLI) */
@@ -4412,9 +4467,10 @@ static ntfsmac_dmn_status op_mount_held(vol *v, const char *bsd, bool read_only,
 	}
 }
 
-static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_t cap);
+static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, const uint64_t *serial, char *reply, size_t cap);
 
-static ntfsmac_dmn_status op_unmount(void *ctx, const char *bsd, bool force, char *reply, size_t cap)
+static ntfsmac_dmn_status op_unmount(void *ctx, const char *bsd, bool force, const uint64_t *serial, char *reply,
+				     size_t cap)
 {
 	vol *v = vol_hold(bsd); /* not taken over by another name while the request runs (T-M7-15) */
 	ntfsmac_dmn_status st;
@@ -4422,21 +4478,28 @@ static ntfsmac_dmn_status op_unmount(void *ctx, const char *bsd, bool force, cha
 	(void)ctx;
 	if (v == NULL)
 		return no_volume(reply, cap);
-	st = op_unmount_held(v, force, reply, cap);
+	st = op_unmount_held(v, force, serial, reply, cap);
 	vol_release(v);
 	return st;
 }
 
-static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_t cap)
+static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, const uint64_t *serial, char *reply, size_t cap)
 {
 	unmount_req u;
 	ntfsmac_report_unmount a;
+	bool same_disk;
 
 	if (stopping()) /* T-M7-148: at once; the stop waits for the request that the socket serves */
 		return stopping_reply(reply, cap);
 	memset(&u, 0, sizeof u);
 	u.v = v;
 	u.force = force;
+	pthread_mutex_lock(&g_mu);
+	u.ask = vol_ask_locked(v, serial);
+	same_disk = vol_is_asked_locked(v, &u.ask); /* asked again when its turn comes (unmount_run) */
+	pthread_mutex_unlock(&g_mu);
+	if (!same_disk)
+		return disk_changed_reply(reply, cap);
 	/* The control socket answers within 5 s: wait less than that, the rest shows in `list`. */
 	switch (ntfsmac_queue_call_bounded(v->q, &u, sizeof u, unmount_run, REQUEST_WAIT_MS + 1000u)) {
 	case NTFSMAC_QCALL_DONE:
@@ -4449,7 +4512,8 @@ static ntfsmac_dmn_status op_unmount_held(vol *v, bool force, char *reply, size_
 	case NTFSMAC_QCALL_NOT_QUEUED:
 		return NTFSMAC_DMN_E_IO;
 	}
-	a = (ntfsmac_report_unmount){ .st = u.st, .busy = u.busy, .waiting = u.waiting, .running = u.running, .stopping = u.stopping };
+	a = (ntfsmac_report_unmount){ .st = u.st, .busy = u.busy, .waiting = u.waiting, .running = u.running,
+				      .stopping = u.stopping, .changed = u.changed };
 	return ntfsmac_report_unmount_reply(&a, reply, cap);
 }
 

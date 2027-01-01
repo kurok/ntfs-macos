@@ -914,6 +914,21 @@ static void test_render(void)
 	CHECK(strstr(c.err, "ntfsmac: The volume is not mounted by ntfsmac. See `ntfsmac list`.\n") != NULL);
 	CHECK_EQ_INT(c.outlen, 0);
 	cap_free(&c);
+	/* T-M7-174: the disk is another one than the request named: one text for both commands */
+#define DISK_CHANGED_TEXT                                                                                   \
+	"The disk that has this name now is not the one that was asked for, or the daemon could not tell. " \
+	"The request was not carried out. See `ntfsmac list`."
+	for (int k = 0; k < 2; k++) {
+		cap_open(&c);
+		rc = ntfsmac_cli_render(&c.ctx, k == 0 ? NTFSMAC_CTL_CMD_MOUNT : NTFSMAC_CTL_CMD_UNMOUNT,
+					"{\"ok\":false,\"error\":\"failed\",\"reason\":\"disk_changed\"}");
+		cap_close(&c);
+		CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
+		CHECK(strcmp(c.err, k == 0 ? "ntfsmac: " DISK_CHANGED_TEXT " (reason: disk_changed)\n"
+					   : "ntfsmac: " DISK_CHANGED_TEXT "\n") == 0);
+		CHECK_EQ_INT(c.outlen, 0);
+		cap_free(&c);
+	}
 	/* T-M7-38: a reason or status word that no table knows is printed escaped after the generic text */
 	cap_open(&c);
 	rc = ntfsmac_cli_render(&c.ctx, NTFSMAC_CTL_CMD_MOUNT,

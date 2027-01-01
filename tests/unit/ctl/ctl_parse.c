@@ -6,6 +6,7 @@
  *   03 oversize lines, unknown commands, misplaced and malformed fields
  *   04 escapes, UTF-8 and the wire-name tables
  *   05 control code points (C0, DEL, C1) in any string value
+ *   06 the field `serial` of mount and unmount (T-M7-174)
  */
 #include <stdlib.h>
 #include <string.h>
@@ -205,6 +206,65 @@ static void test_fields(void)
 	}
 }
 
+/* U-CTL-PARSE-06 (T-M7-174): only the form that `status` sends, only on mount and unmount. */
+static void test_serial(void)
+{
+	static const char *const bad[] = {
+		"\"\"", "\"0x\"", "\"0x0123456789ABCDE\"", "\"0x0123456789ABCDEF0\"", "\"0123456789ABCDEF\"",
+		"\"0123456789ABCDEF01\"", "\"0X0123456789ABCDEF\"", "\"0x0123456789abcdef\"", "\"0x0123456789ABCDEf\"",
+		"\"0x0123456789ABCDEG\"", "\" 0x123456789ABCDEF\"", "\"0x+123456789ABCDEF\"", "\"0x 123456789ABCDEF\"",
+		"\"0x0123456789ABCD\\u00e9\"", "\"0x0123456789ABCDE\\u0001\"", "1311768467463790320", "true", "null", "{}",
+		"[\"0x0123456789ABCDEF\"]",
+	};
+	static const char *const other[] = {
+		"\"cmd\":\"list\"", "\"cmd\":\"doctor\"", "\"cmd\":\"version\"", "\"cmd\":\"status\",\"bsd\":\"disk4s1\"",
+		"\"cmd\":\"journal_clear\",\"bsd\":\"disk4s1\",\"confirm_label\":\"x\",\"confirm_serial\":\"00000000\"",
+		("\"cmd\":\"repair\",\"bsd\":\"disk4s1\",\"action\":\"clear_dirty\",\"confirm_label\":\"x\","
+		"\"confirm_serial\":\"00000000\""),
+	};
+	static const char *const cmds[] = {"mount", "unmount"};
+	ntfsmac_ctl_request r;
+	char line[256];
+	size_t c, i;
+
+	for (c = 0; c < 2; c++) {
+		snprintf(line, sizeof line, "{\"cmd\":\"%s\",\"bsd\":\"disk4s1\",\"serial\":\"0x0123456789ABCDEF\"}", cmds[c]);
+		CHECK_EQ_INT(P(line), NTFSMAC_CTL_PARSE_OK);
+		CHECK(r.has_serial && r.serial == 0x0123456789ABCDEFull);
+		snprintf(line, sizeof line, "{\"serial\":\"0xFEDCBA9876543210\",\"cmd\":\"%s\",\"bsd\":\"disk4s1\"}", cmds[c]);
+		CHECK_EQ_INT(P(line), NTFSMAC_CTL_PARSE_OK);
+		CHECK(r.has_serial && r.serial == 0xFEDCBA9876543210ull);
+		/* `status` sends this form for a number that was not read: the daemon refuses it, not the parser */
+		snprintf(line, sizeof line, "{\"cmd\":\"%s\",\"bsd\":\"disk4s1\",\"serial\":\"0x0000000000000000\"}", cmds[c]);
+		CHECK_EQ_INT(P(line), NTFSMAC_CTL_PARSE_OK);
+		CHECK(r.has_serial && r.serial == 0);
+		snprintf(line, sizeof line, "{\"cmd\":\"%s\",\"bsd\":\"disk4s1\"}", cmds[c]);
+		CHECK_EQ_INT(P(line), NTFSMAC_CTL_PARSE_OK);
+		CHECK(!r.has_serial);
+		snprintf(line, sizeof line, "{\"cmd\":\"%s\",\"bsd\":\"disk4s1\",\"serial\":\"0x0123456789ABCDEF\","
+			 "\"serial\":\"0x0123456789ABCDEF\"}", cmds[c]);
+		CHECK_EQ_INT(P(line), NTFSMAC_CTL_PARSE_BAD_FIELD);
+		snprintf(line, sizeof line, "{\"cmd\":\"%s\",\"serial\":\"0x0123456789ABCDEF\"}", cmds[c]); /* no bsd */
+		CHECK_EQ_INT(P(line), NTFSMAC_CTL_PARSE_BAD_FIELD);
+		for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+			snprintf(line, sizeof line, "{\"cmd\":\"%s\",\"bsd\":\"disk4s1\",\"serial\":%s}", cmds[c], bad[i]);
+			if (P(line) != NTFSMAC_CTL_PARSE_BAD_FIELD)
+				fprintf(stderr, "accepted or another error: %s\n", line);
+			CHECK_EQ_INT(P(line), NTFSMAC_CTL_PARSE_BAD_FIELD);
+		}
+	}
+	CHECK_EQ_INT(P("{\"cmd\":\"mount\",\"bsd\":\"disk4s1\",\"mode\":\"ro\",\"serial\":\"0x0123456789ABCDEF\"}"), NTFSMAC_CTL_PARSE_OK);
+	CHECK(r.read_only && r.has_serial);
+	CHECK_EQ_INT(P("{\"cmd\":\"unmount\",\"bsd\":\"disk4s1\",\"serial\":\"0x0123456789ABCDEF\",\"force\":true}"), NTFSMAC_CTL_PARSE_OK);
+	CHECK(r.force && r.has_serial);
+	for (i = 0; i < sizeof other / sizeof other[0]; i++) {
+		snprintf(line, sizeof line, "{%s}", other[i]);
+		CHECK_EQ_INT(P(line), NTFSMAC_CTL_PARSE_OK);
+		snprintf(line, sizeof line, "{%s,\"serial\":\"0x0123456789ABCDEF\"}", other[i]);
+		CHECK_EQ_INT(P(line), NTFSMAC_CTL_PARSE_BAD_FIELD);
+	}
+}
+
 static void test_bsd(void)
 {
 	static const char *const good[] = {"disk0", "disk4", "disk4s1", "disk123s456", "disk999999",
@@ -343,6 +403,7 @@ static void test_wire_words(void)
 		     "REASON:no_volume:JOURNAL_CLEAR REASON:no_volume:REPAIR REASON:journal_busy:STATUS "
 		     "REASON:stopping:MOUNT REASON:stopping:UNMOUNT REASON:not_ntfs:MOUNT REASON:wrong_state:MOUNT "
 		     "REASON:wrong_state:UNMOUNT REASON:unmount_running:MOUNT REASON:unmount_running:UNMOUNT "
+		     "REASON:disk_changed:MOUNT REASON:disk_changed:UNMOUNT "
 		     "REASON:passive_mode:MOUNT REASON:device_busy:REPAIR REASON:probe_failed:JOURNAL_CLEAR "
 		     "REASON:probe_failed:REPAIR REASON:entry_changed:JOURNAL_CLEAR REASON:journal:JOURNAL_CLEAR "
 		     "REASON:volmark_refused:REPAIR REASON:binding:REPAIR REASON:volmark_failed:REPAIR "
@@ -357,6 +418,7 @@ int main(void)
 	test_valid();
 	test_bad_json();
 	test_fields();
+	test_serial();
 	test_bsd();
 	test_escapes();
 	test_control();

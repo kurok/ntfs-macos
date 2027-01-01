@@ -84,6 +84,7 @@ table; here they are about the command.
 | `no_volume` | all with a volume | The daemon does not know this volume. `ntfsmac list` shows the names. |
 | `wrong_state` | `mount`, `unmount` | `mount`: the volume is already mounted, or is being mounted. `unmount`: `ntfsmac` has not mounted it. |
 | `unmount_running` | `mount`, `unmount` | An unmount of the volume is still running. Do not unplug the disk. |
+| `disk_changed` | `mount`, `unmount` | The request named a disk by its serial number, and the disk that has this name now is another one, or the daemon does not know its number. Nothing was mounted or unmounted. `ntfsmac` itself does not send the number. |
 | `busy` | `unmount` | The volume is in use. This word is in the member `status` of the reply, with one process that holds it in `busy_pid`, or 0 when none is known. |
 | `not_ntfs` | `mount` | The volume is not NTFS. |
 | `passive_mode` | `mount` | Another NTFS driver is installed. |

@@ -5,8 +5,9 @@ What ntfs-macos does not do, or does differently from what you may expect on a M
 Read it before you trust a volume with data you cannot lose. Installation is in
 [INSTALL.md](INSTALL.md).
 
-The product is verified in virtual machines on macOS 27 (Apple silicon) and on disk images. It has
-not been run against real USB drives, Windows `chkdsk` or Time Machine yet (Environment C,
+The product is verified in virtual machines on macOS 27 (Apple silicon) and on disk images. Only
+one USB stick was tried by hand (mount, copy a file, eject). The hardware test, Windows `chkdsk` and
+Time Machine have not been run yet (Environment C,
 `docs/HARDWARE_TEST_PROTOCOL.md`, criterion 5.8 of `docs/IMPLEMENTATION_PLAN.md`). Statements about
 a drive cache therefore rest on the macOS flush call being made, not on a measured drive.
 
@@ -162,7 +163,9 @@ These are recorded in the repository and are not part of the table above.
 - **Two volumes that end at once.** When two ejected volumes of one disk end within milliseconds, both can ask for the
   eject of the disk, and the notice of one can then say that the disk was not ejected although it was.
 - **Not ejected.** A disk with another volume in use, and a disk that macOS does not call ejectable; the notice says why.
-- **Not measured.** A real USB drive, and what log out, restart and shut down ask. The daemon ejects nothing while it stops.
+- **Measured on hardware.** One USB stick, by hand, on macOS 27.3.1 (2026-12-31 and 2027-01-01): ejected both times
+  ([evidence](../tests/results/evidence/hardware-2026-12-31-usb-stick/README.md)).
+- **Not measured.** An SSD or hard disk in a USB case, and what log out, restart and shut down ask. The daemon ejects nothing while it stops.
 
 ### `ntfsmac unmount` can wait for Spotlight and Quick Look (ADR-028, still proposed)
 

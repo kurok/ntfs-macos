@@ -5,9 +5,10 @@ This page is for people who install the release package `ntfs-macos-<label>.pkg`
 [LIMITATIONS.md](LIMITATIONS.md) first: it lists what the product does not guarantee, durability
 and access control included.
 
-> **Pre-release.** The package is verified in virtual machines and on disk images. It has not been
-> run against real USB drives yet (`docs/HARDWARE_TEST_PROTOCOL.md`). Keep a copy of every volume
-> you care about until it has.
+> **Pre-release.** The package is verified in virtual machines and on disk images. On real
+> hardware only one USB stick was tried by hand; the hardware test
+> (`docs/HARDWARE_TEST_PROTOCOL.md`) has not been run yet. Keep a copy of every volume you care about
+> until it has.
 
 ## Requirements
 

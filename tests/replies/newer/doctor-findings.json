@@ -1,0 +1,1 @@
+{"findings":[{"name":"macfuse_installed","cause":"none","value":0,"ok":true,"code":1},{"code":19,"ok":true,"value":1,"name":"disk_health"},{"code":20,"ok":false,"value":3,"name":"clock_skew","cause":"no_network"},{"code":9,"ok":false,"value":2,"name":"journal_entries"}],"checked_at":"2030-01-01T00:00:00Z","ok":true}

@@ -1,0 +1,1 @@
+{"volumes":[{"reason":"too_cold","mountpoint":"","mount":"none","state":"Checking","label":"Disk","bsd":"disk4s1","size":1000204886016},{"bsd":"disk5s1","label":"Photos","state":"Mounted","mount":"rw","mountpoint":"/Volumes/Photos","reason":"","last_session":{"end":"clean"}}],"next":null,"ok":true}

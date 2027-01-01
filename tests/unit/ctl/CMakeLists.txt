@@ -9,18 +9,24 @@
 # check.h, the CHECK and REQUIRE macros of the unit tests
 include_directories(${PROJECT_SOURCE_DIR}/tests/common)
 
-foreach(t parse peer handle fuzz socket cli xpc)
+foreach(t parse peer handle fuzz socket cli xpc replies)
   add_executable(ctl_${t} ctl_${t}.c)
   target_include_directories(ctl_${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(ctl_${t} PRIVATE ntfsmac_cli ntfsmac_options)
   add_test(NAME ctl.${t} COMMAND ctl_${t})
 endforeach()
 # T-M7-167: the version that the replies and `ntfsmac --version` must give
-foreach(t handle socket cli)
+foreach(t handle socket cli replies)
   target_compile_definitions(ctl_${t} PRIVATE NTFSMAC_TEST_VERSION="${PROJECT_VERSION}")
 endforeach()
 # U-CTL-CLI-11 (T-M7-141) compares the tables of this document with the words in the code
 target_compile_definitions(ctl_cli PRIVATE NTFSMAC_REASONS_DOC="${PROJECT_SOURCE_DIR}/docs/REASONS.md")
+# T-M7-172: the recorded replies that the daemon, the CLI and a later Mac app share
+target_compile_definitions(ctl_replies PRIVATE NTFSMAC_REPLIES_DIR="${PROJECT_SOURCE_DIR}/tests/replies")
+# the library brings code that calls kill(): kill_guard.c takes its place (U-SPN-59)
+target_sources(ctl_replies PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn/kill_guard.c)
+target_include_directories(ctl_replies PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn)
+target_link_libraries(ctl_replies PRIVATE ${CMAKE_DL_LIBS})
 set_tests_properties(ctl.socket PROPERTIES TIMEOUT 60)
 set_tests_properties(ctl.fuzz PROPERTIES TIMEOUT 120)
 add_test(NAME ctl.no_fd_passing_lint COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/no_fd_passing_lint.sh ${PROJECT_SOURCE_DIR}/src)

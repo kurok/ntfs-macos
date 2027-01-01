@@ -875,7 +875,7 @@ A daemon serves exactly one number. When the number rises, a client can support 
 **Consequences.**
 
 - No code changes with this ADR itself. The points a, b, e and f are work of their own. b is done; e comes before the first release that answers `version`. a comes before the contract covers `value`. f needs its own design and can come later.
-- Each change of a reply needs one question in the review: addition or break? `U-CTL-WIRE-01` guards the word lists of `ctl_proto.h`, but not the words of `result` and `mode` (`started`, `mounted`, `unmounting`, `ro`, `auto`), and `U-CTL-WIRE-02` the `journal` member of `status`. No test for the daemon and the app together guards the rest of the form yet; recorded replies that both use have to do that. Until they exist, only the review does.
+- Each change of a reply needs one question in the review: addition or break? `U-CTL-WIRE-01` guards the word lists of `ctl_proto.h`, but not the words of `result` and `mode` (`started`, `mounted`, `unmounting`, `ro`, `auto`), and `U-CTL-WIRE-02` the `journal` member of `status`. The recorded replies in `tests/replies` guard the rest of the form (T-M7-172): the daemon must make them byte for byte and `ntfsmac` must read them (`U-CTL-REC-01` to `03`). The app has to use the same files.
 - Names, words and codes that are bad stay until the next number.
 - An app that meets an unknown word is less helpful than `ntfsmac` of the same package, but it is not wrong.
 - A new number cuts off each older client at once, because a daemon serves only one. It is for the case where nothing else works.

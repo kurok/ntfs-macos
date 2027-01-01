@@ -181,7 +181,8 @@ The package checks the Mac before it copies anything and stops with a reason in 
 | An NTFS volume is in use: a program has a file open on it, or a copy to it runs. The upgrade first unmounts the volumes that ntfs-macos has mounted and refuses when one cannot be unmounted, with nothing installed or removed and the running version still serving the volume | Quit the program or wait for the copy to end, eject the volume in Finder, then run the installer again. Volumes that the installer had already unmounted are named in the message; attach them again or run `ntfsmac mount`. |
 
 An upgrade over an install of this package is not refused for any other reason. Idle NTFS volumes
-are unmounted before the upgrade and mounted again by the new version.
+are unmounted before the upgrade and mounted again by the new version. A USB disk is mounted
+again only after you have given the new version Full Disk Access ("First use", step 2).
 
 ### If the installation fails after the files are copied
 
@@ -219,8 +220,9 @@ that the job could not be unloaded, the daemon may run now: run
    restart the Mac. The permission lets the daemon read every file on this Mac. It uses it only for
    disks that can hold NTFS; `ntfsmac doctor` also opens the system's privacy database to see if the
    permission is there, and reads nothing from it. Without it a USB disk stays with macOS, read-only, and
-   `ntfsmac list` shows it `Failed` with the reason `disk_access`. Not tested yet: if the permission
-   survives an upgrade. If `disk_access` comes back after one, remove the entry and add it again.
+   `ntfsmac list` shows it `Failed` with the reason `disk_access`.
+   **After every upgrade** do this step again: macOS ties the permission to one build of the daemon, and the old entry still
+   looks turned on. Remove `ntfsmacd` from the list with the minus button and add it again.
 3. **Check the installation.**
 
    ```sh

@@ -315,6 +315,11 @@ const char *ntfsmac_cli_warning_text(const char *word)
 	return NULL;
 }
 
+#define EXT_SETTINGS "System Settings > General > Login Items & Extensions > File System Extensions"
+#define ACCESS_HELP                                                                                      \
+	"Add /usr/local/libexec/ntfs-macos/ntfsmacd in System Settings > Privacy & Security > Full Disk " \
+	"Access and turn it on, then restart the Mac."
+
 /*
  * Text of one `doctor` finding. The codes are those of ntfsmac_doctor_code in
  * src/daemon/internal.h, which the daemon sends as numbers (no disk-derived string is ever in a
@@ -343,10 +348,15 @@ const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, si
 	case NTFSMAC_CLI_DOCTOR_MACFUSE_EXTENSION:
 		if (ok)
 			return "The macFUSE file system extension is enabled.";
-		return value == NTFSMAC_CLI_DOCTOR_EXT_NOT_APPROVED
-			       ? "The macFUSE file system extension is not approved: approve it in System "
-				 "Settings, then restart."
-			       : "The state of the macFUSE file system extension could not be read.";
+		if (value == NTFSMAC_CLI_DOCTOR_EXT_NOT_APPROVED)
+			return "The macFUSE file system extension is not approved, so no NTFS volume is mounted. Turn "
+			       "on macFUSE and macFUSE (local) in " EXT_SETTINGS ".";
+		if (value == NTFSMAC_CLI_DOCTOR_EXT_NOT_FOUND)
+			return "macOS does not know the macFUSE file system extension, so no NTFS volume is mounted. "
+			       "Restart the Mac, then turn on macFUSE and macFUSE (local) in " EXT_SETTINGS ". If they are "
+			       "not there, reinstall macFUSE.";
+		return "It could not be determined if the macFUSE file system extension is on. If volumes do not "
+		       "mount, look at macFUSE (local) in " EXT_SETTINGS ".";
 	case NTFSMAC_CLI_DOCTOR_CONFLICT_NONE:
 		return "No other NTFS driver is installed.";
 	case NTFSMAC_CLI_DOCTOR_CONFLICT_PARAGON:
@@ -463,6 +473,16 @@ const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, si
 		       "volumes, so it did not check the volumes left open by this Mac: a read/write volume "
 		       "may be mounted without a warning. Eject any NTFS volume you did not mount before you "
 		       "unplug its disk.";
+	case NTFSMAC_CLI_DOCTOR_DISK_ACCESS:
+		/* T-M7-162; the path is the fixed one of packaging/manifest.txt */
+		if (ok)
+			return value == NTFSMAC_CLI_DOCTOR_ACCESS_UNKNOWN
+				       ? "It could not be determined if the NTFS daemon has Full Disk Access."
+				       : "The NTFS daemon has Full Disk Access.";
+		return value == NTFSMAC_CLI_DOCTOR_ACCESS_REFUSED
+			       ? "macOS refused the NTFS daemon access to a disk. " ACCESS_HELP
+			       : "The NTFS daemon has no Full Disk Access, so macOS does not let it read a USB "
+				 "disk. " ACCESS_HELP;
 	default:
 		return NULL;
 	}

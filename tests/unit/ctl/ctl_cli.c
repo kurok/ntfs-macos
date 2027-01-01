@@ -60,6 +60,10 @@ _Static_assert(1 == (int)NTFSMAC_LIB_BAD_PATH && 2 == (int)NTFSMAC_LIB_UNREADABL
 _Static_assert(5 == (int)NTFSMAC_LIB_DIR_WRITABLE && 9 == (int)NTFSMAC_LIB_FILE_WRITABLE,
 	       "the CLI text of a libfuse owner or mode");
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_EXT_NOT_APPROVED == (int)NTFSMAC_EXT_NOT_APPROVED, "ext state");
+_Static_assert((int)NTFSMAC_CLI_DOCTOR_EXT_NOT_FOUND == (int)NTFSMAC_EXT_NOT_FOUND, "ext state");
+_Static_assert((int)NTFSMAC_CLI_DOCTOR_DISK_ACCESS == (int)NTFSMAC_DOCTOR_DISK_ACCESS, "doctor code");
+_Static_assert((int)NTFSMAC_CLI_DOCTOR_ACCESS_REFUSED == (int)NTFSMAC_ACCESS_REFUSED, "disk access");
+_Static_assert((int)NTFSMAC_CLI_DOCTOR_ACCESS_UNKNOWN == (int)NTFSMAC_ACCESS_UNKNOWN, "disk access");
 _Static_assert(NTFSMAC_CLI_MACFUSE_MIN_MAJOR == NTFSMAC_MACFUSE_MIN_MAJOR, "macFUSE minimum");
 _Static_assert(NTFSMAC_CLI_MACFUSE_MIN_MINOR == NTFSMAC_MACFUSE_MIN_MINOR, "macFUSE minimum");
 /* U-CTL-CLI-12: the CLI does not give up on a daemon that is alive and only busy */
@@ -540,7 +544,24 @@ static void test_render(void)
 			     "The last daemon start could not read the session journal or the list of mounted volumes, "
 			     "so it did not check the volumes left open by this Mac: a read/write volume may be mounted "
 			     "without a warning. Eject any NTFS volume you did not mount before you unplug its disk.") == 0);
-		CHECK(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE + 1, true, 0, b, sizeof b) == NULL);
+		/* T-M7-162, T-M7-163: each says what to do and where; "could not be determined" claims neither */
+		for (unsigned k = 1; k <= 2; k++) {
+			const char *t = ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_DISK_ACCESS, false, (long)k, b, sizeof b);
+
+			CHECK(strstr(t, "/usr/local/libexec/ntfs-macos/ntfsmacd") != NULL);
+			CHECK(strstr(t, "Privacy & Security > Full Disk Access") != NULL);
+			CHECK(strstr(t, k == 2 ? "refused" : "has no Full Disk Access") != NULL);
+		}
+		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_DISK_ACCESS, true, 0, b, sizeof b), "has Full Disk Access") != NULL);
+		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_DISK_ACCESS, true, 3, b, sizeof b), "could not be determined") != NULL);
+		for (unsigned k = 0; k <= 3; k++) {
+			static const char *const says[] = {"could not be determined", "is enabled", "is not approved", "does not know"};
+			const char *t = ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_MACFUSE_EXTENSION, k == 1, (long)k, b, sizeof b);
+
+			CHECK(strstr(t, says[k]) != NULL);
+			CHECK(k == 1 || strstr(t, "Login Items & Extensions > File System Extensions") != NULL);
+		}
+		CHECK(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_DISK_ACCESS + 1, true, 0, b, sizeof b) == NULL);
 		/* T-M7-06: the banner finding, one text per state; value = state * 1000 + status */
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, true, 0, b, sizeof b), "delivery is unknown") != NULL);
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, true, 1000, b, sizeof b), "was delivered") != NULL);
@@ -610,7 +631,7 @@ static void test_render(void)
 	cap_close(&c);
 	/* the product's name keeps its small letter at the start of the sentence */
 	CHECK(strstr(c.out, "  reason: macfuse: macFUSE is missing, too old, or its file system extension is "
-			    "not approved; run ntfsmac doctor.\n") != NULL);
+			    "turned off; run ntfsmac doctor.\n") != NULL);
 	cap_free(&c);
 	/* a word that no table knows stays bare, and is printed safely */
 	cap_open(&c);
@@ -802,7 +823,7 @@ static void test_render(void)
 				"{\"ok\":false,\"error\":\"failed\",\"reason\":\"macfuse\"}");
 	cap_close(&c);
 	CHECK_EQ_INT(rc, NTFSMAC_CLI_EXIT_FAILED);
-	CHECK(strcmp(c.err, "ntfsmac: macFUSE is missing, too old, or its file system extension is not approved; "
+	CHECK(strcmp(c.err, "ntfsmac: macFUSE is missing, too old, or its file system extension is turned off; "
 			    "run ntfsmac doctor. (reason: macfuse)\n") == 0);
 	cap_free(&c);
 	/* `binding` is about the mount here, and about the device of the request in a refused repair */

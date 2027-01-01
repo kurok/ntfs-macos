@@ -257,23 +257,26 @@ rc=$?
 cat "$work/doctor.out"
 if [ "$rc" -eq 0 ]; then pass "ntfsmac doctor exits 0"; else failf "ntfsmac doctor exits $rc"; fi
 # T-M4-07 (criterion 4.6): every finding is "ok:", the macFUSE extension (approved in the golden
-# image) included. The extension state is read from `pluginkit` as the console user; it is then
-# disabled for that user, `doctor` must say "not approved", and it is enabled again.
+# image) included. The daemon asks mount(8) for its state as the console user; it is then
+# turned off for that user as System Settings does (the settings file of FSKit), `doctor` must say
+# "not approved", and it is turned on again (T-M7-163).
 problems=$(grep -c '^problem:' "$work/doctor.out" || true)
 if [ "$problems" = 0 ] && grep -q '^ok: The macFUSE file system extension is enabled' "$work/doctor.out"; then pass "doctor is green: macFUSE installed, version ok, extension enabled, no conflicting driver, journal readable"; else failf "doctor reports $problems problem(s) or not the extension as enabled"; fi
 EXT=io.macfuse.app.fsmodule.macfuse-local
-echo "-- doctor with the macFUSE extension disabled for $(id -un) (pluginkit -e ignore)"
-pluginkit -m -v -i "$EXT"
-pluginkit -e ignore -i "$EXT"
+EXT_SET="$HOME/Library/Group Containers/group.com.apple.fskit.settings/enabledModules.plist"
+echo "-- doctor with the macFUSE extension turned off for $(id -un)"
+cp "$EXT_SET" "$work/fskit_enabled.plist"
+plutil -convert xml1 -o - "$work/fskit_enabled.plist" | grep -vF "<string>$EXT</string>" >"$work/fskit_off.plist"
+cat "$work/fskit_off.plist" >"$EXT_SET"
+killall fskit_agent 2>/dev/null; sudo -n killall fskitd 2>/dev/null
 sleep 2
-pluginkit -m -v -i "$EXT"
 "$CLI" doctor >"$work/doctor_off.out" 2>&1
 cat "$work/doctor_off.out"
 check "doctor says the extension is not approved" grep -q '^problem: The macFUSE file system extension is not approved' "$work/doctor_off.out"
-echo "-- doctor with the extension enabled again (pluginkit -e use)"
-pluginkit -e use -i "$EXT"
+echo "-- doctor with the extension turned on again"
+cat "$work/fskit_enabled.plist" >"$EXT_SET"
+killall fskit_agent 2>/dev/null; sudo -n killall fskitd 2>/dev/null
 sleep 2
-pluginkit -m -v -i "$EXT"
 "$CLI" doctor >"$work/doctor_on.out" 2>&1
 cat "$work/doctor_on.out"
 check "doctor is green again" sh -c "! grep -q '^problem:' $work/doctor_on.out && grep -q '^ok: The macFUSE file system extension is enabled' $work/doctor_on.out"

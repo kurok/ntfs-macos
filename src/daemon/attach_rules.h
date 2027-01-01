@@ -67,6 +67,13 @@ const char *ntfsmac_attach_ro_token(const ntfsmac_session_decision *d, ntfsmac_s
  */
 ntfsmac_vol_reason ntfsmac_attach_fail_reason(ntfsmac_dmn_status st, bool marked);
 
+/*
+ * The reason of a disk that could not be opened or read, from the errno. The daemon is root, so EPERM is the
+ * privacy protection of macOS: the daemon needs Full Disk Access (T-M7-162). Anything else, and 0 for a read
+ * that was too short: PROBE_FAILED.
+ */
+ntfsmac_vol_reason ntfsmac_attach_open_reason(int err);
+
 /* What the user is told when an attach ends without a mount. */
 typedef enum ntfsmac_attach_notice {
 	NTFSMAC_ATTACH_NOTICE_NONE = 0,

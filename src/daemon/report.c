@@ -366,6 +366,7 @@ const char *ntfsmac_report_vreason_token(ntfsmac_vol_reason r)
 	case NTFSMAC_VREASON_PASSIVE_MODE: return NTFSMAC_CTL_REASON_PASSIVE_MODE;
 	case NTFSMAC_VREASON_STOPPING: return NTFSMAC_CTL_REASON_STOPPING;
 	case NTFSMAC_VREASON_MOUNTS_UNCHECKED: return "mounts_unchecked";
+	case NTFSMAC_VREASON_DISK_ACCESS: return "disk_access";
 	default: return "";
 	}
 }

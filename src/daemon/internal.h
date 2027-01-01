@@ -119,6 +119,8 @@ typedef enum ntfsmac_vol_reason {
 	                                 * session; the next start attaches the disk again (T-M7-28) */
 	NTFSMAC_VREASON_MOUNTS_UNCHECKED, /* the mount table could not be judged, so the worker was stopped as
 	                                   * for a stray mount; none was found (T-M7-89) */
+	NTFSMAC_VREASON_DISK_ACCESS,    /* macOS refused the daemon the disk (EPERM): it needs Full Disk
+	                                 * Access (T-M7-162) */
 	NTFSMAC_VREASON_COUNT_
 } ntfsmac_vol_reason;
 
@@ -1988,26 +1990,42 @@ typedef enum ntfsmac_doctor_code {
 	NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY,     /* value = ntfsmac_lib_fail (0 ok): only root can replace
 					       * macFUSE's libfuse, which every worker loads (T-M7-50);
 					       * not sent when the macFUSE bundle is missing */
-	NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE   /* T-M7-43: not ok when the restart reconciliation failed
+	NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE,  /* T-M7-43: not ok when the restart reconciliation failed
 					       * or skipped entries (ntfsmac_reconcile_incomplete());
 					       * value = the skipped entries, 0 for a failed run */
+	NTFSMAC_DOCTOR_DISK_ACCESS            /* T-M7-162: value = ntfsmac_disk_access; not ok for MISSING and
+					       * REFUSED */
 } ntfsmac_doctor_code;
+
+/* May the daemon read the devices of external disks (Full Disk Access, section 8.5)? */
+typedef enum ntfsmac_disk_access {
+	NTFSMAC_ACCESS_OK = 0,
+	NTFSMAC_ACCESS_MISSING,    /* the daemon has no Full Disk Access */
+	NTFSMAC_ACCESS_REFUSED,    /* macOS refused the daemon the last disk it opened */
+	NTFSMAC_ACCESS_UNKNOWN     /* could not be determined */
+} ntfsmac_disk_access;
+/* After each open of a disk at its attach: was it refused (EPERM)? For DISK_ACCESS. Any thread. */
+void ntfsmac_disk_access_note(bool refused);
 
 typedef enum ntfsmac_doctor_ext_state {
 	NTFSMAC_EXT_UNKNOWN = 0,   /* could not be determined */
 	NTFSMAC_EXT_ENABLED,
-	NTFSMAC_EXT_NOT_APPROVED
+	NTFSMAC_EXT_NOT_APPROVED,  /* the switch in System Settings is off */
+	NTFSMAC_EXT_NOT_FOUND      /* macOS does not know the module (not registered) */
 } ntfsmac_doctor_ext_state;
 
 /*
- * Reads the answer of `pluginkit -m -v -i io.macfuse.app.fsmodule.macfuse-local` (T-M4-07, section
- * 8.4). `buf` is the whole output; more than NTFSMAC_EXT_OUT_MAX bytes, a byte outside printable
- * ASCII, tab and newline, a line that is not the module line or the "(1 plug-in)" trailer, or a
- * module line that is not the macFUSE bundle: NTFSMAC_EXT_UNKNOWN. The election mark in column 0
- * decides: '+' enabled, '-' or blank (ignored, or never elected) not approved.
+ * Reads the answer of NTFSMAC_EXT_QUERY_ARGV (T-M4-07, T-M7-163; section 8.4): mount(8) asks FSKit for the
+ * module and says so when the switch in System Settings is off. It can mount nothing: the source does not
+ * exist, below a directory that only root can change. `buf` is the whole output, stdout and stderr. What is
+ * not one of the known answers, or is over NTFSMAC_EXT_OUT_MAX bytes: NTFSMAC_EXT_UNKNOWN. The election mark
+ * of `pluginkit` is not used: it says nothing about the switch.
  */
 #define NTFSMAC_EXT_OUT_MAX 4096u
 #define NTFSMAC_EXT_MODULE_ID "io.macfuse.app.fsmodule.macfuse-local"
+#define NTFSMAC_EXT_QUERY_ARGV \
+	{(char *)"/sbin/mount", (char *)"-F", (char *)"-t", (char *)"macfuse-local", \
+	 (char *)"/var/empty/none", (char *)"/var/empty", NULL}
 ntfsmac_doctor_ext_state ntfsmac_doctor_ext_parse(const char *buf, size_t len);
 
 /* One `doctor` finding: a fixed code, mapped to text by the CLI. */
@@ -2039,6 +2057,7 @@ typedef struct ntfsmac_doctor_env {
 	 */
 	bool (*in_use)(void *ctx, const ntfsmac_journal_entry *e);
 	void *in_use_ctx;
+	int (*access_fn)(void);   /* tests: 0 or an errno instead of the open that asks for Full Disk Access */
 } ntfsmac_doctor_env;
 
 /*
@@ -2098,11 +2117,12 @@ typedef enum ntfsmac_preflight_result {
 	NTFSMAC_PREFLIGHT_GO = 0,
 	NTFSMAC_PREFLIGHT_MACFUSE_MISSING,  /* no macfuse.fs bundle */
 	NTFSMAC_PREFLIGHT_MACFUSE_VERSION,  /* version unreadable, or below NTFSMAC_MACFUSE_MIN_* */
-	NTFSMAC_PREFLIGHT_EXT_NOT_APPROVED  /* the extension is not approved for the console user */
+	NTFSMAC_PREFLIGHT_EXT_NOT_APPROVED, /* the extension is not approved for the console user */
+	NTFSMAC_PREFLIGHT_EXT_NOT_FOUND     /* macOS does not know the extension */
 } ntfsmac_preflight_result;
 
 /*
- * Pure. Not installed, version unknown or too old, or NTFSMAC_EXT_NOT_APPROVED: no session.
+ * Pure. Not installed, version unknown or too old, NTFSMAC_EXT_NOT_APPROVED or _NOT_FOUND: no session.
  * NTFSMAC_EXT_ENABLED goes, and so does NTFSMAC_EXT_UNKNOWN (the helper timed out, or nobody is
  * at the console): owner decision 2026-12-01, the attach proceeds as before the pre-flight.
  */
@@ -2115,7 +2135,7 @@ const char *ntfsmac_preflight_result_name(ntfsmac_preflight_result r);
  * The extension state for the pre-flight, through `fn` (the helper of section 8.4, bounded at
  * 3 s), for the console user `uid` (-1: unknown). An ENABLED answer is kept for
  * NTFSMAC_PREFLIGHT_EXT_CACHE_MS with the uid it was given for and answers without the helper for
- * that uid only (the election is per user: fast user switching must not reuse it); an unknown uid
+ * that uid only (the approval is per user: fast user switching must not reuse it); an unknown uid
  * is never kept or matched. Any other answer drops what was kept, so that an approval given just
  * now counts at the next attach. An ENABLED answer is not kept when an answer whose helper run
  * started later was taken in already, or one that started in the same millisecond and was not

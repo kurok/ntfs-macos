@@ -32,7 +32,7 @@
 #define KILL_WAIT_MS 1000u /* from SIGKILL to the reap */
 #define TOOL_ARGC_MAX 16u
 
-/* Start argv[0] with stdout on `out_fd`, or on /dev/null when that is -1. Its pid, or -1. */
+/* Start argv[0] with stdout and stderr on `out_fd`, or on /dev/null when that is -1. Its pid, or -1. */
 static pid_t start(char *const argv[], int out_fd)
 {
 	char *envp[] = {(char *)"PATH=/usr/bin:/bin:/usr/sbin:/sbin", NULL};
@@ -52,7 +52,8 @@ static pid_t start(char *const argv[], int out_fd)
 	    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0) != 0 ||
 	    (out_fd >= 0 ? posix_spawn_file_actions_adddup2(&fa, out_fd, 1)
 			 : posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0)) != 0 ||
-	    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0) != 0 ||
+	    (out_fd >= 0 ? posix_spawn_file_actions_adddup2(&fa, out_fd, 2)
+			 : posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0)) != 0 ||
 	    posix_spawn(&pid, argv[0], &fa, &at, argv, envp) != 0)
 		pid = -1;
 	posix_spawnattr_destroy(&at);

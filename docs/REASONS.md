@@ -48,7 +48,8 @@ A volume that is mounted read-only because of an unclean end is safest checked b
 | `stray_mount` | not mounted | The program that serves the volume had mounted another file system. It was stopped. | See the log of the daemon. This does not happen in normal use. |
 | `mounts_unchecked` | not mounted | The daemon could not check the mounts on this Mac: the list could not be read, or it was too long. It could not tell whether the program that serves the volume had mounted another file system, so the volume was detached and its session counts as not clean, also when you had just unmounted it. | See the log of the daemon for the cause, then try `ntfsmac mount`. A volume that was open for writing is then `unclean_session`: see the steps above. |
 | `not_ntfs` | not mounted | The volume is not NTFS. | Nothing: the system handles it. |
-| `macfuse` | not mounted | macFUSE is missing or too old, or its file system extension is not approved. | Run `ntfsmac doctor`; see [INSTALL.md](INSTALL.md). |
+| `disk_access` | not mounted | macOS refused the daemon the disk: its privacy protection lets only a program with Full Disk Access read an external disk. macOS may have mounted the volume itself, read-only. | Give `ntfsmacd` Full Disk Access: [INSTALL.md](INSTALL.md), "First use", step 2. |
+| `macfuse` | not mounted | macFUSE is missing or too old, or its file system extension is turned off or not known to macOS. | Run `ntfsmac doctor`; see [INSTALL.md](INSTALL.md). |
 | `no_console_user` | not mounted | Nobody is logged in at the Mac. | Log in: the volume is then attached. |
 | `passive_mode` | not mounted | Another NTFS driver is installed, so `ntfsmac` mounts nothing. | `ntfsmac doctor` names the driver. Use that one, or remove it. |
 | `stopping` | not mounted | The daemon is stopping. | Wait until it runs again. |

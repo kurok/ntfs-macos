@@ -76,19 +76,22 @@ typedef struct checks {
 
 static void set(ntfsmac_setup_result *r, ntfsmac_setup_answer a, const char *cause)
 {
-	size_t i;
+	size_t i, n;
+	bool ok;
 
 	memset(r, 0, sizeof *r);
 	r->answer = a;
 	if (cause == NULL)
 		return;
-	for (i = 0; cause[i] != '\0'; i++) /* it can be text of another program */
-		if (i + 1 >= sizeof r->cause || !((cause[i] >= 'a' && cause[i] <= 'z') ||
-						  (cause[i] >= '0' && cause[i] <= '9') || cause[i] == '_')) {
-			memcpy(r->cause, "unknown", sizeof "unknown");
-			return;
-		}
-	memcpy(r->cause, cause, i + 1);
+	n = strlen(cause);
+	ok = n < sizeof r->cause;
+	for (i = 0; ok && i < n; i++) /* it can be text of another program */
+		ok = (cause[i] >= 'a' && cause[i] <= 'z') || (cause[i] >= '0' && cause[i] <= '9') || cause[i] == '_';
+	if (!ok) {
+		memcpy(r->cause, "unknown", sizeof "unknown");
+		return;
+	}
+	memcpy(r->cause, cause, n + 1);
 }
 
 /* An answer for a condition that has none yet. */

@@ -663,7 +663,7 @@ run_uninstall() {
 	case $rc in
 	0) ;;
 	3) stop 'A file of the release changed after it was checked. Nothing was removed.' ;;
-	*) stop 'ntfs-macos was not removed completely; the reason is above.' ;;
+	*) stop 'ntfs-macos was not removed, or not completely; the reason is above.' ;;
 	esac
 	say
 	say 'Two things are left that only you can remove:'

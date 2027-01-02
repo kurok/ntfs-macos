@@ -242,8 +242,69 @@ static void test_doctor_names(void)
 }
 
 /*
- * U-DMN-RP-09 (T-M7-168): as many findings as the daemon keeps, each with the longest numbers and any of the
- * names, fit in a reply with its newline and end, and the CLI's reader takes them.
+ * U-DMN-RP-10 (T-M7-178): the cause of a finding, written out: a client compares the words. NULL: no member
+ * `cause`, because the name and `ok` say all. The numbers of `value` are those of the daemon's enums.
+ */
+static void test_doctor_causes(void)
+{
+	static const struct {
+		ntfsmac_doctor_finding f;
+		const char *cause;
+	} t[] = {
+		{{2, true, 50500}, NULL}, {{2, false, 0}, "unreadable"}, {{2, false, 40900}, "too_old"},
+		{{2, false, -1}, "unknown"},
+		{{3, true, 1}, NULL}, {{3, false, 0}, "not_determined"}, {{3, false, 2}, "turned_off"},
+		{{3, false, 3}, "not_found"}, {{3, false, 4}, "unknown"}, {{3, false, LONG_MIN}, "unknown"},
+		{{13, true, 0}, "none_sent"}, {{13, true, 1000}, NULL}, {{13, false, 2000}, "helper_not_started"},
+		{{13, false, 3001}, "sudo_refused"}, {{13, false, 4000}, "timed_out"},
+		{{13, false, 5001}, "helper_failed"}, {{13, false, 5255}, "helper_failed"},
+		{{13, false, 6000}, "unknown"}, {{13, false, -1}, "unknown"}, {{13, false, LONG_MIN}, "unknown"},
+		{{16, true, 0}, NULL}, {{16, false, 1}, "bad_path"}, {{16, false, 2}, "unreadable"},
+		{{16, false, 3}, "folder_is_link"}, {{16, false, 4}, "not_a_folder"},
+		{{16, false, 5}, "folder_not_protected"}, {{16, false, 6}, "relative_link"},
+		{{16, false, 7}, "link_to_link"}, {{16, false, 8}, "no_file"}, {{16, false, 9}, "file_not_protected"},
+		{{16, false, 10}, "unknown"}, {{16, false, 0}, "unknown"}, {{16, false, LONG_MIN}, "unknown"},
+		{{17, true, 0}, NULL}, {{17, false, 0}, "check_failed"}, {{17, false, 1}, "entries_skipped"},
+		{{17, false, LONG_MAX}, "entries_skipped"}, {{17, false, -1}, "unknown"},
+		{{18, true, 0}, NULL}, {{18, false, 1}, "no_access"}, {{18, false, 2}, "disk_refused"},
+		{{18, true, 3}, "not_determined"}, {{18, false, 4}, "unknown"}, {{18, false, LONG_MIN}, "unknown"},
+	};
+	static const int six[] = {2, 3, 13, 16, 17, 18};
+	char buf[256], want[256];
+	size_t i, k;
+	int code;
+
+	for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+		const char *c = ntfsmac_report_doctor_cause(&t[i].f);
+
+		if ((c == NULL) != (t[i].cause == NULL) || (c != NULL && strcmp(c, t[i].cause) != 0)) {
+			fprintf(stderr, "code %d, value %ld: cause \"%s\", want \"%s\"\n", t[i].f.code, t[i].f.value,
+				c != NULL ? c : "-", t[i].cause != NULL ? t[i].cause : "-");
+			CHECK(!"cause");
+		}
+		CHECK(ntfsmac_report_doctor(&t[i].f, 1, buf, sizeof buf) > 0);
+		snprintf(want, sizeof want,
+			 "{\"ok\":true,\"findings\":[{\"code\":%d,\"ok\":%s,\"value\":%ld,\"name\":\"%s\"%s%s%s}]}",
+			 t[i].f.code, t[i].f.ok ? "true" : "false", t[i].f.value, doctor_names[t[i].f.code - 1].name,
+			 t[i].cause != NULL ? ",\"cause\":\"" : "", t[i].cause != NULL ? t[i].cause : "",
+			 t[i].cause != NULL ? "\"" : "");
+		CHECK(strcmp(buf, want) == 0);
+	}
+	/* every other finding, and a code without a name: never a cause */
+	for (code = -1; code <= (int)DOCTOR_NAMES + 1; code++) {
+		for (k = 0; k < sizeof six / sizeof six[0] && six[k] != code; k++)
+			;
+		if (k < sizeof six / sizeof six[0])
+			continue;
+		for (i = 0; i < 4; i++)
+			CHECK(ntfsmac_report_doctor_cause(&(ntfsmac_doctor_finding){code, i % 2 == 0, (long)(i / 2)}) ==
+			      NULL);
+	}
+}
+
+/*
+ * U-DMN-RP-09 (T-M7-168, T-M7-178): as many findings as the daemon keeps, each with the longest numbers, any of
+ * the names and as long a cause as there is, fit in a reply with its newline and end, and the CLI's reader takes them.
  */
 static void test_doctor_longest(void)
 {
@@ -260,6 +321,9 @@ static void test_doctor_longest(void)
 			f[i] = (ntfsmac_doctor_finding){k == 0 ? INT_MIN : (int)k, false, LONG_MIN};
 		n = ntfsmac_report_doctor(f, NTFSMAC_REPORT_DOCTOR_MAX, buf, sizeof buf - 2);
 		CHECK(n > 0);
+		/* as if each had no cause yet and then got the longest word, which has 20 characters */
+		n += NTFSMAC_REPORT_DOCTOR_MAX * strlen(",\"cause\":\"folder_not_protected\"");
+		CHECK(n < sizeof buf - 2);
 		if (n > longest)
 			longest = n;
 		root = parse(buf, &d);
@@ -541,6 +605,7 @@ int main(void)
 	test_status_cut();
 	test_doctor();
 	test_doctor_names();
+	test_doctor_causes();
 	test_doctor_longest();
 	test_tokens();
 	test_mount_reply();

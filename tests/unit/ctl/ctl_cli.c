@@ -1151,13 +1151,13 @@ static void doc_want(const char *doc, const char *head, const char *w)
 
 /*
  * U-CTL-CLI-11 (T-M7-141): each word of the code has one row in its table of docs/REASONS.md, and the
- * tables have no other row. The same for the words in `status` and the names of the `doctor` findings.
+ * tables have no other row. The same for the words in `status`, the names of the `doctor` findings and their causes.
  */
 static void test_reasons_doc(void)
 {
 	static const char vol[] = "\n## Reasons of a volume\n", cmd[] = "\n## Reasons of a refused command\n",
 			  status[] = "\n## Words in `status` of a failed reply\n",
-			  find[] = "\n## Findings of `ntfsmac doctor`\n";
+			  find[] = "\n## Findings of `ntfsmac doctor`\n", cause[] = "\n## Causes of a finding\n";
 	static const char *const st[] = {
 #define X(id, word) word,
 		NTFSMAC_CTL_STATUS_LIST(X) NTFSMAC_CTL_STATUS_UNKNOWN
@@ -1229,6 +1229,48 @@ static void test_reasons_doc(void)
 	}
 	CHECK(rows >= (int)NTFSMAC_DOCTOR_DISK_ACCESS);
 	CHECK_EQ_INT(doc_rows(doc, find), rows);
+
+	/*
+	 * T-M7-178: each cause in one row, with its finding, `ok` and the lowest `value` that gives it, except where
+	 * `value` is a count or a version. 9999: more than any `value` with a word of its own
+	 */
+	for (k = 1, rows = 0; k <= NTFSMAC_DOCTOR_DISK_ACCESS; k++) {
+		const char *seen[32];
+		size_t n = 0;
+		long v;
+
+		for (v = 0; v < 9999; v++) {
+			ntfsmac_doctor_finding d = {(int)k, false, v};
+			bool ok, number;
+			char row[128];
+
+			w = ntfsmac_report_doctor_cause(&d);
+			if (w == NULL || strcmp(w, "unknown") == 0)
+				continue;
+			for (i = 0; i < n && strcmp(seen[i], w) != 0; i++)
+				;
+			if (i < n)
+				continue;
+			REQUIRE(n < sizeof seen / sizeof seen[0]);
+			seen[n++] = w;
+			rows++;
+			/* the two that are no problem: nothing was sent yet, and the access is not known */
+			ok = strcmp(w, "none_sent") == 0 ||
+			     (k == NTFSMAC_DOCTOR_DISK_ACCESS && strcmp(w, "not_determined") == 0);
+			number = strcmp(w, "too_old") != 0 && strcmp(w, "entries_skipped") != 0;
+			snprintf(row, sizeof row, "%s` | `%s", ntfsmac_report_doctor_name((int)k), w);
+			doc_want(doc, cause, row);
+			snprintf(row, sizeof row, "\n| `%s` | `%s` | %s | ", ntfsmac_report_doctor_name((int)k), w,
+				 ok ? "true" : "false");
+			if (number)
+				snprintf(row + strlen(row), sizeof row - strlen(row), "%ld ", v);
+			if (strstr(doc, row) == NULL)
+				fprintf(stderr, "docs/REASONS.md: no row that starts with \"%s\"\n", row + 1);
+			CHECK(strstr(doc, row) != NULL);
+		}
+	}
+	CHECK_EQ_INT(rows, 24);
+	CHECK_EQ_INT(doc_rows(doc, cause), rows);
 }
 
 /* ---------------- 05 ---------------- */

@@ -60,10 +60,10 @@ Decisions that are open. None of them stops the M7 work in the list below.
 3. Run `scripts/ci-local.sh --quick` before every push (ADR-015). Packages are built locally and published, if
    at all, only by the owner as a GitHub pre-release.
 4. ADR-030, the contract of the control protocol (T-M7-169): accepted on 2027-01-01 with the points a to f. Still to do:
-   - **a:** a fixed name for each cause of a `doctor` finding. Before the contract covers `value`.
    - **f:** a member with the facts of the last session, for "may I unplug the disk?". Needs a design first; can
      come later.
 
-   Done: **b**, fixed words in `status` of a failed reply (T-M7-171), and **e**, the full list of the reply members in
-   `docs/ARCHITECTURE.md` section 3.4 (T-M7-173), with recorded replies in `tests/replies` (T-M7-172). The first release
-   whose daemon answers `version` does not wait for a or f.
+   Done: **a**, a fixed word for each cause of a `doctor` finding, in the member `cause` (T-M7-178); **b**, fixed words
+   in `status` of a failed reply (T-M7-171), and **e**, the full list of the reply members in `docs/ARCHITECTURE.md`
+   section 3.4 (T-M7-173), with recorded replies in `tests/replies` (T-M7-172). The first release whose daemon answers
+   `version` does not wait for f.

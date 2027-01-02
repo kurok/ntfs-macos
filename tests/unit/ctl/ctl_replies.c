@@ -397,7 +397,36 @@ static void doctor(const ntfsmac_doctor_finding *f, size_t n, const char *name)
 
 static void make_doctor(void)
 {
-	ntfsmac_doctor_finding good[FINDINGS], bad[FINDINGS], none = {1000, false, 7};
+	/* each cause of a finding; no daemon sends one finding twice (T-M7-178) */
+	static const ntfsmac_doctor_finding causes[] = {
+		{NTFSMAC_DOCTOR_MACFUSE_VERSION, false, 0},
+		{NTFSMAC_DOCTOR_MACFUSE_VERSION, false, 50402},
+		{NTFSMAC_DOCTOR_MACFUSE_EXTENSION, false, NTFSMAC_EXT_UNKNOWN},
+		{NTFSMAC_DOCTOR_MACFUSE_EXTENSION, false, NTFSMAC_EXT_NOT_APPROVED},
+		{NTFSMAC_DOCTOR_MACFUSE_EXTENSION, false, NTFSMAC_EXT_NOT_FOUND},
+		{NTFSMAC_DOCTOR_NOTIFY_DELIVERY, true, 1000 * NTFSMAC_BANNER_NEVER},
+		{NTFSMAC_DOCTOR_NOTIFY_DELIVERY, false, 1000 * NTFSMAC_BANNER_START_FAILED},
+		{NTFSMAC_DOCTOR_NOTIFY_DELIVERY, false, 1000 * NTFSMAC_BANNER_SUDO_REFUSED + 1},
+		{NTFSMAC_DOCTOR_NOTIFY_DELIVERY, false, 1000 * NTFSMAC_BANNER_TIMEOUT},
+		{NTFSMAC_DOCTOR_NOTIFY_DELIVERY, false, 1000 * NTFSMAC_BANNER_NONZERO_EXIT + 127},
+		{NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, false, NTFSMAC_LIB_BAD_PATH},
+		{NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, false, NTFSMAC_LIB_UNREADABLE},
+		{NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, false, NTFSMAC_LIB_DIR_LINK},
+		{NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, false, NTFSMAC_LIB_NOT_DIR},
+		{NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, false, NTFSMAC_LIB_DIR_WRITABLE},
+		{NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, false, NTFSMAC_LIB_LINK_RELATIVE},
+		{NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, false, NTFSMAC_LIB_LINK_TO_LINK},
+		{NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, false, NTFSMAC_LIB_NOT_FILE},
+		{NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, false, NTFSMAC_LIB_FILE_WRITABLE},
+		{NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE, false, 0},
+		{NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE, false, 3},
+		{NTFSMAC_DOCTOR_DISK_ACCESS, false, NTFSMAC_ACCESS_MISSING},
+		{NTFSMAC_DOCTOR_DISK_ACCESS, false, NTFSMAC_ACCESS_REFUSED},
+		{NTFSMAC_DOCTOR_DISK_ACCESS, true, NTFSMAC_ACCESS_UNKNOWN},
+	};
+	/* a code that the daemon has no name for, and a value that it has no cause for */
+	static const ntfsmac_doctor_finding none[] = {{1000, false, 7}, {NTFSMAC_DOCTOR_DISK_ACCESS, false, 1000}};
+	ntfsmac_doctor_finding good[FINDINGS], bad[FINDINGS];
 	size_t i, k, ng = 0, nb = 0, named = 0;
 
 	for (i = 0; i < FINDINGS; i++) {
@@ -408,7 +437,8 @@ static void make_doctor(void)
 	}
 	doctor(good, ng, "doctor-ok");
 	doctor(bad, nb, "doctor-problems");
-	doctor(&none, 1, "doctor-unknown"); /* a code that the daemon has no name for */
+	doctor(none, 2, "doctor-unknown");
+	doctor(causes, sizeof causes / sizeof causes[0], "doctor-causes");
 
 	/* a finding that is new in the daemon has to be in the table above, and so in a file */
 	for (k = 1; k < 1000; k++)
@@ -658,7 +688,7 @@ static const struct {
 	{"list-error", 1, {"the request failed (overloaded)"}},
 	{"doctor-findings", 0,
 	 {"ok: macFUSE is installed.\n", "problem: finding 20, clock_skew (value 3)\n",
-	  "problem: 2 volume(s) were left open by this Mac"}},
+	  "problem: 2 volume(s) were left open by this Mac", "problem: It could not be determined if the macFUSE"}},
 };
 
 static void check_newer(const char *name)

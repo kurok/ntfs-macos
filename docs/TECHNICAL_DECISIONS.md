@@ -892,7 +892,7 @@ A daemon serves exactly one number. When the number rises, a client can support 
 
 ## ADR-031 One check of the setup conditions
 
-**Status.** Proposed (T-M7-180); takes effect with the owner's approval of its PR.
+**Status.** Accepted by the owner, 2027-01-02 (T-M7-180).
 
 **Context.** A setup script, `ntfsmac doctor` and the Mac app must all say what is still missing before an NTFS disk can be used. Until now the checks were spread over the installer, the daemon and `doctor`. `doctor` says something only when the daemon runs, so it is of no use before the installation. Nothing told a program whether the macOS version, the chip or the service is right.
 

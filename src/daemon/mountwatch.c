@@ -21,6 +21,7 @@
 #include <unistd.h>
 
 #if defined(__APPLE__)
+#include <libproc.h>
 #include <sys/mount.h>
 #include <sys/param.h>
 #endif
@@ -684,8 +685,13 @@ ntfsmac_dmn_status ntfsmac_mw_probe_mountpoint(const char *parent, const char *l
 /* Unmount with a bound, and the unmount of a path the user controls   */
 /* ------------------------------------------------------------------ */
 
+/* The name of the thread of an unmount child: this, then the hash of its path (MAXTHREADNAMESIZE is 64). */
+#define UM_MARK "ntfsmac-um-"
+#define UM_MARK_SIZE (sizeof UM_MARK + 16)
+
 typedef struct um_arg {
 	const char *path;
+	char mark[UM_MARK_SIZE]; /* made before the fork */
 	ntfsmac_unmount_opts opts;
 	bool drop;
 	uid_t uid;
@@ -708,13 +714,90 @@ void ntfsmac_mw_set_unmount_hooks(const ntfsmac_unmount_hooks *hooks)
 static const ntfsmac_unmount_hooks *const g_um_hooks = &ntfsmac_unmount_system_hooks;
 #endif
 
-/* In the child. Only unmount(2), nanosleep and the credential calls: no allocation, no search for a holder. */
+/* By hand: snprintf() takes locks of libc, and another thread can be in fork() here. */
+static void um_mark(char out[UM_MARK_SIZE], const char *path)
+{
+	uint64_t h = 14695981039346656037u; /* FNV-1a */
+	size_t i;
+
+	for (; *path != '\0'; path++) {
+		unsigned char c = (unsigned char)*path;
+
+		if (c >= 'A' && c <= 'Z')
+			c = (unsigned char)(c - 'A' + 'a');
+		h = (h ^ c) * 1099511628211u;
+	}
+	memcpy(out, UM_MARK, sizeof UM_MARK - 1);
+	for (i = 0; i < 16; i++)
+		out[sizeof UM_MARK - 1 + i] = "0123456789abcdef"[(h >> (60 - 4 * i)) & 15u];
+	out[sizeof UM_MARK - 1 + i] = '\0';
+}
+
+#if defined(__APPLE__)
+/* Is `pid` the unmount child with this mark? It has one thread, the one that forked. */
+static bool um_child_of(pid_t pid, const char *mark)
+{
+	uint64_t th[4];
+	int i, n = proc_pidinfo(pid, PROC_PIDLISTTHREADS, 0, th, (int)sizeof th) / (int)sizeof th[0];
+
+	for (i = 0; i < n; i++) {
+		struct proc_threadinfo ti;
+
+		if (proc_pidinfo(pid, PROC_PIDTHREADINFO, th[i], &ti, (int)sizeof ti) == (int)sizeof ti &&
+		    strncmp(ti.pth_name, mark, UM_MARK_SIZE) == 0)
+			return true;
+	}
+	return false;
+}
+#endif
+
+bool ntfsmac_mw_unmount_runs(const char *path)
+{
+#if defined(__APPLE__)
+	char mark[UM_MARK_SIZE], self[PROC_PIDPATHINFO_MAXSIZE], other[PROC_PIDPATHINFO_MAXSIZE];
+	/* ours, and those of an earlier daemon, which launchd has taken over */
+	const uint32_t parent[2] = { (uint32_t)getpid(), 1 };
+	bool found = false;
+	size_t k;
+
+	um_mark(mark, path);
+	if (proc_pidpath(getpid(), self, sizeof self) <= 0)
+		return false;
+	for (k = 0; k < 2 && !found; k++) {
+		int i, n, room = proc_listpids(PROC_PPID_ONLY, parent[k], NULL, 0);
+		pid_t *pids = room > 0 ? malloc((size_t)room) : NULL; /* the size has room for some more */
+
+		n = pids != NULL ? proc_listpids(PROC_PPID_ONLY, parent[k], pids, room) / (int)sizeof pids[0] : 0;
+		for (i = 0; i < n && !found; i++) {
+			struct proc_bsdshortinfo b;
+
+			/* the same program and the same user: no other process can pass for a child of the daemon */
+			found = pids[i] > 1 &&
+				proc_pidinfo(pids[i], PROC_PIDT_SHORTBSDINFO, 0, &b, (int)sizeof b) == (int)sizeof b &&
+				b.pbsi_ruid == getuid() && proc_pidpath(pids[i], other, sizeof other) > 0 &&
+				strcmp(self, other) == 0 && um_child_of(pids[i], mark);
+		}
+		free(pids);
+	}
+	return found;
+#else
+	(void)path;
+	return false;
+#endif
+}
+
+/*
+ * In the child. Only unmount(2), nanosleep, the credential calls and the name of the thread (one system call): no
+ * allocation, no search for a holder.
+ */
 static int do_unmount(void *p)
 {
 #if defined(__APPLE__)
 	const um_arg *a = p;
 	ntfsmac_unmount_hooks h = *g_um_hooks;
 
+	if (!a->drop) /* a stray mount: the path is the user's text */
+		(void)pthread_setname_np(a->mark); /* for ntfsmac_mw_unmount_runs() */
 	if (a->drop && ntfsmac_spawn_drop_privileges(a->uid, a->gid) != 0)
 		return UM_NODROP;
 	h.find_busy = NULL; /* the daemon searches, after the child has ended */
@@ -779,6 +862,7 @@ ntfsmac_dmn_status ntfsmac_mw_unmount_bounded_ex(const char *path, bool force, u
 		return NTFSMAC_DMN_E_INVAL;
 	memset(&a, 0, sizeof a);
 	a.path = path;
+	um_mark(a.mark, path);
 	a.opts.force = force;
 	a.opts.retries = retries;
 	rs = ntfsmac_mw_run_child(do_unmount, &a, timeout_ms, CHILD_END_MS, NULL, &code);

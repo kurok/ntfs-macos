@@ -84,6 +84,7 @@
 #define KEEP_RETRY_S 10u   /* a mount left after a teardown: another forced unmount this often (T-M7-27) */
 #define MP_REMOVE_MS 2000u /* the removal of a mount point directory, or a look at its name, in a child (T-M7-138) */
 #define MP_BUSY_WAIT_MS 60000u /* an attach waits this long for such a name while macOS is busy with an unmount */
+#define MP_BUSY_STEP_MS 250u   /* between two looks whether that unmount still runs (T-M7-179) */
 #define KEEP_RETRY_MAX 6u  /* and at most this many times; then at the next attach or disk-gone */
 #define UNMOUNTING_STUCK_MS 30000u /* a volume Unmounting for longer, with its mount present, goes back to Mounted */
 #define DA_SEEN_WAIT_MS 5000u  /* after a worker exit: wait for Disk Arbitration's unmount report */
@@ -1403,6 +1404,29 @@ static bool mp_name_wait(vol *v, const ntfsmac_probe_verdict *pv)
 		       : mp_remove(v, MP_BUSY_WAIT_MS) == KEPT_DIRECTORY)
 		return false;
 	NTFSMAC_LOGI("%s: the name of this volume answers again: the attach goes on", v->bsd);
+	return true;
+}
+
+/*
+ * T-M7-179: the directory `path` is made, but the unmount of an earlier mount at the same path can still be in the
+ * kernel, and macOS then refuses the new mount: the worker ends, and a clean volume counts as not clean. So the
+ * attach waits here too, before its session begins. The directory stays meanwhile, so that no other attach takes
+ * the name. False: the unmount still runs after MP_BUSY_WAIT_MS, or the daemon stops.
+ */
+static bool mp_path_wait(const vol *v, const char *path)
+{
+	const uint64_t end = ntfsmac_mono_ms() + MP_BUSY_WAIT_MS;
+
+	if (!ntfsmac_mw_unmount_runs(path))
+		return true;
+	NTFSMAC_LOGW("%s: the unmount of an earlier mount at %s still runs, and macOS allows no new one there: the "
+		     "attach waits for it, up to %u s", v->bsd, path, MP_BUSY_WAIT_MS / 1000u);
+	do {
+		if (stopping() || ntfsmac_mono_ms() >= end)
+			return false;
+		ntfsmac_sleep_ms(MP_BUSY_STEP_MS);
+	} while (ntfsmac_mw_unmount_runs(path));
+	NTFSMAC_LOGI("%s: the unmount at %s has ended: the attach goes on", v->bsd, path);
 	return true;
 }
 
@@ -2928,7 +2952,7 @@ static bool attach_refuse(const attach_req *rq, int fd, ntfsmac_mountpoint *mp, 
 	if (rd >= 0)
 		close(rd);
 	if (mp->path[0] != '\0') {
-		ntfsmac_dmn_status st = ntfsmac_mountpoint_remove(mp);
+		ntfsmac_dmn_status st = ntfsmac_mw_remove_mountpoint(mp, MP_REMOVE_MS, NULL);
 
 		if (st != NTFSMAC_DMN_OK)
 			NTFSMAC_LOGW("%s: the mount point directory was left: %s", v->bsd, ntfsmac_dmn_status_name(st));
@@ -3170,12 +3194,26 @@ static void attach_run(void *arg)
 		goto out;
 	}
 
-	/* T-M7-138: this can take a minute, so the checks that must not be old when the worker starts come after it. */
+	/*
+	 * The mount point (step 7) is made before the session starts, so that a failure here cannot leave a dirty
+	 * marker behind. Nothing names the path before the mount. T-M7-138, T-M7-179: the waits can take a minute
+	 * each, so the checks that must not be old when the worker starts come after them. Until then the directory
+	 * is root's, mode 0700: nobody puts a file in it or mounts on it.
+	 */
 	if (!mp_name_wait(v, pv)) {
-		bool stop = stopping();
+		st = NTFSMAC_DMN_E_TIMEOUT;
+	} else {
+		st = ntfsmac_mountpoint_create(pv->label, pv->label_len, pv->serial, 0, 0, &mp);
+		if (st == NTFSMAC_DMN_OK && !mp_path_wait(v, mp.path))
+			st = NTFSMAC_DMN_E_TIMEOUT;
+	}
+	if (st != NTFSMAC_DMN_OK) {
+		bool stop = st == NTFSMAC_DMN_E_TIMEOUT && stopping();
 
 		NTFSMAC_LOGW("%s: no mount point: %s", v->bsd,
-			     stop ? "the daemon is stopping" : "macOS is still busy with an unmount of the same name");
+			     stop ? "the daemon is stopping"
+			     : st == NTFSMAC_DMN_E_TIMEOUT ? "macOS is still busy with an unmount of the same name"
+							  : ntfsmac_dmn_status_name(st));
 		device_free = attach_refuse(rq, fd, &mp, rd, wr,
 					    stop ? NTFSMAC_VREASON_STOPPING : NTFSMAC_VREASON_MOUNT_POINT, NULL, false);
 		goto out;
@@ -3186,7 +3224,7 @@ static void attach_run(void *arg)
 		goto out;
 	}
 
-	/* Pre-flight (T-M7-21): before the mount point, the journal entry and volmark exist. */
+	/* Pre-flight (T-M7-21): before the journal entry and volmark exist. */
 	why = attach_preflight(v, cuid);
 	if (why != NTFSMAC_VREASON_NONE) {
 		device_free = attach_refuse(rq, fd, &mp, rd, wr, why, NULL, false);
@@ -3204,13 +3242,8 @@ static void attach_run(void *arg)
 		goto out;
 	}
 
-	/*
-	 * The mount point (step 7) is made before the session starts, so that a failure here cannot
-	 * leave a dirty marker behind. Nothing names the path before the mount.
-	 */
-	st = ntfsmac_mountpoint_create(pv->label, pv->label_len, pv->serial, cuid, cgid, &mp);
-	if (st != NTFSMAC_DMN_OK) {
-		NTFSMAC_LOGW("%s: no mount point (%s)", v->bsd, ntfsmac_dmn_status_name(st));
+	if (fchown(mp.dirfd, cuid, cgid) != 0) {
+		NTFSMAC_LOGE("%s: the mount point directory could not be given to the user: %s", v->bsd, strerror(errno));
 		device_free = attach_refuse(rq, fd, &mp, rd, wr, NTFSMAC_VREASON_MOUNT_POINT, NULL, false);
 		goto out;
 	}
@@ -5079,7 +5112,7 @@ settle:
  * the start of the session, and again right before every spawn of its worker (spawn_gate), so no
  * worker is started after the stop began. What the attach still runs first: the probe (at most
  * NTFSMAC_PROBE_LIMIT_S, 20 s; then no session); or the wait for a busy mount point name, which looks at the
- * stop itself (mp_name_wait(), about 3 s; then no session); or `volmark set` (20 s, NTFSMAC_VOLMARK_WRITE_WAIT_S
+ * stop itself (mp_name_wait() and mp_path_wait(), about 3 s; then no session); or `volmark set` (20 s, NTFSMAC_VOLMARK_WRITE_WAIT_S
  * after its `w`) followed by the clean end of the session without a worker (settle_unstarted:
  * device sync, `volmark clear` with the same bounds, entry removal), after which shutdown_vol finds
  * no worker; or, when the worker was spawned before the stop, its mount wait (MOUNT_WAIT_S, 30 s;

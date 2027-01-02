@@ -404,6 +404,16 @@ ntfsmac_dmn_status ntfsmac_mw_remove_mountpoint(const ntfsmac_mountpoint *mp, un
 ntfsmac_dmn_status ntfsmac_mw_probe_mountpoint(const char *parent, const char *label, size_t label_len,
 					       uint64_t serial, unsigned timeout_ms, bool (*stop)(void));
 
+/*
+ * T-M7-179: does an unmount that this daemon or an earlier one has started still run for `path`? A forced unmount can stay in the kernel for about a minute after its child got SIGKILL, with the mount
+ * out of the table and the name of its directory free again. Until it ends, macOS refuses a new mount at the same
+ * path (the worker then ends with status 0 and no mount), and only there. The child carries the path in the name
+ * of its thread, so that a daemon that was started again finds the one of the earlier daemon. False when the
+ * processes cannot be listed, and off macOS. Upper and lower case of ASCII letters count as the same, as they do in
+ * /Volumes. The unmount of a stray mount (ntfsmac_mw_unmount_as_user()) has no such name and is not found.
+ */
+bool ntfsmac_mw_unmount_runs(const char *path);
+
 /* What the bounded child reported, for the daemon log. */
 typedef struct ntfsmac_mw_um_info {
 	int child_code; /* exit code of the child, -1 when it did not exit (timeout, error) */

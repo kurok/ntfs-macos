@@ -44,7 +44,9 @@ int ntfsmacd_main(int argc, char **argv);
 #include <DiskArbitration/DiskArbitration.h>
 #include <IOKit/IOKitLib.h>
 #include <Security/Authorization.h>
+#include <dlfcn.h>
 #include <spawn.h>
+#include <stdarg.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/socket.h>
@@ -77,10 +79,8 @@ TRAP(int, socket, (int domain, int type, int protocol))
 TRAP(int, connect, (int fd, const struct sockaddr *a, socklen_t n))
 TRAP(int, bind, (int fd, const struct sockaddr *a, socklen_t n))
 TRAP(int, listen, (int fd, int n))
-TRAP(int, open, (const char *path, int flags, ...))
 TRAP(int, openat, (int fd, const char *path, int flags, ...))
 TRAP(int, ioctl, (int fd, unsigned long req, ...))
-TRAP(int, mkdir, (const char *path, mode_t m))
 TRAP(int, mkdirat, (int fd, const char *path, mode_t m))
 TRAP(int, unlinkat, (int fd, const char *path, int flags))
 TRAP(int, renameat, (int fd, const char *from, int tofd, const char *to))
@@ -95,6 +95,33 @@ TRAP(void, DADiskEject, (DADiskRef d, DADiskEjectOptions o, DADiskEjectCallback 
 TRAP(io_service_t, IOServiceGetMatchingService, (mach_port_t port, CFDictionaryRef match))
 TRAP(xpc_connection_t, xpc_connection_create_mach_service, (const char *name, dispatch_queue_t q, uint64_t flags))
 #pragma clang diagnostic pop
+
+/* In the coverage build, the recording code of the compiler makes its folder before main() and its file after it. */
+static bool g_in_main;
+int mkdir(const char *path, mode_t m)
+{
+	int (*real)(const char *, mode_t);
+
+	if (g_in_main)
+		trap("mkdir");
+	*(void **)&real = dlsym(RTLD_NEXT, "mkdir");
+	return real != NULL ? real(path, m) : -1;
+}
+
+int open(const char *path, int flags, ...)
+{
+	int (*real)(const char *, int, ...);
+	va_list ap;
+	int mode;
+
+	if (g_in_main)
+		trap("open");
+	va_start(ap, flags);
+	mode = (flags & O_CREAT) != 0 ? va_arg(ap, int) : 0;
+	va_end(ap);
+	*(void **)&real = dlsym(RTLD_NEXT, "open");
+	return real != NULL ? real(path, flags, mode) : -1;
+}
 
 /* No file system is mounted, and the system has one user: the same on every Mac, and nobody is asked. */
 int getfsstat(struct statfs *buf, int size, int flags)
@@ -562,6 +589,7 @@ static void test_unmount(void)
 
 int main(void)
 {
+	g_in_main = true;
 	g_journal_q = dispatch_queue_create("test.journal", NULL);
 	g_mw_q = dispatch_queue_create("test.mw", NULL);
 	g_opt.has_console_uid = true;
@@ -576,6 +604,7 @@ int main(void)
 	test_failed_check();
 	test_login();
 	test_unmount();
+	g_in_main = false;
 	CHECK(g_kill_sent == 0 && g_kill_refused == 0);
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);

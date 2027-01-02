@@ -151,9 +151,9 @@ Hard rules for every task: no mount on the host; no write to a physical device; 
 | `src/common/mftmirr.c`, `tests/fixtures/gen/mirror.sh` | T-M3-02 (T-M4-16 reuses, does not edit) |
 | `scripts/ci-local.sh`, `tests/unit/ci/*` | T-M1-07 creates them; T-M5-08 completes them (full mode, `--verify-result`); no other task edits them |
 | `tests/fuzz/` | `tests/fuzz/sanitize/` T-M3-19 (wave c); everything else T-M3-16 (wave d) |
-| `src/cli/` | T-M4-04; then `cmd_journal.c` and `cmd_repair.c` T-M4-14; `--sync-mirror` in `cmd_repair.c` T-M4-16; `setup_check.c` and `cmd_setup.c` T-M7-180 (step 3a.1 of the GUI roadmap; with `setup_facts.c` and `doctor_words.c` in `src/daemon/`, split from `doctor.c` and `report.c`) |
+| `src/cli/` | T-M4-04; then `cmd_journal.c` and `cmd_repair.c` T-M4-14; `--sync-mirror` in `cmd_repair.c` T-M4-16; `setup_check.c` and `cmd_setup.c` T-M7-180 (step 3a.1 of the GUI roadmap; with `setup_facts.c` and `doctor_words.c` in `src/daemon/`, split from `doctor.c` and `report.c`); `cmd_automount.c` T-M7-186 |
 | `packaging/setup.sh` | T-M7-182 (steps 3a.2, 3a.4 and 3a.5 of the GUI roadmap), T-M7-184 (step 3a.3) |
-| `app/`, `tests/requests/` | T-M7-183 (step 2.2 of the GUI roadmap) |
+| `app/`, `tests/requests/` | T-M7-183 (step 2.2 of the GUI roadmap); the app itself, `app/build-app.sh` and `packaging/component-plist.sh` T-M7-187 |
 | `src/daemon/` | One source file per task as listed; `main.c` only T-M4-08 |
 | `tests/harness/` | T-M2-08, then T-M5-01 |
 | `tests/integration/<suite>/` | One directory per task (`sync/`: T-M3-10, then T-M3-21; `metadata/`: T-M3-06, then T-M3-22; `xattr/`: T-M3-08, then T-M3-23) |

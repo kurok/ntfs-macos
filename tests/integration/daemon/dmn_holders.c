@@ -5,10 +5,11 @@
  * src/daemon/unmount.c) with a time limit, to see whether it can block while the worker is stopped.
  * T-M7-149, for I-DMN-38 h: the same for the daemon's look at one open file.
  *
- *   dmn_holders hold cwd|open|map PATH
+ *   dmn_holders hold cwd|open|map|dirty PATH
  *       Takes PATH as its working directory, or opens it, or maps its first page and closes the
  *       descriptor. Prints "ready PID", with " fd=N" for `open`, and waits (at most 15 minutes) until it is
- *       killed.
+ *       killed. `dirty` opens PATH too, and keeps writing to a mapping of it until the volume is taken away, so
+ *       that there is data that is not on the volume yet (T-M7-179).
  *   dmn_holders remap PATH GO
  *       Maps PATH, closes the descriptor, prints "ready PID" and waits for the file GO. Then maps PATH
  *       again, at a higher address, and prints "mapped" and what the kernel says about the first mapping.
@@ -56,10 +57,49 @@ static long now_ms(void)
 	return (long)ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
+/* The volume is gone, and so is the mapping: the descriptor stays open. */
+static void hold_on(int sig)
+{
+	(void)sig;
+	alarm(900); /* ends this process */
+	for (;;)
+		pause();
+}
+
+static int hold_dirty(const char *path)
+{
+	size_t page = (size_t)getpagesize();
+	int fd = open(path, O_RDWR);
+	volatile char *m;
+	int i;
+
+	if (fd < 0 || ftruncate(fd, (off_t)page) != 0) {
+		perror(path);
+		return 2;
+	}
+	m = mmap(NULL, page, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (m == MAP_FAILED) {
+		perror("mmap");
+		return 2;
+	}
+	signal(SIGBUS, hold_on);
+	signal(SIGSEGV, hold_on);
+	m[0]++;
+	printf("ready %d fd=%d\n", (int)getpid(), fd);
+	fflush(stdout);
+	for (i = 0; i < 9000; i++) { /* 15 minutes */
+		m[0]++;
+		usleep(100000);
+	}
+	return 0;
+}
+
 static int hold(const char *how, const char *path)
 {
 	int fd = -1;
 
+	if (strcmp(how, "dirty") == 0)
+		return hold_dirty(path);
 	if (strcmp(how, "cwd") == 0) {
 		if (chdir(path) != 0) {
 			perror(path);
@@ -248,7 +288,7 @@ int main(int argc, char **argv)
 		return limited(argv[1], argv + 2, atoi(argv[3]));
 	if (argc == 5 && strcmp(argv[1], "fdinfo") == 0 && atoi(argv[2]) > 1 && atoi(argv[4]) > 0)
 		return limited(argv[1], argv + 2, atoi(argv[4]));
-	fprintf(stderr, "usage: dmn_holders hold cwd|open|map PATH | remap PATH GO | search PATH SECONDS | stat PATH SECONDS"
+	fprintf(stderr, "usage: dmn_holders hold cwd|open|map|dirty PATH | remap PATH GO | search PATH SECONDS | stat PATH SECONDS"
 			" | fdinfo PID FD SECONDS\n");
 	return 2;
 }

@@ -37,8 +37,9 @@
 #             second disk keeps its worker, and the old mount is removed. h (T-M7-149): a process holds a file
 #             of the volume, and the forced unmount and the kill of the worker follow. The daemon's look at that
 #             open file (its search for who still has the device) then gets no answer until macOS has ended the
-#             unmount: the daemon goes on, looks again later, and can be stopped meanwhile. Each says NOT SHOWN,
-#             a FAIL, when the worker was not really stopped with its mount in place, or macOS was not busy
+#             unmount: the daemon goes on, looks again later, and can be stopped meanwhile. i (T-M7-179): one mount
+#             request, or a new start of the daemon, while the forced unmount at the same path is still in the
+#             kernel: the attach waits for its end and then mounts the volume there. Each says NOT SHOWN, a FAIL, when the worker was not really stopped with its mount in place, or macOS was not busy
 #   I-DMN-39  (T-M7-80) a process that still maps a file of a mount that was removed by force, and then maps
 #             a file of the new mount: does the search find it?
 #   I-DMN-40  (T-M7-140) a: a process that holds a directory or a file of the volume that was deleted
@@ -709,7 +710,9 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 		new38 | grep -F "$bsd" | tail -n 30 | sed "s/^/EVIDENCE I-DMN-38 $1 log: /"
 		return 1
 	}
-	# hang_make PART [--force]: the same up to the kill, at $t0; $why is not empty when the state was not made
+	# hang_make PART [--force]: the same up to the kill, at $t0; $why is not empty when the state was not made.
+	# $last_step: a function to call right before the worker is stopped
+	last_step=
 	hang_make() {
 		wait_for 120 settled_row "$bsd" || true
 		has_state "$bsd" Mounted || "$CLI" mount "$bsd" 2>&1
@@ -721,6 +724,7 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 			failf "I-DMN-38 $1: NOT SHOWN: worker '$wpid', state $(state_of "$bsd")"
 			return 1
 		fi
+		[ -z "$last_step" ] || "$last_step" || return 1
 		sudo -n kill -STOP "$wpid"
 		sleep 2
 		tmo 20 "$CLI" unmount "$bsd" ${2:+"$2"} 2>&1
@@ -927,7 +931,8 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 			sleep 0.5
 		done
 	}
-	# h_ready: a new image is mounted rw, and a process has a file of it open
+	# h_ready: a new image is mounted rw. part: the name of the part in a message
+	part=h
 	h_ready() {
 		go_on
 		detach_image "$bsd"
@@ -939,15 +944,30 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 		mp=$(mpoint_of "$bsd")
 		wpid=$(worker_of "$mp")
 		if [ -z "$wpid" ] || ! has_state "$bsd" Mounted; then
-			failf "I-DMN-38 h: NOT SHOWN: worker '$wpid', state $(state_of "$bsd")"
+			failf "I-DMN-38 $part: NOT SHOWN: worker '$wpid', state $(state_of "$bsd")"
 			return 1
 		fi
-		if echo "held" >"$mp/held.txt" && sync && start_holder open "$mp/held.txt"; then
-			hfd=$(sed -n 's/^ready .* fd=//p' "$work/holder.out")
-			return 0
+		if ! echo "data" >"$mp/data.txt" || ! sync; then
+			failf "I-DMN-38 $part: NOT SHOWN: no file could be written to the volume"
+			return 1
 		fi
-		failf "I-DMN-38 h: NOT SHOWN: no process with an open file of the volume"
-		return 1
+	}
+	# h_hold: a process has a file of the volume open. T-M7-179: only a question about the newest file of the volume gets
+	# no answer, the others say at once that the file is gone (measured 2027-01-02: of 8 held files it was the last
+	# one made, in 4 rounds of 6, and none in the other two, which waited 6 s). Something else, Spotlight for
+	# example, can use a newer file, so this one is made right before the worker is stopped: 6 rounds of 6.
+	h_hold() {
+		if ! echo "held" >"$mp/held.txt" || ! sync || ! start_holder dirty "$mp/held.txt"; then
+			failf "I-DMN-38 h: NOT SHOWN: no process with an open file of the volume"
+			return 1
+		fi
+		hfd=$(sed -n 's/^ready .* fd=//p' "$work/holder.out")
+		control=$(look_open)
+		held_id=$(stat -f 'dev=%d ino=%i' "$mp/held.txt")
+		if [ "$looks" = yes ]; then
+			looks_after_kill >"$work/looks.out" 2>&1 &
+			lpid=$!
+		fi
 	}
 	# h_end: the holder ends (its end closes the file, which waits too: no `wait` here, it has no limit), and the
 	# volume can be mounted again
@@ -967,16 +987,18 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 	}
 	echo "== I-DMN-38 h (T-M7-149): the look at an open file of the volume while macOS is busy with the unmount"
 	if h_ready; then
-		r=$(look_open)
-		echo "EVIDENCE I-DMN-38 h: all running: $r (holder $hpid, descriptor $hfd)"
-		check "I-DMN-38 h: with everything running the look finds the held file" \
-			contains "$r " " $(stat -f 'dev=%d ino=%i' "$mp/held.txt") "
-		looks_after_kill >"$work/looks.out" 2>&1 &
-		lpid=$!
 		made=yes
+		control=
+		held_id=none
+		hfd=
+		lpid=
+		looks=yes
+		last_step=h_hold
 		hang_unmount h --force || made=no
+		echo "EVIDENCE I-DMN-38 h: all running: $control (holder $hpid, descriptor $hfd)"
+		check "I-DMN-38 h: with everything running the look finds the held file" contains "$control " " $held_id "
 		check "I-DMN-38 h: the daemon answers" answers
-		wait "$lpid"
+		[ -z "$lpid" ] || wait "$lpid"
 		awk -v t="$t0" '$1 ~ /^[0-9]+$/ { $1 = $1 - t " ms after the kill:" } { print "EVIDENCE I-DMN-38 h: " $0 }' "$work/looks.out"
 		if [ "$made" = no ]; then
 			note "I-DMN-38 h: the looks above decide nothing: the state was not made"
@@ -995,6 +1017,8 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 	fi
 	stop_holder
 	echo "== I-DMN-38 h (T-M7-149): the daemon is stopped in that state"
+	looks=no
+	last_step=h_hold
 	if h_ready && hang_make h --force; then
 		stop_daemon
 		check "I-DMN-38 h: the daemon ends" wait_for 70 no_process "$dpid"
@@ -1011,6 +1035,55 @@ if cc -std=c17 -Wall -Wextra -O2 -I include -I src/daemon -o "$work/bin/dmn_hold
 		l38=0 # a new log
 		start_daemon
 		h_end
+	fi
+	stop_holder
+
+	# I-DMN-38 i (T-M7-179): the name is free again, but the forced unmount(2) is still in the kernel, and until it
+	# ends macOS refuses every mount at the same path. One `ntfsmac mount` must be enough: the daemon waits for the
+	# end of the unmount before it starts a worker. Then the same with a new daemon, which finds the unmount of the
+	# daemon before it. NOT SHOWN, a FAIL, when the unmount had ended before the daemon asked.
+	# one_mount TEXT: the attach of $bsd waited, and its first worker mounted the volume
+	path_busy="the unmount of an earlier mount at"
+	one_mount() {
+		if ! wait_for 30 has_line "$bsd: $path_busy $mp still runs"; then
+			failf "I-DMN-38 i: NOT SHOWN ($1): no attach met an unmount that still ran"
+		else
+			check "I-DMN-38 i: $1: the daemon answers meanwhile" answers
+		fi
+		wait_for 120 settled_row "$bsd" || true
+		echo "EVIDENCE I-DMN-38 i: $1: $(state_of "$bsd") $(mount_of "$bsd") at $(mpoint_of "$bsd"), $((($(now_ms) - t0) / 1000)) s after the kill"
+		check "I-DMN-38 i: $1: the volume is mounted, without a second request" has_state "$bsd" Mounted
+		eq "I-DMN-38 i: $1: at the same path" "$(mpoint_of "$bsd")" "$mp"
+		check "I-DMN-38 i: $1: no start of a worker failed" lacks "$(new38)" "before the mount appeared"
+		new38 | grep -F "$bsd" | tail -n 25 | sed "s/^/EVIDENCE I-DMN-38 i log: /"
+		"$CLI" unmount "$bsd" >/dev/null 2>&1
+		check "clean-up after I-DMN-38 i: no mount is left" wait_for 90 no_fuse_mounts
+	}
+	part=i
+	last_step=
+	echo "== I-DMN-38 i (T-M7-179): one mount request while the unmount of the same path is still in the kernel"
+	if h_ready; then
+		if hang_make i --force; then
+			[ -z "$why" ] || failf "I-DMN-38 i: NOT SHOWN: $why"
+			wait_for 15 has_state "$bsd" Appeared || true
+			"$CLI" mount "$bsd" 2>&1
+			one_mount "the same daemon"
+		fi
+	fi
+	stop_holder
+	echo "== I-DMN-38 i (T-M7-179): the same after a new start of the daemon"
+	if h_ready; then
+		if hang_make i --force; then
+			[ -z "$why" ] || failf "I-DMN-38 i: NOT SHOWN: $why"
+			wait_for 15 has_state "$bsd" Appeared || true
+			stop_daemon
+			check "I-DMN-38 i: the daemon ends" wait_for 70 no_process "$dpid"
+			check "I-DMN-38 i: its unmount is still there, and launchd has taken it over" \
+				sh -c 'ps -axo ppid=,comm= | grep -q "^ *1 .*ntfsmacd\$"'
+			l38=0 # a new log
+			start_daemon # it mounts the volume by itself
+			one_mount "a new daemon"
+		fi
 	fi
 	stop_holder
 	go_on

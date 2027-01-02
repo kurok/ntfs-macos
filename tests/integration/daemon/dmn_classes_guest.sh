@@ -577,6 +577,10 @@ if [ -f "$d/fixtures/clean-64m-4k.img" ]; then
 		eq "I-DMN-42: precondition: that session left its journal entry" "$(journal_count)" 1
 		n0=$(logcat | wc -l | tr -d ' ')
 		bsd=$(rw_mount "$img")
+		# The notice comes after the clean-up, and its forced unmount can need its whole limit of 10 s: wait for it
+		# (T-M7-179). notice42: the log of this attach has the notice of a volume that was not mounted
+		notice42() { logcat | tail -n +"$((n0 + 1))" | grep -F 'notification: ' | grep -qF 'was not mounted'; }
+		wait_for 60 notice42 || true
 		lc=$(logcat | tail -n +"$((n0 + 1))")
 		eq "I-DMN-42: the attach ends Failed, reason mode_mismatch" "$(state_of "$bsd") $(reason_of "$bsd")" "Failed mode_mismatch"
 		check "I-DMN-42: the daemon log says why" contains "$lc" "$bsd: a read-only decision gave a writable mount: stopping it"

@@ -52,6 +52,13 @@ struct MenuView: View {
     @ObservedObject var store: Store
 
     var body: some View {
+        if store.removed != nil {
+            OpenMain(store: store, page: .disks, title: "ntfs-macos was removed. Show what is left")
+            Button("Quit ntfs-macos") { NSApp.terminate(nil) }
+        } else { menu }
+    }
+
+    @ViewBuilder private var menu: some View {
         if let problem = store.problem { Text(problem) }
         else if store.disks.isEmpty { Text("No NTFS disks") }
         ForEach(store.disks) { disk in
@@ -88,8 +95,20 @@ struct MainView: View {
     @ObservedObject var store: Store
 
     var body: some View {
+        ZStack { // not a Group: what follows is for the window, not for the page in it
+            if let removed = store.removed { RemovedView(store: store, removed: removed) } else { pages }
+        }
+        .onAppear { store.windows += 1 }
+        .onDisappear { store.windows -= 1 }
+        .windowDismissBehavior(store.uninstalling ? .disabled : .automatic)
+        .alert("ntfs-macos", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
+            Button("OK") {}
+        } message: { Text(store.message ?? "") }
+    }
+
+    private var pages: some View {
         NavigationSplitView {
-            List(Store.Page.allCases, selection: $store.page) { page in
+            List(Store.Page.listed, selection: $store.page) { page in
                 Label(page.rawValue, systemImage: page.symbol).tag(page)
             }
             .navigationSplitViewColumnWidth(170)
@@ -99,13 +118,9 @@ struct MainView: View {
             case .activity: ActivityView(store: store)
             case .checks: SetupView(store: store)
             case .settings: SettingsView(store: store)
+            case .uninstall: UninstallView(store: store)
             }
         }
-        .onAppear { store.windows += 1 }
-        .onDisappear { store.windows -= 1 }
-        .alert("ntfs-macos", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
-            Button("OK") {}
-        } message: { Text(store.message ?? "") }
     }
 }
 
@@ -265,6 +280,9 @@ struct SettingsView: View {
             Section {
                 LabeledContent("App", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                 LabeledContent("Service", value: store.version?.version ?? "no answer")
+            }
+            Section {
+                Button("Uninstall ntfs-macos…") { store.openUninstall() }.disabled(store.savingAutomount)
             }
         }
         .formStyle(.grouped)

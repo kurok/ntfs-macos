@@ -1000,3 +1000,16 @@ A daemon serves exactly one number. When the number rises, a client can support 
 - "Start the Service Again" runs `ntfsmac automount` as root with the setting that is already in use. So there is still one kind of line that the app runs as root, and it refuses while a disk is in use.
 - When macOS does not list the extensions of macFUSE, the app registers them for the user with `pluginkit -a`, as `setup.sh` does.
 - The app does not download or install macFUSE. It opens its website; `setup.sh` can install it.
+
+**Amendment, 2027-01-02 (T-M7-190): the removal in the app.** "Uninstall ntfs-macos…" in the settings runs the installed `uninstall.sh` through the administrator window of macOS, as the setting for attached disks runs `ntfsmac`.
+
+| Question | Options | Choice |
+|---|---|---|
+| Who removes | A second, signed package that only removes | No. It needs a developer certificate, and a second thing to keep up to date. |
+| | The installed `uninstall.sh` | Chosen. It unmounts the disks first and refuses while one is in use. It is in the same root-only folder as the service. |
+
+- There are two fixed lines for root: with and without `--purge-state`. Without is the default, because the journal keeps an unsafe disk from being written to after a new installation.
+- A run that ends with an error removed nothing only if the service still runs and its files and the app are there. Else the app says that the removal is not complete.
+- macOS can remember an administrator for some minutes, so the app asks for a confirmation itself.
+- The app runs on after its files are gone, shows what is left, and ends when its window is closed. macOS gives such a program no accessibility, so VoiceOver cannot read that page; `setup.sh --uninstall` says the same in Terminal. It looks at each path of the manifest, the job, the right and the receipts.
+- It takes back its login item and deletes its settings for the user who removes it. It cannot do so for other users of the Mac. It also cannot remove the entry in Full Disk Access or the one for notifications.

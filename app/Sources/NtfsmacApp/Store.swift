@@ -24,6 +24,9 @@ final class Store: ObservableObject {
 
     enum Page: String, CaseIterable, Identifiable {
         case disks = "Disks", activity = "Activity", checks = "Setup", settings = "Settings"
+        /// Not in the list: a button in the settings leads to it.
+        case uninstall = "Uninstall"
+        static let listed: [Page] = [.disks, .activity, .checks, .settings]
         var id: String { rawValue }
         var symbol: String {
             switch self {
@@ -31,6 +34,7 @@ final class Store: ObservableObject {
             case .activity: "waveform.path.ecg"
             case .checks: "checklist"
             case .settings: "gearshape"
+            case .uninstall: "trash"
             }
         }
     }
@@ -51,6 +55,12 @@ final class Store: ObservableObject {
     @Published private(set) var version: ServiceVersion?
     @Published private(set) var loginItem = SMAppService.mainApp.status
     @Published var message: String?
+    @Published var deleteHistory = false
+    @Published var askUninstall = false
+    @Published private(set) var uninstalling = false
+    @Published private(set) var removed: Removed?
+    /// Why nothing was removed.
+    @Published private(set) var refusal: String?
     /// How many windows are open.
     var windows = 0 { didSet { if windows > oldValue { Task { await look() } } } }
 
@@ -70,6 +80,14 @@ final class Store: ObservableObject {
                 try? await Task.sleep(for: .seconds(self.windows > 0 ? 2 : 10))
             }
         }
+    }
+
+    /// What the last page shows after the removal.
+    struct Removed {
+        var problem: String?
+        var left: [String]
+        var history: [String]
+        var macFUSE: Bool
     }
 
     var hasProblem: Bool { problem != nil || disks.contains { $0.volume.phase == .failed } }
@@ -105,7 +123,7 @@ final class Store: ObservableObject {
     }
 
     func look() async {
-        guard !looking else { return }
+        guard !looking, !uninstalling, removed == nil else { return }
         followInstallation()
         looking = true
         defer { looking = false }
@@ -185,7 +203,7 @@ final class Store: ObservableObject {
         guard let status = disk.status else { message = "The state of this disk is not known yet. Try again."; return }
         guard working.insert(disk.id).inserted else { return }
         Task {
-            if let text = await run(status) { message = text }
+            if let text = await run(status), removed == nil { message = text }
             working.remove(disk.id)
             await look()
         }
@@ -198,6 +216,7 @@ final class Store: ObservableObject {
     func check(new: Bool = false) { Task { await runCheck(new: new) } }
 
     private func runCheck(new: Bool = false) async {
+        guard removed == nil else { return }
         guard !checking else { checkAgain = checkAgain || new; return }
         checking = true
         repeat {
@@ -277,24 +296,98 @@ final class Store: ObservableObject {
     }
 
     private func save(_ mode: Automount) {
-        guard !savingAutomount else { return }
+        guard !savingAutomount, !uninstalling, removed == nil else { return }
         if disks.contains(where: { $0.volume.access != .none || $0.volume.phase == .working || $0.volume.phase == .unmounting }) {
             message = "Unmount every NTFS disk first. The service has to start again. Disks that are attached then are mounted again in the new way."
             return
         }
         savingAutomount = true
-        // In the app itself, so that the window of macOS names the app. AppleScript wants the main thread.
-        var error: NSDictionary?
-        let script = NSAppleScript(source: "do shell script \"\(mode.shellCommand)\" with administrator privileges")
-        script?.executeAndReturnError(&error)
-        if let error, error[NSAppleScript.errorNumber] as? Int != -128 { // -128: cancelled
-            message = error[NSAppleScript.errorMessage] as? String ?? "The setting could not be changed."
-        }
+        if case .failed(let text) = asAdministrator(mode.shellCommand) { message = text ?? "The setting could not be changed." }
         Task {
             try? await Task.sleep(for: .seconds(1)) // the service has just started again
             await look()
             savingAutomount = false
             if !rows.isEmpty { check(new: true) }
+        }
+    }
+
+    private enum AdministratorRun { case done(String), cancelled, failed(String?) }
+
+    /// In the app itself, so that the window of macOS names the app. AppleScript wants the main thread.
+    private func asAdministrator(_ line: String) -> AdministratorRun {
+        var error: NSDictionary?
+        let script = NSAppleScript(source: "do shell script \"\(line)\" with administrator privileges")
+        let output = script?.executeAndReturnError(&error).stringValue
+        if let error {
+            return error[NSAppleScript.errorNumber] as? Int == -128 ? .cancelled : .failed(error[NSAppleScript.errorMessage] as? String)
+        }
+        return .done(output ?? "")
+    }
+
+    func openUninstall() {
+        refusal = nil
+        page = .uninstall
+    }
+
+    func uninstall() {
+        guard !uninstalling, !savingAutomount else { return }
+        uninstalling = true
+        refusal = nil
+        let login = SMAppService.mainApp.status
+        Task {
+            try? await Task.sleep(for: .milliseconds(300)) // the page shows that it runs before the main thread waits
+            // macOS can take the login item back only while the app is there
+            if login == .enabled || login == .requiresApproval { try? await SMAppService.mainApp.unregister() }
+            let run = asAdministrator(Removal.shellCommand(withHistory: deleteHistory))
+            let loaded = await Task.detached { Service.isLoaded }.value
+            let untouched = loaded && Store.programFile() != nil && Removal.there(Removal.needed).count == Removal.needed.count
+            let end: Removal.End? = switch run {
+            case .done(let output): Removal.end(output, untouched: untouched)
+            case .cancelled: nil
+            case .failed(let text): Removal.end(text ?? "The uninstaller could not be started.", untouched: untouched)
+            }
+            switch end {
+            case .removed: removed = await whatIsLeft(nil)
+            case .partly(let text): removed = await whatIsLeft(text)
+            case .refused(let text): refusal = text
+            case nil: break
+            }
+            uninstalling = false
+            if removed == nil {
+                if login == .enabled {
+                    do { try SMAppService.mainApp.register() }
+                    catch { message = "ntfs-macos does not open at login any more. Turn it on again in the settings." }
+                }
+                loginItem = SMAppService.mainApp.status
+                await look()
+            } else {
+                disks = []
+            }
+        }
+    }
+
+    private func whatIsLeft(_ problem: String?) async -> Removed {
+        var left = Removal.there(Removal.places)
+        if await Task.detached(operation: { Service.isLoaded }).value { left.append("The service \(Removal.job) still runs. Restart the Mac.") }
+        if AuthorizationRightGet(Removal.right, nil) == errAuthorizationSuccess { left.append("The right \(Removal.right) of macOS") }
+        if SMAppService.mainApp.status == .enabled { left.append("The entry ntfs-macos in System Settings > General > Login Items") }
+        let history = Removal.there(Removal.history)
+        if deleteHistory { left += history }
+        return Removed(problem: problem, left: left, history: deleteHistory ? [] : history, macFUSE: FileManager.default.fileExists(atPath: MacFUSE.bundle))
+    }
+
+    func showMacFUSEUninstaller() {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: MacFUSE.uninstaller)])
+    }
+
+    /// After the removal: the settings that macOS kept for this app and this user.
+    func forgetSettings() {
+        guard removed != nil, let id = Bundle.main.bundleIdentifier else { return }
+        UserDefaults.standard.removePersistentDomain(forName: id)
+        CFPreferencesAppSynchronize(id as CFString) // leaves an empty file
+        let library = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library")
+        for path in ["Preferences/\(id).plist", "Saved Application State/\(id).savedState", "Caches/\(id)", "HTTPStorages/\(id)"] {
+            try? FileManager.default.removeItem(at: library.appending(path: path))
         }
     }
 

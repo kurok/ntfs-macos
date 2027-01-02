@@ -386,6 +386,19 @@ there yet) and says so in `/var/log/install.log`.
 
 ## Uninstall
 
+### In the app
+
+Open the app, then "Settings" and "Uninstall ntfs-macos…". The page says what goes and what stays, and has one question: whether
+to delete the list of unsafe disks, the setting for attached disks and the log too. macOS then asks for an administrator, and the app runs the
+installed `uninstall.sh`. At the end the app looks whether something of ntfs-macos is left, names it, and leads to the
+two things that only you can remove: the entry `ntfsmacd` in Full Disk Access, and macFUSE. VoiceOver cannot read this last
+page, because macOS gives no information about an app whose files are gone. Use the Terminal then; it says the same.
+
+What is in `/Applications` is only a link. If you drag it to the Trash, the service stays and NTFS disks keep working. To remove
+the rest, open `/Library/Application Support/ntfs-macos/ntfs-macos.app`, or use the command below.
+
+### In Terminal
+
 Use the `uninstall.sh` that came with the release you downloaded, after checking it against the
 release's `SHA256SUMS` (previous sections), from the directory that holds both:
 

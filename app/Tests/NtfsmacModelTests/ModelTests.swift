@@ -149,6 +149,45 @@ private func conditions(_ changed: [String: (SetupCondition.Answer, String)] = [
     #expect(text.contains("  state Failed, access none, reason disk_access\n") && text.contains("service no answer"))
 }
 
+@Test func removalRunsOneFixedLine() {
+    #expect(Removal.shellCommand(withHistory: false) == "/usr/local/libexec/ntfs-macos/uninstall.sh 2>&1; echo exit $?")
+    #expect(Removal.shellCommand(withHistory: true) == "/usr/local/libexec/ntfs-macos/uninstall.sh --purge-state 2>&1; echo exit $?")
+}
+
+@Test func endOfTheRemoval() {
+    // AppleScript gives the lines with a carriage return
+    #expect(Removal.end("uninstall: forgot the receipt\runinstall: removed ntfs-macos\rexit 0", untouched: false) == .removed)
+    #expect(Removal.end("uninstall: unmount of \"/Volumes/a\" failed (call 1 of 3)\runinstall: note\runinstall: an NTFS volume is in use. Nothing was removed.\rexit 1", untouched: true)
+        == .refused("Note\nAn NTFS volume is in use. Nothing was removed."))
+    #expect(Removal.end("uninstall: removed ntfs-macos except 2 path(s)\nexit 1", untouched: false) == .partly("Removed ntfs-macos except 2 path(s)"))
+    // without its own "exit 0" it is never a success
+    for text in ["", "exit 1", "uninstall: removed ntfs-macos", "exit 0\rmore"] { #expect(Removal.end(text, untouched: true) != .removed) }
+}
+
+/// Each path of the manifest is looked at after the removal.
+@Test func placesOfTheRemoval() throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../..")
+    let manifest = try String(contentsOf: root.appending(path: "packaging/manifest.txt"), encoding: .utf8)
+    var history: [String] = []
+    for line in manifest.split(separator: "\n") where !line.hasPrefix("#") {
+        let part = line.split(separator: " ", maxSplits: 4, omittingEmptySubsequences: true).map(String.init)
+        try #require(part.count == 5)
+        switch part[0] {
+        case "dir", "file", "link": #expect(Removal.places.contains { part[4] == $0 || part[4].hasPrefix($0 + "/") }, "\(line)")
+        case "statedir", "statefile": history.append(part[4])
+        case "right": #expect(part[4] == Removal.right)
+        default: Issue.record("\(line)")
+        }
+    }
+    #expect(history == Removal.history)
+
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createSymbolicLink(atPath: folder.path + "/link", withDestinationPath: "/nowhere")
+    #expect(Removal.there(["/link", "/other"], below: folder.path) == ["/link"])
+}
+
 @Test func textOfANotification() throws {
     // the last three start with a mark that Swift joins to the "=" before it
     for text in ["Photos is mounted read/write.", "-e is mounted", "", "\u{1F3FB} unmounted", "\u{FF9E}a", "\u{0E33}a"] {

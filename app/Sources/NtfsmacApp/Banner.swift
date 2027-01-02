@@ -46,6 +46,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         center.requestAuthorization(options: .alert) { _, _ in } // macOS asks only once
     }
 
+    /// After the removal nothing is left to do for the app.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { Store.shared.removed != nil }
+
+    func applicationWillTerminate(_ notification: Notification) { Store.shared.forgetSettings() }
+
     /// Also while the app is in front.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {

@@ -323,9 +323,8 @@ and `ntfs-macos postinstall:`):
   Windows checks it.
 - An install of ours is upgraded. The launchd plist is a payload file, so the upgrade replaces it.
   The read-only automount setting therefore lives in the root-only file
-  `/var/db/ntfs-macos/automount-mode` (content `ro` or `auto`), which is not payload: set it with
-  `echo ro | sudo tee /var/db/ntfs-macos/automount-mode` and restart the daemon with no NTFS volume
-  attached (`sudo launchctl kickstart -k system/org.ntfs-macos.ntfsmacd`); upgrades keep it,
+  `/var/db/ntfs-macos/automount-mode` (content `ro` or `auto`), which is not payload: set it in
+  the app or with `sudo ntfsmac automount ro` (ADR-033); upgrades keep it,
   `uninstall.sh` keeps it and `uninstall.sh --purge-state` removes it (ARCHITECTURE.md section
   3.6, owner decision 2026-12-02, T-M7-22). Before the daemon is stopped, preinstall reads the
   installed plist once, only when it is a regular file owned by root in a root-only directory:

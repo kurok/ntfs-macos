@@ -24,7 +24,7 @@ enum Texts {
 
     static func state(_ volume: Volume) -> String {
         switch (volume.phase, volume.access) {
-        case (.unmounting, _): "Ejecting. Do not unplug the disk."
+        case (.unmounting, _): "Unmounting. Do not unplug the disk."
         case (_, .readWrite): "Read and write"
         case (_, .readOnly): "Read-only"
         case (.failed, _): "Not mounted: a problem was found"
@@ -39,7 +39,7 @@ enum Texts {
         case .mounted(readOnly: false): "\(event.disk) is mounted for reading and writing"
         case .mounted(readOnly: true): "\(event.disk) is mounted read-only"
         case .ended: "\(event.disk) is no longer mounted"
-        case .failed: "\(event.disk) could not be mounted"
+        case .failed: "There is a problem with \(event.disk)"
         case .gone: "\(event.disk) is no longer there"
         case .serviceLost: "The ntfs-macos service does not answer"
         case .serviceBack: "The ntfs-macos service answers again"

@@ -18,6 +18,13 @@ extension Finding {
         }
     }
 
+    /// Without these an NTFS disk is not mounted. A finding that is missing is not a good result (ADR-030, rule 2).
+    static let needed: Set = ["macfuse_installed", "macfuse_version", "macfuse_extension", "disk_access"]
+
+    public static func allReady(_ findings: [Finding]) -> Bool {
+        needed.isSubset(of: findings.map(\.name)) && findings.allSatisfy { $0.ok && !$0.isUnknown }
+    }
+
     /// The service could not find it out: neither good nor bad.
     public var isUnknown: Bool { cause == "not_determined" }
 }

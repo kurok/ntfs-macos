@@ -66,7 +66,7 @@ struct DiskButtons: View {
     var body: some View {
         if disk.volume.access != .none, disk.volume.phase == .mounted {
             Button("Show in Finder") { store.open(disk) }
-            Button("Eject") { store.eject(disk) }.disabled(busy)
+            Button("Unmount") { store.unmount(disk) }.disabled(busy)
         } else if disk.volume.phase == .ready || disk.volume.phase == .failed {
             Button("Mount") { store.mount(disk, readOnly: false) }.disabled(busy)
             Button("Mount Read-Only") { store.mount(disk, readOnly: true) }.disabled(busy)
@@ -241,7 +241,7 @@ struct ChecksView: View {
         List {
             if let problem = store.checkProblem { Label(problem, systemImage: "exclamationmark.triangle") }
             if let findings = store.findings {
-                if findings.allSatisfy({ $0.ok && !$0.isUnknown }) {
+                if Finding.allReady(findings) {
                     Label("Everything is ready. Plug in an NTFS disk.", systemImage: "checkmark.seal.fill")
                         .font(.headline).foregroundStyle(.green)
                 }
@@ -263,7 +263,7 @@ struct ChecksView: View {
                 Text(Texts.finding(finding)).fixedSize(horizontal: false, vertical: true)
                 switch finding.fix {
                 case .openExtensions:
-                    Text("Under “File System Extensions”, turn on “macFUSE”.").foregroundStyle(.secondary)
+                    Text("Under “File System Extensions”, turn on “macFUSE” and “macFUSE (local)”.").foregroundStyle(.secondary)
                     Button("Open System Settings") { store.fix(.openExtensions) }
                 case .openFullDiskAccess:
                     Text("Drag the file “ntfsmacd” from Finder into the list and turn it on. Then restart the Mac.")
@@ -291,7 +291,7 @@ struct SettingsView: View {
                 .pickerStyle(.inline)
                 .disabled(store.savingAutomount || store.automount == nil)
             } footer: {
-                Text("This counts for all users of this Mac, so macOS asks for an administrator. Eject NTFS disks first. A disk with a problem is never mounted for writing.")
+                Text("This counts for all users of this Mac, so macOS asks for an administrator. Unmount NTFS disks first. Disks that are attached then are mounted again in the new way. A disk with a problem is never mounted for writing.")
             }
             Section {
                 Toggle("Open ntfs-macos when I log in", isOn: Binding(get: { store.loginItem == .enabled }, set: store.setLoginItem))

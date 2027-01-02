@@ -84,3 +84,12 @@ private func finding(_ name: String, ok: Bool, cause: String? = nil) throws -> F
     #expect(try finding("something_new", ok: false).fix == nil)
     #expect(try finding("disk_access", ok: true, cause: "not_determined").isUnknown)
 }
+
+@Test func readyOnlyWithEachNeededFinding() throws {
+    let all = try Finding.needed.map { try finding($0, ok: true) }
+    #expect(Finding.allReady(all))
+    #expect(!Finding.allReady([]))
+    #expect(!Finding.allReady(Array(all.dropFirst())))
+    #expect(!Finding.allReady(all + [try finding("other_driver", ok: false)]))
+    #expect(!Finding.allReady(all + [try finding("new_one", ok: true, cause: "not_determined")]))
+}

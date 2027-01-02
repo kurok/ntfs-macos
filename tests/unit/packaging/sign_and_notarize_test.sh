@@ -94,7 +94,7 @@ fi
 # A real run needs the source archive in the input directory (GPL, T-M6-05): without it exit 1 and
 # nothing written (3 where the signing tools are not installed).
 mkdir -p "$tmp/in2"
-for f in ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO SHA256SUMS; do : >"$tmp/in2/$f"; done
+for f in ntfs-macos-x.pkg setup.sh uninstall.sh manifest.txt BUILD-INFO SHA256SUMS; do : >"$tmp/in2/$f"; done
 sh "$script" --pkg "$tmp/in2/ntfs-macos-x.pkg" --profile p --app-identity "$APP" --installer-identity "$INST" --out-dir "$tmp/in2/signed" >"$tmp/out" 2>&1
 rc=$?
 case $rc in
@@ -107,8 +107,8 @@ if [ -e "$tmp/in2/signed" ]; then echo "FAIL: a refused run wrote the output dir
 # a missing line is refused, a right digest passes this check (the run then stops later or at the tools).
 # The other four files have right lines, so the source archive is the one refused.
 printf 'source\n' >"$tmp/in2/ntfs-macos-x-source.tar.gz"
-(cd "$tmp/in2" && shasum -a 256 ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO) >"$tmp/four.sums"
-{ cat "$tmp/four.sums"; printf '%s  ntfs-macos-x-source.tar.gz\n' 0000000000000000000000000000000000000000000000000000000000000000; } >"$tmp/in2/SHA256SUMS"
+(cd "$tmp/in2" && shasum -a 256 ntfs-macos-x.pkg setup.sh uninstall.sh manifest.txt BUILD-INFO) >"$tmp/five.sums"
+{ cat "$tmp/five.sums"; printf '%s  ntfs-macos-x-source.tar.gz\n' 0000000000000000000000000000000000000000000000000000000000000000; } >"$tmp/in2/SHA256SUMS"
 sh "$script" --pkg "$tmp/in2/ntfs-macos-x.pkg" --profile p --app-identity "$APP" --installer-identity "$INST" --out-dir "$tmp/in2/signed" >"$tmp/out" 2>&1
 rc=$?
 case $rc in
@@ -116,7 +116,7 @@ case $rc in
 3) pass=$((pass + 1)) ;;
 *) echo "FAIL: wrong source digest: exit $rc, want 1 or 3"; fail=$((fail + 1)) ;;
 esac
-cp "$tmp/four.sums" "$tmp/in2/SHA256SUMS"
+cp "$tmp/five.sums" "$tmp/in2/SHA256SUMS"
 sh "$script" --pkg "$tmp/in2/ntfs-macos-x.pkg" --profile p --app-identity "$APP" --installer-identity "$INST" --out-dir "$tmp/in2/signed" >"$tmp/out" 2>&1
 rc=$?
 case $rc in
@@ -177,10 +177,10 @@ for w in 'shasum -a 256 -c' "/scripts/sign-release.sh' '--verify' '<scratch dir>
 		fail=$((fail + 1))
 	fi
 done
-if grep -F 'shasum -a 256 -c' "$tmp/dry.txt" | grep -F 'ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz' >/dev/null; then
+if grep -F 'shasum -a 256 -c' "$tmp/dry.txt" | grep -F 'ntfs-macos-x.pkg setup.sh uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz' >/dev/null; then
 	pass=$((pass + 1))
 else
-	echo "FAIL: the dry-run input check does not name the five input files"
+	echo "FAIL: the dry-run input check does not name the six input files"
 	fail=$((fail + 1))
 fi
 # The flatten that writes the user's uid must not be used.
@@ -232,7 +232,7 @@ cp "$(dirname -- "$script")/entitlements-libfuse.plist" "$sim/packaging/"
 cp "$(dirname -- "$script")/../scripts/sign-release.sh" "$sim/scripts/"
 # In "full" mode (the file $tmp/full holds the input directory) the stand-ins act enough like the
 # real tools for a run to end: pkgutil --expand-full makes a payload with one "Mach-O" file that
-# links libfuse and then CHANGES the five files of the input directory (a change after the check),
+# links libfuse and then CHANGES the six files of the input directory (a change after the check),
 # productbuild and productsign write their output file, notarytool reports Accepted.
 cat >"$tmp/stand-in" <<STANDIN
 #!/bin/sh
@@ -252,7 +252,7 @@ pkgutil)
 		: >"\$c/Bom"
 		: >"\$3/Distribution"
 		d=\$(cat "$tmp/full")
-		for f in ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz; do
+		for f in ntfs-macos-x.pkg setup.sh uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz; do
 			printf 'changed after the check\\n' >>"\$d/\$f"
 		done
 		;;
@@ -273,16 +273,17 @@ for t in pkgutil pkgbuild productbuild productsign codesign lsbom otool spctl fi
 	chmod 755 "$bin/$t"
 done
 : >"$tmp/full"
-# mkin DIR: an input directory as release-local.sh leaves it (label line, five files, each listed once)
+# mkin DIR: an input directory as release-local.sh leaves it (label line, six files, each listed once)
 mkin() {
 	rm -rf "$1"
 	mkdir -p "$1"
 	printf 'package bytes\n' >"$1/ntfs-macos-x.pkg"
+	printf '#!/bin/sh\n' >"$1/setup.sh"
 	printf '#!/bin/sh\n' >"$1/uninstall.sh"
 	printf 'file x\n' >"$1/manifest.txt"
 	printf 'signature    none\n' >"$1/BUILD-INFO"
 	printf 'source\n' >"$1/ntfs-macos-x-source.tar.gz"
-	(cd "$1" && { echo '# release x'; shasum -a 256 ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz; } >SHA256SUMS)
+	(cd "$1" && { echo '# release x'; shasum -a 256 ntfs-macos-x.pkg setup.sh uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz; } >SHA256SUMS)
 }
 # simrun NAME WANT_EXIT PATTERN INDIR: a real run of the copy; exit and message as check does
 simrun() {
@@ -431,7 +432,7 @@ if [ "$bsdsed" = 1 ]; then
 	else
 		pass=$((pass + 1))
 	fi
-	for f in uninstall.sh manifest.txt ntfs-macos-x-source.tar.gz; do
+	for f in setup.sh uninstall.sh manifest.txt ntfs-macos-x-source.tar.gz; do
 		if cmp -s "$tmp/orig/$f" "$tmp/fullout/$f"; then pass=$((pass + 1)); else echo "FAIL: sim-full-run: the output $f is not the checked copy"; fail=$((fail + 1)); fi
 	done
 	if grep -q 'changed after the check' "$tmp/fullout/BUILD-INFO" || ! grep -q '^signature    Developer ID, notarized' "$tmp/fullout/BUILD-INFO"; then
@@ -441,10 +442,10 @@ if [ "$bsdsed" = 1 ]; then
 		pass=$((pass + 1))
 	fi
 	if (cd "$tmp/fullout" && shasum -a 256 -c SHA256SUMS >/dev/null 2>&1) &&
-		[ "$(sed 's/^[0-9a-f]*  //' "$tmp/fullout/SHA256SUMS" | tr '\n' ' ')" = "ntfs-macos-x.pkg uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz " ]; then
+		[ "$(sed 's/^[0-9a-f]*  //' "$tmp/fullout/SHA256SUMS" | tr '\n' ' ')" = "ntfs-macos-x.pkg setup.sh uninstall.sh manifest.txt BUILD-INFO ntfs-macos-x-source.tar.gz " ]; then
 		pass=$((pass + 1))
 	else
-		echo "FAIL: sim-full-run: the output SHA256SUMS does not list and match the five output files"
+		echo "FAIL: sim-full-run: the output SHA256SUMS does not list and match the six output files"
 		sed 's/^/    /' "$tmp/fullout/SHA256SUMS"
 		fail=$((fail + 1))
 	fi

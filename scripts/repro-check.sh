@@ -15,7 +15,7 @@
 # Then both results are compared as in --compare.
 #
 # Compare mode (--compare A B, host only, no VM): A and B are two output directories of build-pkg.sh
-# (ntfs-macos-<label>.pkg, BUILD-INFO, uninstall.sh, manifest.txt, SHA256SUMS). It compares
+# (ntfs-macos-<label>.pkg, BUILD-INFO, setup.sh, uninstall.sh, manifest.txt, SHA256SUMS). It compares
 #   - the files of the directories, the .pkg included (sha256);
 #   - the members of the product archive (pkgutil --expand: Distribution, component Bom,
 #     PackageInfo, Payload archive, Scripts) and the xar table of contents (xar --dump-toc);
@@ -353,7 +353,7 @@ compare() { # DIR_A DIR_B
 	fi
 
 	# 4. the other files of the output directories
-	for f in BUILD-INFO uninstall.sh manifest.txt SHA256SUMS; do
+	for f in BUILD-INFO setup.sh uninstall.sh manifest.txt SHA256SUMS; do
 		if [ ! -f "$ca/$f" ] || [ ! -f "$cb/$f" ]; then row "dist:$f" only-in-one "missing in A or B"; continue; fi
 		if cmp -s "$ca/$f" "$cb/$f"; then row "dist:$f"; continue; fi
 		if [ "$f" = SHA256SUMS ]; then

@@ -1111,7 +1111,7 @@ static void test_vreasons(void)
 static int doc_has(const char *doc, const char *head, const char *w)
 {
 	const char *at = strstr(doc, head), *end;
-	char row[80];
+	char row[160]; /* a longer word would be cut, and gcc refuses that (-Wformat-truncation) */
 	int n = 0;
 
 	if (at == NULL)

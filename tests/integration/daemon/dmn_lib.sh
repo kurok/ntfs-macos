@@ -230,7 +230,7 @@ build_tools() {
 	# the client that does not refuse a caller that is not root (I-DMN-19, the spawned peer)
 	cc -std=c17 -O2 -DNTFSMAC_VERSION=test -I include -I src/daemon -I src/cli -o "$work/bin/dmn-peer-client" tests/integration/daemon/dmn_peer_client.c \
 		src/cli/authz.c src/cli/cli.c src/cli/client.c src/cli/cmd_journal.c src/cli/cmd_repair.c src/cli/json.c \
-		src/cli/cmd_setup.c src/cli/setup_check.c src/daemon/setup_facts.c src/daemon/doctor_words.c src/daemon/conflict.c \
+		src/cli/cmd_automount.c src/cli/cmd_setup.c src/cli/setup_check.c src/daemon/setup_facts.c src/daemon/doctor_words.c src/daemon/conflict.c \
 		src/daemon/preflight.c src/daemon/trusted_file.c src/daemon/helper.c src/daemon/unreaped.c src/common/log.c \
 		src/cli/priv.c src/cli/reasons.c src/cli/render.c src/cli/req.c src/cli/xpc_client.c src/daemon/ctl_parse.c \
 		src/daemon/reason_text.c src/common/label_cp.c -framework Security -framework CoreFoundation || { echo "FAIL: dmn-peer-client did not build"; exit 2; }

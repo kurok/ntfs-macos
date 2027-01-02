@@ -991,3 +991,12 @@ A daemon serves exactly one number. When the number rises, a client can support 
 - A build of the package needs Swift, which is part of the command line tools.
 
 **Amendment, 2027-01-02 (T-M7-188): the app shows the notifications.** macOS counts a banner of `osascript` as one of Script Editor, and a click on it opened that program. The daemon now runs the program of the app as the console user, with `--notify text=TEXT`; it shows the banner and ends, whether the app is open or not. A click opens the app. `osascript` stays for a Mac without the app, and until the user has answered whether the app may send notifications. When the user turns them off, nothing is shown in another way, and `doctor` says so. That is the user's choice, so the finding stays `ok`.
+
+**Amendment, 2027-01-02 (T-M7-189): the setup as steps.** The page "Setup" shows the conditions of ADR-031 as six steps in the order of `setup.sh`, and a try with a disk. The app links `setup_check.c`, so the page and the script cannot disagree.
+
+- A mounted disk proves what the service could not find out (`not_determined`), as [REASONS.md](REASONS.md) says. It proves nothing against an answer `no`.
+- Nothing is stored about the progress. Each look finds out which step is next, also after a restart or an update.
+- The app asks the service for `doctor` when it starts, when the page opens, when a person comes back to the app while the page is shown, after the service was started again, and for the button. It never does so on a timer (ADR-030, rule 6). While it waits for the switch of macFUSE, it looks every three seconds on the Mac only, without the service, and asks the service once when the switch is on.
+- "Start the Service Again" runs `ntfsmac automount` as root with the setting that is already in use. So there is still one kind of line that the app runs as root, and it refuses while a disk is in use.
+- When macOS does not list the extensions of macFUSE, the app registers them for the user with `pluginkit -a`, as `setup.sh` does.
+- The app does not download or install macFUSE. It opens its website; `setup.sh` can install it.

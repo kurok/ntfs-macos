@@ -21,7 +21,7 @@ struct NtfsmacApp: App {
         Window("ntfs-macos", id: "main") {
             MainView(store: store).frame(minWidth: 680, minHeight: 420)
         }
-        .defaultSize(width: 800, height: 520)
+        .defaultSize(width: 800, height: 600)
         .commands {
             CommandGroup(replacing: .appSettings) {
                 OpenMain(store: store, page: .settings, title: "Settings…").keyboardShortcut(",")
@@ -97,7 +97,7 @@ struct MainView: View {
             switch store.page ?? .disks {
             case .disks: DisksView(store: store)
             case .activity: ActivityView(store: store)
-            case .checks: ChecksView(store: store)
+            case .checks: SetupView(store: store)
             case .settings: SettingsView(store: store)
             }
         }
@@ -239,50 +239,6 @@ struct Chart: View {
             context.stroke(line(\.written), with: .color(.orange), lineWidth: 1.5)
         }
         .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 4))
-    }
-}
-
-struct ChecksView: View {
-    @ObservedObject var store: Store
-
-    var body: some View {
-        List {
-            if let problem = store.checkProblem { Label(problem, systemImage: "exclamationmark.triangle") }
-            if let findings = store.findings {
-                if Finding.allReady(findings) {
-                    Label("Everything is ready. Plug in an NTFS disk.", systemImage: "checkmark.seal.fill")
-                        .font(.headline).foregroundStyle(.green)
-                }
-                ForEach(Array(findings.enumerated()), id: \.offset) { _, finding in row(finding) }
-            }
-        }
-        .overlay { if store.checking { ProgressView() } }
-        .toolbar { Button("Check Again", systemImage: "arrow.clockwise") { store.check() }.disabled(store.checking) }
-        .navigationTitle("Setup")
-        .onAppear { store.check() }
-    }
-
-    private func row(_ finding: Finding) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Image(systemName: finding.isUnknown ? "questionmark.circle" : finding.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                .foregroundStyle(finding.isUnknown ? .gray : finding.ok ? .green : .red)
-                .accessibilityLabel(finding.isUnknown ? "Not known" : finding.ok ? "In order" : "Problem")
-            VStack(alignment: .leading, spacing: 6) {
-                Text(Texts.finding(finding)).fixedSize(horizontal: false, vertical: true)
-                switch finding.fix {
-                case .openExtensions:
-                    Text("Under “File System Extensions”, turn on “macFUSE” and “macFUSE (local)”.").foregroundStyle(.secondary)
-                    Button("Open System Settings") { store.fix(.openExtensions) }
-                case .openFullDiskAccess:
-                    Text("Drag the file “ntfsmacd” from Finder into the list and turn it on. Then restart the Mac.")
-                        .foregroundStyle(.secondary)
-                    Button("Open System Settings and Show the File") { store.fix(.openFullDiskAccess) }
-                case .getMacFUSE: Button("Open the macFUSE Website") { store.fix(.getMacFUSE) }
-                case nil: EmptyView()
-                }
-            }
-        }
-        .padding(.vertical, 3)
     }
 }
 

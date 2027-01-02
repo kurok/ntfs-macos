@@ -709,7 +709,7 @@ This project never unloads, disables or removes another vendor's driver.
 
 ### 8.5 Setup conditions
 
-What must hold before a disk can be used is ten conditions, each answered with yes, no or unknown by one module, `src/cli/setup_check.c` (T-M7-180, ADR-031). `ntfsmac doctor`, `ntfsmac setup-check` (for a script) and the Mac app use it. Names and causes are in [REASONS.md](REASONS.md), "Setup conditions". The module only reads, needs no root and works before ntfs-macos is installed. The facts about macFUSE and other drivers come from the code that the daemon runs for `doctor` (`src/daemon/setup_facts.c`), and the words from `src/daemon/doctor_words.c`. A finding of the daemon counts more than a look of the module, with one exception: a kernel extension, which the daemon does not look for.
+What must hold before a disk can be used is ten conditions, each answered with yes, no or unknown by one module, `src/cli/setup_check.c` (T-M7-180, ADR-031). `ntfsmac doctor`, `ntfsmac setup-check` (for `packaging/setup.sh` and other scripts) and the Mac app use it. Names and causes are in [REASONS.md](REASONS.md), "Setup conditions". The module only reads, needs no root and works before ntfs-macos is installed. The facts about macFUSE and other drivers come from the code that the daemon runs for `doctor` (`src/daemon/setup_facts.c`), and the words from `src/daemon/doctor_words.c`. A finding of the daemon counts more than a look of the module, with one exception: a kernel extension, which the daemon does not look for.
 
 Where each condition is checked:
 
@@ -789,7 +789,7 @@ User-facing documentation must carry N1 to N5 and N9 to N23 verbatim in a "Limit
 | `org.ntfs-macos.ntfsmacd.plist` | static file | `/Library/LaunchDaemons/` |
 | sandbox profiles, default config | static files | `/Library/Application Support/ntfs-macos/` |
 | `manifest.txt` (`packaging/`) | static file; the one list of every installed path, with owner, group and mode, that `packaging/dev-install.sh` installs from (preset `product`, T-M4-10) and `uninstall.sh` removes from; also installed as `/usr/local/libexec/ntfs-macos/manifest.txt` | `/usr/local/libexec/ntfs-macos/` |
-| `ntfs-macos-<ver>.pkg`, `uninstall.sh` | `pkgbuild`/`productbuild` (present in base macOS) | local `dist/` only (ADR-015) |
+| `ntfs-macos-<ver>.pkg`, `setup.sh` (the guided setup, ADR-032), `uninstall.sh` | `pkgbuild`/`productbuild` (present in base macOS) | local `dist/` only (ADR-015) |
 
 Target: arm64, deployment target macOS 27.0. External runtime prerequisite: macFUSE >= 5.5.0 installed by the user.
 

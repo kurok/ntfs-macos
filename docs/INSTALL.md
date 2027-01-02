@@ -34,6 +34,7 @@ longer, it refuses the same way and you run it again a minute later.
 1. Open the [Releases](https://github.com/kurok/ntfs-macos/releases) page and download, from the
    release you want, into one folder:
    - `ntfs-macos-<label>.pkg`
+   - `setup.sh`, if you want the guided setup, and `uninstall.sh` and `manifest.txt` for a removal later
    - `SHA256SUMS`
    - `SHA256SUMS.sig`
 2. Get the project's release key, `packaging/release-signers`, from a clone of the repository, not
@@ -58,7 +59,7 @@ longer, it refuses the same way and you run it again a minute later.
      `Good "ntfs-macos-release" signature for ntfs-macos-release with ED25519 key SHA256:...`. The
      `SHA256:...` part is the key fingerprint: it must be the one the release notes name under
      "Signing key fingerprint", and the same as for the releases you checked before.
-   - The line for the `.pkg` must end with `OK`.
+   - The line for the `.pkg` must end with `OK`, and so must the lines for the other files.
    - The last command prints `# release <label>`. That label, and the `<label>` in the name of the
      `.pkg` line, must be the release you chose to install (the version on the release page and in
      its notes). The label is part of the signed file, so an older signed release cannot be passed
@@ -71,7 +72,7 @@ longer, it refuses the same way and you run it again a minute later.
 | Check | Proves | Does not prove |
 |---|---|---|
 | `shasum -c SHA256SUMS` alone | the download is complete and not damaged | anything about who made it: whoever can replace the package on the release page can replace `SHA256SUMS` with it |
-| the signature of `SHA256SUMS` | `SHA256SUMS`, and so every file it lists (the package, `uninstall.sh`, `manifest.txt`, `BUILD-INFO` and the source archive), and its release label were signed with the key in your `release-signers` | that this key is the owner's; see below |
+| the signature of `SHA256SUMS` | `SHA256SUMS`, and so every file it lists (the package, `setup.sh`, `uninstall.sh`, `manifest.txt`, `BUILD-INFO` and the source archive), and its release label were signed with the key in your `release-signers` | that this key is the owner's; see below |
 | `pkgutil --check-signature` / `spctl` | only for a release that says it is signed with an Apple Developer ID (see below) | |
 
 **Where the key comes from (trust on first use).** The owner keeps the private key off GitHub, but
@@ -91,6 +92,37 @@ there is none yet (same owner decision).
 The package is still not signed with an Apple Developer ID; the signature above is a separate check
 that needs no Apple account. A release without `SHA256SUMS.sig` (the pre-release `v0.1.0-dev.20261116`)
 can be checked only with `shasum`, which proves no more than the first row.
+
+## Guided setup
+
+`setup.sh` of the release leads through the whole installation. Install macFUSE first (see "Requirements"), do the
+checks of the previous section, then run it in Terminal, in the folder that holds the files, as your own user
+without `sudo`:
+
+```sh
+sh ./setup.sh
+```
+
+It checks each step first and skips what is done, so you can stop it with Ctrl-C and start it again at any time. The
+installation itself is not cut off by Ctrl-C. Keep the Terminal window open until it ends.
+
+| Step | What it does | What you do |
+|---|---|---|
+| 1. Mac and macOS, 2. other NTFS drivers, 3. macFUSE | Checks them, and says what to do when one does not fit | |
+| 4. macFUSE's extension | Opens System Settings and goes on when the extension is on | Turn on both macFUSE and macFUSE (local). When an older ntfs-macos runs, press Return after it |
+| 5. The ntfs-macos service | Names the changes and asks. Then it installs the package. After an install of macFUSE with Homebrew it also gives `/usr/local/lib` and `/usr/local/include` back to root | Say `y` and enter your password |
+| 6. Full Disk Access | Opens System Settings, and starts the service again. No restart of the Mac is needed | Add `ntfsmacd` ("First use", step 2) and press Return |
+
+It asks for your password once: while it waits for you, `sudo` stays allowed in this Terminal window, for at most 30
+minutes at a time. It ends with `sudo -k`. It downloads nothing. It exits 0 when everything is ready.
+
+When macOS does not list macFUSE's extensions, it registers them for your user, as in "Problems", step 2.
+
+- `sh ./setup.sh --check` says what is missing, and if the installed build is the one of this release. It changes
+  nothing and needs no password. It exits 0 when nothing is missing, else 1.
+- `sh ./setup.sh --uninstall` removes ntfs-macos with the `uninstall.sh` next to it; see "Uninstall".
+
+The sections "Install" and "First use" describe the same steps by hand.
 
 ## Install
 
@@ -330,6 +362,9 @@ release's `SHA256SUMS` (previous sections), from the directory that holds both:
 shasum -a 256 -c SHA256SUMS
 sudo sh ./uninstall.sh
 ```
+
+`sh ./setup.sh --uninstall` does the same: it compares both files with `SHA256SUMS`, asks once, runs `uninstall.sh`, and
+says what only you can remove.
 
 The installed copy, `sudo /usr/local/libexec/ntfs-macos/uninstall.sh`, does the same and is a
 convenience. If a directory above it were not root-only, another user could have replaced it, so

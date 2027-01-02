@@ -42,9 +42,10 @@ mk() {
 		--version 0.0.1 --install-location / --ownership recommended "$tmp/component.pkg" >/dev/null
 	productbuild --quiet --package "$tmp/component.pkg" "$_d/ntfs-macos-t.pkg" >/dev/null
 	cp "$tmp/BUILD-INFO" "$_d/BUILD-INFO"
+	printf 'setup\n' >"$_d/setup.sh"
 	printf 'uninstall\n' >"$_d/uninstall.sh"
 	printf 'manifest\n' >"$_d/manifest.txt"
-	(cd "$_d" && shasum -a 256 ntfs-macos-t.pkg uninstall.sh manifest.txt >SHA256SUMS)
+	(cd "$_d" && shasum -a 256 ntfs-macos-t.pkg setup.sh uninstall.sh manifest.txt >SHA256SUMS)
 }
 # run NAME A B WANT_RC [CAUSE]
 run() {

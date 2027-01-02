@@ -35,6 +35,8 @@ Status values: **Accepted**, **Accepted, gated** (a named task can overturn it),
 | 028 | Spotlight and Quick Look on NTFS volumes | Allowed. No `nobrowse`, no `.metadata_never_index`, no `mdutil`; `ntfsmac unmount` waits up to 60 s while every holder is `mds`, `mds_*`, `mdworker*` or Quick Look | Proposed (owner decision pending), also its amendment of 2026-12-22 (T-M7-80). Amendment 2026-12-23 (T-M7-140, `busy` at once when a look at a process fails): Accepted (owner decision 2026-12-23) |
 | 029 | Eject of the whole disk after Finder's eject | Every unmount of a volume that is asked through Disk Arbitration counts as an eject; the daemon then ejects the whole disk. `ntfsmac unmount`, `umount` (with one exception) and the daemon's own unmounts are no eject | Accepted (owner decision 2026-12-23) |
 | 030 | Contract of the control protocol | One number, `protocol`, rises only when a client of the old form would break. Requests, reply members, words and findings may be added without a new number, so a client tolerates what it does not know; existing ones keep name, type and meaning. Covers `list`, `status`, `mount`, `unmount`, `doctor` and `version`, not the privileged requests and not the texts | Accepted (owner decision 2027-01-01), with the points a to f; f is not built yet. Amendment 2027-01-01 (T-M7-174, `serial` in `mount` and `unmount`): **Proposed, takes effect with the owner's approval of its PR** |
+| 031 | One check of the setup conditions | One C module answers ten conditions with yes, no or unknown, for `ntfsmac setup-check`, `ntfsmac doctor` and the app. The output of `setup-check` is the one that a script may read | Accepted (owner, 2027-01-02) |
+| 032 | The guided setup as a script of the release | `setup.sh` lies next to the package. It runs as the user, leads through the two permissions, and uses `sudo` for a few fixed actions. It downloads nothing | Proposed (T-M7-182) |
 
 ---
 
@@ -916,3 +918,33 @@ A daemon serves exactly one number. When the number rises, a client can support 
 - `ntfsmac doctor` prints more lines than before, and prints the conditions also without the daemon. It then still exits 3. Its prefix is `unknown:` instead of `ok:` when the daemon could not find out if it has Full Disk Access.
 - The daemon's code for macFUSE and other drivers is now in two files of its own, so that `ntfsmac` links it without the rest of the daemon.
 - `setup-check` asks the daemon for `doctor`, so rule 6 of ADR-030 holds for it too: it is not run on a timer. A setup that waits for a person to turn on a switch has to check again. How it may do that is open and belongs to the step that opens the settings (3a.4 of the GUI roadmap).
+
+## ADR-032 The guided setup as a script of the release
+
+**Status.** Proposed (T-M7-182); takes effect with the owner's approval of its PR.
+
+**Context.** To install ntfs-macos, a person has to check the Mac, run the installer with `sudo`, turn on macFUSE's extension and give the service Full Disk Access. INSTALL.md describes each step, but nothing leads through them or sees when one is done. The GUI roadmap wants this first as a script (steps 3a.2, 3a.4 and 3a.5), because it helps before the app exists.
+
+| Option | Assessment |
+|---|---|
+| A. A command of the installed `ntfsmac` | It is not there before the installation. Rejected. |
+| B. A script inside the package | The same. Rejected. |
+| C. The script and `ntfsmac` as two more files of the release | The program from the download would have the quarantine flag, and macOS would not run it without a signature of Apple. Rejected. |
+| D. One script next to the package, which takes `ntfsmac` out of the package (chosen) | The checks are those of the release that is installed. |
+
+**Decision.**
+
+1. `packaging/setup.sh` is a file of each release, listed in `SHA256SUMS`. It is not installed.
+2. It knows the state of the setup from `ntfsmac setup-check` (ADR-031). Only the chip and the version of macOS it looks at itself, because that program does not run on every Mac. Of `ntfsmac list` it uses the exit status, and the sentences of `doctor` it only shows. It takes this program out of the package, after the checksum of the package was compared. To see if the installed build is the one of the package, it compares `BUILD-INFO` and the programs, so no new condition is needed.
+3. It runs as the user. Root does four fixed things: give macFUSE's two folders back to root when Homebrew gave them to the user, install the package, start the service again, and run `uninstall.sh`. Before the first two it lists the changes and asks once.
+4. Another program of the same user could exchange a file after its checksum was compared. So the script reads `SHA256SUMS` once and checks the signature of what it has read. Root copies each file into a folder that only root can write, compares the checksum there, and uses the copy.
+5. It asks for the password once. While it waits for a person it renews the permission of `sudo` each minute, for at most 30 minutes for each wait, and gives it up at the end (`sudo -k`). In this time another program in the same Terminal window could use `sudo` too. Without this, `sudo` asks again after 5 minutes.
+6. The extension comes before the installation. Then no service runs, and the script can look every 3 seconds without asking one. Rule 6 of ADR-030 stays as it is: a running service is asked for `doctor` only when the person presses Return.
+7. Full Disk Access counts only after a new start of the service. So the person presses Return, the script starts the service again, and then it looks. It does not do this when it sees that the service serves or checks a volume. A mount that begins at the same moment can be missed; the service then ends it as at every stop, with a plain unmount first (ARCHITECTURE.md, "`ntfsmacd` stopped").
+8. It downloads nothing. When macFUSE is missing, it names the page of macFUSE and stops. ADR-013 stays as it is; step 3a.3 needs the owner's decision D6.
+
+**Consequences.**
+
+- The release has one more file, and `sign-and-notarize.sh`, `release-local.sh` and `repro-check.sh` know it. `sign-and-notarize.sh` refuses the files of a release without it.
+- The script does not prove that the release is genuine: whoever can replace the package can replace the script too. The check in INSTALL.md, "Download and check", comes before it. When `release-signers` lies next to it, the script checks the signature again and shows the key. Otherwise it says that the signature was not checked.
+- The links that open the two pages of System Settings are not promised by Apple. When one stops working, the text still says where to go.

@@ -15,7 +15,7 @@
 # runs may use the VMs.
 #
 # Usage: tests/integration/packaging/pkg_release_vm.sh --pkg-dir DIR --fixtures DIR [--out FILE]
-#   --pkg-dir   the output of the package build: ntfs-macos-<label>.pkg, uninstall.sh,
+#   --pkg-dir   the output of the package build: ntfs-macos-<label>.pkg, setup.sh, uninstall.sh,
 #               manifest.txt and SHA256SUMS (dist/<label>)
 #   --fixtures  a directory with clean-64m-4k.img (tests/fixtures/gen/clean.sh --only clean-64m-4k
 #               --export DIR), stamped by the generators of this checkout

@@ -226,10 +226,10 @@ odd=$(find "$out" -mindepth 1 \( ! -type f -o -name '.*' \) -print)
 [ -f "$out/SHA256SUMS" ] || die "the build guest sent no SHA256SUMS"
 mv "$out/SHA256SUMS" "$rl_tmp/SHA256SUMS.guest"
 pkg=ntfs-macos-$label.pkg
-# the names the guest listed: plain file names only, each once, the package, uninstall.sh and manifest.txt among them
+# the names the guest listed: plain file names only, each once, the package, setup.sh, uninstall.sh and manifest.txt among them
 names=$(awk '{ n = $0; sub(/^[0-9a-f]{64}  /, "", n); if (n == $0 || n !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*$/ || seen[n]++) { bad = 1; exit } print n }
 	END { exit bad }' "$rl_tmp/SHA256SUMS.guest") || die "the build guest's SHA256SUMS has a malformed line, a path or a repeated name"
-for f in "$pkg" uninstall.sh manifest.txt; do
+for f in "$pkg" setup.sh uninstall.sh manifest.txt; do
 	printf '%s\n' "$names" | grep -qxF "$f" || die "the build guest's SHA256SUMS does not list $f"
 done
 # every file copied from the guest is one it listed, or BUILD-INFO; BUILD-INFO must be there
@@ -267,7 +267,7 @@ fi
 log "verify install in fresh VM $verify_vm"
 "$tart_sh" clone "$verify_vm" --from golden >&2
 "$tart_sh" run "$verify_vm" >&2
-tar -cf - -C "$out" "$pkg" uninstall.sh manifest.txt |
+tar -cf - -C "$out" "$pkg" setup.sh uninstall.sh manifest.txt SHA256SUMS |
 	tart exec -i "$verify_vm" /bin/sh -c 'rm -rf ~/ntfsmac-verify && mkdir -p ~/ntfsmac-verify && tar -xf - -C ~/ntfsmac-verify'
 # shellcheck disable=SC2016 # expanded in the guest
 gexec "$verify_vm" '
@@ -294,6 +294,9 @@ check mkntfs --version
 check ntfsfix --version
 check ntfsinfo --version
 check ntfslabel --version
+# the guided setup with the real package: it must know this build (it exits 1 when a permission is missing here)
+_out=$(sh ./setup.sh --check 2>&1) || :
+if printf "%s\n" "$_out" | grep -q "^ok: The installed build is the one of this release"; then echo "ok   setup.sh --check"; else printf "%s\n" "$_out"; echo "FAIL setup.sh --check does not know the installed build"; fail=1; fi
 for f in "$d"/*; do codesign --verify "$f" 2>/dev/null || case $f in *.sh | */manifest.txt) ;; *) echo "FAIL signature $f"; fail=1 ;; esac; done
 sudo -n sh ./uninstall.sh
 if pkgutil --pkg-info org.ntfs-macos.pkg.v2 >/dev/null 2>&1; then echo "FAIL receipt still present"; fail=1; fi

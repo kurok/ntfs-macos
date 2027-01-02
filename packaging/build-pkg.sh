@@ -383,9 +383,10 @@ rm -f "$out/$name.pkg"
 productbuild --distribution "$work/distribution.xml" --package-path "$work" "$out/$name.pkg"
 
 install -m 0755 "$here/uninstall.sh" "$out/uninstall.sh"
+install -m 0755 "$here/setup.sh" "$out/setup.sh"
 install -m 0644 "$manifest" "$out/manifest.txt"
 cp "$stage/BUILD-INFO" "$out/BUILD-INFO"
-(cd "$out" && shasum -a 256 "$name.pkg" uninstall.sh manifest.txt >SHA256SUMS)
+(cd "$out" && shasum -a 256 "$name.pkg" setup.sh uninstall.sh manifest.txt >SHA256SUMS)
 
 log "payload ($(grep -c . "$stage/payload.list") entries; manifest: $(printf '%s\n' "$entries" | grep -c .) dirs and files):"
 sed 's/^/  /' "$stage/payload.list"

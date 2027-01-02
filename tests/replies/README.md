@@ -15,7 +15,8 @@ The name of a file starts with its request: `list-`, `status-`, `mount-`, `unmou
 `error-` can be the answer to any request. The rest says what is special about the reply.
 
 - The values are made up. One file can have words together that do not occur together in real life:
-  `list-reasons.json` has each reason of a volume, `status-all_members.json` each member, code and flag at once.
+  `list-reasons.json` has each reason of a volume, `status-all_members.json` each member, code and flag at once,
+  `doctor-causes.json` each cause of a finding, so some findings are in it more than once.
 - `list-labels.json` has labels with characters that the cleaning of the daemon never lets through, such as control
   characters (ADR-016). The file is there because a client has to read every escape of JSON all the same.
 - With `result` `started` the state of the volume can still be that of the attempt before, as in

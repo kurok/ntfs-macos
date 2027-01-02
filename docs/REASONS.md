@@ -12,8 +12,8 @@ compare them. The sentence that `ntfsmac` prints after a word is for people and 
 - A failed `mount` prints the sentence and then the word in brackets.
 
 `U-CTL-CLI-11` compares the first column of both tables with the words that the code has a text for, the table of
-the words in `status` with the list in the code, and the table of the `doctor` findings at the end with the names
-and codes that the daemon sends.
+the words in `status` with the list in the code, the table of the `doctor` findings with the names and codes that the
+daemon sends, and the table of their causes with the words, `ok` and the numbers in `value`.
 
 ## Back to read/write
 
@@ -143,7 +143,7 @@ what kind of failure it was. The log of the daemon has more.
 ## Findings of `ntfsmac doctor`
 
 `ntfsmac doctor` prints a sentence for each finding. In the reply on the control socket a finding is
-`{"code":N,"ok":bool,"value":N,"name":"<name>"}`. `ok` is false when there is a problem. A reply has only the
+`{"code":N,"ok":bool,"value":N,"name":"<name>"}`, for some with a `cause` (next section). `ok` is false when there is a problem. A reply has only the
 findings that apply. A code that the daemon has no name for has the name `unknown`.
 
 | Name | Code | Meaning (when `ok` is true, if it can be) | `value` |
@@ -163,23 +163,46 @@ findings that apply. A code that the daemon has no name for has the name `unknow
 | `notify_delivery` | 13 | The last notification was shown, or none was sent yet. | state * 1000 + exit status of the helper; the state is 0 none yet, 1 shown, 2 helper not started, 3 refused by `sudo`, 4 timed out, 5 helper failed |
 | `journal_large` | 14 | The session journal has more entries than expected. Never `ok`. | the number of entries |
 | `reconcile_left_mounted` | 15 | No read/write volume was left mounted at the last start of the daemon. | the number of volumes that were |
-| `libfuse_root_only` | 16 | Only root can replace the library of macFUSE. | 0 when `ok`, else the first thing that is wrong, in the next table |
+| `libfuse_root_only` | 16 | Only root can replace the library of macFUSE. | 0 when `ok`, else the first thing that is wrong, in the next section |
 | `reconcile_incomplete` | 17 | The last start of the daemon read the session journal and the list of mounts. | the number of entries that were skipped; 0 and not `ok`: the whole check failed |
 | `disk_access` | 18 | The daemon has Full Disk Access, or it is not known. | 0 yes, 1 no, 2 macOS refused the last disk, 3 not known |
 
-## Values of `libfuse_root_only`
+## Causes of a finding
 
-The `value` of this finding says what is wrong with
-`/usr/local/lib/libfuse.2.dylib`, the folders on its path or, when it is a link, the file that it names:
+For six findings the name and `ok` do not say all. The finding then has one more member, `cause`, with one of the words
+below: `{"code":18,"ok":false,"value":1,"name":"disk_access","cause":"no_access"}`. Without a `cause` there is nothing to
+add: these six never come with `ok` false and without it. A program compares `cause` and not `value`.
 
-| `value` | What is wrong |
-|---|---|
-| 1 | A path is not a plain absolute path, or is too long. |
-| 2 | A part of the path could not be read. |
-| 3 | A folder on the path is a symbolic link. |
-| 4 | A part of the path that should be a folder is not one. |
-| 5 | A folder on the path has another owner than root, or its group or others may write to it. |
-| 6 | The library is a relative link that is not just a name in its own folder. |
-| 7 | The library is a link to another link. |
-| 8 | The library is missing, or is not a regular file. |
-| 9 | The library has another owner than root, or its group or others may write to it. |
+The word `unknown` is for a `value` that the daemon has no cause for. This is an internal failure. `not_determined` is
+something else: the check ran, but had no clear answer. A newer daemon can
+have more words.
+
+For `libfuse_root_only` the cause is the first thing that is wrong with `/usr/local/lib/libfuse.2.dylib`, the folders on
+its path or, when it is a link, the file that it names.
+
+| Finding | `cause` | `ok` | `value` | Meaning | What to do |
+|---|---|---|---|---|---|
+| `macfuse_version` | `unreadable` | false | 0 | The version could not be read. | Reinstall macFUSE. |
+| `macfuse_version` | `too_old` | false | the version | The version is older than the oldest supported one. | Update macFUSE. |
+| `macfuse_extension` | `not_determined` | false | 0 | It could not be found out if the extension is on. | If volumes do not mount, look at macFUSE (local) in System Settings. |
+| `macfuse_extension` | `turned_off` | false | 2 | The switch in System Settings is off. | Turn on macFUSE and macFUSE (local). |
+| `macfuse_extension` | `not_found` | false | 3 | macOS gives no extension of that name: it does not know it, or the part of macOS that runs such extensions (FSKit) has an error. | Restart the Mac, then turn on macFUSE and macFUSE (local). If they are not there, see [INSTALL.md](INSTALL.md), "Problems". |
+| `notify_delivery` | `none_sent` | true | 0 | No notification was sent since the daemon started, so nothing is known. | Nothing. |
+| `notify_delivery` | `helper_not_started` | false | 2000 | The helper that shows the notification could not be started. | See the log of the daemon. |
+| `notify_delivery` | `sudo_refused` | false | 3000 + exit status | `sudo` refused to run the helper as the logged-in user. | Check that sudoers lets root run commands as that user. |
+| `notify_delivery` | `timed_out` | false | 4000 | The helper did not end in its time. | Nothing, if it does not happen again. |
+| `notify_delivery` | `helper_failed` | false | 5000 + exit status | The helper ended with an error. | See the log of the daemon. |
+| `libfuse_root_only` | `bad_path` | false | 1 | A path is not a plain absolute path, or is too long. | Replace the link by the real folder or file, or reinstall macFUSE. |
+| `libfuse_root_only` | `unreadable` | false | 2 | A part of the path could not be read. | The same. |
+| `libfuse_root_only` | `folder_is_link` | false | 3 | A folder on the path is a symbolic link. | The same. |
+| `libfuse_root_only` | `not_a_folder` | false | 4 | A part of the path that should be a folder is not one. | Reinstall macFUSE. |
+| `libfuse_root_only` | `folder_not_protected` | false | 5 | A folder on the path has another owner than root, or its group or others may write to it. | Give it to root and remove the write permission; see [INSTALL.md](INSTALL.md), "If the installer refuses". |
+| `libfuse_root_only` | `relative_link` | false | 6 | The library is a relative link that is not just a name in its own folder. | Replace the link by the real file, or reinstall macFUSE. |
+| `libfuse_root_only` | `link_to_link` | false | 7 | The library is a link to another link. | The same. |
+| `libfuse_root_only` | `no_file` | false | 8 | The library is missing, or is not a regular file. | Reinstall macFUSE. |
+| `libfuse_root_only` | `file_not_protected` | false | 9 | The library has another owner than root, or its group or others may write to it. | As for `folder_not_protected`. |
+| `reconcile_incomplete` | `check_failed` | false | 0 | A look at the session journal or at the list of mounts failed, so volumes may not have been checked. | Eject any NTFS volume that you did not mount before you unplug its disk. |
+| `reconcile_incomplete` | `entries_skipped` | false | their number | Some entries of the journal could not be read, so their volumes were not checked. A later look can have failed too. | The same. |
+| `disk_access` | `no_access` | false | 1 | The daemon has no Full Disk Access. | Give it Full Disk Access; see [INSTALL.md](INSTALL.md), "First use". |
+| `disk_access` | `disk_refused` | false | 2 | macOS refused the daemon the last disk that it opened. | The same. |
+| `disk_access` | `not_determined` | true | 3 | It could not be found out if the daemon has Full Disk Access. | Nothing, if volumes mount. |

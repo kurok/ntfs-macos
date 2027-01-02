@@ -59,6 +59,17 @@ final class Store: ObservableObject {
     @Published var askUninstall = false
     @Published private(set) var uninstalling = false
     @Published private(set) var removed: Removed?
+    enum UpdateState: Equatable { case idle, looking, newest, found(Release), loading(Release), installing(Release) }
+    @Published private(set) var update = UpdateState.idle
+    @Published private(set) var updateProblem: String?
+    @Published var askUpdate = false
+    /// On until the person turns it off. The app uses the network for nothing else.
+    @Published var looksForUpdates = UserDefaults.standard.object(forKey: "LooksForUpdates") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(looksForUpdates, forKey: "LooksForUpdates")
+            if looksForUpdates { lookForUpdate() }
+        }
+    }
     /// Why nothing was removed.
     @Published private(set) var refusal: String?
     /// How many windows are open.
@@ -68,11 +79,25 @@ final class Store: ObservableObject {
     private var looking = false
     private var askingSpace: Set<String> = []
 
+    private static let failedUpdate = "FailedUpdate"
+
     init() {
+        // The copy before this one could not show it for long: the new files were there, so it was replaced.
+        if let text = UserDefaults.standard.string(forKey: Self.failedUpdate) {
+            UserDefaults.standard.removeObject(forKey: Self.failedUpdate)
+            updateProblem = text
+            page = .settings
+        }
         Task { [weak self] in
             // Once at the start: when a step is to do, show the setup, if nobody has chosen another page.
             await self?.runCheck()
             if let self, page == .disks, steps.contains(where: { $0.state == .todo }) { page = .checks }
+        }
+        Task { [weak self] in
+            while let self {
+                self.lookForUpdateOnceADay()
+                try? await Task.sleep(for: .seconds(3600))
+            }
         }
         Task { [weak self] in
             while let self {
@@ -96,6 +121,8 @@ final class Store: ObservableObject {
     private let program = Store.programFile()
 
     private var replacing = false
+    /// The person has just updated from this window, so the new copy comes to the front.
+    private var updatedHere = false
 
     private static func programFile() -> ino_t? {
         var info = stat()
@@ -110,7 +137,7 @@ final class Store: ObservableObject {
         if now != nil {
             let start = NSWorkspace.OpenConfiguration()
             start.createsNewApplicationInstance = true
-            start.activates = false
+            start.activates = updatedHere
             replacing = true // one new copy, however long its start takes
             NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: start) { _, error in
                 Task { @MainActor in
@@ -123,7 +150,7 @@ final class Store: ObservableObject {
     }
 
     func look() async {
-        guard !looking, !uninstalling, removed == nil else { return }
+        guard !looking, !busyAsAdministrator || savingAutomount else { return }
         followInstallation()
         looking = true
         defer { looking = false }
@@ -296,8 +323,8 @@ final class Store: ObservableObject {
     }
 
     private func save(_ mode: Automount) {
-        guard !savingAutomount, !uninstalling, removed == nil else { return }
-        if disks.contains(where: { $0.volume.access != .none || $0.volume.phase == .working || $0.volume.phase == .unmounting }) {
+        guard !busyAsAdministrator else { return }
+        if diskInUse {
             message = "Unmount every NTFS disk first. The service has to start again. Disks that are attached then are mounted again in the new way."
             return
         }
@@ -310,6 +337,115 @@ final class Store: ObservableObject {
             if !rows.isEmpty { check(new: true) }
         }
     }
+
+    /// One thing at a time may stop the service.
+    var busyAsAdministrator: Bool {
+        if case .installing = update { return true }
+        return savingAutomount || uninstalling || removed != nil
+    }
+
+    private var diskInUse: Bool {
+        disks.contains { $0.volume.access != .none || $0.volume.phase == .working || $0.volume.phase == .unmounting }
+    }
+
+    private func lookForUpdateOnceADay() {
+        let last = UserDefaults.standard.double(forKey: "LastLookForUpdate"), now = Date.now.timeIntervalSince1970
+        // also when the clock was set back
+        if looksForUpdates, removed == nil, !askUpdate, now - last > 86400 || now < last { lookForUpdate(quietly: true) }
+    }
+
+    /// `quietly`: nobody asked, so a failure is not shown; the next try is in an hour.
+    func lookForUpdate(quietly: Bool = false) {
+        switch update {
+        case .idle, .newest, .found: break
+        default: return
+        }
+        if !quietly { updateProblem = nil }
+        guard let installed = Updater.installed() else {
+            if !quietly { updateProblem = "This build has no release label, so it cannot be compared with a release." }
+            return
+        }
+        let before = update
+        update = .looking
+        Task {
+            do {
+                let found = try await Updater.newest(after: installed)
+                update = found.map { .found($0) } ?? .newest
+                UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: "LastLookForUpdate")
+            } catch {
+                update = before
+                if !quietly { updateProblem = (error as? Updater.Problem)?.text ?? error.localizedDescription }
+            }
+        }
+    }
+
+    /// Download, check, and install through the administrator window of macOS. The new files start this app again.
+    func installUpdate() {
+        guard case .found(let release) = update, !busyAsAdministrator else { return }
+        guard !diskInUse else { updateProblem = Self.unmountFirst; return }
+        updateProblem = nil
+        update = .loading(release)
+        Task {
+            do {
+                let package = try await Updater.package(of: release)
+                try await install(release, package.data, package.checksum)
+            } catch {
+                update = .found(release)
+                updateProblem = (error as? Updater.Problem)?.text ?? error.localizedDescription
+            }
+        }
+    }
+
+    private func install(_ release: Release, _ data: Data, _ checksum: String) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ntfs-macos-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "ntfs-macos.pkg")
+        try data.write(to: file)
+        guard let line = Update.shellCommand(package: file.path, checksum: checksum) else {
+            throw Updater.Problem(text: "The folder for temporary files has an unusual name. Install the release by hand.")
+        }
+        for _ in 0..<50 where looking { try? await Task.sleep(for: .milliseconds(100)) } // one that began before
+        await look() // the download took its time. Without an answer, the package itself refuses while a disk is in use.
+        guard !busyAsAdministrator else { throw Updater.Problem(text: "Another change is running. Try again after it.") }
+        guard !diskInUse else { throw Updater.Problem(text: Self.unmountFirst) }
+        guard let installed = Updater.installed(), release.label > installed else {
+            throw Updater.Problem(text: "Another version was installed in the meantime. Check again.")
+        }
+        update = .installing(release)
+        try? await Task.sleep(for: .milliseconds(300)) // the page shows it before the main thread waits
+        let log = "/var/log/install.log"
+        let start = (try? FileManager.default.attributesOfItem(atPath: log)[.size] as? UInt64) ?? 0
+        let run = asAdministrator(line)
+        updatedHere = Store.programFile() != program
+        switch run {
+        case .cancelled: update = .found(release)
+        case .failed(let text): throw Updater.Problem(text: text ?? "The Installer could not be started.")
+        case .done(let output):
+            switch Update.end(output) {
+            case .installed: update = .newest // the next look finds the new program and starts it
+            case .changed: throw Updater.Problem(text: "The package changed after it was checked. Nothing was installed.")
+            case .failed:
+                var new = Data()
+                if let handle = FileHandle(forReadingAtPath: log) {
+                    try? handle.seek(toOffset: start)
+                    new = (try? handle.readToEnd()) ?? Data()
+                }
+                let reasons = Update.reasons(inLog: String(decoding: new, as: UTF8.self))
+                let text = reasons.isEmpty ? "The Installer failed. /var/log/install.log says why." : reasons.joined(separator: "\n")
+                if updatedHere {
+                    let all = "The update to version \(release.label.short) did not end well. Install this release again with its setup.sh.\n\(text)"
+                    UserDefaults.standard.set(all, forKey: Self.failedUpdate)
+                    throw Updater.Problem(text: all)
+                }
+                throw Updater.Problem(text: text)
+            }
+        }
+    }
+
+    private static let unmountFirst = "Unmount every NTFS disk first. The service has to start again. Nothing was installed."
+
+    func openPage(of release: Release) { NSWorkspace.shared.open(release.page) }
 
     private enum AdministratorRun { case done(String), cancelled, failed(String?) }
 
@@ -330,7 +466,7 @@ final class Store: ObservableObject {
     }
 
     func uninstall() {
-        guard !uninstalling, !savingAutomount else { return }
+        guard !busyAsAdministrator else { return }
         uninstalling = true
         refusal = nil
         let login = SMAppService.mainApp.status

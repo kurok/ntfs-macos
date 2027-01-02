@@ -1013,3 +1013,23 @@ A daemon serves exactly one number. When the number rises, a client can support 
 - macOS can remember an administrator for some minutes, so the app asks for a confirmation itself.
 - The app runs on after its files are gone, shows what is left, and ends when its window is closed. macOS gives such a program no accessibility, so VoiceOver cannot read that page; `setup.sh --uninstall` says the same in Terminal. It looks at each path of the manifest, the job, the right and the receipts.
 - It takes back its login item and deletes its settings for the user who removes it. It cannot do so for other users of the Mac. It also cannot remove the entry in Full Disk Access or the one for notifications.
+
+**Amendment, 2027-01-02 (T-M7-191): the update notice.** The settings show a newer release and can install it.
+
+| Question | Options | Choice |
+|---|---|---|
+| When to look | Once a day after the person turned it on | No. Who never turns it on does not hear of a repair. |
+| | Once a day until the person turns it off, and with a button | Chosen (owner decision 2027-01-02). The cost: the app uses the network without being asked, so the settings and INSTALL.md say so. |
+| Whom to trust | The checksums on the release page | No. Who can change the package can change them. |
+| | The signature of `SHA256SUMS` (ADR-011) with the key in the installed app | Chosen. For an update this is stronger than the first download, because the key does not come from GitHub now. |
+| How to check it | `ssh-keygen -Y verify` | No. It reads files, which another program of the same user can exchange between the check and the use. |
+| | In the app, in memory, with CryptoKit | Chosen. It reads the format PROTOCOL.sshsig itself, only Ed25519 and only our key. A test compares it with `ssh-keygen`. |
+
+- A daily look that fails is not shown, because nobody asked for it. The next try is an hour later.
+- From GitHub's answer only the tag and the names of the files are used, and only when they have the expected form. The addresses are built in the app.
+- The label in the signed list has to be the one of the offered release, and newer than the installed build. So an older signed release cannot come back under a new name. An attacker who controls the page can still hide a newer one (ADR-011).
+- Previews of one day have no order, so none is offered over the other.
+- Root gets one line with two values: the path of the download and the checksum from the signed list. Both are refused when they have a character that a shell could read. Root copies the package to its own folder and compares it there, as `setup.sh` does.
+- No update starts while a disk is mounted. The app looks before and after the download. If the service does not answer then, the package unmounts an idle disk and refuses while one is in use.
+- When an update fails after its files were copied, the app is replaced and the reason would be lost. So it is kept for the next start, which shows it.
+- A new key needs a release that is signed with the old one. If the old key is lost, people have to update by hand.

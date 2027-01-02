@@ -1,0 +1,30 @@
+{
+  "schema": "ntfsmac-test-result/1",
+  "git_sha": "78aea12cc9f1429f39f19a57c47c0f8cc5b4a470",
+  "dirty_tree": true,
+  "env": "host",
+  "host_os": "macOS 27.3.1 (26C91) arm64",
+  "guest_os": null,
+  "macfuse_version": null,
+  "ntfs3g_version": null,
+  "started": "2027-01-02T19:33:50Z",
+  "finished": "2027-01-02T19:34:42Z",
+  "cases": [
+    {
+      "id": "STAGE-HOST-STATIC-ANALYSIS",
+      "status": "fail",
+      "duration_s": 52.0,
+      "evidence": [
+        "evidence/2027-01-02-78aea12-host-ci/stages/static-analysis.log"
+      ],
+      "note": "exit 1; static-analysis: FAILED"
+    },
+    {
+      "id": "STAGE-HOST-TREE-STATE",
+      "status": "pass",
+      "duration_s": 0.0,
+      "evidence": [],
+      "note": "the working tree became dirty during the run: result marked dirty"
+    }
+  ]
+}

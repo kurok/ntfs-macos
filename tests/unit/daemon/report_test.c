@@ -258,7 +258,7 @@ static void test_doctor_causes(void)
 		{{3, false, 3}, "not_found"}, {{3, false, 4}, "unknown"}, {{3, false, LONG_MIN}, "unknown"},
 		{{13, true, 0}, "none_sent"}, {{13, true, 1000}, NULL}, {{13, false, 2000}, "helper_not_started"},
 		{{13, false, 3001}, "sudo_refused"}, {{13, false, 4000}, "timed_out"},
-		{{13, false, 5001}, "helper_failed"}, {{13, false, 5255}, "helper_failed"},
+		{{13, false, 5001}, "helper_failed"}, {{13, true, 5011}, "turned_off"}, {{13, false, 5255}, "helper_failed"},
 		{{13, false, 6000}, "unknown"}, {{13, false, -1}, "unknown"}, {{13, false, LONG_MIN}, "unknown"},
 		{{16, true, 0}, NULL}, {{16, false, 1}, "bad_path"}, {{16, false, 2}, "unreadable"},
 		{{16, false, 3}, "folder_is_link"}, {{16, false, 4}, "not_a_folder"},

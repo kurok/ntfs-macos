@@ -164,6 +164,7 @@ static void test_notify_delivery(void)
 	ntfsmac_banner_outcome ok = {NTFSMAC_BANNER_OK, 0};
 	ntfsmac_banner_outcome sr = {NTFSMAC_BANNER_SUDO_REFUSED, 1};
 	ntfsmac_banner_outcome to = {NTFSMAC_BANNER_TIMEOUT, 0};
+	ntfsmac_banner_outcome off = {NTFSMAC_BANNER_NONZERO_EXIT, NTFSMAC_BANNER_APP_OFF};
 	ntfsmac_banner_outcome never = {NTFSMAC_BANNER_NEVER, 0};
 	collected c;
 
@@ -184,6 +185,10 @@ static void test_notify_delivery(void)
 	banner_record(&ok);
 	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
 	EXPECT(c, NTFSMAC_DOCTOR_NOTIFY_DELIVERY, true, 1000);
+	memset(&c, 0, sizeof c);
+	banner_record(&off);
+	CHECK_EQ_INT(ntfsmac_doctor_run_env(&env, collect, &c), NTFSMAC_DMN_OK);
+	EXPECT(c, NTFSMAC_DOCTOR_NOTIFY_DELIVERY, true, 5011);
 	banner_record(&never);
 	tmp_rmrf(base);
 }

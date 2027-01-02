@@ -161,7 +161,7 @@ findings that apply. A code that the daemon has no name for has the name `unknow
 | `journal_corrupt` | 10 | Every entry of the session journal could be read. | the number of entries that could not be read; of the listed ones, as for `journal_entries` |
 | `journal_cleared` | 11 | Cleared journal entries that are kept. Always `ok`. | their number |
 | `journal_unreadable` | 12 | The session journal could not be opened. Never `ok`. | not used |
-| `notify_delivery` | 13 | The last notification was shown, or none was sent yet. | state * 1000 + exit status of the helper; the state is 0 none yet, 1 shown, 2 helper not started, 3 refused by `sudo`, 4 timed out, 5 helper failed |
+| `notify_delivery` | 13 | The last notification was shown, none was sent yet, or the user turned them off. | state * 1000 + exit status of the helper; the state is 0 none yet, 1 shown, 2 helper not started, 3 refused by `sudo`, 4 timed out, 5 helper failed |
 | `journal_large` | 14 | The session journal has more entries than expected. Never `ok`. | the number of entries |
 | `reconcile_left_mounted` | 15 | No read/write volume was left mounted at the last start of the daemon. | the number of volumes that were |
 | `libfuse_root_only` | 16 | Only root can replace the library of macFUSE. | 0 when `ok`, else the first thing that is wrong, in the next section |
@@ -192,7 +192,8 @@ its path or, when it is a link, the file that it names.
 | `notify_delivery` | `helper_not_started` | false | 2000 | The helper that shows the notification could not be started. | See the log of the daemon. |
 | `notify_delivery` | `sudo_refused` | false | 3000 + exit status | `sudo` refused to run the helper as the logged-in user. | Check that sudoers lets root run commands as that user. |
 | `notify_delivery` | `timed_out` | false | 4000 | The helper did not end in its time. | Nothing, if it does not happen again. |
-| `notify_delivery` | `helper_failed` | false | 5000 + exit status | The helper ended with an error. | See the log of the daemon. |
+| `notify_delivery` | `helper_failed` | false | 5000 + exit status | The helper ended with an error. 5013: macOS did not confirm the notification, and it may have been shown. | See the log of the daemon. |
+| `notify_delivery` | `turned_off` | true | 5011 | The user turned the notifications of ntfs-macos off. | Nothing. To get them, turn them on in System Settings > Notifications. |
 | `libfuse_root_only` | `bad_path` | false | 1 | A path is not a plain absolute path, or is too long. | Replace the link by the real folder or file, or reinstall macFUSE. |
 | `libfuse_root_only` | `unreadable` | false | 2 | A part of the path could not be read. | The same. |
 | `libfuse_root_only` | `folder_is_link` | false | 3 | A folder on the path is a symbolic link. | The same. |

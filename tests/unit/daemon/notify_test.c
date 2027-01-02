@@ -242,6 +242,20 @@ static void test_banner_probe(void)
 	CHECK(strcmp(ntfsmac_banner_state_name((ntfsmac_banner_state)99), "unknown") == 0);
 }
 
+/* U-DMN-NT-14 (T-M7-188): when osascript shows the banner after the app. Never twice, never against the user. */
+static void test_banner_app(void)
+{
+	CHECK(ntfsmac_banner_app_gives_up(false, false, -1)); /* no app, or it could not be started */
+	CHECK(!ntfsmac_banner_app_gives_up(true, false, 0));
+	CHECK(!ntfsmac_banner_app_gives_up(true, false, NTFSMAC_BANNER_APP_OFF));
+	CHECK(!ntfsmac_banner_app_gives_up(true, false, NTFSMAC_BANNER_APP_NO_ANSWER));
+	CHECK(!ntfsmac_banner_app_gives_up(true, true, 137));
+	CHECK(ntfsmac_banner_app_gives_up(true, false, NTFSMAC_BANNER_APP_NOT_ASKED));
+	CHECK(ntfsmac_banner_app_gives_up(true, false, NTFSMAC_BANNER_APP_FAILED));
+	CHECK(ntfsmac_banner_app_gives_up(true, false, 128 + SIGTRAP)); /* it crashed */
+	CHECK(ntfsmac_banner_app_gives_up(true, false, -1));
+}
+
 /* A banner that starts and ends now, with the outcome `o`: a fresh sequence number is always the newest. */
 static void banner_record(const ntfsmac_banner_outcome *o)
 {
@@ -580,6 +594,7 @@ int main(void)
 	CHECK_EQ_INT(g_kill_refused, 0);
 	test_banner_status();
 	test_banner_probe();
+	test_banner_app();
 	test_banner_seq();
 	test_banner_classify();
 	test_banner_finding();

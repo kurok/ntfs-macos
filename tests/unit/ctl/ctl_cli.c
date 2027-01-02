@@ -60,6 +60,8 @@ _Static_assert((int)NTFSMAC_CLI_DOCTOR_JOURNAL_LARGE == (int)NTFSMAC_DOCTOR_JOUR
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_RECONCILE_LEFT_MOUNTED == (int)NTFSMAC_DOCTOR_RECONCILE_LEFT_MOUNTED,
 	       "doctor code");
 _Static_assert(NTFSMAC_CLI_BANNER_WAIT_S * 1000 == (int)NTFSMAC_BANNER_WAIT_MS, "banner wait");
+_Static_assert(NTFSMAC_CLI_BANNER_APP_OFF == NTFSMAC_BANNER_APP_OFF, "banner off");
+_Static_assert(NTFSMAC_CLI_BANNER_APP_NO_ANSWER == NTFSMAC_BANNER_APP_NO_ANSWER, "banner no answer");
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_LIBFUSE_ROOT_ONLY == (int)NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY, "doctor code");
 _Static_assert((int)NTFSMAC_CLI_DOCTOR_RECONCILE_INCOMPLETE == (int)NTFSMAC_DOCTOR_RECONCILE_INCOMPLETE,
 	       "doctor code");
@@ -581,6 +583,8 @@ static void test_render(void)
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, false, 3001, b, sizeof b), "sudo refused it") != NULL);
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, false, 4000, b, sizeof b), "timed out after 10 seconds") != NULL);
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, false, 5127, b, sizeof b), "exited with status 127.") != NULL);
+		CHECK(strstr(ntfsmac_cli_doctor_text(13, true, 5011, b, sizeof b), "turned off in System Settings") != NULL);
+		CHECK(strstr(ntfsmac_cli_doctor_text(13, false, 5013, b, sizeof b), "may not have been shown") != NULL);
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, false, 9000, b, sizeof b), "not known") != NULL);
 		CHECK(strstr(ntfsmac_cli_doctor_text(13, false, -5, b, sizeof b), "delivery is unknown") != NULL);
 	}
@@ -1258,8 +1262,9 @@ static void test_reasons_doc(void)
 			REQUIRE(n < sizeof seen / sizeof seen[0]);
 			seen[n++] = w;
 			rows++;
-			/* the two that are no problem: nothing was sent yet, and the access is not known */
+			/* the three that are no problem: nothing was sent yet, turned off by the user, and the access is not known */
 			ok = strcmp(w, "none_sent") == 0 ||
+			     (k == NTFSMAC_DOCTOR_NOTIFY_DELIVERY && strcmp(w, "turned_off") == 0) ||
 			     (k == NTFSMAC_DOCTOR_DISK_ACCESS && strcmp(w, "not_determined") == 0);
 			number = strcmp(w, "too_old") != 0 && strcmp(w, "entries_skipped") != 0;
 			snprintf(row, sizeof row, "%s` | `%s", ntfsmac_report_doctor_name((int)k), w);
@@ -1273,7 +1278,7 @@ static void test_reasons_doc(void)
 			CHECK(strstr(doc, row) != NULL);
 		}
 	}
-	CHECK_EQ_INT(rows, 24);
+	CHECK_EQ_INT(rows, 25);
 	CHECK_EQ_INT(doc_rows(doc, cause), rows);
 }
 

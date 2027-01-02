@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// U-APP-MOD-01..04 (T-M7-187): what the windows show, without a window and without a service.
+// U-APP-MOD-01..05 (T-M7-187, T-M7-188): what the windows show, without a window and without a service.
 import Foundation
 import NtfsmacClient
 import Testing
@@ -92,4 +92,22 @@ private func finding(_ name: String, ok: Bool, cause: String? = nil) throws -> F
     #expect(!Finding.allReady(Array(all.dropFirst())))
     #expect(!Finding.allReady(all + [try finding("other_driver", ok: false)]))
     #expect(!Finding.allReady(all + [try finding("new_one", ok: true, cause: "not_determined")]))
+}
+
+@Test func textOfANotification() throws {
+    // the last three start with a mark that Swift joins to the "=" before it
+    for text in ["Photos is mounted read/write.", "-e is mounted", "", "\u{1F3FB} unmounted", "\u{FF9E}a", "\u{0E33}a"] {
+        #expect(BannerRun.text(["app", "--notify", "text=" + text]).map { Array($0.utf8) } == Array(text.utf8))
+    }
+    for wrong in [["app"], ["app", "--notify"], ["app", "--notify", "Photos"], ["app", "--notify", "text=a", "b"], ["app", "-x", "text=a"]] {
+        #expect(BannerRun.text(wrong) == nil)
+    }
+    #expect(BannerRun.isOne(["app", "--notify"]))
+    #expect(!BannerRun.isOne(["app"]))
+    // the same numbers in the service
+    let root = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../..")
+    let header = try String(contentsOf: root.appending(path: "src/daemon/internal.h"), encoding: .utf8)
+    for (name, end) in [("NOT_ASKED", BannerRun.End.notAsked), ("OFF", .off), ("FAILED", .failed), ("NO_ANSWER", .noAnswer)] {
+        #expect(header.contains("#define NTFSMAC_BANNER_APP_\(name) \(end.rawValue) "))
+    }
 }

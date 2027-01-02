@@ -7,6 +7,8 @@ import ServiceManagement
 /// What the windows show. It asks the service with `list` every two seconds while a window is open, else every ten.
 @MainActor
 final class Store: ObservableObject {
+    static let shared = Store()
+
     struct Disk: Identifiable {
         var volume: Volume
         /// The reply that the person sees; a request names the disk by it (ADR-030, T-M7-174).

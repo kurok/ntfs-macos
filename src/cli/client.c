@@ -196,6 +196,12 @@ int ntfsmac_cli_exchange_uid(const char *socket_path, long server_uid, const cha
 		}
 		if (w < 0 && errno == EINTR)
 			continue;
+		/*
+		 * The daemon closed before it had the whole request (T-M7-181): it may have said why, and
+		 * if not, the end of the stream gets the same text as a close after the request.
+		 */
+		if (w < 0 && (errno == EPIPE || errno == ECONNRESET))
+			break;
 		if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) &&
 		    ntfsmac_wait_fd(fd, POLLOUT, deadline))
 			continue;

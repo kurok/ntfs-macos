@@ -7,6 +7,7 @@
  * U-CTL-CLI-13 (T-M7-106): a wrong disk name is a usage error of every command, and nothing is sent.
  * U-CTL-CLI-16 (T-M7-168): `doctor` prints the same with and without the names of the findings.
  * U-CTL-CLI-15 (T-M7-167): `--version` is answered by the command itself.
+ * U-CTL-CLI-17 (T-M7-181): a daemon that closes before it has the whole request.
  *   01 reason, refusal and error text tables cover every code
  *   02 request builder: escaping and the size limit
  *   03 safe printing of strings that are not trustworthy
@@ -19,6 +20,8 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -1656,6 +1659,80 @@ static void test_server_uid(void)
 	rmdir(dir);
 }
 
+/* ---------------- 17 ---------------- */
+
+typedef struct early_close {
+	int listener;
+	const char *reply; /* NULL: close without a word */
+} early_close;
+
+static void *early_close_main(void *arg)
+{
+	const early_close *e = arg;
+	struct pollfd p = {.fd = e->listener, .events = POLLIN, .revents = 0};
+	int fd = poll(&p, 1, 10000) > 0 ? accept(e->listener, NULL, NULL) : -1; /* no wait for ever without a client */
+
+	if (fd >= 0) {
+		if (e->reply != NULL)
+			(void)send(fd, e->reply, strlen(e->reply), 0);
+		close(fd); /* nothing of the request was read */
+	}
+	return NULL;
+}
+
+/*
+ * U-CTL-CLI-17 (T-M7-181): the daemon closes the connection before it has the whole request. The request
+ * is far longer than the buffers of a socket, so the CLI is always still sending at that time. Without a
+ * reply: the text that names both causes, as for a close after the request; with one: the reply.
+ */
+static void test_early_close(void)
+{
+	enum { LONG_LINE = 8 * 1024 * 1024 };
+	static const char said[] = "{\"ok\":false,\"error\":\"bad_request\"}";
+	static const char said_line[] = "{\"ok\":false,\"error\":\"bad_request\"}\n";
+	const char *t = getenv("TMPDIR");
+	struct sockaddr_un sa;
+	char *line = malloc(LONG_LINE + 1);
+	int l, i;
+
+	REQUIRE(line != NULL);
+	memset(line, 'x', LONG_LINE);
+	line[LONG_LINE] = '\0';
+	snprintf(dir, sizeof dir, "%s%sntfsmac-cli-XXXXXX", t != NULL ? t : "/tmp",
+		 (t != NULL && t[strlen(t) - 1] == '/') ? "" : "/");
+	REQUIRE(mkdtemp(dir) != NULL);
+	snprintf(path, sizeof path, "%s/s", dir);
+	memset(&sa, 0, sizeof sa);
+	sa.sun_family = AF_UNIX;
+	REQUIRE(snprintf(sa.sun_path, sizeof sa.sun_path, "%s", path) < (int)sizeof sa.sun_path);
+	l = socket(AF_UNIX, SOCK_STREAM, 0);
+	REQUIRE(l >= 0 && bind(l, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(l, 4) == 0);
+
+	for (i = 0; i < 2; i++) {
+		early_close e = {.listener = l, .reply = i == 0 ? NULL : said_line};
+		char reply[512] = "", why[256] = "";
+		pthread_t th;
+		int rc;
+
+		REQUIRE(pthread_create(&th, NULL, early_close_main, &e) == 0);
+		rc = ntfsmac_cli_exchange(path, line, 10000, reply, sizeof reply, why, sizeof why);
+		pthread_join(th, NULL);
+		if (i == 0) {
+			CHECK_EQ_INT(rc, -1);
+			CHECK(strstr(why, "closed the connection without a reply") != NULL);
+		} else {
+			CHECK_EQ_INT(rc, 0);
+			CHECK(strcmp(reply, said) == 0);
+		}
+		if (rc != 0)
+			fprintf(stderr, "early close, case %d: %s\n", i, why);
+	}
+	close(l);
+	unlink(path);
+	rmdir(dir);
+	free(line);
+}
+
 /* ---------------- 06 ---------------- */
 
 typedef struct priv_fake {
@@ -2475,6 +2552,7 @@ int main(void)
 	test_reasons_doc();
 	test_end_to_end();
 	test_server_uid();
+	test_early_close();
 	test_privileged();
 	test_help_and_limit();
 	test_disk_names();

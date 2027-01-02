@@ -13,7 +13,7 @@ static const struct reason_row {
 	const char *text;
 } rows[] = {
 	{"probe_failed", false, "the volume could not be checked"},
-	{"disk_access", false, "macOS does not let ntfsmacd read the disk: give it Full Disk Access in System Settings > Privacy & Security, then restart the Mac; see `ntfsmac doctor`"},
+	{"disk_access", false, "macOS does not let ntfsmacd read the disk: give it Full Disk Access in System Settings > Privacy & Security; `ntfsmac doctor` says how"},
 	{"policy_refused", false, "the daemon could not decide if the volume is safe to mount"},
 	{"binding", false, "the disk changed while it was being checked"},
 	{"session_binding", false, "the disk changed while it was being checked"},

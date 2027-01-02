@@ -321,8 +321,9 @@ const char *ntfsmac_cli_warning_text(const char *word)
 #define EXT_SETTINGS "System Settings > General > Login Items & Extensions > File System Extensions"
 #define ACCESS_HELP                                                                                      \
 	"Add /usr/local/libexec/ntfs-macos/ntfsmacd in System Settings > Privacy & Security > Full Disk " \
-	"Access and turn it on, then restart the Mac. If it is in the list already, for example after an " \
-	"upgrade, remove it with the minus button and add it again."
+	"Access and turn it on. If it is in the list already, for example after an upgrade, remove it with " \
+	"the minus button and add it again. Then run setup.sh of the release, which starts the service " \
+	"again, or restart the Mac."
 
 /*
  * Text of one `doctor` finding. The codes are those of ntfsmac_doctor_code in

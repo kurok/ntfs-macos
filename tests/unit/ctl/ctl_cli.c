@@ -561,6 +561,7 @@ static void test_render(void)
 			CHECK(strstr(t, "/usr/local/libexec/ntfs-macos/ntfsmacd") != NULL);
 			CHECK(strstr(t, "Privacy & Security > Full Disk Access") != NULL);
 			CHECK(strstr(t, "remove it with the minus button and add it again") != NULL);
+			CHECK(strstr(t, "run setup.sh of the release") != NULL); /* it needs no restart of the Mac */
 			CHECK(strstr(t, k == 2 ? "refused" : "has no Full Disk Access") != NULL);
 		}
 		CHECK(strstr(ntfsmac_cli_doctor_text(NTFSMAC_CLI_DOCTOR_DISK_ACCESS, true, 0, b, sizeof b), "has Full Disk Access") != NULL);

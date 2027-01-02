@@ -515,7 +515,7 @@ for f in uninstall.sh manifest.txt; do
 	go 'y\n' --uninstall; want "--uninstall: $f exchanged after the check" 1 '' 'changed after it was checked'
 	if grep -q 'uninstall.sh ran' "$tmp/out"; then bad "--uninstall: an exchanged $f was used"; fi
 done
-new; echo 1 >"$T/unrc"; go 'y\n' --uninstall; want '--uninstall: a part is kept' 1 '' 'was not removed completely'
+new; echo 1 >"$T/unrc"; go 'y\n' --uninstall; want '--uninstall: refused, or a part is kept' 1 '' 'was not removed, or not completely'
 
 # ---- the command line ----
 new; go '' --frob; want 'an unknown option' 2 '' 'usage:'

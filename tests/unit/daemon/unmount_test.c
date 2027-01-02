@@ -11,11 +11,15 @@
  * U-DMN-UM-15 (T-M7-95): the child that unmounts a stray mount does it as the user, and only as the user.
  */
 #include <errno.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <libproc.h>
+#endif
 
 #include "check.h"
 #include "kill_guard.h"
@@ -408,6 +412,93 @@ int setuid(uid_t uid)
 	if (g_cred.bad != UID_ONLY_REAL)
 		g_cred.euid = uid;
 	return 0;
+}
+
+/* U-DMN-UM-18: an unmount that stays in the call; the child has its mark when `calls` goes up. */
+static int slow_unmount(void *ctx, const char *path, bool force)
+{
+	(void)path;
+	(void)force;
+	((cshared *)ctx)->calls++;
+	nap_ms(1500);
+	return 0;
+}
+
+static void *unmount_thread(void *path)
+{
+	(void)ntfsmac_mw_unmount_bounded_ex(path, true, 0, 20000, NULL, NULL);
+	return NULL;
+}
+
+/* The slow unmount of `path`, in a thread, up to its call. */
+static bool slow_start(pthread_t *th, char *path)
+{
+	volatile cshared *s = (volatile cshared *)(void *)g_searches;
+	int i;
+
+	s->calls = 0;
+	if (pthread_create(th, NULL, unmount_thread, path) != 0)
+		return false;
+	for (i = 0; i < 2000 && s->calls == 0; i++)
+		nap_ms(10);
+	return s->calls != 0;
+}
+
+/*
+ * U-DMN-UM-18 (T-M7-179): an unmount that still runs is found by its path, and only by that one: a child of this
+ * process, and one whose daemon has ended, which launchd has taken over. None is found before and after, and not
+ * for another child of this program. The pid in the path: another run of this test is not taken for this one.
+ */
+static void test_unmount_runs(void)
+{
+	const ntfsmac_unmount_hooks slow = { slow_unmount, b_find, NULL, g_searches };
+	struct proc_bsdshortinfo me;
+	char x[64], other_case[64], longer[64], shorter[64];
+	pthread_t th;
+	pid_t pid;
+	int i, st = 0;
+
+	snprintf(x, sizeof x, "/Volumes/%d Runs X", (int)getpid());
+	snprintf(other_case, sizeof other_case, "/Volumes/%d RUNS x", (int)getpid());
+	snprintf(longer, sizeof longer, "%s 2", x);
+	snprintf(shorter, sizeof shorter, "/Volumes/%d Runs", (int)getpid());
+	/* the stand-in of getuid() says root: here it must say who this process is */
+	CHECK_EQ_INT(proc_pidinfo(getpid(), PROC_PIDT_SHORTBSDINFO, 0, &me, (int)sizeof me), (int)sizeof me);
+	g_cred.uid = me.pbsi_ruid;
+	pid = fork(); /* not an unmount */
+	if (pid == 0) {
+		nap_ms(300);
+		_exit(0);
+	}
+	CHECK(pid > 1);
+	CHECK(!ntfsmac_mw_unmount_runs(x));
+	CHECK(pid > 1 && waitpid(pid, &st, 0) == pid);
+
+	ntfsmac_mw_set_unmount_hooks(&slow);
+	CHECK(slow_start(&th, x));
+	CHECK(ntfsmac_mw_unmount_runs(x));
+	CHECK(ntfsmac_mw_unmount_runs(other_case));
+	CHECK(!ntfsmac_mw_unmount_runs(longer));
+	CHECK(!ntfsmac_mw_unmount_runs(shorter));
+	g_cred.uid = me.pbsi_ruid + 1; /* a process of another user is never taken for one */
+	CHECK(!ntfsmac_mw_unmount_runs(x));
+	g_cred.uid = me.pbsi_ruid;
+	CHECK_EQ_INT(pthread_join(th, NULL), 0);
+	CHECK(!ntfsmac_mw_unmount_runs(x));
+
+	/* the earlier daemon: it ends while its child still runs */
+	pid = fork();
+	if (pid == 0)
+		_exit(slow_start(&th, x) ? 0 : 1);
+	CHECK(pid > 1 && waitpid(pid, &st, 0) == pid);
+	CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+	CHECK(ntfsmac_mw_unmount_runs(x));
+	CHECK(!ntfsmac_mw_unmount_runs(longer));
+	for (i = 0; i < 1000 && ntfsmac_mw_unmount_runs(x); i++)
+		nap_ms(10);
+	CHECK(!ntfsmac_mw_unmount_runs(x));
+	g_cred.uid = 0;
+	ntfsmac_mw_set_unmount_hooks(NULL);
 }
 
 static int c_unmount(void *ctx, const char *path, bool force)
@@ -918,8 +1009,9 @@ int main(void)
 	test_one_search_per_step();
 	test_child_runs_the_loop();
 	test_stray_unmount_as_user();
+	test_unmount_runs();
 #elif defined(__APPLE__)
-	fprintf(stderr, "U-DMN-UM-09, -10, -14: NOTE: no test seams in this build; skipped\n");
+	fprintf(stderr, "U-DMN-UM-09, -10, -14, -18: NOTE: no test seams in this build; skipped\n");
 #endif
 
 	/* U-DMN-UM-04: forced unmount passes the flag on every attempt, and only then. */

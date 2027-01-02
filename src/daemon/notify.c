@@ -6,10 +6,10 @@
  * The text of every notification is built here from a fixed template, the sanitised label
  * (ADR-016) and a fixed reason text of the daemon, never from a string of the disk or of a
  * request (ntfsmac_notify_text(), pure, tested on every host). Delivery shows a banner to the
- * console user with osascript, which the daemon starts in the user's login session with
- * `launchctl asuser`, as that user, and gives the text as an argument vector (never as script
- * source), so no text can act as a script. The call returns at once; a detached thread waits for
- * the helper for at most 10 s and then kills it. When no one is at the console, or off macOS, the
+ * console user with the Mac app, or with osascript when the app cannot, which the daemon starts in the
+ * user's login session with `launchctl asuser`, as that user, and gives the text as an argument (never as
+ * script source), so no text can act as a script. The call returns at once; a detached thread waits for
+ * each helper for at most 10 s and then kills it. When no one is at the console, or off macOS, the
  * text is only logged.
  */
 #include "../common/posix.h"
@@ -282,6 +282,13 @@ const char *ntfsmac_banner_state_name(ntfsmac_banner_state s)
 	}
 }
 
+bool ntfsmac_banner_app_gives_up(bool started, bool timed_out, int status)
+{
+	if (!started)
+		return true;
+	return !timed_out && status != 0 && status != NTFSMAC_BANNER_APP_OFF && status != NTFSMAC_BANNER_APP_NO_ANSWER;
+}
+
 long ntfsmac_banner_value(const ntfsmac_banner_outcome *o)
 {
 	return (long)o->state * 1000L + o->exit_code;
@@ -292,7 +299,8 @@ ntfsmac_doctor_finding ntfsmac_banner_finding(const ntfsmac_banner_outcome *o)
 	ntfsmac_doctor_finding f;
 
 	f.code = (int)NTFSMAC_DOCTOR_NOTIFY_DELIVERY;
-	f.ok = o->state == NTFSMAC_BANNER_NEVER || o->state == NTFSMAC_BANNER_OK;
+	f.ok = o->state == NTFSMAC_BANNER_NEVER || o->state == NTFSMAC_BANNER_OK ||
+	       (o->state == NTFSMAC_BANNER_NONZERO_EXIT && o->exit_code == NTFSMAC_BANNER_APP_OFF);
 	f.value = ntfsmac_banner_value(o);
 	return f;
 }
@@ -354,6 +362,9 @@ static void *banner_thread(void *arg)
 {
 	banner *b = arg;
 	char who[24];
+	char data[NOTIFY_TEXT_MAX + sizeof "text="];
+	/* "text=": no label makes it an option that the frameworks of macOS read from the arguments */
+	char *app[] = {(char *)NTFSMAC_BANNER_APP, (char *)"--notify", data, NULL};
 	/* osascript gives the arguments after the scripts to `on run argv`: the text is data. */
 	char *tool[] = {(char *)"/usr/bin/osascript",
 			(char *)"-e", (char *)"on run argv",
@@ -367,7 +378,12 @@ static void *banner_thread(void *arg)
 	ntfsmac_banner_outcome o;
 	bool stored;
 
-	ntfsmac_helper_run_as(b->uid, tool, NTFSMAC_BANNER_WAIT_MS, NULL, 0, &end);
+	snprintf(data, sizeof data, "text=%s", b->text);
+	memset(&end, 0, sizeof end);
+	if (access(NTFSMAC_BANNER_APP, X_OK) == 0)
+		ntfsmac_helper_run_as(b->uid, app, NTFSMAC_BANNER_WAIT_MS, NULL, 0, &end);
+	if (ntfsmac_banner_app_gives_up(end.started, end.timed_out, banner_status(&end)))
+		ntfsmac_helper_run_as(b->uid, tool, NTFSMAC_BANNER_WAIT_MS, NULL, 0, &end);
 	o = ntfsmac_banner_classify(end.started, end.timed_out, banner_status(&end));
 	if (ntfsmac_banner_needs_probe(&o)) {
 		/* Exit 1 has two possible sources; ask sudo alone, bounded, in this thread (never in

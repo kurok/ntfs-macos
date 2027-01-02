@@ -105,7 +105,9 @@ const char *ntfsmac_report_doctor_cause(const ntfsmac_doctor_finding *f)
 		break;
 	case NTFSMAC_DOCTOR_NOTIFY_DELIVERY: /* ntfsmac_banner_value() */
 		if (v >= 0 && CAUSE_ENUM(ntfsmac_banner_state, v / 1000))
-			c = notify_cause((ntfsmac_banner_state)(v / 1000));
+			c = v == 1000L * NTFSMAC_BANNER_NONZERO_EXIT + NTFSMAC_BANNER_APP_OFF
+				    ? "turned_off"
+				    : notify_cause((ntfsmac_banner_state)(v / 1000));
 		break;
 	case NTFSMAC_DOCTOR_LIBFUSE_ROOT_ONLY:
 		if (CAUSE_ENUM(ntfsmac_lib_fail, v))

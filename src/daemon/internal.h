@@ -2588,16 +2588,33 @@ void ntfsmac_notify_set_sink(ntfsmac_notify_sink_fn fn, void *ctx);
 #endif
 
 /*
+ * The Mac app shows the banner (T-M7-188, ADR-033): the daemon runs its program as the console user with
+ * `--notify text=TEXT`, so that macOS counts the banner as the app's and a click opens the app. A banner of osascript
+ * counts as Script Editor's. It is used only when the app is not installed or could not show the banner.
+ * The exit status is the contract with app/Sources/NtfsmacModel/Banner.swift.
+ */
+#define NTFSMAC_BANNER_APP "/Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/MacOS/ntfs-macos"
+#define NTFSMAC_BANNER_APP_NOT_ASKED 10 /* the user has not answered yet whether the app may show notifications */
+#define NTFSMAC_BANNER_APP_OFF 11 /* the user has turned the notifications of the app off */
+#define NTFSMAC_BANNER_APP_FAILED 12 /* macOS refused the banner */
+#define NTFSMAC_BANNER_APP_NO_ANSWER 13 /* macOS did not answer in time; the banner can still come */
+/*
+ * Pure: whether osascript shows the banner after the app ended so. Not when it was shown or may still come, and not
+ * against the decision of the user.
+ */
+bool ntfsmac_banner_app_gives_up(bool started, bool timed_out, int status);
+
+/*
  * Outcome of the last banner (T-M7-06, audit M4 F-05). The banner needs root's sudoers to allow
  * `sudo -n -u #UID`; when it does not, the helper fails and nothing was shown. The daemon keeps
  * the last outcome so that `doctor` can say why a banner is missing. It only ever feeds the
  * report and one warning in the log: no decision reads it.
  *
- * What can be told apart (the helper is `launchctl asuser UID sudo -n -u #UID osascript ...`, all
+ * What can be told apart (the helper is `launchctl asuser UID sudo -n -u #UID TOOL ...`, all
  * output discarded):
  *  - TIMEOUT (our own SIGKILL after NTFSMAC_BANNER_WAIT_MS ended it) and START_FAILED are exact.
  *  - A non-zero exit is NONZERO_EXIT with its status. Status 1 has two sources: `sudo -n` when it
- *    would need a password, and osascript or launchctl. So on status 1 the same thread runs
+ *    would need a password, and the tool or launchctl. So on status 1 the same thread runs
  *    `sudo -n -u #UID /usr/bin/true` once (bounded by NTFSMAC_BANNER_PROBE_WAIT_MS, never in
  *    doctor). Probe status 1: SUDO_REFUSED (exact). Probe status 0 or anything else (not started,
  *    timed out): stays NONZERO_EXIT 1, which is all that is known.
@@ -2634,7 +2651,7 @@ ntfsmac_banner_outcome ntfsmac_banner_refine(ntfsmac_banner_outcome o, int probe
 /* Pure: a fixed name for logs. */
 const char *ntfsmac_banner_state_name(ntfsmac_banner_state s);
 
-/* Pure: the doctor finding of an outcome. NEVER is ok (unknown), OK is ok, the rest are not ok. */
+/* Pure: the doctor finding of an outcome. NEVER is ok (unknown), OK is ok, turned off by the user is ok, the rest are not. */
 ntfsmac_doctor_finding ntfsmac_banner_finding(const ntfsmac_banner_outcome *o);
 /* Pure: the `value` of that finding: state * 1000 + exit_code. */
 long ntfsmac_banner_value(const ntfsmac_banner_outcome *o);

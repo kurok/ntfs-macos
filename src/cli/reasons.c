@@ -423,6 +423,11 @@ const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, si
 				 NTFSMAC_CLI_BANNER_WAIT_S);
 			return buf;
 		case 5:
+			if (value % 1000 == NTFSMAC_CLI_BANNER_APP_OFF)
+				return "The last notification was not shown: the notifications of ntfs-macos are "
+				       "turned off in System Settings.";
+			if (value % 1000 == NTFSMAC_CLI_BANNER_APP_NO_ANSWER)
+				return "macOS did not confirm the last notification, so it may not have been shown.";
 			snprintf(buf, cap,
 				 "The last notification banner was not shown: the helper exited with status "
 				 "%ld.",

@@ -347,6 +347,10 @@ that the job could not be unloaded, the daemon may run now: run
 | Setup | The same checks as `ntfsmac doctor`, with buttons that open the right page of System Settings |
 | Settings | Whether attached disks are mounted for writing or read-only, and whether the app opens when you log in |
 
+When it is opened for the first time, macOS asks whether `ntfs-macos` may send notifications. They tell you how a disk was
+mounted, when all data was written, and when something went wrong. A click on one opens the app.
+Until you have answered, macOS may show them as notifications of Script Editor, and a click then opens that program.
+
 The disks work without the app: you can quit it at any time. It runs as your user and never opens a disk. The setting for
 attached disks counts for the whole Mac, so macOS asks for an administrator, and no NTFS disk may be mounted then.
 Disks that are still attached are mounted again in the new way: unplug nothing that is mounted.

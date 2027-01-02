@@ -6,8 +6,16 @@ import NtfsmacModel
 import SwiftUI
 
 @main
+enum Main {
+    static func main() {
+        if BannerRun.isOne(CommandLine.arguments) { Banner.run(BannerRun.text(CommandLine.arguments)) }
+        NtfsmacApp.main()
+    }
+}
+
 struct NtfsmacApp: App {
-    @StateObject private var store = Store()
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @StateObject private var store = Store.shared
 
     var body: some Scene {
         Window("ntfs-macos", id: "main") {

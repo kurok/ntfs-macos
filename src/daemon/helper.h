@@ -3,7 +3,7 @@
 #define NTFSMAC_DAEMON_HELPER_H
 
 /*
- * A helper of the console user (T-M7-96): a short program of macOS that must run in that user's session, for
+ * A helper of the console user (T-M7-96): a short program of macOS, or the Mac app, that must run in that user's session, for
  * the notification banner (notify.c) and for the state of the macFUSE extension (main.c). macOS only.
  */
 

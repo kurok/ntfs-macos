@@ -1,0 +1,185 @@
+shellcheck -x -S error
+clang-tidy: using /opt/homebrew/opt/llvm/bin/clang-tidy (searched: PATH, /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin)
+clang-tidy (clang-diagnostic-*, clang-analyzer-*; files of the compile database under src/)
+[1/89] Processing file <repo>/src/cli/authz.c.
+[2/89] Processing file <repo>/src/cli/cli.c.
+[3/89] Processing file <repo>/src/cli/client.c.
+[4/89] Processing file <repo>/src/cli/cmd_automount.c.
+[5/89] Processing file <repo>/src/cli/cmd_journal.c.
+[6/89] Processing file <repo>/src/cli/cmd_repair.c.
+[7/89] Processing file <repo>/src/cli/cmd_setup.c.
+[8/89] Processing file <repo>/src/cli/json.c.
+[9/89] Processing file <repo>/src/cli/main.c.
+[10/89] Processing file <repo>/src/cli/priv.c.
+[11/89] Processing file <repo>/src/cli/reasons.c.
+[12/89] Processing file <repo>/src/cli/render.c.
+[13/89] Processing file <repo>/src/cli/req.c.
+[14/89] Processing file <repo>/src/cli/setup_check.c.
+[15/89] Processing file <repo>/src/cli/xpc_client.c.
+[16/89] Processing file <repo>/src/common/label_cp.c.
+[17/89] Processing file <repo>/src/common/log.c.
+[18/89] Processing file <repo>/src/common/mftmirr.c.
+[19/89] Processing file <repo>/src/common/state_rank.c.
+[20/89] Processing file <repo>/src/common/test_devread.c.
+[21/89] Processing file <repo>/src/common/test_log.c.
+[22/89] Processing file <repo>/src/common/test_mm_geometry.c.
+[23/89] Processing file <repo>/src/common/test_mono.c.
+[24/89] Processing file <repo>/src/common/test_utf8_hex.c.
+[25/89] Processing file <repo>/src/daemon/attach_rules.c.
+[26/89] Processing file <repo>/src/daemon/claim.c.
+[27/89] Processing file <repo>/src/daemon/config.c.
+[28/89] Processing file <repo>/src/daemon/conflict.c.
+[29/89] Processing file <repo>/src/daemon/consolewatch.c.
+[30/89] Processing file <repo>/src/daemon/ctl.c.
+[31/89] Processing file <repo>/src/daemon/ctl_journal.c.
+[32/89] Processing file <repo>/src/daemon/ctl_parse.c.
+[33/89] Processing file <repo>/src/daemon/ctl_peer.c.
+[34/89] Processing file <repo>/src/daemon/ctl_repair_mirror.c.
+[35/89] Processing file <repo>/src/daemon/ctl_sys.c.
+[36/89] Processing file <repo>/src/daemon/ctl_xpc.c.
+[37/89] Processing file <repo>/src/daemon/da.c.
+2 warnings generated.
+[38/89] Processing file <repo>/src/daemon/da_filter.c.
+5 warnings generated.
+[39/89] Processing file <repo>/src/daemon/da_guard.c.
+5 warnings generated.
+[40/89] Processing file <repo>/src/daemon/doctor.c.
+5 warnings generated.
+[41/89] Processing file <repo>/src/daemon/doctor_words.c.
+5 warnings generated.
+[42/89] Processing file <repo>/src/daemon/eject.c.
+6 warnings generated.
+[43/89] Processing file <repo>/src/daemon/eject_run.c.
+6 warnings generated.
+[44/89] Processing file <repo>/src/daemon/errwatch.c.
+6 warnings generated.
+[45/89] Processing file <repo>/src/daemon/errwatch_io.c.
+6 warnings generated.
+[46/89] Processing file <repo>/src/daemon/helper.c.
+6 warnings generated.
+[47/89] Processing file <repo>/src/daemon/instance.c.
+6 warnings generated.
+[48/89] Processing file <repo>/src/daemon/main.c.
+6 warnings generated.
+[49/89] Processing file <repo>/src/daemon/media_below.c.
+6 warnings generated.
+[50/89] Processing file <repo>/src/daemon/mountpoint.c.
+6 warnings generated.
+[51/89] Processing file <repo>/src/daemon/mounts.c.
+6 warnings generated.
+[52/89] Processing file <repo>/src/daemon/mountwatch.c.
+6 warnings generated.
+[53/89] Processing file <repo>/src/daemon/notify.c.
+6 warnings generated.
+[54/89] Processing file <repo>/src/daemon/options.c.
+6 warnings generated.
+[55/89] Processing file <repo>/src/daemon/preflight.c.
+6 warnings generated.
+[56/89] Processing file <repo>/src/daemon/qbounded.c.
+6 warnings generated.
+[57/89] Processing file <repo>/src/daemon/reason_text.c.
+6 warnings generated.
+[58/89] Processing file <repo>/src/daemon/reconcile.c.
+6 warnings generated.
+[59/89] Processing file <repo>/src/daemon/registry.c.
+6 warnings generated.
+[60/89] Processing file <repo>/src/daemon/report.c.
+6 warnings generated.
+[61/89] Processing file <repo>/src/daemon/session.c.
+6 warnings and 1 error generated.
+Error while processing <repo>/src/daemon/session.c.
+[62/89] Processing file <repo>/src/daemon/setup_facts.c.
+6 warnings and 2 errors generated.
+Error while processing <repo>/src/daemon/setup_facts.c.
+[63/89] Processing file <repo>/src/daemon/shutdown.c.
+6 warnings and 3 errors generated.
+Error while processing <repo>/src/daemon/shutdown.c.
+[64/89] Processing file <repo>/src/daemon/spawn.c.
+6 warnings and 4 errors generated.
+Error while processing <repo>/src/daemon/spawn.c.
+[65/89] Processing file <repo>/src/daemon/spawn_holder.c.
+6 warnings and 5 errors generated.
+Error while processing <repo>/src/daemon/spawn_holder.c.
+[66/89] Processing file <repo>/src/daemon/status.c.
+6 warnings and 6 errors generated.
+Error while processing <repo>/src/daemon/status.c.
+[67/89] Processing file <repo>/src/daemon/stop_order.c.
+6 warnings and 6 errors generated.
+Error while processing <repo>/src/daemon/stop_order.c.
+[68/89] Processing file <repo>/src/daemon/trusted_file.c.
+6 warnings and 6 errors generated.
+Error while processing <repo>/src/daemon/trusted_file.c.
+[69/89] Processing file <repo>/src/daemon/unmount.c.
+6 warnings and 7 errors generated.
+Error while processing <repo>/src/daemon/unmount.c.
+[70/89] Processing file <repo>/src/daemon/unmount_ev.c.
+6 warnings and 8 errors generated.
+Error while processing <repo>/src/daemon/unmount_ev.c.
+[71/89] Processing file <repo>/src/daemon/unreaped.c.
+6 warnings and 9 errors generated.
+Error while processing <repo>/src/daemon/unreaped.c.
+[72/89] Processing file <repo>/src/daemon/usermap.c.
+6 warnings and 9 errors generated.
+Error while processing <repo>/src/daemon/usermap.c.
+[73/89] Processing file <repo>/src/daemon/usermap_file.c.
+6 warnings and 9 errors generated.
+Error while processing <repo>/src/daemon/usermap_file.c.
+[74/89] Processing file <repo>/src/daemon/volrec.c.
+6 warnings and 10 errors generated.
+Error while processing <repo>/src/daemon/volrec.c.
+[75/89] Processing file <repo>/src/daemon/volume.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/daemon/volume.c.
+[76/89] (1/2) Processing file <repo>/src/journal/journal.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/journal/journal.c.
+[76/89] (2/2) Processing file <repo>/src/journal/journal.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/journal/journal.c.
+[77/89] Processing file <repo>/src/options/argv_check.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/options/argv_check.c.
+[78/89] Processing file <repo>/src/options/options.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/options/options.c.
+[79/89] Processing file <repo>/src/policy/policy.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/policy/policy.c.
+[80/89] Processing file <repo>/src/probe/json.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/probe/json.c.
+[81/89] Processing file <repo>/src/probe/nfc.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/probe/nfc.c.
+[82/89] Processing file <repo>/src/probe/nfc_utf8.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/probe/nfc_utf8.c.
+[83/89] Processing file <repo>/src/probe/state.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/probe/state.c.
+[84/89] Processing file <repo>/src/probe/text.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/probe/text.c.
+[85/89] Processing file <repo>/src/sanitize/display.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/sanitize/display.c.
+[86/89] Processing file <repo>/src/sanitize/label.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/sanitize/label.c.
+[87/89] Processing file <repo>/src/sanitize/leaf.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/sanitize/leaf.c.
+[88/89] Processing file <repo>/src/sanitize/verdict.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/sanitize/verdict.c.
+[89/89] Processing file <repo>/src/volmark/args.c.
+6 warnings and 11 errors generated.
+Error while processing <repo>/src/volmark/args.c.
+<repo>/src/daemon/internal.h:2672:8: error: unterminated /* comment [clang-diagnostic-error]
+ 2672 | #endif /* NTFSMAC_DAEMON_INTERNAL_H */
+      |        ^
+Suppressed 9 warnings (6 in non-user code, 3 NOLINT).
+Use -header-filter=.* or leave it as default to display errors from all non-system headers. Use -system-headers to display errors from system headers as well.
+Found compiler error(s).
+cppcheck
+static-analysis: FAILED

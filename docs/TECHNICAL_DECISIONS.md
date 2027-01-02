@@ -989,3 +989,5 @@ A daemon serves exactly one number. When the number rises, a client can support 
 - The app shows events only from the time it runs. They are not stored.
 - After an update, a running app starts again by itself. After the removal it ends.
 - A build of the package needs Swift, which is part of the command line tools.
+
+**Amendment, 2027-01-02 (T-M7-188): the app shows the notifications.** macOS counts a banner of `osascript` as one of Script Editor, and a click on it opened that program. The daemon now runs the program of the app as the console user, with `--notify text=TEXT`; it shows the banner and ends, whether the app is open or not. A click opens the app. `osascript` stays for a Mac without the app, and until the user has answered whether the app may send notifications. When the user turns them off, nothing is shown in another way, and `doctor` says so. That is the user's choice, so the finding stays `ok`.

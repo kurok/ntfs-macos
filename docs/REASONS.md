@@ -13,7 +13,8 @@ compare them. The sentence that `ntfsmac` prints after a word is for people and 
 
 `U-CTL-CLI-11` compares the first column of both tables with the words that the code has a text for, the table of
 the words in `status` with the list in the code, the table of the `doctor` findings with the names and codes that the
-daemon sends, and the table of their causes with the words, `ok` and the numbers in `value`.
+daemon sends, and the table of their causes with the words, `ok` and the numbers in `value`. `U-CTL-SET-06` compares the
+table of the setup conditions with the answers of the code.
 
 ## Back to read/write
 
@@ -206,3 +207,71 @@ its path or, when it is a link, the file that it names.
 | `disk_access` | `no_access` | false | 1 | The daemon has no Full Disk Access. | Give it Full Disk Access; see [INSTALL.md](INSTALL.md), "First use". |
 | `disk_access` | `disk_refused` | false | 2 | macOS refused the daemon the last disk that it opened. | The same. |
 | `disk_access` | `not_determined` | true | 3 | It could not be found out if the daemon has Full Disk Access. | Nothing, if volumes mount. |
+
+## Setup conditions
+
+What must hold on a Mac before an NTFS disk can be used. `ntfsmac setup-check` prints one line for each condition, always
+all ten and in this order, so that a script can read them: `<condition> <answer>`, and a cause after it when there is one,
+for example `disk_access unknown no_service`. It exits 0 when every answer is `yes`, 1 when one is not, and 2 for a wrong
+command line. It works before ntfs-macos is installed, needs no root and changes nothing.
+
+`yes`: the condition holds. `no`: something must be done. `unknown`: it could not be found out; this is not a good answer
+and always has a cause.
+
+A condition with the name of a `doctor` finding is the same fact, and its causes have the same words. When the daemon
+answers, its finding counts; for all other conditions, and without the daemon, `ntfsmac` looks itself. Two things differ
+from the findings. All other drivers are one condition, `conflict_none`, and the name of the finding is the cause. And
+`disk_access` with the cause `not_determined` is `unknown` here, where the finding has `ok` true.
+
+`-` means that there is no cause. Two things are not in the table: the cause `unknown`, an internal failure as in the
+section before, and a word of a newer daemon, which is passed on. So treat an unknown cause by the answer before it.
+
+| Condition | Answer | Cause | Meaning | What to do |
+|---|---|---|---|---|
+| `macos_version` | yes | - | macOS is 27 or newer. | |
+| `macos_version` | no | `too_old` | macOS is older than 27. | Update macOS. |
+| `macos_version` | unknown | `unreadable` | The version could not be read. | Look in About This Mac. |
+| `apple_silicon` | yes | - | The Mac has an Apple chip. | |
+| `apple_silicon` | no | - | It has another chip. | This Mac is not supported. |
+| `apple_silicon` | unknown | `unreadable` | The system did not answer. | Look in About This Mac. |
+| `conflict_none` | yes | - | No other NTFS driver is installed. | |
+| `conflict_none` | no | `conflict_paragon` | Paragon NTFS is installed. | Remove it with its own uninstaller. |
+| `conflict_none` | no | `conflict_tuxera` | Tuxera NTFS is installed. | The same. |
+| `conflict_none` | no | `conflict_other` | Another NTFS driver is installed. | The same. |
+| `conflict_none` | no | `conflict_kext` | A kernel extension with `ntfs` in its name is in `/Library/Extensions`. The daemon does not look for one, so it is no finding. | The same. |
+| `conflict_none` | unknown | `conflict_unreadable` | `/Library/Filesystems` or `/Library/Extensions` could not be read. | Look into the folder in Finder. |
+| `macfuse_installed` | yes | - | macFUSE is installed. | |
+| `macfuse_installed` | no | - | macFUSE is not installed. | Install macFUSE. |
+| `macfuse_installed` | unknown | `unreadable` | It could not be found out. | Look for `macfuse.fs` in `/Library/Filesystems`. |
+| `macfuse_version` | yes | - | The version of macFUSE is supported. | |
+| `macfuse_version` | no | `too_old` | It is older than the oldest supported one. | Update macFUSE. |
+| `macfuse_version` | unknown | `unreadable` | It could not be read. | Reinstall macFUSE. |
+| `macfuse_version` | unknown | `not_installed` | There is no macFUSE. | Install macFUSE. |
+| `libfuse_root_only` | yes | - | Only root can replace the library of macFUSE. | |
+| `libfuse_root_only` | no | `bad_path` | For this cause and the next eight see "Causes of a finding". | See there. |
+| `libfuse_root_only` | no | `folder_is_link` | | |
+| `libfuse_root_only` | no | `not_a_folder` | | |
+| `libfuse_root_only` | no | `folder_not_protected` | Also found before macFUSE is installed. | |
+| `libfuse_root_only` | no | `relative_link` | | |
+| `libfuse_root_only` | no | `link_to_link` | | |
+| `libfuse_root_only` | no | `no_file` | | |
+| `libfuse_root_only` | no | `file_not_protected` | | |
+| `libfuse_root_only` | unknown | `unreadable` | | |
+| `libfuse_root_only` | unknown | `not_installed` | There is no macFUSE, and nothing wrong was found in the folders for its library. | Install macFUSE. |
+| `service_installed` | yes | - | The program of the service and its launchd file are there. This does not say which version they are. | |
+| `service_installed` | no | - | Both are missing. | Install ntfs-macos. |
+| `service_installed` | no | `incomplete` | One of the two is missing. | Install ntfs-macos again. |
+| `service_installed` | unknown | `unreadable` | It could not be found out. | Install ntfs-macos again. |
+| `service_running` | yes | - | The daemon answered. | |
+| `service_running` | no | - | Its control socket is not there. After a start the daemon first looks after volumes that were left mounted, and has no socket yet. | Install ntfs-macos. If it is installed, wait a minute, then restart the Mac. |
+| `service_running` | unknown | `no_answer` | The control socket is there, but no usable answer came: the daemon is busy, has ended, or does not accept this user (neither at the console nor an administrator). | Try again as the user at the console, then restart the Mac. |
+| `macfuse_extension` | yes | - | The file system extension of macFUSE is on. | |
+| `macfuse_extension` | no | `turned_off` | The switch in System Settings is off. | Turn on macFUSE and macFUSE (local). |
+| `macfuse_extension` | no | `not_found` | macOS gives no extension of that name. | See "Causes of a finding". |
+| `macfuse_extension` | unknown | `not_determined` | It could not be found out. Without the daemon only the user at the console can ask, in a window on the screen: not over ssh and not with `sudo`. | Run the check there. |
+| `macfuse_extension` | unknown | `not_installed` | There is no macFUSE. | Install macFUSE. |
+| `disk_access` | yes | - | The daemon has Full Disk Access. | |
+| `disk_access` | no | `no_access` | It has not. | Give it Full Disk Access; see [INSTALL.md](INSTALL.md), "First use". |
+| `disk_access` | no | `disk_refused` | macOS refused the daemon the last disk that it opened. | The same. |
+| `disk_access` | unknown | `no_service` | The daemon did not answer, and only it can tell. | First see `service_running`. |
+| `disk_access` | unknown | `not_determined` | The daemon could not find it out. | Nothing, if volumes mount. |

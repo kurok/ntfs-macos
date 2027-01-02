@@ -60,7 +60,7 @@ static void tmp_mkdir(const char *base, const char *rel)
 {
 	char p[PATH_MAX];
 
-	snprintf(p, sizeof p, "%s/%s", base, rel);
+	PATHF(p, "%s/%s", base, rel);
 	if (mkdir(p, 0755) != 0 && errno != EEXIST) {
 		perror(p);
 		exit(2);
@@ -72,7 +72,7 @@ static void tmp_write(const char *base, const char *rel, const char *text)
 	char p[PATH_MAX];
 	FILE *f;
 
-	snprintf(p, sizeof p, "%s/%s", base, rel);
+	PATHF(p, "%s/%s", base, rel);
 	f = fopen(p, "w");
 	if (f == NULL) {
 		perror(p);

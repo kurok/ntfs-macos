@@ -245,7 +245,8 @@ that the job could not be unloaded, the daemon may run now: run
    ntfsmac doctor
    ```
 
-   Every finding should be ok. A finding about the macFUSE extension is step 1, one about Full Disk
+   Every line should begin with `ok`. The sentence after `problem` says what is wrong; `unknown` means that it
+   could not be found out. The command also works when the daemon does not run, and then shows less. A finding about the macFUSE extension is step 1, one about Full Disk
    Access is step 2.
 4. **Attach an NTFS drive.** When the daemon runs it takes over the drive before Apple's own
    read-only NTFS driver does, probes it (read-only) and mounts it under `/Volumes`. A clean volume
@@ -269,6 +270,7 @@ that the job could not be unloaded, the daemon may run now: run
    | `ntfsmac mount [--ro] <bsd>` | mount a volume (read-only with `--ro`). It waits up to 3 s and exits 0 when the volume is mounted, 1 when this mount failed or could not start (the reason and the volume are printed on stderr), and 0 with `result: started` when the mount is still in progress or has not begun yet; `ntfsmac list` then shows the final state |
    | `ntfsmac unmount [--force] <bsd>` | unmount a volume |
    | `ntfsmac doctor` | check the installation |
+   | `ntfsmac setup-check` | the same check of the setup for a script: one line of fixed words for each condition ([REASONS.md](REASONS.md), "Setup conditions"), exit status 0 when all are `yes`, else 1 |
    | `ntfsmac --version` | show the version of this command and its protocol number (`ntfsmac <version>, protocol 1`); the daemon is not asked |
    | `sudo ntfsmac journal-clear [--label TEXT --serial HEX8] <bsd>` | clear a session journal entry (administrator) |
    | `sudo ntfsmac repair --clear-dirty [--label TEXT --serial HEX8] <bsd>` | clear the dirty flag (administrator) |

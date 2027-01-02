@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * Reading a small file that the daemon trusts (T-M7-99): the automount mode (config.c), a sandbox profile
- * (spawn.c), the code requirement of the CLI (ctl_sys.c), the Info.plist of macFUSE (doctor.c) and the user map
+ * (spawn.c), the code requirement of the CLI (ctl_sys.c), the Info.plist of macFUSE (setup_facts.c) and the user map
  * (usermap_file.c). The open flags and the checks are here; what the content may be is the caller's rule.
  *
  * All checks are made on the open descriptor, so the file that was checked is the file that is read.

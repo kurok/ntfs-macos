@@ -17,6 +17,7 @@ static void usage(FILE *f, bool root_only)
 	      "  mount [--ro] <bsd>           mount a volume (read-only with --ro)\n"
 	      "  unmount [--force] <bsd>      unmount a volume\n"
 	      "  doctor                       check the installation\n"
+	      "  setup-check                  the setup conditions, one line each, for a script\n"
 	      "  journal-clear [--label TEXT --serial HEX8] <bsd>\n"
 	      "                               clear a session journal entry (administrator)\n"
 	      "  repair --clear-dirty [--label TEXT --serial HEX8] <bsd>\n"
@@ -113,14 +114,16 @@ int ntfsmac_cli_main_hooks(int argc, char **argv, FILE *out, FILE *err,
 		return bad_usage(&ctx, "--socket cannot be used with this command; "
 				       "it always uses the built-in socket");
 
-	if (strcmp(cmd, "list") == 0 || strcmp(cmd, "doctor") == 0) {
-		ntfsmac_ctl_cmd c = cmd[0] == 'l' ? NTFSMAC_CTL_CMD_LIST : NTFSMAC_CTL_CMD_DOCTOR;
-
+	if (strcmp(cmd, "list") == 0 || strcmp(cmd, "doctor") == 0 || strcmp(cmd, "setup-check") == 0) {
 		if (i != argc)
 			return bad_usage(&ctx, "this command takes no arguments");
-		ntfsmac_cli_req_begin(&req, c);
+		if (cmd[0] == 'd')
+			return ntfsmac_cli_cmd_doctor(&ctx);
+		if (cmd[0] == 's')
+			return ntfsmac_cli_cmd_setup_check(&ctx);
+		ntfsmac_cli_req_begin(&req, NTFSMAC_CTL_CMD_LIST);
 		ntfsmac_cli_req_end(&req);
-		return ntfsmac_cli_run_request(&ctx, c, &req);
+		return ntfsmac_cli_run_request(&ctx, NTFSMAC_CTL_CMD_LIST, &req);
 	}
 	if (strcmp(cmd, "status") == 0) {
 		if (i + 1 != argc || !ntfsmac_ctl_bsd_valid(argv[i]))

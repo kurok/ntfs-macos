@@ -493,3 +493,52 @@ const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, si
 		return NULL;
 	}
 }
+
+const char *ntfsmac_cli_setup_text(ntfsmac_setup_cond c, const ntfsmac_setup_result *r, char *buf, size_t cap)
+{
+	const bool yes = r->answer == NTFSMAC_SETUP_YES, no = r->answer == NTFSMAC_SETUP_NO;
+
+	if (r->code != 0) /* the same look as the daemon's, so the same sentence */
+		return ntfsmac_cli_doctor_text(r->code, yes, r->value, buf, cap);
+	switch (c) { /* no default: a condition without a text must not compile (-Wswitch) */
+	case NTFSMAC_SETUP_MACOS_VERSION:
+		snprintf(buf, cap, yes ? "This version of macOS is supported."
+				   : no ? "This version of macOS is too old. ntfs-macos needs macOS %d or newer."
+					: "The version of macOS could not be read.",
+			 NTFSMAC_SETUP_MACOS_MIN_MAJOR);
+		return buf;
+	case NTFSMAC_SETUP_APPLE_SILICON:
+		return yes ? "This Mac has an Apple chip."
+		     : no  ? "This Mac has no Apple chip. ntfs-macos runs only on Apple silicon."
+			   : "It could not be determined if this Mac has an Apple chip.";
+	case NTFSMAC_SETUP_CONFLICT_NONE: /* a kernel extension, which has no finding */
+		return no ? "A kernel extension with ntfs in its name is in /Library/Extensions: another NTFS driver is, or "
+			    "was, installed. The installer of ntfs-macos refuses while it is there. Remove the driver with "
+			    "its own uninstaller."
+			  : "It could not be determined if another NTFS driver is installed.";
+	case NTFSMAC_SETUP_MACFUSE_INSTALLED:
+		return "It could not be determined if macFUSE is installed.";
+	case NTFSMAC_SETUP_MACFUSE_VERSION:
+	case NTFSMAC_SETUP_LIBFUSE_ROOT_ONLY:
+	case NTFSMAC_SETUP_MACFUSE_EXTENSION:
+		return NULL; /* without macFUSE, or not known if it is there: the line about macFUSE says it */
+	case NTFSMAC_SETUP_SERVICE_INSTALLED:
+		return yes ? "The ntfs-macos service is installed."
+		     : !no ? "It could not be determined if the ntfs-macos service is installed."
+		     : r->cause[0] != '\0'
+			     ? "A part of the ntfs-macos service is missing. Install ntfs-macos again."
+			     : "The ntfs-macos service is not installed.";
+	case NTFSMAC_SETUP_SERVICE_RUNNING:
+		return yes ? "The ntfs-macos service is running."
+		     : no  ? "The ntfs-macos service is not running, or is still starting."
+			   : "It could not be determined if the ntfs-macos service is running: it gave no answer.";
+	case NTFSMAC_SETUP_DISK_ACCESS:
+		return strcmp(r->cause, "no_service") == 0
+			       ? "It could not be determined if the NTFS daemon has Full Disk Access: only the running "
+				 "daemon can tell."
+			       : "It could not be determined if the NTFS daemon has Full Disk Access.";
+	case NTFSMAC_SETUP_COUNT:
+		break;
+	}
+	return NULL;
+}

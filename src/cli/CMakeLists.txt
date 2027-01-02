@@ -13,11 +13,13 @@ add_library(ntfsmac_cli STATIC
   client.c
   cmd_journal.c
   cmd_repair.c
+  cmd_setup.c
   json.c
   priv.c
   reasons.c
   render.c
   req.c
+  setup_check.c
   xpc_client.c)
 # T-M7-167: the product version, for include/ntfsmac/version.h
 set_source_files_properties(cli.c PROPERTIES COMPILE_DEFINITIONS NTFSMAC_VERSION=${PROJECT_VERSION})

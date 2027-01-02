@@ -9,7 +9,7 @@
 # check.h, the CHECK and REQUIRE macros of the unit tests
 include_directories(${PROJECT_SOURCE_DIR}/tests/common)
 
-foreach(t parse peer handle fuzz socket cli xpc replies)
+foreach(t parse peer handle fuzz socket cli xpc replies setup)
   add_executable(ctl_${t} ctl_${t}.c)
   target_include_directories(ctl_${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(ctl_${t} PRIVATE ntfsmac_cli ntfsmac_options)
@@ -28,6 +28,8 @@ target_compile_definitions(ctl_replies PRIVATE NTFSMAC_REPLIES_DIR="${PROJECT_SO
 target_sources(ctl_replies PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn/kill_guard.c)
 target_include_directories(ctl_replies PRIVATE ${PROJECT_SOURCE_DIR}/tests/unit/spawn)
 target_link_libraries(ctl_replies PRIVATE ${CMAKE_DL_LIBS})
+# U-CTL-SET-05, -06 (T-M7-180): the table of the setup conditions, and the values that the package has too
+target_compile_definitions(ctl_setup PRIVATE NTFSMAC_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 set_tests_properties(ctl.socket PROPERTIES TIMEOUT 60)
 set_tests_properties(ctl.fuzz PROPERTIES TIMEOUT 120)
 add_test(NAME ctl.no_fd_passing_lint COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/no_fd_passing_lint.sh ${PROJECT_SOURCE_DIR}/src)

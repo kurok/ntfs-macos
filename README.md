@@ -107,9 +107,9 @@ the Unicode Character Database (`src/probe/nfc_data.h`, `src/common/label_cp_dat
 are also under the Unicode License v3 (`Unicode-3.0`). Details are in
 [LICENSES/README.md](LICENSES/README.md).
 
-**macFUSE notice.** macFUSE is a prerequisite that you install yourself. It is not
-bundled with or downloaded by ntfs-macos, and it is not covered by this project's
-licence. Its terms restrict bundling and automated installation of its binaries
+**macFUSE notice.** macFUSE is a separate program that ntfs-macos needs. It is not
+bundled with ntfs-macos, and it is not covered by this project's licence. The guided
+setup of a release can download it from its release page and install it, if you say yes. Its terms restrict bundling and automated installation of its binaries
 with commercial software, and parts of it are closed source. Get it from the
 official site, <https://macfuse.github.io/>. See
 [LICENSES/LicenseRef-macFUSE-notice.txt](LICENSES/LicenseRef-macFUSE-notice.txt)

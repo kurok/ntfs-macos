@@ -17,7 +17,7 @@ Status values: **Accepted**, **Accepted, gated** (a named task can overturn it),
 | 010 | Licence | GPL-2.0-or-later for the whole repository | Accepted |
 | 011 | Signing and distribution | Developer ID + notarized `.pkg`; unsigned developer builds until credentials exist | Accepted |
 | 012 | Permissions, xattrs, names | uid/gid mapping (display only, not access control: `chmod`/`chown` succeed with no effect, the execute bit is not checked, other local accounts have full access, only `ro` restricts), xattrs as named streams through `streams_interface=openxattr`, `windows_names` | Accepted; amended 2026-11-15 (T-M3-06, T-M3-08, T-M3-20) |
-| 013 | macFUSE distribution | Prerequisite, never bundled | Accepted |
+| 013 | macFUSE distribution | Prerequisite, never bundled. The guided setup can download and install it, when the person says yes | Accepted; amended (owner, 2027-01-02) |
 | 014 | Device sync | Upstream `ntfs_fsync()` uses `F_FULLFSYNC`, which every device node refuses (T-M3-10); a failed drive flush is reported, not hidden; `sync` option stays off; patch 0002 withdrawn | Accepted; amended by ADR-022 |
 | 015 | Local-only CI | `scripts/ci-local.sh`; no GitHub-hosted CI, no published binaries | Accepted |
 | 016 | Disk-derived strings | Sanitised label only, as the mount-point leaf and (amendment T-M7-164) as `volname`; final argv validator; strict probe-verdict parser with a grammar for every field; file names only from parsed integers; reason codes instead of text | Accepted |
@@ -36,7 +36,7 @@ Status values: **Accepted**, **Accepted, gated** (a named task can overturn it),
 | 029 | Eject of the whole disk after Finder's eject | Every unmount of a volume that is asked through Disk Arbitration counts as an eject; the daemon then ejects the whole disk. `ntfsmac unmount`, `umount` (with one exception) and the daemon's own unmounts are no eject | Accepted (owner decision 2026-12-23) |
 | 030 | Contract of the control protocol | One number, `protocol`, rises only when a client of the old form would break. Requests, reply members, words and findings may be added without a new number, so a client tolerates what it does not know; existing ones keep name, type and meaning. Covers `list`, `status`, `mount`, `unmount`, `doctor` and `version`, not the privileged requests and not the texts | Accepted (owner decision 2027-01-01), with the points a to f; f is not built yet. Amendment 2027-01-01 (T-M7-174, `serial` in `mount` and `unmount`): **Proposed, takes effect with the owner's approval of its PR** |
 | 031 | One check of the setup conditions | One C module answers ten conditions with yes, no or unknown, for `ntfsmac setup-check`, `ntfsmac doctor` and the app. The output of `setup-check` is the one that a script may read | Accepted (owner, 2027-01-02) |
-| 032 | The guided setup as a script of the release | `setup.sh` lies next to the package. It runs as the user, leads through the two permissions, and uses `sudo` for a few fixed actions. It downloads nothing | Accepted (owner, 2027-01-02) |
+| 032 | The guided setup as a script of the release | `setup.sh` lies next to the package. It runs as the user, leads through the two permissions, and uses `sudo` for a few fixed actions. It downloads only macFUSE, when that is missing | Accepted (owner, 2027-01-02) |
 
 ---
 
@@ -311,6 +311,14 @@ A build from source that is installed (`packaging/dev-install.sh`, `packaging/bu
 **Reason.** The macFUSE licence restricts bundling and automated installation in a commercial context [V:S8]; this project is non-commercial, but a prerequisite model removes any ambiguity for forks and redistributors, keeps macFUSE updates in its own updater, and keeps closed binaries out of a GPL source release.
 
 **Consequences.** Two installs for the user. The minimum version is enforced at daemon start and reported by `ntfsmac doctor`.
+
+**Amendment, 2027-01-02 (owner decision D6 of the GUI roadmap, T-M7-184).** The guided setup of a release (`packaging/setup.sh`, ADR-032) may download and install macFUSE. The package itself still does neither, and no release contains macFUSE.
+
+1. It does this only when macFUSE is missing, and only after the person said yes to a question that names macFUSE, its author, its licence and the address. After a no it says how to do it by hand.
+2. The version, the address and the SHA-256 of the image are fixed in the script and are those of `third_party/deps.lock`. The SHA-256 of the package in the image is fixed in the same way. The package must have the signature of the macFUSE developer and the notarization of Apple. Root installs its own copy, after it compared the checksum of that copy.
+3. An older macFUSE is not replaced. Other programs can be using it, and macFUSE has its own updater.
+4. Clause 4 of the macFUSE licence forbids the automated download or installation "in the context of commercial software" without written permission [V:S8]. ntfs-macos is free software and is not sold. **Whoever sells it, or ships it with commercial software, needs that permission or has to remove `install_macfuse` from the script.** The macFUSE developer was not asked.
+5. A newer macFUSE needs a change of the script and a new release of ntfs-macos. If the file disappears from the release page, the download fails and the way by hand is left.
 
 ## ADR-014 Device sync
 
@@ -861,7 +869,7 @@ A daemon serves exactly one number. When the number rises, a client can support 
 
 **7. Texts are not part of the contract; the words are.** The sentences of `ntfsmac`, of the notifications and of REASONS.md can change at any time. So can the log. A client compares words, never sentences, and does not read the output of `ntfsmac`. `label` and `mountpoint` are values to show or to open, not words to compare. `label` is the sanitised form (ADR-016) and does not identify a volume.
 
-**8. The app is a client like any other.** It never runs as root, never opens a disk device and never changes a volume itself. The daemon makes each decision, and a "no" of the daemon is final: the app explains it and offers no way around it. As `ntfsmac` does, the app checks before it sends a byte that the process behind the socket runs as root. The app gets no rights that another program of the same user does not have. Whether a setup may download and install macFUSE is a separate open decision about ADR-013 and not part of this one.
+**8. The app is a client like any other.** It never runs as root, never opens a disk device and never changes a volume itself. The daemon makes each decision, and a "no" of the daemon is final: the app explains it and offers no way around it. As `ntfsmac` does, the app checks before it sends a byte that the process behind the socket runs as root. The app gets no rights that another program of the same user does not have. Whether a setup may download and install macFUSE is a separate decision about ADR-013 (see its amendment) and not part of this one.
 
 **Points a to f.** Accepted by the owner, 2027-01-01. The letters are those of the proposal.
 
@@ -936,12 +944,12 @@ A daemon serves exactly one number. When the number rises, a client can support 
 
 1. `packaging/setup.sh` is a file of each release, listed in `SHA256SUMS`. It is not installed.
 2. It knows the state of the setup from `ntfsmac setup-check` (ADR-031). Only the chip and the version of macOS it looks at itself, because that program does not run on every Mac. Of `ntfsmac list` it uses the exit status, and the sentences of `doctor` it only shows. It takes this program out of the package, after the checksum of the package was compared. To see if the installed build is the one of the package, it compares `BUILD-INFO` and the programs, so no new condition is needed.
-3. It runs as the user. Root does four fixed things: give macFUSE's two folders back to root when Homebrew gave them to the user, install the package, start the service again, and run `uninstall.sh`. Before the first two it lists the changes and asks once.
+3. It runs as the user. Root does four fixed things: give macFUSE's two folders back to root, writable only for root, when Homebrew gave them to the user, install a package (ntfs-macos, or macFUSE when it is missing), start the service again, and run `uninstall.sh`. Before the first two it lists the changes and asks once; macFUSE has a question of its own before, because its extension has to be turned on before the rest.
 4. Another program of the same user could exchange a file after its checksum was compared. So the script reads `SHA256SUMS` once and checks the signature of what it has read. Root copies each file into a folder that only root can write, compares the checksum there, and uses the copy.
-5. It asks for the password once. While it waits for a person it renews the permission of `sudo` each minute, for at most 30 minutes for each wait, and gives it up at the end (`sudo -k`). In this time another program in the same Terminal window could use `sudo` too. Without this, `sudo` asks again after 5 minutes.
+5. It normally asks for the password once. While it waits for a person in System Settings it renews the permission of `sudo` about each minute, for at most 30 minutes for each wait, and gives it up at the end (`sudo -k`). In this time another program in the same Terminal window could use `sudo` too. Without this, `sudo` asks again after 5 minutes.
 6. The extension comes before the installation. Then no service runs, and the script can look every 3 seconds without asking one. Rule 6 of ADR-030 stays as it is: a running service is asked for `doctor` only when the person presses Return.
 7. Full Disk Access counts only after a new start of the service. So the person presses Return, the script starts the service again, and then it looks. It does not do this when it sees that the service serves or checks a volume. A mount that begins at the same moment can be missed; the service then ends it as at every stop, with a plain unmount first (ARCHITECTURE.md, "`ntfsmacd` stopped").
-8. It downloads nothing. When macFUSE is missing, it names the page of macFUSE and stops. ADR-013 stays as it is; step 3a.3 needs the owner's decision D6.
+8. It downloads only macFUSE, when that is missing and the person says yes (T-M7-184). The amendment of ADR-013 has the rules. Until T-M7-184 it downloaded nothing.
 
 **Consequences.**
 

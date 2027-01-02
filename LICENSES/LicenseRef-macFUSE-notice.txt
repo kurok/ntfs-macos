@@ -1,14 +1,19 @@
 Third-party notice: macFUSE
 ===========================
 
-macFUSE is a USER-INSTALLED PREREQUISITE of ntfs-macos. It is NOT bundled with,
-included in, or downloaded by this project's source, binaries or installer
+macFUSE is a SEPARATE PREREQUISITE of ntfs-macos. It is NOT bundled with or
+included in this project's source, binaries or installer package
 (see ADR-013 in docs/TECHNICAL_DECISIONS.md).
 
   - The user installs macFUSE (5.5.0 or newer) from the official site:
     https://macfuse.github.io/  (releases: https://github.com/macfuse/macfuse/releases)
-  - The ntfs-macos preflight check only detects an existing installation and
-    links to the official download. It never installs or fetches macFUSE.
+  - The ntfs-macos package only detects an existing installation and links to
+    the official download. It never installs or fetches macFUSE.
+  - The guided setup of a release (packaging/setup.sh) downloads macFUSE from
+    its official release page and installs it, when it is missing and the user
+    says yes. Whoever sells ntfs-macos, or ships it with commercial software,
+    needs the written permission of the macFUSE developer for that (clause 4
+    below), or has to remove it from the script.
   - macFUSE is not covered by this project's GPL-2.0-or-later licence. Its own
     terms apply to the user's installation of it. Those terms include a
     restriction on bundling binaries with commercial software and on automated

@@ -65,6 +65,9 @@ struct MenuView: View {
             Menu("\(disk.name): \(Texts.state(disk.volume))") { DiskButtons(store: store, disk: disk) }
         }
         Divider()
+        if case .found(let release) = store.update {
+            OpenMain(store: store, page: .settings, title: "Version \(release.label.short) Is Available…")
+        }
         OpenMain(store: store, page: .disks, title: "Open ntfs-macos")
         OpenMain(store: store, page: .settings, title: "Settings…")
         Divider()
@@ -106,10 +109,14 @@ struct MainView: View {
         } message: { Text(store.message ?? "") }
     }
 
+    private func badge(_ page: Store.Page) -> Int {
+        if case .found = store.update, page == .settings { 1 } else { 0 }
+    }
+
     private var pages: some View {
         NavigationSplitView {
             List(Store.Page.listed, selection: $store.page) { page in
-                Label(page.rawValue, systemImage: page.symbol).tag(page)
+                Label(page.rawValue, systemImage: page.symbol).badge(badge(page)).tag(page)
             }
             .navigationSplitViewColumnWidth(170)
         } detail: {
@@ -268,7 +275,7 @@ struct SettingsView: View {
                     Text("Mount read-only").tag(Automount?.some(.readOnly))
                 }
                 .pickerStyle(.inline)
-                .disabled(store.savingAutomount || store.automount == nil)
+                .disabled(store.busyAsAdministrator || store.automount == nil)
             } footer: {
                 Text("This counts for all users of this Mac, so macOS asks for an administrator. Unmount NTFS disks first. Disks that are attached then are mounted again in the new way. A disk with a problem is never mounted for writing.")
             }
@@ -277,12 +284,13 @@ struct SettingsView: View {
             } footer: {
                 Text("NTFS disks work without this app. It only shows them and changes settings.")
             }
+            UpdateSection(store: store)
             Section {
                 LabeledContent("App", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                 LabeledContent("Service", value: store.version?.version ?? "no answer")
             }
             Section {
-                Button("Uninstall ntfs-macos…") { store.openUninstall() }.disabled(store.savingAutomount)
+                Button("Uninstall ntfs-macos…") { store.openUninstall() }.disabled(store.busyAsAdministrator)
             }
         }
         .formStyle(.grouped)

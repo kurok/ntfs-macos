@@ -384,6 +384,20 @@ An earlier release documented an argument `--automount-mode=ro` in it; when you 
 whose plist has that argument, the installer writes `ro` into the file once (if the file is not
 there yet) and says so in `/var/log/install.log`.
 
+## Update
+
+In the app, "Settings" shows whether there is a new version. The app looks once a day while it is open, until you turn off
+"Look for a new version once a day"; "Check Now" looks at once. The app then asks GitHub for the list of releases, and GitHub sees the address of your network. The app uses
+the network for nothing else. A preview is offered only when you have a preview.
+
+"Install…" downloads the release, checks the signature of `SHA256SUMS` with the key that came with your installed version, and
+compares the package with it. So a changed key on GitHub does not help an attacker here; what is said about a "frozen latest" above stays
+true. Unmount NTFS disks first: the app does not start an update while it sees one that is mounted. When the service does not answer, the
+package itself unmounts the disks, and refuses while one is in use. macOS asks for an administrator. Then give Full Disk
+Access again; the app leads you through it.
+
+By hand, an update is the same as an installation: download, check, and run `setup.sh` or `installer`.
+
 ## Uninstall
 
 ### In the app

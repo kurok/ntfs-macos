@@ -174,7 +174,7 @@ static void make_version(void)
 
 static void list(const ntfsmac_report_vol *v, size_t n, const char *name)
 {
-	CHECK(ntfsmac_report_list(v, n, g_text, sizeof g_text) > 0);
+	CHECK(ntfsmac_report_list(v, n, n == 0, g_text, sizeof g_text) > 0);
 	serve(LIST, NTFSMAC_DMN_OK, g_text);
 	same(name);
 }

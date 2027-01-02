@@ -4318,7 +4318,7 @@ static ntfsmac_dmn_status op_list(void *ctx, char *reply, size_t cap)
 	pthread_mutex_unlock(&g_mu);
 	for (i = 0; i < n; i++)
 		vol_view_report(&views[i], &rv[i]);
-	i = ntfsmac_report_list(rv, n, reply, cap);
+	i = ntfsmac_report_list(rv, n, g_opt.automount_ro, reply, cap);
 	pthread_mutex_unlock(&mu);
 	return i > 0 ? NTFSMAC_DMN_OK : NTFSMAC_DMN_E_IO;
 }

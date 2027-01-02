@@ -284,12 +284,12 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                Picker("When an NTFS disk is attached", selection: Binding(get: { store.automount }, set: store.setAutomount)) {
-                    Text("Mount for reading and writing").tag(Automount.readWrite)
-                    Text("Mount read-only").tag(Automount.readOnly)
+                Picker("When an NTFS disk is attached", selection: Binding(get: { store.automount }, set: { if let mode = $0 { store.setAutomount(mode) } })) {
+                    Text("Mount for reading and writing").tag(Automount?.some(.readWrite))
+                    Text("Mount read-only").tag(Automount?.some(.readOnly))
                 }
                 .pickerStyle(.inline)
-                .disabled(store.savingAutomount)
+                .disabled(store.savingAutomount || store.automount == nil)
             } footer: {
                 Text("This counts for all users of this Mac, so macOS asks for an administrator. Eject NTFS disks first. A disk with a problem is never mounted for writing.")
             }

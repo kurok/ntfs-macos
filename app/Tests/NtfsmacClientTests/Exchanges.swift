@@ -47,7 +47,7 @@ func requests() async throws {
     }
     let client = client(daemon.path)
     #expect(try await client.version().version == "1.2.3")
-    #expect(try await client.list().isEmpty)
+    #expect(try await client.list().volumes.isEmpty)
     let row = try DaemonClient.read(Array(volume.utf8), as: VolumeStatus.self).volume
     #expect(try await client.status(of: row).volume == row)
     #expect(try await client.doctor().isEmpty == false)
@@ -128,7 +128,7 @@ func noDaemon() async throws {
     #expect(await failure { try await client("/tmp/" + String(repeating: "x", count: 200)).list() } == .invalidRequest)
     // the daemon listens only later: a refused connect is tried again for two seconds
     let late = FakeDaemon(listenAfter: .milliseconds(400)) { _, _ in .reply(#"{"ok":true,"volumes":[]}"#) }
-    #expect(try await client(late.path).list().isEmpty)
+    #expect(try await client(late.path).list().volumes.isEmpty)
     _ = late.stop()
 }
 
@@ -230,7 +230,7 @@ func sizes() async throws {
     let daemon = FakeDaemon { _, _ in .bytes(reply, piece: 1000) }
     let client = client(daemon.path)
     try await withThrowingTaskGroup(of: Int.self) { group in
-        for _ in 0..<20 { group.addTask { try await client.list().count } }
+        for _ in 0..<20 { group.addTask { try await client.list().volumes.count } }
         for try await count in group { #expect(count == 540) }
     }
     let lines = daemon.stop()

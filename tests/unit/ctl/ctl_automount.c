@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * U-CTL-AUT-01..03 (T-M7-186): `ntfsmac automount` on a temporary directory, with a fake daemon and no launchctl.
- *   01 the setting that is shown is the one that the daemon would take
+ *   01 the setting that is shown is the one that the daemon tells; anything else is a failure
  *   02 a change: the file, its mode, one new start; the daemon's own reader accepts it
  *   03 refused, with nothing written and no new start: no root, a volume in use, no daemon, a directory that others
  *      can write to, a wrong word
@@ -70,6 +70,11 @@ int main(void)
 		("{\"ok\":true,\"volumes\":[{\"bsd\":\"disk4s1\",\"state\":\"Failed\",\"mount\":\"none\"},"
 		 "{\"bsd\":\"disk5s1\",\"state\":\"Unmounting\",\"mount\":\"none\"}]}"),
 		"{\"ok\":false,\"error\":\"internal\"}"};
+	static const struct { const char *reply, *mode; } told[] = {
+		{"{\"ok\":true,\"automount\":\"ro\",\"volumes\":[]}", "ro\n"},
+		{"{\"ok\":true,\"volumes\":[]}", NULL}, /* an older daemon */
+		{"{\"ok\":true,\"automount\":\"never\",\"volumes\":[]}", NULL},
+		{"{\"ok\":true,\"automount\":\"auto\",\"volumes\":[]}", "auto\n"}};
 
 	tmp_make(g_base, sizeof g_base);
 	tmp_mkdir(g_base, "state");
@@ -81,6 +86,7 @@ int main(void)
 	/* 03 no daemon */
 	CHECK_EQ_INT(run("ro"), NTFSMAC_CLI_EXIT_UNAVAILABLE);
 	CHECK(strstr(g_txt, "Nothing was changed.") != NULL && absent());
+	CHECK_EQ_INT(run(NULL), NTFSMAC_CLI_EXIT_UNAVAILABLE);
 
 	fake_sys_init(&s, &sys);
 	ntfsmac_ctl_replay_init(&replay);
@@ -114,25 +120,24 @@ int main(void)
 	CHECK_EQ_INT(g_restarts, 0);
 
 	/* 01 and 02 */
-	CHECK_EQ_INT(run(NULL), NTFSMAC_CLI_EXIT_OK);
-	CHECK(strcmp(g_txt, "auto\n") == 0);
-	(void)umask(077); /* the app reads the file as the user */
+	for (size_t i = 0; i < sizeof told / sizeof told[0]; i++) {
+		fake_sync();
+		o.reply = told[i].reply;
+		fake_sync();
+		CHECK_EQ_INT(run(NULL), told[i].mode != NULL ? NTFSMAC_CLI_EXIT_OK : NTFSMAC_CLI_EXIT_FAILED);
+		CHECK(told[i].mode == NULL || strcmp(g_txt, told[i].mode) == 0);
+	}
+	(void)umask(077);
 	CHECK_EQ_INT(run("ro"), NTFSMAC_CLI_EXIT_OK);
 	CHECK_EQ_INT(g_restarts, 1);
 	REQUIRE(lstat(g_file, &st) == 0);
 	CHECK(S_ISREG(st.st_mode) && (st.st_mode & 07777) == 0644);
 	CHECK(ntfsmac_cfg_automount_read(g_file, getuid(), &ro, &why) == NTFSMAC_CFG_OK && ro);
-	CHECK_EQ_INT(run(NULL), NTFSMAC_CLI_EXIT_OK);
-	CHECK(strcmp(g_txt, "ro\n") == 0);
 	/* a link at the place of the new file, or of the setting, is replaced and not followed */
-	REQUIRE(symlink("/nowhere/x", g_file) != 0 && unlink(g_file) == 0 && symlink("/nowhere/x", g_file) == 0);
+	REQUIRE(unlink(g_file) == 0 && symlink("/nowhere/x", g_file) == 0);
+	tmp_write(g_dir, "automount-mode.new", "left by a run that was stopped");
 	CHECK_EQ_INT(run("auto"), NTFSMAC_CLI_EXIT_OK);
 	CHECK(ntfsmac_cfg_automount_read(g_file, getuid(), &ro, &why) == NTFSMAC_CFG_OK && !ro);
-	CHECK_EQ_INT(run(NULL), NTFSMAC_CLI_EXIT_OK);
-	CHECK(strcmp(g_txt, "auto\n") == 0);
-	tmp_write(g_dir, "automount-mode", "nonsense");
-	CHECK_EQ_INT(run(NULL), NTFSMAC_CLI_EXIT_OK);
-	CHECK(strcmp(g_txt, "ro\n") == 0); /* as the daemon */
 	g_restart_rc = -1;
 	CHECK_EQ_INT(run("auto"), NTFSMAC_CLI_EXIT_FAILED);
 	CHECK(strstr(g_txt, "was saved") != NULL);

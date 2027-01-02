@@ -1,9 +1,18 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # The Mac app
 
-There is no app yet. This directory has its first part, `NtfsmacClient`: the Swift code that talks to `ntfsmacd`.
-It follows the contract of ADR-030 in [TECHNICAL_DECISIONS.md](../docs/TECHNICAL_DECISIONS.md), and uses no code
-from outside.
+`ntfs-macos.app` shows the disks, what they do, the setup and the settings (ADR-030 and ADR-033 in
+[TECHNICAL_DECISIONS.md](../docs/TECHNICAL_DECISIONS.md)). It uses no code from outside.
+
+| Directory | Content |
+|---|---|
+| `Sources/NtfsmacClient` | talks to `ntfsmacd` |
+| `Sources/NtfsmacModel` | events, speed, the setting for attached disks: what can be tested without a window |
+| `Sources/NtfsmacApp` | the windows |
+| `Sources/CNtfsmacTexts` | the sentences of `ntfsmac`, from its C library |
+
+`app/build-app.sh BUILD_DIR OUT_DIR` makes the app from a CMake build that has `ntfsmac_cli`. The code has no `@State`: in the
+SDK of macOS 27 that is a macro, which needs the full Xcode.
 
 ```bash
 swift test --package-path app

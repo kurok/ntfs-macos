@@ -41,7 +41,7 @@ final class Store: ObservableObject {
     @Published private(set) var findings: [Finding]?
     @Published private(set) var checkProblem: String?
     @Published private(set) var checking = false
-    @Published private(set) var automount = Automount.current()
+    @Published private(set) var automount: Automount?
     @Published private(set) var savingAutomount = false
     @Published private(set) var version: ServiceVersion?
     @Published private(set) var loginItem = SMAppService.mainApp.status
@@ -95,7 +95,9 @@ final class Store: ObservableObject {
         looking = true
         defer { looking = false }
         do {
-            let volumes = try await client.list()
+            let list = try await client.list()
+            let volumes = list.volumes
+            automount = list.automount.flatMap(Automount.init)
             problem = nil
             answered = true
             events.see(volumes)
@@ -123,9 +125,9 @@ final class Store: ObservableObject {
             disks = []
             version = nil
             problem = Texts.error(error)
+            automount = nil
             events.lost()
         }
-        automount = Automount.current()
     }
 
     private func askSpace(_ disk: Disk) {
@@ -211,11 +213,10 @@ final class Store: ObservableObject {
         if let error, error[NSAppleScript.errorNumber] as? Int != -128 { // -128: cancelled
             message = error[NSAppleScript.errorMessage] as? String ?? "The setting could not be changed."
         }
-        savingAutomount = false
-        automount = Automount.current()
         Task {
             try? await Task.sleep(for: .seconds(1)) // the service has just started again
             await look()
+            savingAutomount = false
         }
     }
 

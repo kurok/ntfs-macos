@@ -30,10 +30,11 @@ static void test_list(void)
 	memset(v, 0, sizeof v);
 	v[0] = (ntfsmac_report_vol){"disk4s1", "clean64m4k", "Mounted", "rw", "/Volumes/clean64m4k", ""};
 	v[1] = (ntfsmac_report_vol){"disk5s1", "q\"uote\\back\x01", "Failed", NULL, NULL, "policy_refused"};
-	CHECK(ntfsmac_report_list(v, 2, buf, sizeof buf) > 0);
+	CHECK(ntfsmac_report_list(v, 2, false, buf, sizeof buf) > 0);
 	root = parse(buf, &d);
 	CHECK(root != NULL);
 	if (root != NULL) {
+		CHECK(strcmp(json_member_str(root, "automount"), "auto") == 0);
 		vols = json_member(root, "volumes");
 		CHECK(vols != NULL && vols->type == JSON_ARRAY && vols->first != NULL);
 		CHECK(strcmp(json_member_str(vols->first, "bsd"), "disk4s1") == 0);
@@ -45,8 +46,8 @@ static void test_list(void)
 	json_free(d);
 	CHECK(strchr(buf, '\n') == NULL);
 
-	CHECK(ntfsmac_report_list(NULL, 0, buf, sizeof buf) > 0 && strstr(buf, "\"volumes\":[]") != NULL);
-	CHECK_EQ_INT(ntfsmac_report_list(v, 2, buf, 40), 0);
+	CHECK(ntfsmac_report_list(NULL, 0, true, buf, sizeof buf) > 0 && strstr(buf, "\"automount\":\"ro\",\"volumes\":[]") != NULL);
+	CHECK_EQ_INT(ntfsmac_report_list(v, 2, false, buf, 40), 0);
 	CHECK(buf[0] == '\0');
 }
 

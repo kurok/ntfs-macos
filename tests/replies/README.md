@@ -3,7 +3,7 @@
 
 Each file holds one reply of `ntfsmacd` on its socket, as the daemon sends it: one JSON object on one line, in
 UTF-8, with the line end. Both sides of the protocol test against the same files, so neither can change the form
-alone: the daemon and `ntfsmac` now, a Mac app later. A reader needs only the files, not the C code. The contract
+alone: the daemon, `ntfsmac` and the Swift client of the Mac app (`app/`, `U-APP-01`, `U-APP-02`). A reader needs only the files, not the C code. The contract
 is ADR-030 in [TECHNICAL_DECISIONS.md](../../docs/TECHNICAL_DECISIONS.md).
 
 | Directory | What | Who checks it |

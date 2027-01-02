@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * U-CTL-REC-01..04 (T-M7-172, T-M7-173): the recorded replies in tests/replies, which the daemon, the CLI and
+ * U-CTL-REC-01..05 (T-M7-172, T-M7-173): the recorded replies in tests/replies, which the daemon, the CLI and
  * a later Mac app share (ADR-030).
  *   01 the daemon: each reply, made by the functions of the daemon from fixed input, is the file byte for byte;
  *      each word that these requests can get has a file, and each file is used
  *   02 the client: the CLI reads and shows every file
  *   03 the client: replies of a newer daemon do not stop it
  *   04 the document: the table of the members in docs/ARCHITECTURE.md, section 3.4, and the files agree
+ *   05 (T-M7-183) the requests that the app sends, tests/requests/app.txt: the parser of the daemon takes each
  * Nothing here writes a file. A test that fails prints the line that it got.
  */
 #include <dirent.h>
@@ -927,12 +928,48 @@ static void test_document(void)
 	}
 }
 
+/* ------------------------------------------------------------------ */
+/* U-CTL-REC-05: the requests of the app                               */
+/* ------------------------------------------------------------------ */
+
+static void test_requests(void)
+{
+	FILE *f = fopen(NTFSMAC_REQUESTS_FILE, "r");
+	static char line[NTFSMAC_CTL_LINE_MAX + 2];
+	unsigned cmds = 0, serials = 0, forced = 0, ro = 0;
+
+	REQUIRE(f != NULL);
+	while (fgets(line, sizeof line, f) != NULL) {
+		size_t n = strlen(line);
+		ntfsmac_ctl_request rq;
+
+		REQUIRE(n > 1 && line[n - 1] == '\n');
+		if (ntfsmac_ctl_parse_request(line, n - 1, &rq) != NTFSMAC_CTL_PARSE_OK) {
+			fprintf(stderr, "the daemon refuses this request of the app: %s", line);
+			g_failures++;
+			continue;
+		}
+		cmds |= 1u << rq.cmd;
+		serials += rq.has_serial && rq.serial == 0x123456789ABCDEF0u;
+		forced += rq.force;
+		ro += rq.read_only;
+	}
+	fclose(f);
+	/* each request of the contract, and the fields that matter most, as the client means them */
+	CHECK(cmds == ((1u << NTFSMAC_CTL_CMD_VERSION) | (1u << NTFSMAC_CTL_CMD_LIST) | (1u << NTFSMAC_CTL_CMD_STATUS) |
+		       (1u << NTFSMAC_CTL_CMD_DOCTOR) | (1u << NTFSMAC_CTL_CMD_MOUNT) | (1u << NTFSMAC_CTL_CMD_UNMOUNT)));
+	CHECK(serials == 4);
+	CHECK(forced == 1);
+	CHECK(ro == 1);
+}
+
 int main(void)
 {
 	test_daemon();
 	test_client();
 	test_newer();
 	test_document();
+	test_requests();
 	if (g_failures != 0) {
 		fprintf(stderr, "%d failure(s)\n", g_failures);
 		return 1;

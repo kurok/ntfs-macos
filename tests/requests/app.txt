@@ -1,0 +1,10 @@
+{"cmd":"version"}
+{"cmd":"list"}
+{"bsd":"disk4s1","cmd":"status"}
+{"cmd":"doctor"}
+{"bsd":"disk4s1","cmd":"mount","mode":"auto","serial":"0x123456789ABCDEF0"}
+{"bsd":"disk4s1","cmd":"mount","mode":"ro","serial":"0x123456789ABCDEF0"}
+{"bsd":"disk4s1","cmd":"mount","mode":"auto"}
+{"bsd":"disk4s1","cmd":"unmount","force":false,"serial":"0x123456789ABCDEF0"}
+{"bsd":"disk4s1","cmd":"unmount","force":true,"serial":"0x123456789ABCDEF0"}
+{"bsd":"disk4s1","cmd":"unmount","force":false}

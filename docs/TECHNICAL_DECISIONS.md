@@ -36,7 +36,7 @@ Status values: **Accepted**, **Accepted, gated** (a named task can overturn it),
 | 029 | Eject of the whole disk after Finder's eject | Every unmount of a volume that is asked through Disk Arbitration counts as an eject; the daemon then ejects the whole disk. `ntfsmac unmount`, `umount` (with one exception) and the daemon's own unmounts are no eject | Accepted (owner decision 2026-12-23) |
 | 030 | Contract of the control protocol | One number, `protocol`, rises only when a client of the old form would break. Requests, reply members, words and findings may be added without a new number, so a client tolerates what it does not know; existing ones keep name, type and meaning. Covers `list`, `status`, `mount`, `unmount`, `doctor` and `version`, not the privileged requests and not the texts | Accepted (owner decision 2027-01-01), with the points a to f; f is not built yet. Amendment 2027-01-01 (T-M7-174, `serial` in `mount` and `unmount`): **Proposed, takes effect with the owner's approval of its PR** |
 | 031 | One check of the setup conditions | One C module answers ten conditions with yes, no or unknown, for `ntfsmac setup-check`, `ntfsmac doctor` and the app. The output of `setup-check` is the one that a script may read | Accepted (owner, 2027-01-02) |
-| 032 | The guided setup as a script of the release | `setup.sh` lies next to the package. It runs as the user, leads through the two permissions, and uses `sudo` for a few fixed actions. It downloads nothing | Proposed (T-M7-182) |
+| 032 | The guided setup as a script of the release | `setup.sh` lies next to the package. It runs as the user, leads through the two permissions, and uses `sudo` for a few fixed actions. It downloads nothing | Accepted (owner, 2027-01-02) |
 
 ---
 
@@ -921,7 +921,7 @@ A daemon serves exactly one number. When the number rises, a client can support 
 
 ## ADR-032 The guided setup as a script of the release
 
-**Status.** Proposed (T-M7-182); takes effect with the owner's approval of its PR.
+**Status.** Accepted by the owner, 2027-01-02 (T-M7-182).
 
 **Context.** To install ntfs-macos, a person has to check the Mac, run the installer with `sudo`, turn on macFUSE's extension and give the service Full Disk Access. INSTALL.md describes each step, but nothing leads through them or sees when one is done. The GUI roadmap wants this first as a script (steps 3a.2, 3a.4 and 3a.5), because it helps before the app exists.
 

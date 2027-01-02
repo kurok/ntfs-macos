@@ -16,7 +16,7 @@ and access control included.
 |---|---|
 | Mac | Apple silicon (arm64). Intel Macs are not supported by this package. |
 | macOS | 27 or newer |
-| macFUSE | 5.5.0 or newer, installed, with its file system extension turned on in System Settings (General > Login Items & Extensions). Get the installer from <https://macfuse.github.io/>. After an install or update with Homebrew one more command is needed, see "If the installer refuses". ntfs-macos does not bundle or download macFUSE. |
+| macFUSE | 5.5.0 or newer, installed, with its file system extension turned on in System Settings (General > Login Items & Extensions). The guided setup can download and install it for you. Or get the installer from <https://macfuse.github.io/>. After an install or update with Homebrew one more command is needed, see "If the installer refuses". ntfs-macos does not contain macFUSE, and its package does not download it. |
 | Other NTFS drivers | A Paragon or Tuxera driver, another `*ntfs*.fs` file system bundle or an `*ntfs*.kext` makes the installer refuse (owner decision of 2026-11-26; see "If the installer refuses"). Apple's own read-only NTFS driver is not a conflict. |
 
 The installer stops with a reason if a requirement is not met (see "If the installer refuses"). It
@@ -95,9 +95,8 @@ can be checked only with `shasum`, which proves no more than the first row.
 
 ## Guided setup
 
-`setup.sh` of the release leads through the whole installation. Install macFUSE first (see "Requirements"), do the
-checks of the previous section, then run it in Terminal, in the folder that holds the files, as your own user
-without `sudo`:
+`setup.sh` of the release leads through the whole installation. Do the checks of the previous section, then run it in
+Terminal, in the folder that holds the files, as your own user without `sudo`:
 
 ```sh
 sh ./setup.sh
@@ -108,13 +107,18 @@ installation itself is not cut off by Ctrl-C. Keep the Terminal window open unti
 
 | Step | What it does | What you do |
 |---|---|---|
-| 1. Mac and macOS, 2. other NTFS drivers, 3. macFUSE | Checks them, and says what to do when one does not fit | |
+| 1. Mac and macOS, 2. other NTFS drivers | Checks them, and says what to do when one does not fit | |
+| 3. macFUSE | Checks it. When it is missing, it asks, downloads macFUSE 5.5.0 (23 MB) from its release page on GitHub, checks the checksum and the signature, and installs it. It does not replace an older one | Say `y` and enter your password, or say `n` and install macFUSE by hand |
 | 4. macFUSE's extension | Opens System Settings and goes on when the extension is on | Turn on both macFUSE and macFUSE (local). When an older ntfs-macos runs, press Return after it |
 | 5. The ntfs-macos service | Names the changes and asks. Then it installs the package. After an install of macFUSE with Homebrew it also gives `/usr/local/lib` and `/usr/local/include` back to root | Say `y` and enter your password |
 | 6. Full Disk Access | Opens System Settings, and starts the service again. No restart of the Mac is needed | Add `ntfsmacd` ("First use", step 2) and press Return |
 
-It asks for your password once: while it waits for you, `sudo` stays allowed in this Terminal window, for at most 30
-minutes at a time. It ends with `sudo -k`. It downloads nothing. It exits 0 when everything is ready.
+It normally asks for your password once: while it waits for you in System Settings, `sudo` stays allowed in this Terminal window, for at most 30
+minutes at a time. It ends with `sudo -k`. It exits 0 when everything is ready.
+
+macFUSE is not part of ntfs-macos and has its
+[own licence](https://github.com/macfuse/macfuse/blob/release/macfuse/LICENSE.txt). It is the only thing that the setup
+downloads. `--uninstall` does not remove it.
 
 When macOS does not list macFUSE's extensions, it registers them for your user, as in "Problems", step 2.
 

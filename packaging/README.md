@@ -512,7 +512,7 @@ in a root-only directory of the project. A release that drops a directory, or mo
 directory a user may own, needs a preinstall refusal (or its own clean-up under root_only_dir)
 for leftover `.v2` files there before it is published, or another identifier.
 
-## Guided setup (T-M7-182, ADR-032)
+## Guided setup (T-M7-182, T-M7-184, ADR-032)
 
 [setup.sh](setup.sh) is a file of the release, next to the package, and is not installed. It checks the Mac with the
 `ntfsmac setup-check` of the package, leads through macFUSE's extension, the installation and Full Disk Access, and
@@ -522,7 +522,13 @@ people: [docs/INSTALL.md](../docs/INSTALL.md), "Guided setup". Unit test: U-PKG-
 - It runs as the user. What runs as root are four texts at the top of the script (`root_own`, `root_install`,
   `root_restart`, `root_uninstall`). Each file that root uses is copied to a root-only folder first and its checksum is
   compared there.
-- It downloads nothing and does not install macFUSE (ADR-013).
+- It downloads and installs macFUSE when it is missing and the person says yes (ADR-013, amendment). An older one it
+  leaves alone. For another version change the `macfuse` lines of `third_party/deps.lock` and the `macfuse_` values at the top of
+  the script together. Take the size and the SHA-256 of `Install macFUSE.pkg` from the checked image. The unit test
+  compares both files, and the version with the oldest one that the package accepts. It does not open the image, so try
+  a new version in a VM.
+- A fork that is sold, or shipped with commercial software, needs the written permission of the macFUSE developer for
+  this, or has to remove it (ADR-013, amendment, point 4).
 - To try it with a build of your own: `packaging/build-pkg.sh`, then `sh dist/<label>/setup.sh --check`.
 
 ## Uninstall

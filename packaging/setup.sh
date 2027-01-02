@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Guided setup of ntfs-macos (T-M7-182, steps 3a.2, 3a.4 and 3a.5 of the GUI roadmap; ADR-032). It is part
-# of a release, next to the package, and is run from the folder that holds the files of the release:
+# Guided setup of ntfs-macos (T-M7-182 and T-M7-184, steps 3a.2 to 3a.5 of the GUI roadmap; ADR-032). It is
+# part of a release, next to the package, and is run from the folder that holds the files of the release:
 #
 #   sh ./setup.sh              install or update, and lead through the two permissions
 #   sh ./setup.sh --check      say what is missing; change nothing
@@ -17,12 +17,13 @@
 #
 # It runs as the user, never as root. Four things need an administrator, each one fixed text below
 # (root_own, root_install, root_restart, root_uninstall), run by sudo in the foreground. sudo asks for the
-# password once; while the script waits for a person it keeps that permission of sudo alive, for at most 30
+# password, normally once; while the script waits for a person it keeps that permission of sudo alive, for at most 30
 # minutes for each wait, and gives it up at the end (sudo -k). Whoever can write the folder of the release
 # could exchange a file after the check. So SHA256SUMS is read once, and its signature is checked on what was
 # read; and root copies each file to a folder of its own first and compares the checksum there.
 #
-# It downloads nothing. macFUSE has to be installed first (ADR-013), and the script stops when it is not.
+# It downloads one thing: macFUSE, when it is missing and the person says yes (ADR-013). The version, the
+# address and the checksums are fixed below. An older macFUSE is left alone.
 # It never asks `doctor` on a timer (ADR-030, rule 6): it looks by itself only while no service runs, and
 # otherwise when the person presses Return.
 #
@@ -41,36 +42,51 @@ page_ext='x-apple.systempreferences:com.apple.LoginItems-Settings.extension'
 page_disk='x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'
 steps=6
 
+# macFUSE, for a Mac without it. All values are also in third_party/deps.lock, and a test compares them;
+# macfuse_pkg_sum is the SHA-256 of "Install macFUSE.pkg" in the image.
+macfuse_ver=5.5.0
+macfuse_url=https://github.com/macfuse/macfuse/releases/download/macfuse-5.5.0/macfuse-5.5.0.dmg
+macfuse_size=22946514
+macfuse_dmg_sum=92c21ef2db4199bcf5bddc8e6efb57b23ecb9715f74ab38cba2c77ab226d3830
+macfuse_pkg_sum=5acf9e30bab227707de8d15eb28472a0cc9ed45709846b3e067d283294dc7f9e
+macfuse_signer='Developer ID Installer: Benjamin Fleischer (3T5GSNBU6W)'
+macfuse_by_hand='To install macFUSE by hand, get it from https://macfuse.github.io/. Then start the setup again.'
+
 # ---- what runs as root. No text from outside is put into these; arguments are $1, $2, ... ----
 
-# Give macFUSE's two folders back to root (Homebrew gives them to the user). $@: the folders.
+# Give macFUSE's two folders back to root (Homebrew gives them to the user), and let only root write to them.
+# $@: the folders.
 # shellcheck disable=SC2016 # expanded by the shell that sudo starts
 root_own='set -eu
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 trap "" INT HUP TERM
 [ ! -L /usr/local ] && [ "$(/usr/bin/stat -f %Su /usr/local)" = root ] || exit 1
+m=$(/usr/bin/stat -f %Lp /usr/local)
+[ $((0$m & 022)) -eq 0 ] || exit 1
 for d in "$@"; do
 	case $d in /usr/local/lib | /usr/local/include) ;; *) exit 1 ;; esac
 	[ -d "$d" ] && [ ! -L "$d" ] || exit 1
 	/usr/sbin/chown -h root:wheel "$d"
+	/bin/chmod -h go-w "$d"
 done'
 
-# Install the package $1, whose SHA-256 must be $2. Exit 3: another file; 4: the installer failed, and the
-# reasons that our package scripts wrote into the log are printed.
+# Install the package $1, whose SHA-256 must be $2. $3: its name here, macfuse or ntfs-macos. Exit 3: another
+# file; 4: the installer failed, and the reasons that our package scripts wrote into the log are printed.
 # shellcheck disable=SC2016
 root_install='set -eu
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 umask 022
 trap "" INT HUP TERM
+case $3 in macfuse | ntfs-macos) ;; *) exit 1 ;; esac
 d=$(/usr/bin/mktemp -d /private/tmp/ntfs-macos-setup.XXXXXX)
 trap "/bin/rm -rf $d" EXIT
-/bin/cp "$1" "$d/ntfs-macos.pkg"
-h=$(/usr/bin/shasum -a 256 "$d/ntfs-macos.pkg")
+/bin/cp "$1" "$d/$3.pkg"
+h=$(/usr/bin/shasum -a 256 "$d/$3.pkg")
 [ "${h%% *}" = "$2" ] || exit 3
 log=/var/log/install.log
 n=$(/usr/bin/wc -c <"$log") || n=0
 n=$((n))
-if /usr/sbin/installer -pkg "$d/ntfs-macos.pkg" -target /; then exit 0; fi
+if /usr/sbin/installer -pkg "$d/$3.pkg" -target /; then exit 0; fi
 m=$(/usr/bin/wc -c <"$log") || m=0
 [ "$m" -ge "$n" ] || n=0
 /usr/bin/tail -c "+$((n + 1))" "$log" | LC_ALL=C /usr/bin/tr -cd "\12\40-\176" |
@@ -111,10 +127,19 @@ usage() { printf 'usage: sh %s [--check | --uninstall]\n' "$0" >&2; }
 step() { printf ' %s/%s  %-28s %s\n' "$1" "$steps" "$2" "$3"; }
 
 work=
+image=
 used_sudo=0
+fresh=0 # how many looks by itself are left until macOS knows a macFUSE that was installed just now
+# Detach the image of macFUSE, when it is open
+close_image() {
+	[ -n "$image" ] || return 0
+	/usr/bin/hdiutil detach "$image" >/dev/null 2>&1 || /usr/bin/hdiutil detach -force "$image" >/dev/null 2>&1 || return 1
+	image=
+}
 # shellcheck disable=SC2329 # run by a trap
 finish() {
-	[ -z "$work" ] || /bin/rm -rf "$work"
+	close_image || :
+	[ -z "$work" ] || /bin/rm -rf "$work" || :
 	[ "$used_sudo" -eq 0 ] || /usr/bin/sudo -k || :
 }
 # shellcheck disable=SC2329 # run by a trap
@@ -140,6 +165,9 @@ as_root() { # TEXT ARGS...
 	/usr/bin/sudo /bin/sh -c "$ar_text" ntfs-macos-setup "$@"
 }
 
+# Renew the permission of sudo, when it was given
+keep_sudo() { [ "$used_sudo" -eq 0 ] || /usr/bin/sudo -n -v 2>/dev/null || :; }
+
 # Wait until the person presses Return. Ends the script when the input has ended, and after 30 minutes.
 wait_return() { # PROMPT
 	printf '      %s ' "$1"
@@ -150,7 +178,7 @@ wait_return() { # PROMPT
 		if read -r -t 60 _; then return 0; fi
 		# a time-out and the end of the input look the same; only the first takes time
 		[ $(($(/bin/date +%s) - wr_t)) -ge 30 ] || stop 'The input has ended. Start the setup again in Terminal.'
-		[ "$used_sudo" -eq 0 ] || /usr/bin/sudo -n -v 2>/dev/null || :
+		keep_sudo
 		wr_n=$((wr_n + 1))
 	done
 	stop 'Nothing was pressed for 30 minutes. Start the setup again to go on.'
@@ -298,39 +326,105 @@ step_conflict() {
 		'Remove it with its own uninstaller, then start the setup again.'
 }
 
-# Sets own: the folders that have to go back to root, or nothing
-step_macfuse() {
+# Download macFUSE to $work/macfuse.pkg, and check it
+get_macfuse() {
+	say "      Downloading macFUSE $macfuse_ver."
+	/usr/bin/curl -q -fL --progress-bar --proto =https --proto-redir =https --connect-timeout 30 --speed-limit 1000 \
+		--speed-time 60 --max-filesize "$macfuse_size" -o "$work/macfuse.dmg" "$macfuse_url" ||
+		stop 'macFUSE could not be downloaded. Start the setup again to try it once more.' "$macfuse_by_hand"
+	ck=$(/usr/bin/shasum -a 256 <"$work/macfuse.dmg")
+	[ "${ck%% *}" = "$macfuse_dmg_sum" ] ||
+		stop 'The download is not the macFUSE that this release knows. It was not opened.' "$macfuse_by_hand"
+	/bin/mkdir "$work/image"
+	image=$work/image
+	/usr/bin/hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$image" "$work/macfuse.dmg" </dev/null ||
+		stop 'The image of macFUSE could not be opened.' "$macfuse_by_hand"
+	/bin/cp "$image/Install macFUSE.pkg" "$work/macfuse.pkg" ||
+		stop 'The image of macFUSE does not hold what this setup expects.' "$macfuse_by_hand"
+	close_image || say '      (The image of macFUSE could not be closed. It is closed at the next restart.)'
+	sg=$(/usr/sbin/pkgutil --check-signature "$work/macfuse.pkg" 2>&1) || sg=
+	case $sg in
+	*'Notarization: trusted by the Apple notary service'*"1. $macfuse_signer"*) ;;
+	*) stop 'The signature of the macFUSE package is not good. It was not installed.' "$macfuse_by_hand" ;;
+	esac
+}
+
+install_macfuse() {
+	say
+	say 'ntfs-macos needs macFUSE, a separate program by Benjamin Fleischer. Its licence:'
+	say '  https://github.com/macfuse/macfuse/blob/release/macfuse/LICENSE.txt'
+	say "The setup can download macFUSE $macfuse_ver (23 MB) and install it as an administrator, for all users of this Mac:"
+	say "  $macfuse_url"
+	confirm 'Download and install macFUSE?' || stop 'macFUSE was not installed.' "$macfuse_by_hand"
+	say
+	get_macfuse
+	rc=0
+	as_root "$root_install" "$work/macfuse.pkg" "$macfuse_pkg_sum" macfuse || rc=$?
+	case $rc in
+	0) ;;
+	3) stop 'The macFUSE package is not the one that this release knows. Nothing was installed.' "$macfuse_by_hand" ;;
+	4) stop 'The installer of macFUSE stopped. Its messages are in /var/log/install.log.' "$macfuse_by_hand" ;;
+	*) stop 'macFUSE was not installed.' "$macfuse_by_hand" ;;
+	esac
+	/bin/rm -f "$work/macfuse.dmg" "$work/macfuse.pkg"
+	fresh=5
+	look
+	cond macfuse_installed
+	[ "$ans" = yes ] || { explain; stop 'macFUSE is still not found after its installation.' "$macfuse_by_hand"; }
+}
+
+# Sets own: the folders that have to go back to root, or nothing. Homebrew gives two folders to the user; only
+# that case is repaired here. Returns 1 when the library is not protected for another reason.
+find_own() {
 	own=
+	cond libfuse_root_only
+	[ "$ans" = no ] || return 0
+	if [ "$cause" = folder_not_protected ] && [ ! -L /usr/local ] && [ "$(/usr/bin/stat -f %Su /usr/local)" = root ] &&
+		[ $((0$(/usr/bin/stat -f %Lp /usr/local) & 022)) -eq 0 ] &&
+		[ ! -e /usr/local/Homebrew ] && [ ! -e /usr/local/bin/brew ]; then
+		for d in /usr/local/lib /usr/local/include; do
+			if [ -d "$d" ] && [ ! -L "$d" ] && [ "$(/usr/bin/stat -f %Su "$d")" != root ]; then own="$own $d"; fi
+		done
+	fi
+	case " $own " in *' /usr/local/lib '*) return 0 ;; esac
+	own=
+	return 1
+}
+not_protected() {
+	if [ "$cause" = no_file ]; then
+		step 3 macFUSE 'its library is missing'
+		stop 'macFUSE is not installed completely. Install it again.' "$macfuse_by_hand"
+	fi
+	step 3 macFUSE 'its library is not protected'
+	explain
+	stop 'Another user than root could replace the library of macFUSE.' \
+		'See "If the installer refuses" in docs/INSTALL.md, then start the setup again.'
+}
+
+step_macfuse() {
 	cond macfuse_installed
 	case $ans in
 	yes) ;;
 	no) step 3 macFUSE missing
-		stop 'Install macFUSE from https://macfuse.github.io/, then start the setup again.' ;;
+		# a folder that the setup cannot repair would stop it after the installation too
+		find_own || not_protected
+		install_macfuse ;;
 	*) step 3 macFUSE 'not known'; explain; stop 'The setup could not find out if macFUSE is installed.' ;;
 	esac
 	cond macfuse_version
 	case $ans/$cause in
 	yes/*) ;;
 	no/too_old) step 3 macFUSE 'too old'
-		stop 'Install the newest macFUSE from https://macfuse.github.io/, then start the setup again.' ;;
+		stop 'Install the newest macFUSE from https://macfuse.github.io/, then start the setup again.' \
+			'The setup does not replace it, because other programs can be using it.' ;;
 	*) step 3 macFUSE 'not known'; explain; stop 'The version of macFUSE could not be read. Install macFUSE again.' ;;
 	esac
-	cond libfuse_root_only
-	[ "$ans" != yes ] || { step 3 macFUSE ok; return 0; }
-	# Homebrew gives these two folders to the user. Only that case is repaired here.
-	if [ "$cause" = folder_not_protected ] && [ ! -L /usr/local ] && [ "$(/usr/bin/stat -f %Su /usr/local)" = root ] &&
-		[ ! -e /usr/local/Homebrew ] && [ ! -e /usr/local/bin/brew ]; then
-		for d in /usr/local/lib /usr/local/include; do
-			if [ -d "$d" ] && [ ! -L "$d" ] && [ "$(/usr/bin/stat -f %Su "$d")" != root ]; then own="$own $d"; fi
-		done
-	fi
-	case " $own " in
-	*' /usr/local/lib '*) step 3 macFUSE 'its folder has to go back to root' ;;
-	*) own=
-		step 3 macFUSE 'its library is not protected'
-		explain
-		stop 'Another user than root could replace the library of macFUSE.' \
-			'See "If the installer refuses" in docs/INSTALL.md, then start the setup again.' ;;
+	find_own || not_protected
+	# not known is not yes
+	case $ans/$own in
+	yes/) step 3 macFUSE ok ;;
+	no/?*) step 3 macFUSE 'its folder has to go back to root' ;;
+	*) not_protected ;;
 	esac
 }
 
@@ -345,6 +439,17 @@ ext_unknown() {
 		'Run it in a Terminal window on the screen of this Mac, as the user who is logged in, not over ssh.'
 }
 
+# After an installation of macFUSE, macOS can need a moment. Look again, but never ask a running service (ADR-030,
+# rule 6). Returns 1 when it did not look.
+look_again() {
+	[ "$fresh" -gt 0 ] || return 1
+	cond service_running
+	[ "$ans" = no ] || return 1
+	fresh=$((fresh - 1))
+	/bin/sleep 2
+	look
+}
+
 step_extension() {
 	registered=0
 	shown=0
@@ -353,10 +458,13 @@ step_extension() {
 		cond macfuse_extension
 		case $ans/$cause in
 		yes/*) step 4 'macFUSE extension' on; return 0 ;;
-		no/turned_off) ;;
+		no/turned_off) fresh=0 ;;
 		no/not_found)
-			[ "$registered" -eq 0 ] || stop 'macOS still does not list the extensions of macFUSE.' \
-				'Restart the Mac, then start the setup again. If it stays so, install macFUSE again.'
+			if [ "$registered" -eq 1 ]; then
+				if look_again; then continue; fi
+				stop 'macOS still does not list the extensions of macFUSE.' \
+					'Restart the Mac, then start the setup again. If it stays so, install macFUSE again.'
+			fi
 			registered=1
 			step 4 'macFUSE extension' 'not known to macOS'
 			say '      Registering the two extensions of macFUSE for your user (pluginkit -a).'
@@ -368,8 +476,11 @@ step_extension() {
 			continue
 			;;
 		unknown/not_determined)
-			# while the person turns it on, one look without an answer does not end the setup
-			[ "$shown" -eq 1 ] || ext_unknown
+			if look_again; then continue; fi
+			# one look without an answer does not end the setup while the person turns it on, or when a
+			# running service gave it right after the installation of macFUSE
+			[ "$shown" -eq 1 ] || [ "$fresh" -gt 0 ] || ext_unknown
+			fresh=0
 			;;
 		*) ext_unknown ;;
 		esac
@@ -385,6 +496,7 @@ step_extension() {
 		if [ "$ans" = no ]; then
 			[ "$tries" -lt 200 ] || stop 'The extension was not turned on for some time. Start the setup again to go on.'
 			tries=$((tries + 1))
+			[ $((tries % 20)) -ne 0 ] || keep_sudo
 			/bin/sleep 3
 		else
 			wait_return 'Press Return when both are on:'
@@ -412,10 +524,10 @@ show_plan() {
 	[ -n "$own" ] || [ "$install" -eq 1 ] || return 0
 	say
 	say 'These changes need an administrator:'
-	for d in $own; do say "  - give the folder $d to root (now it belongs to $(/usr/bin/stat -f %Su "$d"))"; done
+	for d in $own; do say "  - give the folder $d to root, so that only root can change it (now it belongs to $(/usr/bin/stat -f %Su "$d"))"; done
 	[ "$install" -eq 0 ] || say "  - $why"
 	say "Signature of the release: $signature"
-	confirm 'Make these changes?' || stop 'Nothing was changed by an administrator. Start the setup again to go on.'
+	confirm 'Make these changes?' || stop 'These changes were not made. Start the setup again to go on.'
 	say
 }
 
@@ -434,10 +546,10 @@ do_install() {
 	if [ "$install" -eq 1 ]; then
 		step 5 'ntfs-macos service' 'installing'
 		rc=0
-		as_root "$root_install" "$here/$pkg" "$pkg_sum" || rc=$?
+		as_root "$root_install" "$here/$pkg" "$pkg_sum" ntfs-macos || rc=$?
 		case $rc in
 		0) ;;
-		3) stop "$pkg changed after it was checked. Nothing was installed. Download the release again." ;;
+		3) stop "$pkg changed after it was checked. ntfs-macos was not installed. Download the release again." ;;
 		4) stop 'The installer stopped; its reason is above, if it gave one. All of it is in /var/log/install.log.' \
 			'See "If the installer refuses" in docs/INSTALL.md.' ;;
 		*) stop 'The package was not installed.' ;;

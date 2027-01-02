@@ -230,6 +230,9 @@ else
 fi
 cp "$(dirname -- "$script")/entitlements-libfuse.plist" "$sim/packaging/"
 cp "$(dirname -- "$script")/../scripts/sign-release.sh" "$sim/scripts/"
+# the payload of the stand-ins has no app
+# shellcheck disable=SC2016 # for the script that is written
+printf '#!/bin/sh\nprintf "%%s %%s\\n" component-plist "$*" >>"%s/calls.log"\n: >"$2"\n' "$tmp" >"$sim/packaging/component-plist.sh"
 # In "full" mode (the file $tmp/full holds the input directory) the stand-ins act enough like the
 # real tools for a run to end: pkgutil --expand-full makes a payload with one "Mach-O" file that
 # links libfuse and then CHANGES the six files of the input directory (a change after the check),

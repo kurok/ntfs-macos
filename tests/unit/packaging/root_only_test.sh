@@ -346,7 +346,7 @@ fi
 grep -q -- '--allow-unsafe-ancestors) unsafe=1' "$un" || bad "uninstall.sh has no --allow-unsafe-ancestors"
 n_rm=$(grep -c -E '^[^#]*(rm -f "|rm -rf ")' "$un")
 n_mr=$(grep -c -E 'may_remove "[^"]*" \|\| continue' "$un")
-if [ "$n_rm" -gt 0 ] && [ "$n_mr" -ge "$((n_rm - 1))" ]; then pass "uninstall.sh: every file removal but the link's goes through may_remove ($n_mr of $n_rm)"; else bad "uninstall.sh: $n_rm removals, $n_mr through may_remove"; fi
+if [ "$n_rm" -gt 0 ] && [ "$n_mr" -ge "$((n_rm - 2))" ]; then pass "uninstall.sh: every file removal but those of the two links goes through may_remove ($n_mr of $n_rm)"; else bad "uninstall.sh: $n_rm removals, $n_mr through may_remove"; fi
 d1=$(at "$dev" 'if ! root_only_chain "$an"; then')
 d2=$(at "$dev" '# ---- 1. NTFS-3G')
 if [ "$d1" -gt 0 ] && [ "$d1" -lt "$d2" ]; then pass "dev-install.sh refuses through root_only_chain before it builds"; else bad "dev-install.sh: root_only_chain at $d1, build at $d2"; fi

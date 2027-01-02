@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import AppKit
+import FSKit
 import NtfsmacClient
 import NtfsmacModel
 import ServiceManagement
@@ -41,6 +42,8 @@ final class Store: ObservableObject {
     @Published private(set) var events = EventLog()
     @Published private(set) var working: Set<String> = []
     @Published private(set) var findings: [Finding]?
+    @Published private var rows: [SetupLook.Row] = []
+    private var checkAgain = false
     @Published private(set) var checkProblem: String?
     @Published private(set) var checking = false
     @Published private(set) var automount: Automount?
@@ -56,6 +59,11 @@ final class Store: ObservableObject {
     private var askingSpace: Set<String> = []
 
     init() {
+        Task { [weak self] in
+            // Once at the start: when a step is to do, show the setup, if nobody has chosen another page.
+            await self?.runCheck()
+            if let self, page == .disks, steps.contains(where: { $0.state == .todo }) { page = .checks }
+        }
         Task { [weak self] in
             while let self {
                 await self.look()
@@ -185,41 +193,93 @@ final class Store: ObservableObject {
 
     func open(_ disk: Disk) { NSWorkspace.shared.open(URL(fileURLWithPath: disk.volume.mountpoint, isDirectory: true)) }
 
-    func check() {
-        guard !checking else { return }
+    /// The findings and the setup conditions. It asks the service for `doctor`, so never on a timer (ADR-030, rule 6).
+    /// `new`: something has changed just now, so a check that already runs is not enough.
+    func check(new: Bool = false) { Task { await runCheck(new: new) } }
+
+    private func runCheck(new: Bool = false) async {
+        guard !checking else { checkAgain = checkAgain || new; return }
         checking = true
-        Task {
-            do {
-                findings = try await client.doctor()
-                checkProblem = nil
-            } catch {
-                findings = nil
-                checkProblem = Texts.error(error)
-            }
-            checking = false
+        repeat {
+            checkAgain = false
+            var found: [Finding]?
+            var failed: String?
+            do { found = try await client.doctor() } catch { failed = Texts.error(error) }
+            let looked = await SetupLook.look(found)
+            (findings, checkProblem, rows) = (found, failed, looked)
+        } while checkAgain
+        checking = false
+    }
+
+    /// The steps for what is known now. A mounted disk is the best proof.
+    var steps: [SetupStep] { rows.isEmpty ? [] : SetupStep.steps(rows.map(\.condition), diskWorks: diskWorks) }
+    var diskWorks: Bool { disks.contains { $0.volume.access != .none && $0.volume.phase == .mounted } }
+
+    /// While the page waits for the switch of macFUSE, look every three seconds on this Mac, without the service.
+    func watchExtension() async {
+        var watch = SwitchWatch()
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, !checking, SetupStep.current(steps)?.kind == .macfuseExtension else { continue }
+            if watch.sees(await SetupLook.look(nil).map(\.condition)) { check(new: true) }
         }
     }
 
-    func fix(_ fix: Fix) {
-        let link = switch fix {
-        case .openExtensions: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
-        case .openFullDiskAccess: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
-        case .getMacFUSE: "https://macfuse.github.io/"
+    /// What is wrong in a step: the sentence of the look on this Mac, which can know more, else the one of the service.
+    func sentences(_ step: SetupStep) -> [String] {
+        step.open.compactMap { condition in
+            rows.first { $0.condition.name == condition.name }?.text
+                ?? findings?.first { $0.name == condition.name || condition.name == "conflict_none" && $0.name == condition.cause }
+                    .map(Texts.finding)
         }
-        if fix == .openFullDiskAccess { showServiceFile() }
-        if let url = URL(string: link) { NSWorkspace.shared.open(url) }
     }
+
+    func copyReport() {
+        let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let text = Report.text(app: app, service: version, macOS: "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
+                               conditions: rows.map(\.condition), findings: findings, disks: disks.map(\.volume))
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        message = "The report was copied. Paste it into your request for help."
+    }
+
+    func openExtensions() {
+        let missing = SetupStep.current(steps)?.advice == .registerExtensions
+        Task {
+            // as packaging/setup.sh does: macOS does not list them, so there is no switch to turn on
+            if missing { await Task.detached { MacFUSE.register() }.value }
+            if !FSClient.shared.openFileSystemExtensionsSettings() {
+                open("x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
+            }
+        }
+    }
+
+    func openFullDiskAccess() { open("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") }
+    func openWebsite() { open("https://macfuse.github.io/") }
+    private func open(_ link: String) { if let url = URL(string: link) { NSWorkspace.shared.open(url) } }
+
+    nonisolated static let serviceFile = URL(fileURLWithPath: "/usr/local/libexec/ntfs-macos/ntfsmacd")
 
     /// The file to drag into the list of System Settings.
-    func showServiceFile() {
-        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: "/usr/local/libexec/ntfs-macos/ntfsmacd")])
+    func showServiceFile() { NSWorkspace.shared.activateFileViewerSelecting([Self.serviceFile]) }
+
+    /// A new permission counts only after a new start of the service. Saving the same setting again does just that, and
+    /// refuses while a disk is in use.
+    func restartService() {
+        guard let automount else { message = "The service does not answer. Restart the Mac instead."; return }
+        save(automount)
     }
 
     /// macOS asks for an administrator's name and password in its own window; the app never sees them.
     func setAutomount(_ mode: Automount) {
-        guard mode != automount, !savingAutomount else { return }
+        guard mode != automount else { return }
+        save(mode)
+    }
+
+    private func save(_ mode: Automount) {
+        guard !savingAutomount else { return }
         if disks.contains(where: { $0.volume.access != .none || $0.volume.phase == .working || $0.volume.phase == .unmounting }) {
-            message = "Unmount every NTFS disk first. The service has to start again to use this setting. Disks that are attached then are mounted again in the new way."
+            message = "Unmount every NTFS disk first. The service has to start again. Disks that are attached then are mounted again in the new way."
             return
         }
         savingAutomount = true
@@ -234,6 +294,7 @@ final class Store: ObservableObject {
             try? await Task.sleep(for: .seconds(1)) // the service has just started again
             await look()
             savingAutomount = false
+            if !rows.isEmpty { check(new: true) }
         }
     }
 

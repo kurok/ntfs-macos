@@ -21,7 +21,7 @@ if let build = Context.environment["NTFSMAC_BUILD_DIR"] {
         .executableTarget(
             name: "NtfsmacApp", dependencies: ["NtfsmacClient", "NtfsmacModel", "CNtfsmacTexts"],
             swiftSettings: settings,
-            linkerSettings: [.unsafeFlags(["\(build)/src/cli/libntfsmac_cli.a", "\(build)/src/daemon/libntfsmac_daemon.a"])]),
+            linkerSettings: [.unsafeFlags(["cli/libntfsmac_cli.a", "daemon/libntfsmac_daemon.a", "common/libntfsmac_common.a"].map { "\(build)/src/\($0)" })]),
     ]
 }
 

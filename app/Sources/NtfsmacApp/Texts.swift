@@ -22,6 +22,10 @@ enum Texts {
             ?? "\(finding.name): \(finding.ok ? "no problem" : "a problem")"
     }
 
+    static func condition(_ number: ntfsmac_setup_cond, _ result: ntfsmac_setup_result) -> String? {
+        withUnsafePointer(to: result) { result in from { ntfsmac_cli_setup_text(number, result, $0, $1) } }
+    }
+
     static func state(_ volume: Volume) -> String {
         switch (volume.phase, volume.access) {
         case (.unmounting, _): "Unmounting. Do not unplug the disk."

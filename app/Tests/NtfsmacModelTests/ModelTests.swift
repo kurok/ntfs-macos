@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// U-APP-MOD-01..05 (T-M7-187, T-M7-188): what the windows show, without a window and without a service.
+// U-APP-MOD-01..10 (T-M7-187..189): what the windows show, without a window and without a service.
 import Foundation
 import NtfsmacClient
 import Testing
@@ -76,22 +76,77 @@ private func finding(_ name: String, ok: Bool, cause: String? = nil) throws -> F
     }
 }
 
-@Test func buttonsOfFindings() throws {
-    #expect(try finding("macfuse_extension", ok: false, cause: "turned_off").fix == .openExtensions)
-    #expect(try finding("disk_access", ok: false).fix == .openFullDiskAccess)
-    #expect(try finding("macfuse_version", ok: false).fix == .getMacFUSE)
-    #expect(try finding("disk_access", ok: true).fix == nil)
-    #expect(try finding("something_new", ok: false).fix == nil)
+private func conditions(_ changed: [String: (SetupCondition.Answer, String)] = [:]) -> [SetupCondition] {
+    SetupStep.Kind.allCases.flatMap(\.names).map { name in
+        SetupCondition(name: name, answer: changed[name]?.0 ?? .yes, cause: changed[name]?.1 ?? "")
+    }
+}
+
+@Test func stepsOfTheSetup() {
+    let ready = SetupStep.steps(conditions())
+    #expect(ready.map(\.kind) == SetupStep.Kind.allCases && ready.allSatisfy { $0.state == .done })
+    #expect(SetupStep.current(ready) == nil)
+    // nothing is good without an answer
+    #expect(SetupStep.steps([]).map(\.state) == [.unknown, .later, .later, .later, .later, .later])
+
+    let off = SetupStep.steps(conditions(["macfuse_extension": (.no, "turned_off"), "disk_access": (.no, "no_access")]))
+    #expect(off.map(\.state) == [.done, .done, .done, .todo, .done, .todo])
+    #expect(SetupStep.current(off)?.kind == .macfuseExtension)
+    #expect(off[3].advice == .turnOnExtensions && off[5].advice == .giveDiskAccess)
+
+    let stopped = SetupStep.steps(conditions(["service_running": (.no, ""), "disk_access": (.unknown, "no_service")]))
+    #expect(stopped.map(\.state) == [.done, .done, .done, .done, .todo, .later])
+    let unsure = SetupStep.steps(conditions(["disk_access": (.unknown, "not_determined")]))
+    #expect(SetupStep.current(unsure)?.state == .unknown)
+    // a mounted disk proves what the service could not find out, but not what it knows to be wrong
+    let works = conditions(["macfuse_extension": (.unknown, "not_determined"), "disk_access": (.unknown, "not_determined")])
+    #expect(SetupStep.current(SetupStep.steps(works, diskWorks: true)) == nil)
+    #expect(SetupStep.current(SetupStep.steps(conditions(["disk_access": (.no, "no_access")]), diskWorks: true))?.state == .todo)
+}
+
+/// Each answer of docs/REASONS.md that is not good has advice. macOS and the chip have only their sentence.
+@Test func adviceForEachAnswer() throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../..")
+    let doc = try String(contentsOf: root.appending(path: "docs/REASONS.md"), encoding: .utf8)
+    let rows = doc.matches(of: /\n\| `([a-z_]+)` \| (no|unknown) \| (?:`([a-z_]+)`|-) \|/)
+    #expect(rows.count > 25)
+    for row in rows where !["macos_version", "apple_silicon"].contains(String(row.1)) {
+        let answer = try #require(SetupCondition.Answer(rawValue: String(row.2)))
+        let steps = SetupStep.steps(conditions([String(row.1): (answer, String(row.3 ?? ""))]))
+        #expect(SetupStep.current(steps)?.advice != nil, "\(row.0)")
+    }
+    let missing = SetupStep.steps(conditions(["macfuse_extension": (.no, "not_found")]))
+    #expect(missing[3].advice == .registerExtensions)
+}
+
+@Test func serviceIsAskedOnceForTheSwitch() {
+    var watch = SwitchWatch()
+    let on = conditions(), off = conditions(["macfuse_extension": (.no, "turned_off")])
+    // the service can still not know it after "on": do not ask it again
+    let asked = [off, on, on, on, off, on].map { watch.sees($0) }
+    #expect(asked == [false, true, false, false, false, true])
+}
+
+@Test func namesOfTheSetup() throws {
+    // each condition of the C module is in one step
+    let root = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../..")
+    let source = try String(contentsOf: root.appending(path: "src/cli/setup_check.h"), encoding: .utf8)
+    let names = source.matches(of: /\tNTFSMAC_SETUP_([A-Z_]+)(?: = 0)?,/).map { $0.1.lowercased() }.filter { !["unknown", "yes"].contains($0) }
+    #expect(names.count == 10)
+    #expect(Set(names) == Set(SetupStep.Kind.allCases.flatMap(\.names)))
+    #expect(try finding("conflict_paragon", ok: false).isSetupCondition)
+    #expect(try finding("disk_access", ok: false).isSetupCondition)
+    #expect(try !finding("notify_delivery", ok: false).isSetupCondition)
     #expect(try finding("disk_access", ok: true, cause: "not_determined").isUnknown)
 }
 
-@Test func readyOnlyWithEachNeededFinding() throws {
-    let all = try Finding.needed.map { try finding($0, ok: true) }
-    #expect(Finding.allReady(all))
-    #expect(!Finding.allReady([]))
-    #expect(!Finding.allReady(Array(all.dropFirst())))
-    #expect(!Finding.allReady(all + [try finding("other_driver", ok: false)]))
-    #expect(!Finding.allReady(all + [try finding("new_one", ok: true, cause: "not_determined")]))
+@Test func reportNamesNoDisk() throws {
+    let text = Report.text(app: "0.2.0", service: nil, macOS: "macOS 27", conditions: conditions(["disk_access": (.no, "no_access")]),
+                           findings: [try finding("notify_delivery", ok: true, cause: "none_sent")],
+                           disks: [try volume("disk4s1", "Private", "Failed", "none", reason: "disk_access")])
+    #expect(!text.contains("Private") && !text.contains("disk4"))
+    #expect(text.contains("  disk_access no no_access\n") && text.contains("  notify_delivery ok none_sent 0\n"))
+    #expect(text.contains("  state Failed, access none, reason disk_access\n") && text.contains("service no answer"))
 }
 
 @Test func textOfANotification() throws {

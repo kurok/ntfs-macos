@@ -177,7 +177,7 @@ allowed() { # kind path
 		"/Library/LaunchDaemons/$job.plist") [ "$1" = file ] && return 0 ;;
 		esac
 		;;
-	link) [ "$2" = /usr/local/bin/ntfsmac ] && return 0 ;;
+	link) case $2 in /usr/local/bin/ntfsmac | /Applications/ntfs-macos.app) return 0 ;; esac ;;
 	statedir) [ "$2" = /var/db/ntfs-macos ] && return 0 ;;
 	statefile) [ "$2" = /var/log/ntfsmacd.log ] && return 0 ;;
 	right) [ "$2" = "$right" ] && return 0 ;;
@@ -929,9 +929,12 @@ source_of() { # installed path: where the file comes from
 	"/Library/Application Support/ntfs-macos/doc/Unicode-3.0.txt") echo "$root/LICENSES/Unicode-3.0.txt" ;;
 	"/Library/Application Support/ntfs-macos/doc/README.md") echo "$root/README.md" ;;
 	"/Library/Application Support/ntfs-macos/doc/BUILD-INFO") echo "$stage/BUILD-INFO" ;;
+	"/Library/Application Support/ntfs-macos/ntfs-macos.app/"*) echo "$build/app/ntfs-macos.app${1#"/Library/Application Support/ntfs-macos/ntfs-macos.app"}" ;;
 	*) return 1 ;;
 	esac
 }
+
+[ "$do_build" -eq 0 ] && [ -d "$build/app/ntfs-macos.app" ] || sh "$root/app/build-app.sh" "$build" "$build/app" || die "the Mac app could not be built"
 
 # every file of the manifest must have a source before anything is changed
 while read -r kind mode owner group path || [ -n "$kind" ]; do
@@ -1056,6 +1059,18 @@ if root_only_dir /usr/local/bin; then
 	fi
 else
 	log "NOTE: /usr/local/bin is missing or not root-only (a Homebrew directory?): no link. Run the CLI as $target, or add /usr/local/libexec/ntfs-macos to PATH"
+fi
+
+# the link to the Mac app (ADR-033)
+link=/Applications/ntfs-macos.app
+target="/Library/Application Support/ntfs-macos/ntfs-macos.app"
+if [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]; then
+	log "the link $link is in place"
+elif [ -e "$link" ] || [ -L "$link" ]; then
+	log "NOTE: $link exists and is not ours; left as it is. The app is $target"
+else
+	priv ln -shn "$target" "$link"
+	log "linked $link"
 fi
 
 # ---- 7. the launchd job ----

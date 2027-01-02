@@ -1872,7 +1872,7 @@ static int run_priv(cap *c, ntfsmac_cli_priv_hooks *hk, FILE *in, int argc, char
 static void test_privileged(void)
 {
 	ntfsmac_cli_priv_hooks hk = {pf_acquire, pf_release, pf_xchg, pf_is_root, pf_sock, NULL,
-				     pf_root_only, NULL};
+				     pf_root_only, NULL, NULL, NULL};
 	cap c;
 	int rc;
 	FILE *in;
@@ -2387,7 +2387,7 @@ static void test_privileged(void)
 static void test_help_and_limit(void)
 {
 	ntfsmac_cli_priv_hooks hk = {pf_acquire, pf_release, pf_xchg, pf_is_root, pf_sock, NULL,
-				     pf_root_only, NULL};
+				     pf_root_only, NULL, NULL, NULL};
 	char *help[] = {"ntfsmac", "--help"};
 	char *wrong[] = {"ntfsmac", "frobnicate"};
 	char *jc[] = {"ntfsmac", "journal-clear", "--label", "L", "--serial", "12345678", "disk4s1"};
@@ -2444,7 +2444,7 @@ static void test_disk_names(void)
 		{"repair", "--clear-dirty", true}, {"repair", "--sync-mirror", true},
 	};
 	ntfsmac_cli_priv_hooks hk = {pf_acquire, pf_release, pf_xchg, pf_is_root, pf_sock, NULL,
-				     pf_root_only, NULL};
+				     pf_root_only, NULL, NULL, NULL};
 	size_t i, n;
 
 	for (i = 0; i < sizeof k / sizeof k[0]; i++)

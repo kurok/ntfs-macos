@@ -118,6 +118,15 @@ file /Library/Application Support/ntfs-macos/doc/COPYING
 file /Library/Application Support/ntfs-macos/doc/Unicode-3.0.txt
 file /Library/Application Support/ntfs-macos/doc/README.md
 file /Library/Application Support/ntfs-macos/doc/BUILD-INFO
+dir /Library/Application Support/ntfs-macos/ntfs-macos.app
+dir /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents
+file /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/Info.plist
+dir /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/MacOS
+file /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/MacOS/ntfs-macos
+dir /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/Resources
+file /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/Resources/AppIcon.icns
+dir /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/_CodeSignature
+file /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/_CodeSignature/CodeResources
 file /Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist'
 
 # conflict NAME: the kind of driver a bundle name in /Library/Filesystems is (src/daemon/conflict.c

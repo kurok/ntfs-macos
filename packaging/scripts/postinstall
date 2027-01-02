@@ -246,6 +246,19 @@ else
 	say "linked $link -> $cli"
 fi
 
+# The app in /Applications (ADR-033). That folder belongs to the administrators, so only the link is there.
+app_link=/Applications/ntfs-macos.app
+app="/Library/Application Support/ntfs-macos/ntfs-macos.app"
+if [ -L "$app_link" ] && [ "$(/usr/bin/readlink "$app_link")" = "$app" ]; then
+	say "the link $app_link is in place"
+elif [ -e "$app_link" ] || [ -L "$app_link" ]; then
+	say "no link: $app_link exists and is not ours; it is left as it is. The app is $app"
+elif /bin/ln -shn "$app" "$app_link"; then
+	say "linked $app_link -> $app"
+else
+	say "no link $app_link: it could not be made. The app is $app"
+fi
+
 # ---- 4. the launchd job ----
 /usr/bin/plutil -lint "$plist" >/dev/null || fail "$plist is not a valid property list"
 if /bin/launchctl print "system/$job" >/dev/null 2>&1; then

@@ -36,6 +36,7 @@ export PATH
 
 job=org.ntfs-macos.ntfsmacd
 libexec=/usr/local/libexec/ntfs-macos
+app='/Library/Application Support/ntfs-macos/ntfs-macos.app'
 installed_info='/Library/Application Support/ntfs-macos/doc/BUILD-INFO'
 ext_dir=/Library/Filesystems/macfuse.fs/Contents/Resources/macfuse.app/Contents/Extensions
 page_ext='x-apple.systempreferences:com.apple.LoginItems-Settings.extension'
@@ -628,8 +629,8 @@ run_setup() {
 	step_disk || rc=1
 	say
 	if [ "$rc" -eq 0 ]; then say 'The setup is finished.'; else say 'The setup is finished, but one answer is not known (see above).'; fi
-	say 'Plug in an NTFS disk. It appears in Finder. To see its state:'
-	say "  $libexec/ntfsmac list"
+	say 'Plug in an NTFS disk. It appears in Finder. The app ntfs-macos shows the disks, what they do, and the settings.'
+	/usr/bin/open "$app" 2>/dev/null || say "  (The app could not be opened. It is $app)"
 	return "$rc"
 }
 

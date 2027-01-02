@@ -16,6 +16,8 @@ static void usage(FILE *f, bool root_only)
 	      "  status <bsd>                 show one volume and its last check\n"
 	      "  mount [--ro] <bsd>           mount a volume (read-only with --ro)\n"
 	      "  unmount [--force] <bsd>      unmount a volume\n"
+	      "  automount [auto | ro]        show or change how attached volumes are mounted: read/write\n"
+	      "                               when it is safe (auto) or read-only (ro); a change needs sudo\n"
 	      "  doctor                       check the installation\n"
 	      "  setup-check                  the setup conditions, one line each, for a script\n"
 	      "  journal-clear [--label TEXT --serial HEX8] <bsd>\n"
@@ -114,6 +116,13 @@ int ntfsmac_cli_main_hooks(int argc, char **argv, FILE *out, FILE *err,
 		return bad_usage(&ctx, "--socket cannot be used with this command; "
 				       "it always uses the built-in socket");
 
+	if (strcmp(cmd, "automount") == 0) {
+		if (i < argc && (i + 1 != argc || (strcmp(argv[i], "auto") != 0 && strcmp(argv[i], "ro") != 0)))
+			return bad_usage(&ctx, "automount takes auto or ro");
+		if (i < argc && socket_given)
+			return bad_usage(&ctx, "--socket cannot be used to change the setting");
+		return ntfsmac_cli_cmd_automount(&ctx, argc - i, argv + i);
+	}
 	if (strcmp(cmd, "list") == 0 || strcmp(cmd, "doctor") == 0 || strcmp(cmd, "setup-check") == 0) {
 		if (i != argc)
 			return bad_usage(&ctx, "this command takes no arguments");

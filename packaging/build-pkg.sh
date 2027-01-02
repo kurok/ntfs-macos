@@ -115,6 +115,7 @@ source_of() { # installed path: the source file
 	"/Library/Application Support/ntfs-macos/doc/Unicode-3.0.txt") echo "$root/LICENSES/Unicode-3.0.txt" ;;
 	"/Library/Application Support/ntfs-macos/doc/README.md") echo "$root/README.md" ;;
 	"/Library/Application Support/ntfs-macos/doc/BUILD-INFO") echo "$stage/BUILD-INFO" ;;
+	"/Library/Application Support/ntfs-macos/ntfs-macos.app/"*) echo "$stage/ntfs-macos.app${1#"/Library/Application Support/ntfs-macos/ntfs-macos.app"}" ;;
 	*) return 1 ;;
 	esac
 }
@@ -247,6 +248,8 @@ fi
 # Product targets only: the fixture tools under tests/tools are for Environment A, and the unit
 # tests run in ci-local.sh on the host.
 cmake --build "$build" --parallel "$jobs" --target ntfsmacd ntfsmac ntfsmac-probe ntfsmac-volmark
+# The Mac app (ADR-033), with the sentences of the library that ntfsmac uses; its ad-hoc signature is made there
+sh "$root/app/build-app.sh" "$build" "$stage"
 
 # The same three checks as dev-install.sh: the cache, the strings of the daemon, its usage line.
 grep -q '^NTFSMAC_TEST_SEAMS:BOOL=OFF$' "$build/CMakeCache.txt" || die "$build has test seams on"
@@ -364,7 +367,9 @@ install -m 0755 "$here/scripts/postinstall" "$scripts/postinstall"
 # it, and two trees with the same names give the same order.
 (TZ=UTC0 && export TZ && find "$payload" "$scripts" -exec touch -h -t "$(date -u -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S)" {} +)
 log "building $name.pkg"
-pkgbuild --root "$payload" --scripts "$scripts" --identifier "$pkg_id" --version "$version" \
+# Without this list the Installer would look for another copy of the app on the Mac and install over that one
+sh "$here/component-plist.sh" "$payload" "$stage/component.plist"
+pkgbuild --root "$payload" --component-plist "$stage/component.plist" --scripts "$scripts" --identifier "$pkg_id" --version "$version" \
 	--install-location / --ownership recommended --filter '\.DS_Store$' \
 	"$work/component.pkg"
 pkgutil --payload-files "$work/component.pkg" >"$stage/payload.list"

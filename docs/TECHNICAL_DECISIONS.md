@@ -956,3 +956,33 @@ A daemon serves exactly one number. When the number rises, a client can support 
 - The release has one more file, and `sign-and-notarize.sh`, `release-local.sh` and `repro-check.sh` know it. `sign-and-notarize.sh` refuses the files of a release without it.
 - The script does not prove that the release is genuine: whoever can replace the package can replace the script too. The check in INSTALL.md, "Download and check", comes before it. When `release-signers` lies next to it, the script checks the signature again and shows the key. Otherwise it says that the signature was not checked.
 - The links that open the two pages of System Settings are not promised by Apple. When one stops working, the text still says where to go.
+
+## ADR-033 The Mac app in the package
+
+**Status.** Proposed, 2027-01-02 (T-M7-186, T-M7-187). The owner asked for an app that the installation brings, to manage settings and to see what happens.
+
+**Context.** ADR-030 says how an app talks to the daemon. Open were: where the app lies, who may change a setting from it, and where its sentences come from.
+
+| Question | Options | Choice |
+|---|---|---|
+| Place | The app in `/Applications`, as usual | No. That folder belongs to the administrators, and every directory above an installed path has to be root-only (M6-F01). |
+| | The app in `/Library/Application Support/ntfs-macos`, a link in `/Applications` | Chosen. Nobody but root can change the program, and a person finds it in the usual place. |
+| Changing the setting for attached disks | A new request of the daemon, with an authorization | No. U17: a grant that the app gets does not satisfy the daemon's check on macOS 27. |
+| | `ntfsmac automount auto` or `ro`, run as root through the administrator window of macOS | Chosen. One fixed line is run, and nothing from a disk or a person gets into it. |
+| Build | Xcode project | No. It needs the full Xcode. |
+| | Swift package, built by `app/build-app.sh` | Chosen. The command line tools are enough. |
+
+**Decision.**
+
+1. The package installs the app with the files of the manifest. Its component list switches off "relocatable", so the Installer never installs over another copy.
+2. `postinstall` makes the link only when nothing has that name. `uninstall.sh` removes only a link to our app. Root runs and reads nothing through it.
+3. The app runs as the user. It sends only the requests of ADR-030, whose `list` also tells the setting (`automount`, an addition), and reads size and transfer counters of a disk from macOS. It never opens a disk.
+4. `ntfsmac automount` refuses a change while a volume is in use, because the daemon reads the setting only when it starts, and a restart would unmount the volume. The app refuses it before it asks for the password.
+5. The sentences for reasons and findings come from the library of `ntfsmac`. The rest is in `Texts.swift`.
+6. Repairs stay with `sudo ntfsmac` (ADR-019).
+
+**Consequences.**
+
+- The app shows events only from the time it runs. They are not stored.
+- After an update, a running app starts again by itself. After the removal it ends.
+- A build of the package needs Swift, which is part of the command line tools.

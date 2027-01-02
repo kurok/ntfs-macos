@@ -41,7 +41,7 @@ private func reread(_ name: String) throws -> NSMutableDictionary {
     let file = String(name.split(separator: "/")[1])
     switch file.prefix(while: { $0 != "-" }) {
     case "version", "error": return try encode(ServiceVersion.self)
-    case "list": return try encode(ListReply.self)
+    case "list": return try encode(VolumeList.self)
     case "status": return try encode(VolumeStatus.self)
     case "mount": return try encode(MountReply.self)
     case "unmount": return try encode(UnmountReply.self)
@@ -71,7 +71,7 @@ func newerReplies(name: String) throws {
 
 @Test("U-APP-02: unknown words are never success, writable or the end")
 func newerWords() throws {
-    let volumes = try DaemonClient.read(recorded("newer/list-words"), as: ListReply.self).volumes
+    let volumes = try DaemonClient.read(recorded("newer/list-words"), as: VolumeList.self).volumes
     #expect(volumes.map(\.phase) == [.working, .mounted])
     #expect(volumes.map(\.access) == [.none, .readWrite])
     #expect(volumes[0].reason == "too_cold")
@@ -100,7 +100,7 @@ func phases(state: String, phase: Volume.Phase) {
     #"{"ok":true,"volumes":[]} x"#,
 ])
 func brokenReplies(line: String) {
-    #expect(throws: ClientError.unreadable) { try DaemonClient.read(Array(line.utf8), as: ListReply.self) }
+    #expect(throws: ClientError.unreadable) { try DaemonClient.read(Array(line.utf8), as: VolumeList.self) }
 }
 
 @Test("U-APP-03: a serial number that was not read is none")

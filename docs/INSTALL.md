@@ -126,6 +126,8 @@ When macOS does not list macFUSE's extensions, it registers them for your user, 
   nothing and needs no password. It exits 0 when nothing is missing, else 1.
 - `sh ./setup.sh --uninstall` removes ntfs-macos with the `uninstall.sh` next to it; see "Uninstall".
 
+At the end it opens the app; see "The app".
+
 The sections "Install" and "First use" describe the same steps by hand.
 
 ## Install
@@ -165,6 +167,8 @@ signed and notarized). The release notes say which it is.
 | `/Library/Application Support/ntfs-macos/` (0755) | `cli-requirement` (0644; written by the package's postinstall script from the installed CLI's cdhash) |
 | `/Library/Application Support/ntfs-macos/sandbox/` (0755) | `probe.sb`, `volmark.sb`, `worker.sb` (0644) |
 | `/Library/Application Support/ntfs-macos/doc/` (0755) | `COPYING`, `Unicode-3.0.txt` (the Unicode License v3 notice for the Unicode tables in the programs), `README.md`, `BUILD-INFO` (0644). There is no `LICENSES/` directory |
+| `/Library/Application Support/ntfs-macos/ntfs-macos.app` | the Mac app ("The app") |
+| `/Applications/ntfs-macos.app` | a symbolic link to the app. It is not made when something else has that name |
 | `/Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist` (0644) | the launchd job that runs the daemon as root |
 | `/usr/local/bin/ntfsmac` | **optional** symbolic link to `/usr/local/libexec/ntfs-macos/ntfsmac`. The postinstall script makes it only when `/usr/local/bin` is owned by root and not writable by others and nothing exists at that path. Otherwise the install still succeeds and has no link (the install log says so) |
 | authorization right `org.ntfs-macos.journal-modify` | in the system authorization database, not a file |
@@ -332,24 +336,37 @@ that the job could not be unloaded, the daemon may run now: run
 
 `diskutil mount` is not routed to this product; use `ntfsmac mount`.
 
+## The app
+
+`ntfs-macos` in the Applications folder shows what the service does. It also has an item in the menu bar.
+
+| Page | What it shows |
+|---|---|
+| Disks | Each NTFS disk: read and write or read-only, the reason, the free space, and buttons to mount, eject and show it in Finder |
+| Activity | How fast each disk reads and writes, and what happened since the app was opened |
+| Setup | The same checks as `ntfsmac doctor`, with buttons that open the right page of System Settings |
+| Settings | Whether attached disks are mounted for writing or read-only, and whether the app opens when you log in |
+
+The disks work without the app: you can quit it at any time. It runs as your user and never opens a disk. The setting for
+attached disks counts for the whole Mac, so macOS asks for an administrator, and no NTFS disk may be mounted then.
+Repairs (`ntfsmac repair`, `ntfsmac journal-clear`) are not in the app.
+
 ## Read-only automount
 
 By default a clean volume is mounted read/write when you attach it. To have every attached volume
 mounted read-only instead (no journal entry, no dirty flag, nothing written to it) until you run
-`ntfsmac mount` for it, write `ro` into the file `/var/db/ntfs-macos/automount-mode`, then restart
-the daemon with no NTFS volume attached:
+`ntfsmac mount` for it, choose it in the app ("Settings"), or eject every NTFS disk and run:
 
 ```sh
-echo ro | sudo tee /var/db/ntfs-macos/automount-mode
-sudo launchctl kickstart -k system/org.ntfs-macos.ntfsmacd
+sudo /usr/local/libexec/ntfs-macos/ntfsmac automount ro
 ```
 
+`automount auto` goes back to the default, and `ntfsmac automount` shows the setting. The command writes the file
+`/var/db/ntfs-macos/automount-mode` and starts the daemon again.
+
 The daemon reads the file only when it starts. The file must contain exactly `ro` or `auto` (a final
-newline is allowed) and be a regular file owned by root that group and others cannot write (`sudo
-tee` makes it so). A file that is not like that also gives read-only automount, and the daemon log
-`/var/log/ntfsmacd.log` says why. To go back to the default, remove the file
-(`sudo rm /var/db/ntfs-macos/automount-mode`) or write `auto` into it, and restart the daemon the
-same way.
+newline is allowed) and be a regular file owned by root that group and others cannot write. A file that is not like that also gives read-only automount, and the daemon log
+`/var/log/ntfsmacd.log` says why.
 
 The setting survives upgrades: the file is not part of the package. `uninstall.sh` keeps it;
 `uninstall.sh --purge-state` removes it with the rest of `/var/db/ntfs-macos`. Do not edit
@@ -376,7 +393,7 @@ convenience. If a directory above it were not root-only, another user could have
 the checked copy is the safer one.
 
 The script reads the manifest next to it and removes exactly the paths that it lists: the files
-above, the launchd job (it is booted out first) and the authorization right. Before the job is
+above with the app, the launchd job (it is booted out first) and the authorization right. Before the job is
 booted out it unmounts the NTFS volumes that ntfs-macos has mounted; while one is in use (a program
 has a file open there, or a copy to it runs) it stops with nothing removed and names the volume:
 quit the program or wait for the copy to end, eject the volume in Finder, then run it again.

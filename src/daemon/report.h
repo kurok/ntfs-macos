@@ -33,10 +33,10 @@ typedef struct ntfsmac_report_vol {
 } ntfsmac_report_vol;
 
 /*
- * {"ok":true,"volumes":[{"bsd":..,"label":..,"state":..,"mount":..,"mountpoint":..,"reason":..},..]}
+ * {"ok":true,"automount":"auto"|"ro","volumes":[{"bsd":..,"label":..,"state":..,"mount":..,"mountpoint":..,"reason":..},..]}
  * Returns the length written, or 0 if `cap` is too small (the buffer then holds an empty string).
  */
-size_t ntfsmac_report_list(const ntfsmac_report_vol *vols, size_t n, char *buf, size_t cap);
+size_t ntfsmac_report_list(const ntfsmac_report_vol *vols, size_t n, bool automount_ro, char *buf, size_t cap);
 
 /*
  * {"ok":true,"volume":{...as above...},"probe":{..."serial":..,...},"journal":{...}}

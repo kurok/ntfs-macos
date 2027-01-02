@@ -124,13 +124,15 @@ static void put_vol(jw *w, const ntfsmac_report_vol *v)
 	jw_kv(w, "reason", v->reason);
 }
 
-size_t ntfsmac_report_list(const ntfsmac_report_vol *vols, size_t n, char *buf, size_t cap)
+size_t ntfsmac_report_list(const ntfsmac_report_vol *vols, size_t n, bool automount_ro, char *buf, size_t cap)
 {
 	jw w;
 	size_t i;
 
 	jw_init(&w, buf, cap);
-	jw_raw(&w, "{\"ok\":true,\"volumes\":[");
+	jw_raw(&w, "{\"ok\":true,");
+	jw_kv(&w, "automount", automount_ro ? "ro" : "auto");
+	jw_raw(&w, ",\"volumes\":[");
 	for (i = 0; i < n; i++) {
 		if (i > 0)
 			jw_raw(&w, ",");

@@ -88,6 +88,22 @@ static bool in_use(const char *reply)
 	return used;
 }
 
+/* The mode that the daemon uses. The file is no answer: only root can read it, and the daemon reads it only when it starts. */
+static int show(const ntfsmac_cli_ctx *ctx, const char *reply)
+{
+	json_doc *doc = json_parse(reply, strlen(reply));
+	const json_node *root = doc != NULL ? json_root(doc) : NULL;
+	const char *mode = root != NULL ? json_member_str(root, "automount") : NULL;
+	bool known = mode != NULL && (strcmp(mode, "auto") == 0 || strcmp(mode, "ro") == 0);
+
+	if (known)
+		fprintf(ctx->out, "%s\n", mode);
+	else
+		fputs("ntfsmac: the daemon did not tell the setting.\n", ctx->err);
+	json_free(doc);
+	return known ? NTFSMAC_CLI_EXIT_OK : NTFSMAC_CLI_EXIT_FAILED;
+}
+
 int ntfsmac_cli_cmd_automount(const ntfsmac_cli_ctx *ctx, int argc, char **argv)
 {
 	const ntfsmac_cli_priv_hooks *h = ctx->hooks;
@@ -96,18 +112,11 @@ int ntfsmac_cli_cmd_automount(const ntfsmac_cli_ctx *ctx, int argc, char **argv)
 	char reply[NTFSMAC_CTL_REPLY_MAX], why[256], path[1024];
 	ntfsmac_cli_req req;
 	struct stat st;
-	bool ro = false;
 	int err;
 
 	if ((size_t)snprintf(path, sizeof path, "%s/automount-mode", dir) >= sizeof path)
 		return NTFSMAC_CLI_EXIT_FAILED;
-	if (argc == 0) {
-		ntfsmac_cfg_status s = ntfsmac_cfg_automount_read(path, owner, &ro, NULL);
-
-		fprintf(ctx->out, "%s\n", s == NTFSMAC_CFG_ABSENT || (s == NTFSMAC_CFG_OK && !ro) ? "auto" : "ro");
-		return NTFSMAC_CLI_EXIT_OK;
-	}
-	if (!(h != NULL && h->is_root != NULL ? h->is_root() : geteuid() == 0)) {
+	if (argc > 0 && !(h != NULL && h->is_root != NULL ? h->is_root() : geteuid() == 0)) {
 		fputs("ntfsmac: changing this setting needs administrator rights: run it with `sudo`.\n", ctx->err);
 		return NTFSMAC_CLI_EXIT_FAILED;
 	}
@@ -115,9 +124,11 @@ int ntfsmac_cli_cmd_automount(const ntfsmac_cli_ctx *ctx, int argc, char **argv)
 	ntfsmac_cli_req_end(&req);
 	if (ntfsmac_cli_exchange(ctx->socket_path, req.buf, NTFSMAC_CLI_SOCKET_TIMEOUT_MS, reply, sizeof reply, why,
 				 sizeof why) != 0) {
-		fprintf(ctx->err, "ntfsmac: %s. Nothing was changed.\n", why);
+		fprintf(ctx->err, "ntfsmac: %s.%s\n", why, argc > 0 ? " Nothing was changed." : "");
 		return NTFSMAC_CLI_EXIT_UNAVAILABLE;
 	}
+	if (argc == 0)
+		return show(ctx, reply);
 	if (in_use(reply)) {
 		fputs("ntfsmac: an NTFS volume is in use. Eject it first, then try again. Nothing was changed.\n", ctx->err);
 		return NTFSMAC_CLI_EXIT_FAILED;

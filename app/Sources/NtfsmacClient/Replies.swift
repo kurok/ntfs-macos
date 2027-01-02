@@ -136,7 +136,11 @@ public enum MountResult: Equatable, Sendable {
     case running(String, Volume?)
 }
 
-struct ListReply: Codable { let volumes: [Volume] }
+/// `automount` is a word of the service, `auto` or `ro`; an older service does not send it.
+public struct VolumeList: Codable, Sendable {
+    public let automount: String?
+    public let volumes: [Volume]
+}
 struct DoctorReply: Codable { let findings: [Finding] }
 struct MountReply: Codable { let result: String; let volume: Volume? }
 struct UnmountReply: Codable { let result: String }

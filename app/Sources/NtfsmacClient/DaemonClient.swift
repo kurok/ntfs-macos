@@ -49,8 +49,8 @@ public final class DaemonClient: Sendable {
     }
 
     /// The request for a regular look: it waits for nothing.
-    public func list() async throws -> [Volume] {
-        try await run(Request(cmd: "list"), as: ListReply.self).volumes
+    public func list() async throws -> VolumeList {
+        try await run(Request(cmd: "list"), as: VolumeList.self)
     }
 
     /// The volume that a row of `list` shows. Show this reply before a request uses it: what a person sees and

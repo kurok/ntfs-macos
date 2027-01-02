@@ -67,17 +67,9 @@ private func finding(_ name: String, ok: Bool, cause: String? = nil) throws -> F
     #expect(speed.samples.count == Speed.limit)
 }
 
-@Test func automountSetting() throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let path = folder.appending(path: "mode").path
-    #expect(Automount.current(path: path) == .readWrite)
-    for (text, mode) in [("auto", Automount.readWrite), ("auto\n", .readWrite), ("ro\n", .readOnly), ("", .readOnly),
-                         ("auto\n\n", .readOnly), ("nonsense", .readOnly), (String(repeating: "auto", count: 9), .readOnly)] {
-        try Data(text.utf8).write(to: URL(filePath: path))
-        #expect(Automount.current(path: path) == mode, "\(text)")
-    }
+@Test func automountSetting() {
+    #expect(Automount(rawValue: "auto") == .readWrite && Automount(rawValue: "ro") == .readOnly)
+    #expect(Automount(rawValue: "never") == nil) // a word that is not known is no setting
     // one fixed line: nothing that a shell or AppleScript reads in another way
     for mode in Automount.allCases {
         #expect(mode.shellCommand == "/usr/local/libexec/ntfs-macos/ntfsmac automount \(mode.rawValue) 2>&1")

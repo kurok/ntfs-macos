@@ -342,26 +342,28 @@ that the job could not be unloaded, the daemon may run now: run
 
 | Page | What it shows |
 |---|---|
-| Disks | Each NTFS disk: read and write or read-only, the reason, the free space, and buttons to mount, eject and show it in Finder |
+| Disks | Each NTFS disk: read and write or read-only, the reason, the free space, and buttons to mount, unmount and show it in Finder. To eject the disk, use Finder |
 | Activity | How fast each disk reads and writes, and what happened since the app was opened |
 | Setup | The same checks as `ntfsmac doctor`, with buttons that open the right page of System Settings |
 | Settings | Whether attached disks are mounted for writing or read-only, and whether the app opens when you log in |
 
 The disks work without the app: you can quit it at any time. It runs as your user and never opens a disk. The setting for
 attached disks counts for the whole Mac, so macOS asks for an administrator, and no NTFS disk may be mounted then.
+Disks that are still attached are mounted again in the new way: unplug nothing that is mounted.
 Repairs (`ntfsmac repair`, `ntfsmac journal-clear`) are not in the app.
 
 ## Read-only automount
 
 By default a clean volume is mounted read/write when you attach it. To have every attached volume
 mounted read-only instead (no journal entry, no dirty flag, nothing written to it) until you run
-`ntfsmac mount` for it, choose it in the app ("Settings"), or eject every NTFS disk and run:
+`ntfsmac mount` for it, choose it in the app ("Settings"), or unmount every NTFS disk and run:
 
 ```sh
 sudo /usr/local/libexec/ntfs-macos/ntfsmac automount ro
 ```
 
-`automount auto` goes back to the default, and `ntfsmac automount` shows the setting. The command writes the file
+`automount auto` goes back to the default, and `ntfsmac automount` shows the setting. Disks that are still attached
+are mounted again in the new way. The command writes the file
 `/var/db/ntfs-macos/automount-mode` and starts the daemon again.
 
 The daemon reads the file only when it starts. The file must contain exactly `ro` or `auto` (a final

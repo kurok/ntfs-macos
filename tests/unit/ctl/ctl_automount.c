@@ -19,9 +19,14 @@ static char g_base[PATH_MAX], g_dir[PATH_MAX], g_sock[PATH_MAX], g_file[PATH_MAX
 static int g_root = 1, g_restarts, g_restart_rc;
 
 static int is_root(void) { return g_root; }
+static fake_ops_state g_ops;
+static const char *g_after = "{\"ok\":true,\"automount\":\"ro\",\"volumes\":[]}"; /* what the daemon tells after its new start */
 static int restart(void)
 {
 	g_restarts++;
+	fake_sync();
+	g_ops.reply = g_after;
+	fake_sync();
 	return g_restart_rc;
 }
 
@@ -59,7 +64,6 @@ int main(void)
 	ntfsmac_ctl_sys sys;
 	ntfsmac_ctl_replay replay;
 	ntfsmac_ctl_env env;
-	fake_ops_state o;
 	ntfsmac_ctl_ops ops = fake_ops();
 	ntfsmac_ctl *ctl = NULL;
 	const char *why;
@@ -93,19 +97,19 @@ int main(void)
 	memset(&env, 0, sizeof env);
 	env.sys = &sys;
 	env.replay = &replay;
-	memset(&o, 0, sizeof o);
-	o.status = NTFSMAC_DMN_OK;
-	o.reply = busy[0];
-	REQUIRE(ntfsmac_ctl_start_env(g_sock, &ops, &o, &env, &ctl) == NTFSMAC_DMN_OK);
+	memset(&g_ops, 0, sizeof g_ops);
+	g_ops.status = NTFSMAC_DMN_OK;
+	g_ops.reply = busy[0];
+	REQUIRE(ntfsmac_ctl_start_env(g_sock, &ops, &g_ops, &env, &ctl) == NTFSMAC_DMN_OK);
 	for (size_t i = 0; i < sizeof busy / sizeof busy[0]; i++) {
 		fake_sync();
-		o.reply = busy[i];
+		g_ops.reply = busy[i];
 		fake_sync();
 		CHECK_EQ_INT(run("ro"), NTFSMAC_CLI_EXIT_FAILED);
 		CHECK(strstr(g_txt, "in use") != NULL && absent());
 	}
 	fake_sync();
-	o.reply = "{\"ok\":true,\"volumes\":[{\"bsd\":\"disk4s1\",\"state\":\"Appeared\",\"mount\":\"none\"}]}";
+	g_ops.reply = "{\"ok\":true,\"volumes\":[{\"bsd\":\"disk4s1\",\"state\":\"Appeared\",\"mount\":\"none\"}]}";
 	fake_sync();
 	g_root = 0;
 	CHECK_EQ_INT(run("ro"), NTFSMAC_CLI_EXIT_FAILED);
@@ -122,7 +126,7 @@ int main(void)
 	/* 01 and 02 */
 	for (size_t i = 0; i < sizeof told / sizeof told[0]; i++) {
 		fake_sync();
-		o.reply = told[i].reply;
+		g_ops.reply = told[i].reply;
 		fake_sync();
 		CHECK_EQ_INT(run(NULL), told[i].mode != NULL ? NTFSMAC_CLI_EXIT_OK : NTFSMAC_CLI_EXIT_FAILED);
 		CHECK(told[i].mode == NULL || strcmp(g_txt, told[i].mode) == 0);
@@ -136,12 +140,15 @@ int main(void)
 	/* a link at the place of the new file, or of the setting, is replaced and not followed */
 	REQUIRE(unlink(g_file) == 0 && symlink("/nowhere/x", g_file) == 0);
 	tmp_write(g_dir, "automount-mode.new", "left by a run that was stopped");
+	CHECK_EQ_INT(run("auto"), NTFSMAC_CLI_EXIT_FAILED); /* saved, but an option of the daemon wins */
+	CHECK(strstr(g_txt, "uses another one") != NULL);
+	g_after = told[3].reply;
 	CHECK_EQ_INT(run("auto"), NTFSMAC_CLI_EXIT_OK);
 	CHECK(ntfsmac_cfg_automount_read(g_file, getuid(), &ro, &why) == NTFSMAC_CFG_OK && !ro);
 	g_restart_rc = -1;
 	CHECK_EQ_INT(run("auto"), NTFSMAC_CLI_EXIT_FAILED);
 	CHECK(strstr(g_txt, "was saved") != NULL);
-	CHECK_EQ_INT(g_restarts, 3);
+	CHECK_EQ_INT(g_restarts, 4);
 	ntfsmac_ctl_stop(ctl);
 	tmp_rmrf(g_base);
 	if (g_failures != 0) {

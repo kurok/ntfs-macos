@@ -67,6 +67,8 @@ final class Store: ObservableObject {
     /// The file of this program when it was started.
     private let program = Store.programFile()
 
+    private var replacing = false
+
     private static func programFile() -> ino_t? {
         var info = stat()
         guard let path = Bundle.main.executablePath, stat(path, &info) == 0 else { return nil }
@@ -76,13 +78,16 @@ final class Store: ObservableObject {
     /// After an update this program is the old one, and after the removal nobody needs it.
     private func followInstallation() {
         let now = Store.programFile()
-        guard program != nil, now != program else { return }
+        guard program != nil, now != program, !replacing else { return }
         if now != nil {
             let start = NSWorkspace.OpenConfiguration()
             start.createsNewApplicationInstance = true
             start.activates = false
-            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: start) { _, _ in
-                Task { @MainActor in NSApp.terminate(nil) }
+            replacing = true // one new copy, however long its start takes
+            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: start) { _, error in
+                Task { @MainActor in
+                    if error == nil { NSApp.terminate(nil) } else { self.replacing = false }
+                }
             }
         } else {
             NSApp.terminate(nil)
@@ -109,6 +114,8 @@ final class Store: ObservableObject {
                     if disk.volume.label != volume.label { disk = Disk(volume: volume) }
                     disk.volume = volume
                     disk.status = try? await client.status(of: volume)
+                    // The row and the serial number of a request come from one reply.
+                    if let status = disk.status { disk.volume = status.volume }
                 }
                 if volume.access == .none { disk.space = nil }
                 let facts = DiskFacts.look(volume.bsd)
@@ -143,16 +150,24 @@ final class Store: ObservableObject {
     func mount(_ disk: Disk, readOnly: Bool) {
         act(disk) { [client] status in
             do {
-                if case .running(_, let volume) = try await client.mount(status, mode: readOnly ? .readOnly : .auto),
-                   volume?.phase == .failed, let reason = volume?.reason { return Texts.reason(reason) }
+                // While it runs, the volume in the reply can show the attempt before. The row shows how it ends.
+                _ = try await client.mount(status, mode: readOnly ? .readOnly : .auto)
                 return nil
             } catch { return Texts.error(error, mounting: true) }
         }
     }
 
-    func eject(_ disk: Disk) {
-        act(disk) { [client] status in
-            do { _ = try await client.unmount(status); return nil } catch { return Texts.error(error) }
+    /// The answer is never the end of it: a volume that stays mounted was refused (ADR-030, rule 6).
+    func unmount(_ disk: Disk) {
+        act(disk) { [client, weak self] status in
+            do { _ = try await client.unmount(status) } catch { return Texts.error(error) }
+            for _ in 0..<15 {
+                await self?.look()
+                guard let now = self?.disks.first(where: { $0.id == disk.id }), now.volume.label == disk.volume.label,
+                      now.volume.access != .none || now.volume.phase == .unmounting else { return nil }
+                try? await Task.sleep(for: .seconds(2))
+            }
+            return "The disk is still mounted. Close the files and programs that use it, then try again."
         }
     }
 
@@ -202,7 +217,7 @@ final class Store: ObservableObject {
     func setAutomount(_ mode: Automount) {
         guard mode != automount, !savingAutomount else { return }
         if disks.contains(where: { $0.volume.access != .none || $0.volume.phase == .working || $0.volume.phase == .unmounting }) {
-            message = "Eject every NTFS disk first. The service has to start again to use this setting."
+            message = "Unmount every NTFS disk first. The service has to start again to use this setting. Disks that are attached then are mounted again in the new way."
             return
         }
         savingAutomount = true

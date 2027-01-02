@@ -983,6 +983,9 @@ A daemon serves exactly one number. When the number rises, a client can support 
 
 **Consequences.**
 
+- While the administrator window is open and the service starts again, the app does not react: AppleScript runs on its main thread.
+- An `uninstall.sh` from a release before the app removes the app but not the link in `/Applications`.
+- The button "Unmount" does not eject the disk. Finder does both.
 - The app shows events only from the time it runs. They are not stored.
 - After an update, a running app starts again by itself. After the removal it ends.
 - A build of the package needs Swift, which is part of the command line tools.

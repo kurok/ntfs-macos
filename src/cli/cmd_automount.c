@@ -6,6 +6,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <libproc.h>
 #include <spawn.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -88,6 +89,41 @@ static bool in_use(const char *reply)
 	return used;
 }
 
+/* A repair shows in no state of a volume, but it has a program of the daemon running. */
+static bool helper_runs(void)
+{
+	static pid_t pids[16384];
+	char name[64];
+	int n = proc_listallpids(pids, (int)sizeof pids);
+
+	for (int i = 0; i < n; i++)
+		if (proc_name(pids[i], name, sizeof name) > 0 &&
+		    (strcmp(name, "ntfsmac-volmark") == 0 || strcmp(name, "ntfsmac-probe") == 0 ||
+		     strcmp(name, "ntfsmac-worker") == 0))
+			return true;
+	return n <= 0;
+}
+
+/* Whether the daemon that has just started tells `mode`: 1 yes, 0 another one, -1 it did not answer in 10 s. */
+static int took(const char *socket_path, const ntfsmac_cli_req *req, const char *mode)
+{
+	char reply[NTFSMAC_CTL_REPLY_MAX], why[256];
+
+	for (int i = 0; i < 40; i++) {
+		if (ntfsmac_cli_exchange(socket_path, req->buf, NTFSMAC_CLI_SOCKET_TIMEOUT_MS, reply, sizeof reply, why,
+					 sizeof why) == 0) {
+			json_doc *doc = json_parse(reply, strlen(reply));
+			const char *now = doc != NULL && json_root(doc) != NULL ? json_member_str(json_root(doc), "automount") : NULL;
+			int yes = now != NULL && strcmp(now, mode) == 0;
+
+			json_free(doc);
+			return yes;
+		}
+		usleep(250000);
+	}
+	return -1;
+}
+
 /* The mode that the daemon uses. The file is no answer: only root can read it, and the daemon reads it only when it starts. */
 static int show(const ntfsmac_cli_ctx *ctx, const char *reply)
 {
@@ -129,8 +165,8 @@ int ntfsmac_cli_cmd_automount(const ntfsmac_cli_ctx *ctx, int argc, char **argv)
 	}
 	if (argc == 0)
 		return show(ctx, reply);
-	if (in_use(reply)) {
-		fputs("ntfsmac: an NTFS volume is in use. Eject it first, then try again. Nothing was changed.\n", ctx->err);
+	if (in_use(reply) || ((h == NULL || h->state_dir == NULL) && helper_runs())) {
+		fputs("ntfsmac: an NTFS volume is in use. Unmount it first, then try again. Nothing was changed.\n", ctx->err);
 		return NTFSMAC_CLI_EXIT_FAILED;
 	}
 	err = lstat(dir, &st) != 0 ? errno : st.st_uid != owner || (st.st_mode & 022) != 0 ? EPERM : 0;
@@ -145,8 +181,15 @@ int ntfsmac_cli_cmd_automount(const ntfsmac_cli_ctx *ctx, int argc, char **argv)
 		      ctx->err);
 		return NTFSMAC_CLI_EXIT_FAILED;
 	}
-	fputs(strcmp(argv[0], "ro") == 0 ? "NTFS volumes are now mounted read-only when they are attached.\n"
-					 : "NTFS volumes are now mounted read/write when they are attached and it is safe.\n",
+	err = took(ctx->socket_path, &req, argv[0]);
+	if (err != 1) {
+		fputs(err < 0 ? "ntfsmac: the setting was saved, but the service has not answered since its new start.\n"
+			      : "ntfsmac: the setting was saved, but the service uses another one: an option in its launchd file wins.\n",
+		      ctx->err);
+		return NTFSMAC_CLI_EXIT_FAILED;
+	}
+	fputs(strcmp(argv[0], "ro") == 0 ? "NTFS volumes are now mounted read-only when they are attached. Those that are attached now are mounted again.\n"
+					 : "NTFS volumes are now mounted read/write when they are attached and it is safe. Those that are attached now are mounted again.\n",
 	      ctx->out);
 	return NTFSMAC_CLI_EXIT_OK;
 }

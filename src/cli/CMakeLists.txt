@@ -11,6 +11,7 @@ add_library(ntfsmac_cli STATIC
   authz.c
   cli.c
   client.c
+  cmd_automount.c
   cmd_journal.c
   cmd_repair.c
   cmd_setup.c

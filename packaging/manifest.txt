@@ -21,12 +21,15 @@
 #   right      an authorization right (Authorization Services database, not a file); MODE,
 #              OWNER and GROUP are `-`, PATH is the right name. The definition is in
 #              dev-install.sh (class user, group admin, shared false, timeout 0; ADR-019)
-#   link       an optional convenience symbolic link; MODE, OWNER and GROUP are `-`. The only one
+#   link       an optional convenience symbolic link; MODE, OWNER and GROUP are `-`. The first
 #              is /usr/local/bin/ntfsmac -> /usr/local/libexec/ntfs-macos/ntfsmac. The installers
 #              make it only when /usr/local/bin exists and is root-only (owned by root, not
 #              writable by group or others, no symbolic link on the way); otherwise they skip it
 #              and the CLI is run by its full path. The uninstaller removes it only when it is a
-#              symbolic link to exactly that target.
+#              symbolic link to exactly that target. The second is /Applications/ntfs-macos.app -> the
+#              app in /Library/Application Support/ntfs-macos (ADR-033). /Applications belongs to the
+#              administrators, so the app itself lies where only root can write; nothing that root
+#              runs or reads goes through this link.
 #
 # Everything root runs or reads lies below root-only directories: the programs and the CLI in
 # /usr/local/libexec/ntfs-macos, the profiles, the CLI requirement and the documents in
@@ -64,10 +67,20 @@ file 0644 root wheel /Library/Application Support/ntfs-macos/doc/COPYING
 file 0644 root wheel /Library/Application Support/ntfs-macos/doc/Unicode-3.0.txt
 file 0644 root wheel /Library/Application Support/ntfs-macos/doc/README.md
 file 0644 root wheel /Library/Application Support/ntfs-macos/doc/BUILD-INFO
+dir  0755 root wheel /Library/Application Support/ntfs-macos/ntfs-macos.app
+dir  0755 root wheel /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents
+file 0644 root wheel /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/Info.plist
+dir  0755 root wheel /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/MacOS
+file 0755 root wheel /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/MacOS/ntfs-macos
+dir  0755 root wheel /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/Resources
+file 0644 root wheel /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/Resources/AppIcon.icns
+dir  0755 root wheel /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/_CodeSignature
+file 0644 root wheel /Library/Application Support/ntfs-macos/ntfs-macos.app/Contents/_CodeSignature/CodeResources
 
 file 0644 root wheel /Library/LaunchDaemons/org.ntfs-macos.ntfsmacd.plist
 
 link - - - /usr/local/bin/ntfsmac
+link - - - /Applications/ntfs-macos.app
 
 right - - - org.ntfs-macos.journal-modify
 

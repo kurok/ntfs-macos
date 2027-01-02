@@ -9,7 +9,7 @@
 # check.h, the CHECK and REQUIRE macros of the unit tests
 include_directories(${PROJECT_SOURCE_DIR}/tests/common)
 
-foreach(t parse peer handle fuzz socket cli xpc replies setup)
+foreach(t parse peer handle fuzz socket cli xpc replies setup automount)
   add_executable(ctl_${t} ctl_${t}.c)
   target_include_directories(ctl_${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(ctl_${t} PRIVATE ntfsmac_cli ntfsmac_options)

@@ -39,7 +39,7 @@ function bad(msg) { printf "FAIL: %s:%d: %s\n", m, NR, msg; rc = 1 }
 	}
 	if (kind == "link") {
 		if (mode != "-" || owner != "-" || group != "-") bad("a link has - for mode, owner and group")
-		if (path != "/usr/local/bin/ntfsmac") bad("unexpected link " path)
+		if (path != "/usr/local/bin/ntfsmac" && path != "/Applications/ntfs-macos.app") bad("unexpected link " path)
 		nlink++
 		next
 	}
@@ -69,7 +69,7 @@ function bad(msg) { printf "FAIL: %s:%d: %s\n", m, NR, msg; rc = 1 }
 }
 END {
 	if (nright != 1) { printf "FAIL: %s: exactly one right expected, found %d\n", m, nright; rc = 1 }
-	if (nlink != 1) { printf "FAIL: %s: exactly one link expected, found %d\n", m, nlink; rc = 1 }
+	if (nlink != 2) { printf "FAIL: %s: exactly two links expected, found %d\n", m, nlink; rc = 1 }
 	for (d in needdir) {
 		if (d == "/usr/local/bin" || d == "/Library/LaunchDaemons") continue
 		if (!(d in isdir)) { printf "FAIL: %s: the directory of %s is not listed as a dir\n", m, needdir[d]; rc = 1 }
@@ -119,6 +119,7 @@ prog=$(sed -n 's|.*<string>\(/usr/local/libexec/ntfs-macos/ntfsmacd\)</string>.*
 if [ -z "$prog" ] || ! listed file "$prog"; then bad "the program of the launchd plist is not a file of the manifest"; fi
 listed file /usr/local/libexec/ntfs-macos/ntfsmac || bad "the CLI is not in the manifest (/usr/local/libexec/ntfs-macos/ntfsmac)"
 listed link /usr/local/bin/ntfsmac || bad "the link /usr/local/bin/ntfsmac is not in the manifest"
+listed link /Applications/ntfs-macos.app || bad "the link to the app is not in the manifest"
 
 # ---- the two scripts keep one allow-list, and the installer has a source for every file ----
 a1=$(sed -n '/^allowed()/,/^}/p' "$root/packaging/dev-install.sh")
@@ -130,6 +131,7 @@ while IFS= read -r p; do
 	*/ntfsfix | */ntfsinfo | */ntfslabel | */mkntfs) ;; # the ntfsprogs are mapped by one rule
 	"/Library/Application Support/ntfs-macos/sandbox/"*.sb) ;; # the profiles are mapped by one pattern
 	/Library/LaunchDaemons/*) ;; # mapped through the job label
+	"/Library/Application Support/ntfs-macos/ntfs-macos.app/"*) ;; # the app is mapped by one pattern
 	*) grep -qF -- "$p" "$root/packaging/dev-install.sh" || bad "dev-install.sh has no source for $p" ;;
 	esac
 done <"${TMPDIR:-/tmp}/manifest_lint.$$"

@@ -322,7 +322,8 @@ else
 	mkdir -p "$build"
 fi
 run xattr -cr "$comp/Payload"
-run pkgbuild --root "$comp/Payload" --scripts "$comp/Scripts" --identifier "$ident" --version "$ver" \
+run sh "$here/component-plist.sh" "$comp/Payload" "$build/component.plist"
+run pkgbuild --root "$comp/Payload" --component-plist "$build/component.plist" --scripts "$comp/Scripts" --identifier "$ident" --version "$ver" \
 	--install-location / --ownership recommended --filter '\.DS_Store$' "$build/component.pkg"
 run productbuild --distribution "$expanded/Distribution" --package-path "$build" "$flat"
 

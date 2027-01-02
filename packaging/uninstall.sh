@@ -97,7 +97,7 @@ allowed() { # kind path
 		"/Library/LaunchDaemons/$job.plist") [ "$1" = file ] && return 0 ;;
 		esac
 		;;
-	link) [ "$2" = /usr/local/bin/ntfsmac ] && return 0 ;;
+	link) case $2 in /usr/local/bin/ntfsmac | /Applications/ntfs-macos.app) return 0 ;; esac ;;
 	statedir) [ "$2" = /var/db/ntfs-macos ] && return 0 ;;
 	statefile) [ "$2" = /var/log/ntfsmacd.log ] && return 0 ;;
 	right) [ "$2" = "$right" ] && return 0 ;;
@@ -114,6 +114,8 @@ links=
 nl='
 '
 link_target=/usr/local/libexec/ntfs-macos/ntfsmac
+app_link=/Applications/ntfs-macos.app
+app_target="/Library/Application Support/ntfs-macos/ntfs-macos.app"
 has_right=0
 n=0
 while read -r kind _ _ _ path || [ -n "$kind" ]; do
@@ -561,6 +563,15 @@ vm_nl='
 # symbolic link to exactly the CLI of the manifest and its directory is root-only; anything else
 # at that path (a file, a link elsewhere, a link in a user-owned directory) is left and named.
 remove_link() {
+	if [ "$1" = "$app_link" ]; then
+		# /Applications belongs to the administrators. Only a link to our app is removed, and rm does not follow it.
+		if [ -L "$1" ] && [ "$(readlink "$1")" = "$app_target" ]; then
+			if [ "$dry" -eq 1 ]; then say "would remove the link $1"; else rm -f "$1"; fi
+		elif [ -e "$1" ] || [ -L "$1" ]; then
+			say "kept $1: it is not the link to $app_target"
+		fi
+		return 0
+	fi
 	if [ -L "$1" ]; then
 		if [ "$(readlink "$1")" != "$link_target" ]; then
 			say "kept $1: it points to $(ro_show "$(readlink "$1")"), not to $link_target"

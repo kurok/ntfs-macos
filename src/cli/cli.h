@@ -49,6 +49,10 @@ typedef struct ntfsmac_cli_priv_hooks {
 	int (*root_only)(void);
 	/* `doctor` and `setup-check`: where the setup conditions are looked at (NULL: this Mac) */
 	const ntfsmac_setup_env *setup_env;
+	/* `automount`: the directory of the setting (NULL: /var/db/ntfs-macos), which the caller owns in a test, and
+	 * the new start of the service */
+	const char *state_dir;
+	int (*restart)(void);
 } ntfsmac_cli_priv_hooks;
 
 typedef struct ntfsmac_cli_ctx {
@@ -273,6 +277,11 @@ int ntfsmac_cli_cmd_setup_check(const ntfsmac_cli_ctx *ctx);
 /* `ntfsmac [--socket PATH] <command> ...`; argv[0] is the program name. */
 int ntfsmac_cli_main(int argc, char **argv, FILE *out, FILE *err);
 
+/*
+ * `ntfsmac automount [auto | ro]` (cmd_automount.c, ADR-033): without an argument the setting as one word, for a script;
+ * with one, write it (root only, refused while a volume is in use) and start the daemon again.
+ */
+int ntfsmac_cli_cmd_automount(const ntfsmac_cli_ctx *ctx, int argc, char **argv);
 /* `ntfsmac journal-clear [--label TEXT --serial HEX8] <bsd>` (cmd_journal.c). */
 int ntfsmac_cli_cmd_journal_clear(const ntfsmac_cli_ctx *ctx, int argc, char **argv);
 /* `ntfsmac repair --clear-dirty [--label TEXT --serial HEX8] <bsd>` (cmd_repair.c). */

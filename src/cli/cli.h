@@ -16,6 +16,7 @@
 #include <stdio.h>
 
 #include "ntfsmac/ctl_proto.h"
+#include "setup_check.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,9 +28,9 @@ extern "C" {
 #define NTFSMAC_CLI_EXIT_UNAVAILABLE 3 /* no daemon, no answer, not implemented */
 
 /*
- * What the privileged commands (journal-clear, repair) need from the outside, so that tests can
- * stand in for the system dialog, the XPC service and the terminal. NULL members mean the real
- * thing. The real `ntfsmac` never sets them.
+ * What the privileged commands (journal-clear, repair) and the setup conditions need from the outside, so
+ * that tests can stand in for the system dialog, the XPC service, the terminal and the Mac. NULL members mean
+ * the real thing. The real `ntfsmac` never sets them.
  */
 typedef struct ntfsmac_cli_authz ntfsmac_cli_authz;
 typedef struct ntfsmac_cli_priv_hooks {
@@ -46,6 +47,8 @@ typedef struct ntfsmac_cli_priv_hooks {
 	/* nonzero: the daemon accepts only a root caller (check 4 of ADR-019, strategy ROOT_PEER);
 	 * NULL: the choice of this build, ntfsmac_cli_root_only() */
 	int (*root_only)(void);
+	/* `doctor` and `setup-check`: where the setup conditions are looked at (NULL: this Mac) */
+	const ntfsmac_setup_env *setup_env;
 } ntfsmac_cli_priv_hooks;
 
 typedef struct ntfsmac_cli_ctx {
@@ -53,6 +56,8 @@ typedef struct ntfsmac_cli_ctx {
 	FILE *out;
 	FILE *err;
 	const ntfsmac_cli_priv_hooks *hooks; /* NULL in the real program */
+	/* `doctor`: the setup conditions, NTFSMAC_SETUP_COUNT of them, shown after the findings; else NULL */
+	const ntfsmac_setup_result *setup;
 } ntfsmac_cli_ctx;
 
 /* ------------------------------------------------------------------ */
@@ -154,6 +159,11 @@ enum {
  * or NULL for a code this CLI does not know. `buf` takes the texts that carry a number.
  */
 const char *ntfsmac_cli_doctor_text(int code, bool ok, long value, char *buf, size_t cap);
+/*
+ * The sentence of `doctor` for a setup condition that no finding of the daemon's reply has shown, or NULL when
+ * there is nothing to add: the part of a macFUSE that is not installed. `buf` as above.
+ */
+const char *ntfsmac_cli_setup_text(ntfsmac_setup_cond c, const ntfsmac_setup_result *r, char *buf, size_t cap);
 
 /* ------------------------------------------------------------------ */
 /* Output (render.c)                                                   */
@@ -176,6 +186,8 @@ size_t ntfsmac_cli_print_safe(FILE *f, const char *s);
 int ntfsmac_cli_render(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const char *reply);
 /* The same, without the member `skip` of a reply that is ok (NULL: every member is shown). */
 int ntfsmac_cli_render_skip(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, const char *reply, const char *skip);
+/* `doctor`: a line for each setup condition that did not come from the daemon. */
+void ntfsmac_cli_print_setup(FILE *f, const ntfsmac_setup_result *setup);
 
 /* ------------------------------------------------------------------ */
 /* Socket client (client.c)                                            */
@@ -239,12 +251,24 @@ bool ntfsmac_cli_run_with_timeout(void (*fn)(void *), void *arg, unsigned timeou
 void ntfsmac_cli_authz_release(ntfsmac_cli_authz *h);
 
 /* ------------------------------------------------------------------ */
-/* Commands (cli.c, cmd_journal.c, cmd_repair.c)                       */
+/* Commands (cli.c, cmd_journal.c, cmd_repair.c, cmd_setup.c)          */
 /* ------------------------------------------------------------------ */
 
 /* Send `req` (already ended), render the reply. */
 int ntfsmac_cli_run_request(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd,
 			    const ntfsmac_cli_req *req);
+
+/*
+ * `ntfsmac doctor` (cmd_setup.c, T-M7-180): the daemon's findings, then the setup conditions that it has no finding
+ * for. Without an answer of the daemon: what can be seen without it, and NTFSMAC_CLI_EXIT_UNAVAILABLE as before.
+ */
+int ntfsmac_cli_cmd_doctor(const ntfsmac_cli_ctx *ctx);
+/*
+ * `ntfsmac setup-check` (cmd_setup.c): one line for each setup condition, "<name> <answer>" or
+ * "<name> <answer> <cause>", for a script. NTFSMAC_CLI_EXIT_OK when every answer is "yes", else
+ * NTFSMAC_CLI_EXIT_FAILED.
+ */
+int ntfsmac_cli_cmd_setup_check(const ntfsmac_cli_ctx *ctx);
 
 /* `ntfsmac [--socket PATH] <command> ...`; argv[0] is the program name. */
 int ntfsmac_cli_main(int argc, char **argv, FILE *out, FILE *err);

@@ -1442,10 +1442,7 @@ static void test_end_to_end(void)
 	CHECK_EQ_INT(rc, 0);
 	CHECK_EQ_INT(o.calls[NTFSMAC_CTL_CMD_STATUS], 1);
 	cap_free(&c);
-	RUN("doctor");
-	CHECK_EQ_INT(rc, 0);
-	CHECK_EQ_INT(o.calls[NTFSMAC_CTL_CMD_DOCTOR], 1);
-	cap_free(&c);
+	/* `doctor` looks at this Mac too, so it is run with stand-ins: U-CTL-SET-04 in ctl_setup.c */
 
 	/* a peer that fails the gate is closed without a reply: exit 3 and text */
 	s.socket_peer.console_user = false;
@@ -1797,7 +1794,7 @@ static int run_priv(cap *c, ntfsmac_cli_priv_hooks *hk, FILE *in, int argc, char
 static void test_privileged(void)
 {
 	ntfsmac_cli_priv_hooks hk = {pf_acquire, pf_release, pf_xchg, pf_is_root, pf_sock, NULL,
-				     pf_root_only};
+				     pf_root_only, NULL};
 	cap c;
 	int rc;
 	FILE *in;
@@ -2312,7 +2309,7 @@ static void test_privileged(void)
 static void test_help_and_limit(void)
 {
 	ntfsmac_cli_priv_hooks hk = {pf_acquire, pf_release, pf_xchg, pf_is_root, pf_sock, NULL,
-				     pf_root_only};
+				     pf_root_only, NULL};
 	char *help[] = {"ntfsmac", "--help"};
 	char *wrong[] = {"ntfsmac", "frobnicate"};
 	char *jc[] = {"ntfsmac", "journal-clear", "--label", "L", "--serial", "12345678", "disk4s1"};
@@ -2369,7 +2366,7 @@ static void test_disk_names(void)
 		{"repair", "--clear-dirty", true}, {"repair", "--sync-mirror", true},
 	};
 	ntfsmac_cli_priv_hooks hk = {pf_acquire, pf_release, pf_xchg, pf_is_root, pf_sock, NULL,
-				     pf_root_only};
+				     pf_root_only, NULL};
 	size_t i, n;
 
 	for (i = 0; i < sizeof k / sizeof k[0]; i++)

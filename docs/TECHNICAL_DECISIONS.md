@@ -889,3 +889,30 @@ A daemon serves exactly one number. When the number rises, a client can support 
 - A cloned disk has the same serial number. The daemon refuses a request when it handles the loss of the first disk after the request came and before its turn, also when a clone has the name then. A clone that has the name already when the request comes, or that takes it before the daemon has handled the loss, is not noticed by this check. So `disk_changed` protects against a mix-up, and the absence of it is no proof.
 - Also proposed (T-M7-175): no answer says nothing about the disks. A busy or stopped daemon, or a connection that closes without a reply, means neither "no disks" nor "unmounted". The client says that it does not know the state now, and takes no state from it.
 - Also proposed (T-M7-175): `busy_pid` is a snapshot. The process can have ended, and the system can have given its number to another one. The client shows it, but never ends a process from the number alone.
+
+## ADR-031 One check of the setup conditions
+
+**Status.** Proposed (T-M7-180); takes effect with the owner's approval of its PR.
+
+**Context.** A setup script, `ntfsmac doctor` and the Mac app must all say what is still missing before an NTFS disk can be used. Until now the checks were spread over the installer, the daemon and `doctor`. `doctor` says something only when the daemon runs, so it is of no use before the installation. Nothing told a program whether the macOS version, the chip or the service is right.
+
+| Option | Assessment |
+|---|---|
+| A. Each of the three has its own checks | Three vocabularies and three places for the same mistake. Rejected. |
+| B. New findings in the daemon | The daemon cannot answer before it is installed, or that it does not run. Rejected. |
+| C. A shell script with all checks | The app would have to read the output of a script, and the rules for macFUSE's library would exist once more in another language. Rejected. |
+| D. One C module beside `ntfsmac` that uses the daemon's code and words, and takes the daemon's findings when it answers (chosen) | One set of names. The app can link it. |
+
+**Decision.**
+
+1. `src/cli/setup_check.c` answers ten conditions with yes, no or unknown. The names, answers and causes are in [REASONS.md](REASONS.md), "Setup conditions". Where a `doctor` finding has the same fact, its name and its words are used.
+2. Unknown is never shown as good. A finding that has `ok` true and a cause is unknown here.
+3. `ntfsmac setup-check` prints one line for each condition: the name, the answer and, if there is one, the cause. This is the one output of `ntfsmac` that a script may read. ADR-030, rule 7, stays as it is for all other output. Conditions, their order, answers and causes follow rules 2 and 3 of ADR-030: a condition or a cause can be added, and none is renamed or given another meaning. A new condition comes at the end. The promise starts with the first release that has the command.
+4. The app links the module and does not read this output.
+5. The protocol does not change: no new finding, no new member, and its number stays 1.
+
+**Consequences.**
+
+- `ntfsmac doctor` prints more lines than before, and prints the conditions also without the daemon. It then still exits 3. Its prefix is `unknown:` instead of `ok:` when the daemon could not find out if it has Full Disk Access.
+- The daemon's code for macFUSE and other drivers is now in two files of its own, so that `ntfsmac` links it without the rest of the daemon.
+- `setup-check` asks the daemon for `doctor`, so rule 6 of ADR-030 holds for it too: it is not run on a timer. A setup that waits for a person to turn on a switch has to check again. How it may do that is open and belongs to the step that opens the settings (3a.4 of the GUI roadmap).

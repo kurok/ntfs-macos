@@ -6,7 +6,7 @@
  * clean). So what is known to stop every worker is checked first, and the answer is "no session":
  * the disk is left to the system and nothing is written.
  *
- * The decision is pure. The facts are the ones `doctor` reads (doctor.c) and the extension state
+ * The decision is pure. The facts are the ones `doctor` reads (setup_facts.c) and the extension state
  * of the daemon's helper (section 8.4), whose ENABLED answer is kept for a short time so that the
  * helper does not run on every attach.
  */

@@ -1944,7 +1944,7 @@ bool ntfsmac_passive_allows_claim(const ntfsmac_conflict_report *r); /* the diss
 ntfsmac_dmn_status ntfsmac_passive_check_manual_mount(const ntfsmac_conflict_report *r,
 						      bool volume_mounted_by_other);
 
-/* ---- doctor (doctor.c) ---- */
+/* ---- doctor (doctor.c, setup_facts.c) ---- */
 
 /* Oldest macFUSE the product accepts (ADR-013). */
 #define NTFSMAC_MACFUSE_MIN_MAJOR 5
@@ -2080,6 +2080,11 @@ typedef struct ntfsmac_doctor_env {
  */
 ntfsmac_dmn_status ntfsmac_doctor_run_env(const ntfsmac_doctor_env *env,
 					  ntfsmac_doctor_cb cb, void *ctx);
+/*
+ * The first part of the run (setup_facts.c, T-M7-180): macFUSE, its library and other NTFS drivers, what can be
+ * seen without the daemon. `env` and `cb` are not NULL. Non-zero when `cb` stopped it.
+ */
+int ntfsmac_doctor_run_setup(const ntfsmac_doctor_env *env, ntfsmac_doctor_cb cb, void *ctx);
 
 /*
  * T-M7-50: only root can replace the library every worker loads. `path` is walked from `/` with

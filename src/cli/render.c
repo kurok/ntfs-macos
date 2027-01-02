@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "cli.h"
+#include "doctor_words.h"
 #include "json.h"
 #include "ntfsmac/label_cp.h"
 #include "reason_text.h"
@@ -337,8 +338,28 @@ static long pid_of(const json_node *obj)
 	return v;
 }
 
-/* False if the reply has no findings array in the shape the daemon sends (then dump_skip() shows it). */
-static bool render_doctor(FILE *f, const json_node *root)
+void ntfsmac_cli_print_setup(FILE *f, const ntfsmac_setup_result *setup)
+{
+	size_t i;
+
+	for (i = 0; i < NTFSMAC_SETUP_COUNT; i++) {
+		char buf[256];
+		const ntfsmac_setup_result *r = &setup[i];
+		const char *text = r->from_daemon ? NULL : ntfsmac_cli_setup_text((ntfsmac_setup_cond)i, r, buf, sizeof buf);
+
+		if (text == NULL)
+			continue;
+		fprintf(f, "%s: ", r->answer == NTFSMAC_SETUP_YES ? "ok" : r->answer == NTFSMAC_SETUP_NO ? "problem" : "unknown");
+		ntfsmac_cli_print_safe(f, text);
+		fputc('\n', f);
+	}
+}
+
+/*
+ * False if the reply has no findings array in the shape the daemon sends (then dump_skip() shows it). `setup` may be
+ * NULL.
+ */
+static bool render_doctor(FILE *f, const json_node *root, const ntfsmac_setup_result *setup)
 {
 	const json_node *arr = json_member(root, "findings");
 	const json_node *c;
@@ -356,12 +377,25 @@ static bool render_doctor(FILE *f, const json_node *root)
 		long code = number_of(c, "code");
 		long value = number_of(c, "value");
 		char buf[256];
-		const char *text;
+		const ntfsmac_doctor_finding df = {(int)code, ok, value};
+		const char *text, *cause = json_member_str(c, "cause");
+		bool unsure;
 
+		if (cause == NULL) /* an older daemon sends only the number */
+			cause = ntfsmac_report_doctor_cause(&df);
+		/* what could not be found out is not a good result (disk_access) */
+		unsure = ok && cause != NULL && strcmp(cause, "not_determined") == 0;
+		if (unsure && code == NTFSMAC_DOCTOR_DISK_ACCESS)
+			value = NTFSMAC_ACCESS_UNKNOWN; /* the word counts, not a number of a newer daemon */
+
+		/* the daemon looks for no kernel extension: its "no other driver" does not stand when one was found */
+		if (ok && code == NTFSMAC_CLI_DOCTOR_CONFLICT_NONE && setup != NULL &&
+		    setup[NTFSMAC_SETUP_CONFLICT_NONE].answer != NTFSMAC_SETUP_YES)
+			continue;
 		text = ntfsmac_cli_doctor_text((int)code, ok, value, buf, sizeof buf);
 		if (text == NULL && ok)
 			continue; /* a finding of a newer daemon that is no problem (ADR-030, rule 2) */
-		fprintf(f, "%s: ", ok ? "ok" : "problem");
+		fprintf(f, "%s: ", !ok ? "problem" : unsure ? "unknown" : "ok");
 		if (text != NULL) {
 			ntfsmac_cli_print_safe(f, text);
 		} else { /* its name says more than its number */
@@ -493,7 +527,7 @@ int ntfsmac_cli_render_skip(const ntfsmac_cli_ctx *ctx, ntfsmac_ctl_cmd cmd, con
 	} else {
 		if (cmd == NTFSMAC_CTL_CMD_LIST)
 			render_list(ctx->out, root);
-		else if (cmd == NTFSMAC_CTL_CMD_DOCTOR && render_doctor(ctx->out, root))
+		else if (cmd == NTFSMAC_CTL_CMD_DOCTOR && render_doctor(ctx->out, root, ctx->setup))
 			; /* printed */
 		else
 			dump_skip(ctx->out, root, 0, skip);

@@ -14,6 +14,7 @@
 #include <stddef.h>
 #include <sys/types.h>
 
+#include "doctor_words.h"
 #include "internal.h"
 #include "reason_text.h"
 
@@ -114,16 +115,6 @@ ntfsmac_dmn_status ntfsmac_report_unmount_reply(const ntfsmac_report_unmount *a,
 /* {"ok":true,"findings":[{"code":N,"ok":bool,"value":N,"name":S,"cause":S},..]} from the doctor findings;
  * without `cause` when ntfsmac_report_doctor_cause() gives none. */
 size_t ntfsmac_report_doctor(const ntfsmac_doctor_finding *f, size_t n, char *buf, size_t cap);
-
-/* The fixed name of a finding (ntfsmac_doctor_code), "unknown" for any other number. Never NULL. */
-const char *ntfsmac_report_doctor_name(int code);
-
-/*
- * The fixed word for what is behind a finding (T-M7-178, point a of ADR-030), or NULL when its name and `ok`
- * say all. Without `ok` each of the six findings that can have a cause has one: "unknown" when `value` is none
- * that this version knows. The words are in docs/REASONS.md, "Causes of a finding".
- */
-const char *ntfsmac_report_doctor_cause(const ntfsmac_doctor_finding *f);
 
 /* Fixed wire tokens. Never NULL; "" for NONE. */
 const char *ntfsmac_report_vreason_token(ntfsmac_vol_reason r);

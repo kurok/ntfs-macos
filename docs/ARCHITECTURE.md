@@ -709,7 +709,7 @@ This project never unloads, disables or removes another vendor's driver.
 
 ### 8.5 Setup conditions
 
-What must hold before a disk can be used is ten conditions, each answered with yes, no or unknown by one module, `src/cli/setup_check.c` (T-M7-180, ADR-031 proposed). `ntfsmac doctor`, `ntfsmac setup-check` (for a script) and the Mac app use it. Names and causes are in [REASONS.md](REASONS.md), "Setup conditions". The module only reads, needs no root and works before ntfs-macos is installed. The facts about macFUSE and other drivers come from the code that the daemon runs for `doctor` (`src/daemon/setup_facts.c`), and the words from `src/daemon/doctor_words.c`. A finding of the daemon counts more than a look of the module, with one exception: a kernel extension, which the daemon does not look for.
+What must hold before a disk can be used is ten conditions, each answered with yes, no or unknown by one module, `src/cli/setup_check.c` (T-M7-180, ADR-031). `ntfsmac doctor`, `ntfsmac setup-check` (for a script) and the Mac app use it. Names and causes are in [REASONS.md](REASONS.md), "Setup conditions". The module only reads, needs no root and works before ntfs-macos is installed. The facts about macFUSE and other drivers come from the code that the daemon runs for `doctor` (`src/daemon/setup_facts.c`), and the words from `src/daemon/doctor_words.c`. A finding of the daemon counts more than a look of the module, with one exception: a kernel extension, which the daemon does not look for.
 
 Where each condition is checked:
 
